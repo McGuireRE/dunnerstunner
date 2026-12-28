@@ -3340,6 +3340,62 @@ body.home-on header.top :is(.bar, .sub-row) { display: none; }
 @media (max-width: 380px) { body.home-on .hdr-hi { font-size: 20px; } body.home-on .brand > img { height: 28px; } }
 @media (min-width: 900px) and (max-width: 1099px) { body.pnav-on.home-on .hdr-hi { display: none; } }
 @media print { .hdr-hi { display: none !important; } }
+/* 114: one search bar (src/search-ui.js): Home's, and the magnifier's over any other page */
+.sr-bar { --sr-mark: #FFE0A3; font-size: 16px; line-height: 1.45; }
+:root[data-theme="dark"] .sr-bar { --sr-mark: #6B4A12; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sr-bar { --sr-mark: #6B4A12; } }
+.sr-bar .find { position: relative; margin: 0 0 14px; }
+.sr-bar .find input { display: block; width: 100%; min-height: 54px; margin: 0; padding: 0 50px 0 48px; font: 17px var(--body); color: var(--ink); background: var(--surface); border: 2px solid var(--ink); border-radius: 14px; -webkit-appearance: none; appearance: none; box-sizing: border-box; }
+.sr-bar .find input::-webkit-search-cancel-button { display: none; }
+.sr-bar .find input:placeholder-shown { padding-right: 10px; }
+.sr-bar .find input::placeholder { color: var(--muted); opacity: 1; }
+.sr-bar .find input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr-bar .find > svg { position: absolute; left: 15px; top: 16px; width: 22px; height: 22px; pointer-events: none; }
+.sr-bar .find .x { position: absolute; right: 5px; top: 5px; width: 44px; height: 44px; padding: 0; font-size: 24px; line-height: 1; color: var(--muted); background: none; border: 0; cursor: pointer; }
+.sr-bar .find .x[hidden] { display: none; }
+.sr-bar .res h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 18px 0 8px; font: 600 16px var(--body); }
+.sr-bar .res h3 small { font-weight: 400; font-size: 14.5px; color: var(--muted); }
+.sr-bar .hit { overflow: hidden; margin-bottom: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.sr-bar .hit > * { display: block; width: 100%; min-height: 48px; margin: 0; padding: 11px 14px; box-sizing: border-box; font: inherit; text-align: left; text-decoration: none; color: inherit; background: none; border: 0; overflow-wrap: anywhere; }
+.sr-bar .hit > :is(a, button) { cursor: pointer; }
+.sr-bar .hit > :is(a, button):hover { background: var(--accent-soft); }
+.sr-bar :is(.hit > *, .also):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sr-bar .hit > .who { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.sr-bar .hit > .who::after { content: "\203A"; font-size: 22px; color: var(--muted); }
+.sr-bar .hit b { font-weight: 600; }
+.sr-bar .who b { display: block; }
+.sr-bar .who small { display: block; font-size: 14.5px; line-height: 1.3; color: var(--muted); }
+.sr-bar .pt { display: grid; place-items: center; width: 44px; height: 44px; overflow: hidden; font-weight: 600; font-size: 15px; background: var(--line); border-radius: 50%; }
+.sr-bar .pt svg { display: block; width: 44px; height: 44px; }
+.sr-bar .hit > .ln { font-size: 15.5px; line-height: 1.4; }
+.sr-bar .hit > * + .ln { border-top: 1px solid var(--line); }
+.sr-bar .hit > .ln small { display: block; margin-bottom: 1px; font-size: 14px; color: var(--muted); }
+.sr-bar .hit > .ln.more { font-weight: 600; color: var(--accent); }
+.sr-bar mark { padding: 0 1px; color: inherit; background: var(--sr-mark); border-radius: 3px; }
+.sr-bar .also { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 50px; padding: 4px 0; box-sizing: border-box; color: inherit; text-decoration: none; border-top: 1px solid var(--line); }
+.sr-bar .also:last-child { border-bottom: 1px solid var(--line); }
+.sr-bar .only { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; padding: 8px 8px 8px 14px; font-size: 15px; line-height: 1.3; background: var(--accent-soft); border-radius: 12px; }
+.sr-bar .only .btn { flex: none; min-height: 44px; padding: 0 14px; font-size: 15px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); }
+.sr-bar .off { padding: 14px; background: var(--accent-soft); border-radius: 12px; }
+.sr-bar .off p { margin: 0; }
+.sr-bar .off .btn { margin-top: 10px; min-height: 44px; }
+.sr-chips.chip-row { gap: 7px; margin: 0 0 4px; }
+.sr-chips .chip { min-height: 44px; font-family: var(--body); }
+.sr-chips .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.hdr-find { display: none; flex: none; width: 44px; height: 44px; padding: 10px; color: var(--ink); background: none; border: 0; border-radius: 10px; cursor: pointer; }
+.hdr-find svg { display: block; width: 24px; height: 24px; }
+.hdr-find:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.acct-on:not(.home-on) .hdr-find:not([hidden]) { display: block; }
+.bd-over .sr-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.sr-top h2 { margin: 0; }
+@media (min-width: 900px) {
+  .sr-bar .find { margin-bottom: 22px; }
+  .sr-bar .find input { min-height: 60px; font-size: 19px; }
+  .sr-bar .find > svg { top: 19px; } .sr-bar .find .x { top: 8px; }
+  .sr-bar .two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 36px; align-items: start; }
+  .sr-bar .two section:first-child h3 { margin-top: 6px; }
+  .bd-over > .view-pad.sr-page { max-width: 1180px; }
+}
 /* 109: the Diary (src/diary-app.js). Phone first: one column, chips and buttons big enough for a thumb, his words as he typed them */
 .dy-pad { --dy-tint: #EEEAE4; }
 :root[data-theme="dark"] .dy-pad { --dy-tint: #2E2C2A; }
@@ -15859,6 +15915,208 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
 </script>
 <script>
+// One search bar (114; onboarding/SEARCH-PLAN.md): the rules with no page in them. What the words are, where they are in a text, what a line is
+// called, and the search of what still waits on this phone. The database (agent_search) decides what is found; this only marks and names it, the
+// same way it matches there: from the start of a word, any order, plain endings, macrons, capitals and punctuation left out, "Street" and "St" one,
+// a phone however it is spaced. Made with no AI. tests/search-core.test.js.
+(function (root) {
+  'use strict';
+  const MAX = 200, LEAST = 2, WAIT = 280;
+  const deMark = t => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  // as directory_fold in the database: words with single spaces between
+  const fold = t => deMark(t).replace(/&/g, ' and ').replace(/['`\u00b4\u2018\u2019\u02bb\u02bc]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const digits = t => String(t || '').replace(/\D/g, '');
+  const enough = q => fold(q).replace(/ /g, '').length >= LEAST;
+  const SHORT = [['street', 'st', 'str'], ['saint', 'st'], ['road', 'rd'], ['avenue', 'ave', 'av'], ['crescent', 'cres', 'cr'], ['place', 'pl'], ['terrace', 'tce', 'ter'], ['drive', 'dr'], ['lane', 'ln'], ['highway', 'hwy'], ['court', 'ct', 'crt'], ['grove', 'gr'],
+    ['parade', 'pde'], ['square', 'sq'], ['close', 'cl'], ['esplanade', 'esp'], ['boulevard', 'blvd'], ['mount', 'mt'], ['heights', 'hts'], ['track', 'trk']];
+  const stem = w => w.length > 3 && /(ch|sh|x|ss|zz)es$/.test(w) ? w.slice(0, -2) : w.length > 5 && /oes$/.test(w) ? w.slice(0, -2) : w.length > 3 && /[^sui]s$/.test(w) ? w.slice(0, -1) : w;
+  const PHONE = /^(64|0)(2\d{7,9}|[34679]\d{7}|[58]0[08]\d{5,7})$/;   // typed beside a name, its pieces are one word (a date isn't one)
+  const DATE = /^\d{1,2}[ .-]\d{1,2}[ .-](19|20)\d\d(?!\d)/;
+  // each word typed: { s: starts with, or [whole words it also is], d: digits of a phone }
+  function words(q) {
+    const raw = String(q || '').slice(0, MAX), n = digits(raw), L = /^[0-9+() .-]+$/.test(raw.trim()) && !DATE.test(raw.trim()) && n.length >= 5 ? [n] : fold(raw.replace(/\d[\d ().+-]*\d/g, m => { const d = digits(m); return PHONE.test(d) && !DATE.test(m) ? d : m; })).split(' ').filter(Boolean);
+    return L.map(w => { if (/^\d{5,}$/.test(w)) return { d: /^64\d{5}/.test(w) ? [w, '0' + w.slice(2)] : /^0\d{4}/.test(w) ? [w, '64' + w.slice(1)] : [w] };
+      return { s: stem(w), also: SHORT.filter(g => g.includes(w)).flat().filter(x => x !== w && !(w === 'street' && x === 'saint') && !(w === 'saint' && x === 'street')) }; });
+  }
+  const is = (w, t) => w.d ? w.d.some(d => t.includes(d)) : t.startsWith(w.s) || w.also.includes(t);
+  // every word typed is somewhere in it
+  function has(text, q) { const W = words(q), T = fold(text).split(' '), n = digits(text); return !!W.length && W.every(w => w.d ? w.d.some(d => n.includes(d)) : T.some(t => is(w, t))); }
+  // where they are: [[from, to]] in the text as written, in order, none over another
+  function spots(text, q) {
+    const W = words(q), t = String(text == null ? '' : text), out = []; let m;
+    const put = (a, b) => { if (!out.some(([x, y]) => a < y && b > x)) out.push([a, b]); };
+    if (W.some(w => w.d)) { const re = /[+(]?\d[\d ().+-]{3,}\d/g; while ((m = re.exec(t))) { const n = digits(m[0]); if (W.some(w => w.d && w.d.some(d => n.includes(d)))) put(m.index, m.index + m[0].length); } }
+    const re = /[\p{L}\p{N}][\p{L}\p{N}\p{M}'\u2018\u2019\u02bb\u02bc]*/gu;
+    while ((m = re.exec(t))) { const f = fold(m[0]); if (f && W.some(w => is(w, f))) put(m.index, m.index + m[0].replace(/['\u2018\u2019\u02bb\u02bc]+$/, '').length); }
+    return out.sort((a, b) => a[0] - b[0]);
+  }
+  const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // the text made safe, with the words marked. Nothing in it is ever read as HTML
+  function mark(text, q) { const t = String(text == null ? '' : text); let at = 0, h = ''; spots(t, q).forEach(([a, b]) => { h += esc(t.slice(at, a)) + '<mark>' + esc(t.slice(a, b)) + '</mark>'; at = b; }); return h + esc(t.slice(at)); }
+
+  // what a line is called. how: the Diary's own word for a channel
+  const REACH = { mobile: 'Mobile', phone: 'Phone', email: 'Email', address: 'Address', website: 'Website', social: 'Social' };
+  const PLAIN = { notes: 'Your notes', claude: 'Your note, filed by Claude', tag: 'Tag', met: 'How you met', want: 'What they want', aka: 'Also known as', title: 'Owners on the title', check: 'Disclosures check, your notes', file: 'File', offer: 'Offer', pricing: 'Appraisal, your pricing notes' };
+  const LEAD = { said: 'What tipped you off', notes: 'Lead notes', place: 'Lead, where', told: 'Lead, told by', signs: 'Lead, what you saw', closed: 'Lead, why it closed' };
+  const THEIRS = { questionnaire: 'Questions before we meet', appraisal_priorities: 'Your priorities', appointment_confirmation: 'Before you met', seller_profile: 'Seller profile', quiet_list_seller_form: 'The Quiet List', quiet_list_listing: 'The Quiet List' };
+  const PRO = { lawyer: 'Their specialities', agent: 'Agent', trade: 'What they do', phone: 'Phone', email: 'Email', why: 'Why you recommend them' };   // 115: somebody in Professionals
+  const and = L => L.length < 2 ? L.join('') : L.slice(0, -1).join(', ') + ' and ' + L[L.length - 1];
+  const long = t => { const x = String(t || '').trim(); return x.length > 90 ? x.slice(0, 88).replace(/\s\S*$/, '') + '...' : x; };
+  function label(l, how) {
+    const a = String(l.a || '').trim(), k = String(l.k || ''), w = l.w || [];
+    if (k === 'diary') { const h = a === 'correction' ? 'a correction' : a.startsWith('=') ? a.slice(1).toLowerCase() : (how ? how(a) : a).toLowerCase(); return `Diary, ${h}${w.length ? ' with ' + and(w) : ''}`; }
+    if (k === 'pro') return PRO[a] || 'Professionals';
+    if (k === 'reach') return REACH[a] || 'Contact'; if (k === 'owner') return a === 'contact' ? 'Contact' : 'Owner'; if (k === 'fact') return a || 'About the home'; if (k === 'lead') return LEAD[a] || 'Lead';
+    if (k === 'room') return 'Room by room, ' + a; if (k === 'homenote') return a === 'prospects' ? 'Property note, for prospects' : 'Property note, only yours'; if (k === 'visit') return a === 'next' ? 'First visit, what\'s next' : 'First visit notes';
+    if (k === 'step') return a === 'done' ? 'Next step, done' : 'Next step'; if (k === 'appraisal') return 'Appraisal' + (a ? ', ' + long(a) : ''); if (k === 'comp') return 'Appraisal, comparable ' + long(a); if (k === 'comppricing') return 'Appraisal, your notes on ' + long(a);
+    if (k === 'agreement') return 'Agreement' + (a ? ' ' + a : ''); if (k === 'file' && a && a !== 'Other') return 'File, ' + a; if (k === 'answer:first_visit') return 'First visit' + (a ? ', ' + long(a) : ''); if (k === 'answer:tim') return 'Your answers' + (a ? ', ' + long(a) : '');
+    if (k.startsWith('answer:')) return 'Their answers' + (THEIRS[k.slice(7)] ? ', ' + THEIRS[k.slice(7)] : '');
+    return PLAIN[k] || 'Found';
+  }
+  // the words shown: a form's answer comes with its question, for "Yes" says nothing by itself
+  const said = l => /^answer:(?!first_visit$|tim$)/.test(l.k || '') && l.a ? `${long(l.a)} ${l.t}` : String(l.t || '');
+  // the date beside it: a step is for a day, or was done on one. day(iso) writes one
+  const when = (l, day) => !l.at ? '' : l.k === 'step' && l.a !== 'done' ? 'for ' + day(l.at) : day(l.at);
+
+  // the groups in the order they show: one with a name found goes first
+  const NAMES = { h: 'Properties', p: 'People', l: 'Lawyers and agents', o: 'Not on a profile yet' };
+  function groups(r) {
+    const by = { h: [], p: [], o: [], l: [] }, total = (r && r.total) || {}; ((r && r.found) || []).forEach(x => { if (by[x.k]) by[x.k].push(x); }); const L = (r && r.people) || {}; by.l = (L.rows || []).map(x => Object.assign({ k: 'l' }, x));
+    return ['h', 'p', 'l', 'o'].filter(k => by[k].length).map((k, i) => ({ k, name: NAMES[k], rows: by[k], n: Math.max(by[k].length, +(k === 'l' ? L.n : total[k]) || 0), top: by[k].some(x => x.top), i })).sort((a, b) => (b.top - a.top) || (a.i - b.i));
+  }
+  const plural = (n, one, many) => `${n.toLocaleString('en-NZ')} ${n === 1 ? one : many}`;
+  const also = r => { const a = (r && r.also) || {}; return [['sales', 'Sales library', +a.sales || 0], ['letters', 'Letters and flyers', +a.letters || 0]].filter(x => x[2]); };
+  // what a screen reader is told
+  function say(r) { const L = groups(r).map(g => g.k === 'h' ? plural(g.n, 'property', 'properties') : g.k === 'p' ? plural(g.n, 'person', 'people') : g.k === 'l' ? plural(g.n, 'lawyer or agent', 'lawyers and agents') : plural(g.n, 'other', 'others')).concat(also(r).map(x => plural(x[2], 'match', 'matches') + ' in ' + x[1])); return L.length ? 'Found ' + and(L) + '.' : 'Nothing found.'; }
+  // a line of a pricing note, in a search of one home or person: only counted until he taps
+  const secret = r => !!(r && r.only) ? ((r.found || [])[0] || { lines: [] }).lines.filter(l => l.private) : [];
+
+  // what waits on this phone: a diary entry not sent yet, or a quick capture. [{ k, t, at, to }], newest first
+  function waiting(list, q, only) {
+    if (!enough(q)) return []; const str = o => Object.entries(o || {}).filter(([k, v]) => typeof v === 'string' && ['words', 'subject', 'name', 'first_name', 'last_name', 'said', 'notes', 'place', 'address', 'told_by', 'mobile', 'phone', 'email', 'suburb', 'street', 'who', 'how'].includes(k)).map(x => x[1]);
+    return (list || []).filter(c => c && c.p && !(only && !(c.tags || []).some(t => t.id === only.id))).map(c => { const d = c.type === 'diary', L = str(c.p).concat(d ? str(c.p.met) : [c.place || '']).map(x => x.trim()).filter(Boolean), names = d ? (c.tags || []).map(t => t.label).filter(Boolean) : [];
+      return { k: d ? 'diary' : 'lead', t: [...new Set(L)].join('. '), names, at: c.at, to: d ? 'diary' : 'leads' }; }).filter(x => has([x.t, x.names.join(' ')].join(' '), q)).sort((a, b) => a.at < b.at ? 1 : -1);
+  }
+  // the words round the first place found, for a long note still on the phone
+  function snip(t, q) { const x = String(t || '').replace(/\s+/g, ' ').trim(); if (x.length <= 240) return x; const s = spots(x, q)[0], a = Math.max(0, (s ? s[0] : 0) - 60), c = x.slice(a, a + 220); return (a ? '...' + c.replace(/^\S*\s/, '') : c).replace(/\s\S*$/, '') + (a + 220 < x.length ? '...' : ''); }
+  // the one person or home a page is about, from its address: { person } or { home }
+  function about(path) { const m = /^(people|properties)\/([0-9a-fA-F-]{36})(?:[\/?]|$)/.exec(String(path || '')); return m ? (m[1] === 'people' ? { person: m[2] } : { home: m[2] }) : null; }
+
+  root.SEARCH = { MAX, LEAST, WAIT, NAMES, fold, enough, words, has, spots, esc, mark, label, said, when, groups, also, say, secret, waiting, snip, about };
+  if (typeof module === 'object' && module.exports) module.exports = root.SEARCH;
+})(typeof window === 'undefined' ? globalThis : window);
+
+</script>
+<script>
+// One search bar for the whole portal (114; onboarding/SEARCH-PLAN.md; Tim, 28 December 2026: "Build it, all as recommended"). The bar at the top of
+// Home, and the same one behind the magnifier beside his picture on every other page. The database's agent_search finds; the rules with no page in
+// them are in search-core.js (window.SEARCH); this draws it. What he types is only ever in this page's memory: never in the address, the history or
+// anything stored, and gone when he signs out. Nothing here is ever on a page somebody else is looking at.
+//   const SR = window.SEARCHUI(H)
+//     .barHTML()                 Home's bar and the place its results go
+//     .home(rest)                wires them. rest: what the results stand in place of
+//     .button(host, before)      the magnifier; .sync(on) shows it or not, called whenever the header is
+//     .forget()                  the words and what was found, gone
+// H: { $, $$, ask(name, args) -> { data, error }, off(), at(), nav(path), over(o), kept() -> [], how(channel), day(iso), stage(key), netErr(e), quiet(), link(path, html, cls), openSales(q), openLetters(q) }
+(function () {
+  'use strict';
+  window.SEARCHUI = function (H) {
+    const S = window.SEARCH, { $, $$ } = H, esc = S.esc;
+    const MAG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15.5 15.5 6 6"/></svg>';
+    const HOUSE = [['#f3b78c', '#fff8ec', '#c23a25'], ['#39707a', '#e9d9c0', '#2b2a28'], ['#e9dcc6', '#fff8ec', '#39707a']].map(([bg, c, r]) => `<svg viewBox="0 0 60 60" aria-hidden="true"><path fill="${bg}" d="M0 0h60v60H0z"/><g transform="translate(10 6)"><path d="M0 22h40v30H0z" fill="${c}"/><path d="M-4 23 20 2l24 21z" fill="${r}"/><path d="M16 34h9v18h-9z" fill="${r}"/><path d="M4 29h8v8H4zM29 29h8v8h-8z" fill="#ffe3a8"/></g></svg>`);
+    const blank = () => ({ q: '', chip: 'all', res: null, of: '', state: '', err: '', open: new Set(), shown: false, all: false, wait: [], y: 0, typed: 0, asked: 0, seq: 0, key: '' });
+    let HOME = blank(), COVER = blank(); const LIVE = new Set();
+    const initials = n => { const w = String(n || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean); return ((w[0] || '?')[0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase(); };
+    const hue = id => HOUSE[[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % HOUSE.length];
+
+    const boxHTML = (id, q) => `<div class="find"><label class="sr" for="${id}">Search everything</label><input type="search" id="${id}" data-nodirty autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" maxlength="${S.MAX}" placeholder="${window.innerWidth >= 900 ? 'Search people, properties, lawyers, or any word in your notes' : 'Search names, places or any word'}" value="${esc(q)}">${MAG}<button type="button" class="x" data-srx aria-label="Clear the search"${q ? '' : ' hidden'}>&times;</button></div>
+      <p class="sr" role="status" data-srsay></p><div data-srband></div><div class="res" data-srres translate="no" hidden></div>`;
+
+    // ── what was found ──
+    const lineHTML = (l, q) => { const d = S.when(l, H.day), name = S.label(l, H.how); return H.link(l.to, `<small>${S.mark(name, q)}${d ? ' · ' + esc(d) : ''}</small><span>${S.mark(S.said(l), q)}</span>`, 'ln'); };
+    function cardHTML(x, st) {
+      const q = st.of, id = x.k + x.id, one = !!(st.res && st.res.only), open = st.open.has(id), hid = one ? x.lines.filter(l => l.private) : [], L = one ? x.lines.filter(l => !l.private) : x.lines, show = open ? L : L.slice(0, 3), more = Math.max(0, x.n - hid.length - show.length);
+      const who = x.k === 'o' ? '' : H.link(x.to, `<span class="pt">${x.k === 'h' ? hue(x.id) : esc(initials(x.name))}</span><span><b>${S.mark(x.name, q)}</b><small>${S.mark([x.sub, x.k === 'h' ? H.stage(x.stage) : ''].filter(Boolean).join(' · '), q)}</small></span>`, 'who');
+      return `<div class="hit" data-srhit="${esc(id)}">${who}${show.map(l => lineHTML(l, q)).join('')}${hid.length && !st.shown ? `<button type="button" class="ln" data-srshow><b>${hid.length} private note${hid.length === 1 ? '' : 's'}</b><small>Tap to show ${hid.length === 1 ? 'it' : 'them'}, when nobody is looking</small></button>` : hid.map(l => lineHTML(l, q)).join('')}${!more ? '' : open ? `<p class="ln small">${more} more ${more === 1 ? 'isn\'t' : 'aren\'t'} shown. Add a word to narrow it.</p>` : `<button type="button" class="ln more" data-srmore="${esc(id)}">and ${more} more</button>`}</div>`;
+    }
+    const lawHTML = (x, q) => `<div class="hit">${H.link(`people/professionals/${x.list === 'agents' ? 'agent' : 'lawyer'}/${x.id}`, `<span class="pt">${esc(initials(x.name))}</span><span><b>${S.mark(x.name, q)}</b><small>${S.mark([x.list === 'agents' ? 'Agent' : 'Lawyer', x.sub].filter(Boolean).join(' · '), q)}</small></span>`, 'who').replace('<a ', `<a data-srlaw="${esc(x.list + ':' + x.id)}" `)}</div>`;
+    const groupHTML = (g, st) => `<section>${st.res.only ? '' : `<h3>${g.name}<small>${g.n.toLocaleString('en-NZ')}</small></h3>`}${g.rows.map(x => g.k === 'l' ? lawHTML(x, st.of) : cardHTML(x, st)).join('')}${g.n > g.rows.length ? `<p class="small">The first ${g.rows.length} show. Add a word to narrow it.</p>` : ''}</section>`;
+    const waitHTML = st => !st.wait.length ? '' : `<section data-srwait><h3>Waiting on this phone<small>${st.wait.length}</small></h3>${st.wait.map(w => `<div class="hit">${H.link(w.to, `<small>${w.k === 'diary' ? 'Diary note' : 'Quick capture'}, not sent yet · ${esc(H.day(w.at))}${w.names.length ? ' · ' + S.mark(w.names.join(', '), st.q) : ''}</small><span>${S.mark(S.snip(w.t, st.q), st.q)}</span>`, 'ln')}</div>`).join('')}</section>`;
+    const box = (b, t, more) => `<div class="off"><p><b>${b}</b></p><p>${t}</p>${more || ''}</div>`, again = '<button type="button" class="btn ghost" data-sragain>Try again</button>';
+    function resHTML(st) {
+      if (st.state === 'off') return box('Searching needs signal.', 'The full lists aren\'t kept on this phone, in case it\'s lost. Your words stay in the bar, and it searches by itself when signal is back.', H.off() ? '' : again) + (waitHTML(st) || '<p class="small">Nothing waiting on this phone has those words.</p>');
+      if (st.state === 'err') return box('That search didn\'t work.', esc(st.err) || 'Your words are still in the bar.', again) + waitHTML(st);
+      if (!st.res) return '<p class="small" data-srbusy>Searching...</p>' + waitHTML(st);
+      const G = S.groups(st.res), al = S.also(st.res), chips = G.length > 1; if (st.chip !== 'all' && !(chips && G.some(g => g.k === st.chip))) st.chip = 'all';
+      if (!G.length && !al.length) return waitHTML(st) || box(`Nothing found for &ldquo;${esc(st.of)}&rdquo;.`, 'Try fewer words, or just the start of a name.');
+      const L = G.filter(g => st.chip === 'all' || g.k === st.chip), alH = al.length && st.chip === 'all' ? `<section><h3>Also in</h3>${al.map(([k, t, n]) => H.link(k === 'sales' ? 'appraisals/sales' : 'prospecting/outreach', `<span>${t}</span><b>${n.toLocaleString('en-NZ')}</b>`, 'also').replace('<a ', `<a data-sralso="${k}" `)).join('')}</section>` : '';
+      const first = L.length ? groupHTML(L[0], st) : '', rest = L.slice(1).map(g => groupHTML(g, st)).join('') + alH;
+      return `${chips ? `<div class="chip-row ld-tabs sr-chips" role="group" aria-label="Show">${[['all', 'All']].concat(G.map(g => [g.k, g.name])).map(([k, t]) => `<button type="button" class="chip" data-srchip="${k}" aria-pressed="${st.chip === k}">${t}</button>`).join('')}</div>` : ''}${waitHTML(st)}${first && rest ? `<div class="two"><div>${first}</div><div>${rest}</div></div>` : `<div>${first}${rest}</div>`}`;
+    }
+
+    // ── one bar. o: { only: { person | home } or null, onShow(on), go(path, prep): how a result is opened }
+    function mount(host, st, o) {
+      const i = $('input[type="search"]', host), x = $('[data-srx]', host), out = $('[data-srres]', host), band = $('[data-srband]', host), says = $('[data-srsay]', host); let t = 0;
+      const live = { host, st, look: () => look(true) }; LIVE.forEach(l => { if (l.st === st) LIVE.delete(l); }); LIVE.add(live);
+      const mine = () => LIVE.has(live) && host.isConnected, on = () => S.enough(st.q);
+      const bandDraw = () => { if (!o.only) return; const n = o.only.person ? 'person' : 'home'; band.innerHTML = `<div class="only"><span>Searching <b>${st.all ? 'everything' : 'only this ' + n}</b></span><button type="button" class="btn" data-srall>${st.all ? 'Only this ' + n : 'Search everything'}</button></div>`; };
+      function draw(tell) { x.hidden = !i.value; out.hidden = !on(); if (o.onShow) o.onShow(on()); const h = on() ? resHTML(st) : ''; if (out._h !== h) { out._h = h; out.innerHTML = h; }
+        if (!on()) says.textContent = ''; else if (tell) says.textContent = st.state === 'off' ? 'Searching needs signal.' : st.state === 'err' ? 'That search didn\'t work.' : S.say(st.res) + (st.wait.length ? ` ${st.wait.length} waiting on this phone.` : ''); }
+      async function look(quiet) {
+        clearTimeout(t); const me = ++st.seq, q = st.q, only = o.only && !st.all ? o.only : null; if (!on()) { st.res = null; st.shown = false; st.state = ''; st.wait = []; return draw(); }
+        const here = () => me === st.seq && mine(); st.asked = Date.now(); if (!quiet && !st.res) { st.state = ''; draw(); } out.setAttribute('aria-busy', 'true');
+        const ids = only ? { id: only.person || only.home } : null; let w = []; try { w = S.waiting(await H.kept(), q, ids); } catch (_) { } if (!here()) return; st.wait = w;
+        let r; if (H.off()) r = { off: true }; else { try { r = await H.ask('agent_search', { p_q: q, p_opts: only || {} }); } catch (e) { r = { error: e }; } }
+        if (!here()) return;   // he has typed on, or left: an older answer never lands over a newer one
+        out.removeAttribute('aria-busy');
+        if (r.off || (r.error && (H.off() || H.netErr(r.error)))) { st.state = 'off'; st.res = null; } else if (r.error || !r.data) { st.state = 'err'; st.res = null; st.err = String((r.error && r.error.message) || ''); }
+        else { if (st.of !== q) { st.open = new Set(); st.shown = false; } st.state = 'ok'; st.res = r.data; st.of = q; st.err = ''; }
+        draw(true);
+      }
+      i.addEventListener('input', () => { st.q = i.value.trim().slice(0, S.MAX); st.typed = Date.now(); clearTimeout(t); st.seq++; x.hidden = !i.value; if (!on()) return look(); if (!st.res && st.state !== 'off') st.state = ''; draw(); t = setTimeout(look, S.WAIT); });
+      const clear = () => { i.value = ''; st.q = ''; st.y = 0; st.chip = 'all'; look(); i.focus(); };
+      i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (on()) look(); i.blur(); } else if (e.key === 'Escape' && !o.cover && i.value) { e.preventDefault(); clear(); } });
+      host.onclick = e => {
+        const b = e.target.closest('button, a'); if (!b || !host.contains(b)) return; const d = b.dataset;
+        if ('srx' in d) return clear(); if ('sragain' in d) { st.state = ''; st.res = null; draw(); return look(); }
+        if ('srall' in d) { st.all = !st.all; st.res = null; st.chip = 'all'; st.shown = false; bandDraw(); look(); return i.focus({ preventScroll: true }); }
+        const keep = f => { const y = b.getBoundingClientRect().top, at = [...out.querySelectorAll('button, a')].indexOf(b); f(); draw(); const n = out.querySelectorAll('button, a')[at]; if (n) { n.focus({ preventScroll: true }); (o.cover ? host.closest('.bd-over') : window).scrollBy(0, n.getBoundingClientRect().top - y); } };   // what he tapped stays under his finger
+        if (d.srchip) return keep(() => { st.chip = d.srchip; }); if (d.srmore) return keep(() => { st.open.add(d.srmore); }); if ('srshow' in d) return keep(() => { st.shown = true; });
+        if (d.plink == null || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;   // a new tab opens the address itself
+        e.preventDefault(); st.typed = 0; st.y = window.scrollY; const q = st.of;
+        o.go(d.plink, () => { if (d.sralso === 'sales') H.openSales(q); else if (d.sralso === 'letters') H.openLetters(q); });
+      };
+      bandDraw(); draw(); if (on()) look(true); return { i };
+    }
+    // signal back: whatever says it needs signal looks again by itself. A failed look that wasn't for want of signal waits for Try again
+    const retry = now => LIVE.forEach(async l => { if (!l.host.isConnected) return LIVE.delete(l);
+      if (l.st.wait.length && l.st.state === 'ok') { let w = null; try { w = await H.kept(); } catch (_) { } if (w && S.waiting(w, l.st.q).length < l.st.wait.length) return l.look(); }   // one that was waiting has gone: it is among what is found now
+      if (l.st.state === 'off' && !H.off() && (now === true || Date.now() - l.st.asked > 10000)) l.look(); });
+    window.addEventListener('online', () => setTimeout(() => retry(true), 50)); setInterval(retry, 3000);
+
+    const barHTML = () => `<div class="sr-bar" id="srHome">${boxHTML('srQ', HOME.q)}</div>`;
+    function home(rest) {
+      const host = $('#srHome'); if (!host) return; const y = HOME.y, was = Date.now() - HOME.typed < 4000; HOME.y = 0;
+      const m = mount(host, HOME, { onShow: on => { rest.hidden = on; }, go: (path, prep) => { prep(); H.nav(path); } });
+      if (S.enough(HOME.q)) { if (y) requestAnimationFrame(() => window.scrollTo(0, y)); if (was) m.i.focus({ preventScroll: true }); }   // the page drawn again while he was typing (signal came back)
+    }
+    // the magnifier's search, over the page he is on. His words stay for that person, home or the whole portal until he looks from somewhere else
+    function open() {
+      if (H.quiet()) return; const only = S.about(H.at()), key = JSON.stringify(only); if (COVER.key !== key) COVER = Object.assign(blank(), { key }); const st = COVER; st.all = false; st.shown = false; st.res = st.res && !!st.res.only === !!only ? st.res : null; let to = null;
+      H.over({ id: 'srOver', label: 'Search', html: `<div class="view-pad sr-page"><div class="bd-top sr-top"><h2>Search</h2><button type="button" class="btn ghost" data-srdone>Done</button></div><div class="sr-bar">${boxHTML('srQ2', st.q)}</div></div>`,
+        mount(host, close) { $('[data-srdone]', host).addEventListener('click', close); mount($('.sr-bar', host), st, { only, cover: true, go: (path, prep) => { to = { path, prep }; close(); } }).i.focus({ preventScroll: true }); },
+        shut() { if (to) { to.prep(); H.nav(to.path); } } });
+    }
+    let BTN = null;
+    function button(host, before) { BTN = document.createElement('button'); BTN.type = 'button'; BTN.id = 'hdrFind'; BTN.className = 'hdr-find no-print'; BTN.hidden = true; BTN.setAttribute('aria-label', 'Search'); BTN.innerHTML = MAG; BTN.addEventListener('click', open); host.insertBefore(BTN, before); }
+    const sync = on => { if (BTN) BTN.hidden = !on || H.quiet(); };
+    const forget = () => { [HOME, COVER].forEach(s => { s.seq++; }); HOME = blank(); COVER = blank(); LIVE.clear(); };
+    return { barHTML, home, button, sync, forget };
+  };
+})();
+
+</script>
+<script>
 /* Portal security (P3, onboarding/SECURITY-PLAN.md): the lock that covers Tim's pages after 20 minutes, and the page that asks for his
    sign-in code. One file, used by the app (index.html and the portal bundle) and by the Quiet List's page (quiet/), so there is one of each.
    Nothing here runs, listens to anything that matters or is drawn until a page says the person signed in is Tim (MRELOCK.start), or that
@@ -20678,7 +20936,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   let OVER_DROP = null;
   // nobody is signed in now (100): whatever stands over the page goes with it, before the sign-in page is drawn. What waits on this device stays
   function overClear() {
-    if (OVER_DROP) { OVER_DROP(); BUY.cur = null; }
+    if (OVER_DROP) { OVER_DROP(); BUY.cur = null; } SRCH.forget();   // 114: and what he searched for
     [window.LBX, window.QA].forEach(x => { if (x && x.isOpen) x.close(true); }); closeAbout(); document.body.classList.remove('dv-lock');   // (a document full screen goes with the page it is on)
   }
   function pageOver(o) {
@@ -28930,8 +29188,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!at && (LEADS.st.view === 'timeline' || !was.at)) return; const o = Object.assign({}, was, { portal: CUR, at }); if (!at) delete o.at;
     if (JSON.stringify(o.at) !== JSON.stringify(was.at)) history.replaceState(o, ''); } catch (_) { } }
   const placeLater = () => { clearTimeout(placeLater.t); placeLater.t = setTimeout(placeKeep, 250); };
-  async function portalNav(path, sigAsked) {
+  async function portalNav(path, sigAsked, up) {
     if (!(await leaveOk(sigAsked))) { ABS_GO = null; return; }   // he stayed: a way-in link tapped just now must not scroll a later visit
+    if (!up && (path === '' || path === 'diary')) SRCH.forget();   // 114: a tap on Home is a new visit; Back, and the arrow up, come back to what he searched for
     NAV_AT = null; if (path !== CUR) placeKeep();
     try { if (path !== CUR) history.pushState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { }
     return portalOpen(path);
@@ -29071,7 +29330,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     document.addEventListener('click', e => {
       const a = e.target.closest && e.target.closest('a[data-plink]'); if (!a || !IS_AGENT) return;
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault(); portalNav(a.dataset.plink);
+      e.preventDefault(); portalNav(a.dataset.plink, false, a.id === 'pUp');
     });
     window.addEventListener('popstate', async e => {
       if (!IS_AGENT || !SESSION) return;
@@ -29230,6 +29489,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad" id="pHome" data-tab="${tab}">
       <span class="agent-flag af-plain">Only you see this</span>
       <h1 class="sr">${h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening'}, Tim</h1>
+      ${SRCH.barHTML()}<div id="phRest">
       ${OFF.on ? `<div class="toolbar" id="pOffNew">${plink('leads/new', '+ New lead', 'btn primary')}${plink('diary/new', 'Write a note', 'btn ghost')}</div><div data-capbox="line"></div><div data-dykept="line"></div>` : ''}
       ${homeTilesHTML()}
       <div class="ph-seg" role="group" aria-label="Show"><button type="button" ${press('feed')}>Feed<span class="ph-n" data-phn></span></button><button type="button" ${press('diary')}>Diary</button></div>
@@ -29240,7 +29500,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${OFF.on ? '' : '<div data-capbox="said"></div>'}<div id="pTidy"></div><div id="pClaude"></div>
           <div id="pNews" hidden><h3>News</h3><div id="pNewsList"></div></div>
         </section>
-      </div>
+      </div></div>
     </div>`;
     const page = $('#pHome');
     $$('[data-phtile]', page).forEach(b => b.addEventListener('click', () => { const open = b.getAttribute('aria-expanded') !== 'true';
@@ -29249,7 +29509,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-phtab]', page).forEach(b => b.addEventListener('click', () => { const t = b.dataset.phtab; page.dataset.tab = t;
       $$('[data-phtab]', page).forEach(x => x.setAttribute('aria-pressed', String(x === b))); setAddr(t === 'diary' ? 'diary' : '', 'replace'); }));
     const list = dyColWire();
-    top();
+    top(); SRCH.home($('#phRest'));   // 114: while there are words, what was found stands in place of the rest
     HOME_N = 0; await Promise.all([list, homeFeed(), OFF.on ? null : CLU.home(homeCount)]);
   }
   // Processes: every way to start something
@@ -29639,6 +29899,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     refused: e => { if (e) lkRefused(e); }, gone: el => TYPED.gone(el), diary: () => { if ($('#dyList')) dyListLoad(true); }, addPhotos: (files, pid) => rqAdd(files, { pid, kind: 'Photo' }) });
   // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
   const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
+  // 114: one search bar (search-ui.js): Home's, and the magnifier's beside his picture
+  const SRCH = window.SEARCHUI({ $, $$, netErr, ask: (n, a) => dyAsk(n, a), off: () => dyOff(), at: () => CUR, nav: p => portalNav(p), over: o => pageOver(o), kept: async () => (await dyAll()).concat(await capAll()), how: c => DY.how(c), day: t => shortDay(t),
+    stage: k => (STAGES.find(s => s[0] === k) || ['', ''])[1], quiet: () => PUI.quiet(), link: (p, h, c) => plink(p, h, c), openLetters: q => { PR.q = q; PR.found = null; },
+    openSales: q => { SL_FILTER = { q, group: '', from: '', to: '', min: '', max: '', type: '', page: 0 }; } });
   // off (107) keeps the kinds tapped off, so its chips read the other way round
   const tfOn = (st, k, v) => k === 'off' ? !st.off.includes(v) : Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
   const tfChip = (st, k, v, text, n, more) => `<button class="chip lt-chip" type="button" data-tf="${k}" data-v="${esc(v)}" aria-pressed="${tfOn(st, k, v)}"${more || ''}>${text}${n == null ? '' : ` <span class="small">${n}</span>`}</button>`;
@@ -30646,12 +30910,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the Diary and Home are one page (viewPortalHome in app.js): this is its Diary side, drawn and wired there
   function viewDiary() { return viewPortalHome(); }
   const dyColHTML = () => `<section class="ph-col ph-diary dy-pad" id="dyPage" aria-labelledby="d-diary"><div class="ph-head"><h2 id="d-diary">Diary</h2>${plink('diary/new', 'Write a note', 'btn primary')}</div>
-      <label class="sr" for="dyQ">Search words, people or properties</label><input type="search" id="dyQ" data-nodirty autocomplete="off" maxlength="200" placeholder="Search words, people or properties" value="${esc(DYL.q)}">
+      ${DYL.q ? `<p class="small" id="dyOnly" style="margin:6px 0">Only entries that say <b translate="no">${esc(DYL.q)}</b>. <button class="btn link" type="button" id="dyAll">Show all</button></p>` : ''}
       <div class="chip-row ld-tabs dy-tabs" role="group" aria-label="Show">${DY_FILTERS.map(([k, t]) => `<button class="chip" type="button" data-dyf="${k}" aria-pressed="${DYL.filter === k}">${t}</button>`).join('')}</div>
       <div data-dykept=""></div><div id="dyDrafts"></div><div id="dyList"><div class="loading">Loading...</div></div><div id="dyMore"></div></section>`;
   // gives back the list's own loading
   function dyColWire() {
-    $('#dyQ').addEventListener('input', () => { clearTimeout(DYL.t); DYL.t = setTimeout(() => { const q = $('#dyQ'); if (q && (CUR === '' || CUR === 'diary')) { DYL.q = q.value.trim(); dyListLoad(); } }, 350); });
+    const all = $('#dyAll'); if (all) all.addEventListener('click', () => { DYL.q = ''; $('#dyOnly').remove(); dyListLoad(); });   // 114: its words come from a page that opened it, never a box here: Home's one bar searches
     $$('[data-dyf]').forEach(b => b.addEventListener('click', () => { DYL.filter = b.dataset.dyf; $$('[data-dyf]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); dyListLoad(); }));
     dyPaint(); dyDraftsDraw(); return dyListLoad();
   }
@@ -35141,7 +35405,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const w = document.createElement('span'); w.className = 'acct no-print'; w.setAttribute('data-no-tr', '');
     w.innerHTML = `<button type="button" class="acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false" aria-controls="acctMenu" aria-label="Your menu">T</button>
       <div class="acct-menu" id="acctMenu" hidden><button type="button" id="acctAbout" hidden>About and contact</button>${plink('settings/security', 'Lock and sign-in code')}${plink('claude', 'Claude')}<button type="button" data-theme-toggle data-theme-word>Dark mode</button><button type="button" id="acctOut">Sign out</button></div>`;
-    host.append(hi, w);
+    host.append(hi, w); SRCH.button(host, w);
     $('#acctBtn').addEventListener('click', () => { const m = $('#acctMenu'); if (!m.hidden) return acctClose(); ACCT_AT = CUR; $('#acctAbout').hidden = !(SITE && (SITE.photo_url || APPR.aboutTabs().length)); m.hidden = false; $('#acctBtn').setAttribute('aria-expanded', 'true'); themeShow(); });
     $('#acctAbout').addEventListener('click', () => { acctClose(); openAbout($('#acctBtn')); });
     $$('#acctMenu a').forEach(a => a.addEventListener('click', () => acctClose()));
@@ -35155,7 +35419,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const home = on && !!$('#pHome'), hi = $('#hdrHi');
     document.body.classList.toggle('acct-on', on); document.body.classList.toggle('home-on', home);
     if (hi) { const t = home ? $('#pHome h1').textContent : ''; if (hi.textContent !== t) hi.textContent = t; }
-    if (!on || CUR !== ACCT_AT) acctClose();
+    if (!on || CUR !== ACCT_AT) acctClose(); SRCH.sync(on && !home);
   }
   // the header circle: on every page (vendor onboarding and the portal), opposite the logo. No picture: nothing.
   function siteHeader() {

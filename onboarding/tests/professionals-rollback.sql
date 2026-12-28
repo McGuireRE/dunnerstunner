@@ -1,14 +1,15 @@
 -- Migration 115 (Professionals) tried on made-up people, firms and agencies (tests/professionals-rollback.js says how). It raises at the end, so nothing is
 -- kept. The answer it raises starts with ROLLBACK and lists any check that failed first. Every name here is invented (Rbpro..), emails at example.com.
 do $t$
-declare bad text[]; n int; ag text; uid uuid; td date := (now() at time zone 'Pacific/Auckland')::date; r jsonb; r2 jsonb; b jsonb; x text; i int; v uuid; c0 int; c1 int; fns text; fns2 text;
+declare sr text; bad text[]; n int; ag text; uid uuid; td date := (now() at time zone 'Pacific/Auckland')::date; r jsonb; r2 jsonb; b jsonb; x text; i int; v uuid; c0 int; c1 int; fns text; fns2 text;
   l1 uuid; l2 uuid; l3 uuid; l4 uuid; a1 uuid; a2 uuid; p1 uuid; p2 uuid; p3 uuid; t1 uuid; t2 uuid; t3 uuid; f1 uuid; f2 uuid; of1 uuid; of2 uuid; seen text; pr uuid;
 begin
   perform set_config('lock_timeout', '3s', true);
-  select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into fns from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('person_join_carry', 'double_known', 'double_plan');
+  select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into fns from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('person_join_carry', 'double_known', 'double_plan', 'search_rows', 'agent_search');
+  sr := pg_get_functiondef('public.search_rows()'::regprocedure) || pg_get_functiondef('public.agent_search(text,jsonb)'::regprocedure);
   execute $mig$__MIGRATION__$mig$;
   select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into fns2 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-     and p.proname not in ('person_join_carry', 'double_known', 'double_plan') and p.proname !~ '^(agent_)?(professional|trade_rename|details_|area_idea)';
+     and p.proname not in ('person_join_carry', 'double_known', 'double_plan', 'search_rows', 'agent_search') and p.proname !~ '^(agent_)?(professional|trade_rename|details_|area_idea)';
   select email into ag from public.agents order by created_at limit 1;
   select coalesce((select u.id from auth.users u where lower(u.email) = lower(ag) limit 1), gen_random_uuid()) into uid;
   create temp table prres (k text, ok boolean) on commit drop;
@@ -370,6 +371,33 @@ begin
 
   -- 15. exactly one kind
   perform pg_temp.ck('never two kinds, never none', pg_temp.no(format('insert into public.professionals (contact_id) values (%L)', p1)) like '%professionals_one_kind%' and pg_temp.no(format('update public.professionals set trades = ''{a}'' where contact_id = %L', p1)) like '%professionals_one_kind%');
+
+  -- 16. one search bar (114): a professional is one result, and Undo of 115 puts its two functions back to the letter
+  perform pg_temp.ck('search: only the pieces changed', public.professional_search_text('public.search_rows()', false) || public.professional_search_text('public.agent_search(text,jsonb)', false) = sr
+    and pg_temp.no('select public.professional_search_text(''public.agent_search(text,jsonb)'', true)') like 'STOPPED: 115 can''t find its place%');
+  create function pg_temp.se(q text) returns jsonb language sql as $q$ select public.agent_search($1, '{}'::jsonb) $q$;
+  create function pg_temp.lines(j jsonb, c uuid) returns text language sql as $q$ select string_agg(e->>'k' || '/' || (e->>'a') || '=' || (e->>'t'), ' | ' order by e->>'k', e->>'a') from jsonb_array_elements(j->'found') f, jsonb_array_elements(f->'lines') e where f->>'id' = c::text $q$;
+  r := public.agent_directory_refresh(jsonb_build_object('format', 'mre.directory/1', 'list', 'lawyers', 'source', 'nzls', 'full', false, 'gathered_on', td, 'rows', jsonb_build_array(jsonb_build_object('name', 'Ora Qzbarrow', 'firm', 'Qzfirmly Law', 'areas', jsonb_build_array('Qzwills', 'Family'), 'email', 'ora.rbse@example.com', 'phone', '03 999 7001', 'firm_phone', '03 999 7000'))));
+  select id into l1 from public.lawyers where name = 'Ora Qzbarrow'; r := pg_temp.se('qzbarrow');
+  perform pg_temp.ck('search: on the register only, a register row', r->'people'->>'n' = '1' and r->'people'->'rows'->0->>'id' = l1::text and r->'total'->>'p' = '0');
+  p1 := pg_temp.mk('lawyer', l1, '{"starred":true,"why":"Qzprompt every time"}'); r := pg_temp.se('qzbarrow');
+  perform pg_temp.ck('search: with a profile, that person and nobody else', r->'people'->>'n' = '0' and r->'total'->>'p' = '1' and r->'found'->0->>'id' = p1::text and r->'found'->0->>'sub' = 'Lawyer, Qzfirmly Law' and r->'found'->0->>'to' = 'people/' || p1);
+  perform pg_temp.ck('search: by their firm', pg_temp.se('qzfirmly')->'total'->>'p' = '1' and pg_temp.se('qzfirmly')->'people'->>'n' = '0');
+  perform pg_temp.ck('search: by a speciality', pg_temp.lines(pg_temp.se('qzwills'), p1) = 'pro/lawyer=Qzwills, Family' or pg_temp.lines(pg_temp.se('qzwills'), p1) = 'pro/lawyer=Family, Qzwills');
+  perform pg_temp.ck('search: by why', pg_temp.lines(pg_temp.se('qzprompt'), p1) = 'pro/why=Qzprompt every time');
+  perform pg_temp.ck('search: by the register''s landline, once', pg_temp.lines(pg_temp.se('039997001'), p1) = 'pro/phone=03 999 7001' and pg_temp.se('039997001')->'people'->>'n' = '0');
+  perform pg_temp.ck('search: an email on their profile already is said once', (select count(*) = 1 from public.professional_lines() y where y.cid = p1 and y.a = 'phone') and not exists (select 1 from public.professional_lines() y where y.cid = p1 and y.a = 'email'));
+  perform pg_temp.ck('search: only this person', public.agent_search('qzprompt', jsonb_build_object('person', p1))->'total'->>'p' = '1');
+  update public.crm_contacts set status = 'do_not_contact' where id = p1; perform pg_temp.ck('search: the register''s number of somebody not to be contacted isn''t shown', pg_temp.lines(pg_temp.se('039997001'), p1) is null and pg_temp.lines(pg_temp.se('qzprompt'), p1) is not null); update public.crm_contacts set status = 'active' where id = p1;
+  perform public.agent_person_archive(p1); r := pg_temp.se('qzbarrow'); perform pg_temp.ck('search: archived, they are a register row again', r->'people'->>'n' = '1' and r->'total'->>'p' = '0' and pg_temp.se('qzprompt')->'total'->>'p' = '0');
+  t1 := pg_temp.mk('trade', null, '{"name":"Pim Qzhammer","business":"Qzshed Builds","phone":"021 999 7003","trades":["Qzdeckers","Builders"],"why":"Tidy"}'); r := pg_temp.se('qzdeckers');
+  perform pg_temp.ck('search: a trade, by what they do', r->'total'->>'p' = '1' and r->'found'->0->>'id' = t1::text and r->'found'->0->>'sub' = 'Qzshed Builds · Builders, Qzdeckers' and pg_temp.se('qzshed')->'total'->>'p' = '1' and pg_temp.lines(pg_temp.se('0219997003'), t1) = 'reach/mobile=021 999 7003');
+  a1 := pg_temp.lic('Kit Qzlister', of1); perform pg_temp.ck('search: an agent with no number', pg_temp.se('qzlister')->'people'->>'n' = '1'); perform public.agent_details_set(a1, '{"phone":"021 999 7005"}');
+  perform pg_temp.ck('search: an agent by the number he typed', pg_temp.se('0219997005')->'people'->'rows'->0->>'id' = a1::text);
+  a2 := pg_temp.lic('Lou Qzlister', of1); insert into public.licensee_details (licensee_id, agency_id, phone, page_url, read_on) values (a2, of1, '021 999 7006', 'https://rbse.example.com/lou', td); perform pg_temp.ck('search: and by the one read for them', pg_temp.se('0219997006')->'people'->>'n' = '1');
+  update public.licensees set agency_id = of2 where id = a2; perform pg_temp.ck('search: not by one from an agency they have left', pg_temp.se('0219997006')->'people'->>'n' = '0');
+  p2 := pg_temp.mk('agent', a1, '{}'); r := pg_temp.se('qzlister'); perform pg_temp.ck('search: an agent with a page', r->'total'->>'p' = '1' and r->'found'->0->>'sub' like 'Agent, %' and r->'people'->>'n' = '1' and pg_temp.se('0219997005')->'people'->>'n' = '0' and pg_temp.se('0219997005')->'total'->>'p' = '1');
+  perform pg_temp.ck('search: nobody else is a professional', public.professional_brief(gen_random_uuid()) is null);
 
   select count(*), array_agg(k order by k) filter (where not ok) into n, bad from prres;
   raise exception 'ROLLBACK % of % failed%', coalesce(cardinality(bad), 0), n, coalesce(': ' || array_to_string(bad, ' | '), '');

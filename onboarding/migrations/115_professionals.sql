@@ -18,6 +18,8 @@
 --    every register refresh. One he turns down is kept, so it is never offered again.
 -- 5. Joining two people: person_join_carry (099, 107's text) gains one line, professional_join, which every way of joining goes through. double_known and
 --    double_plan (097; last 108, 103 or 112) gain a line each, put into the text that is there, whatever its last change, and it stops if it can't find its place.
+--    One search bar (114) gains the same way: a professional with a profile is found as that person, once, by what they do, their firm, their phone or why he
+--    recommends them, and not again as a register row; an agent with no profile is found by the number read for them or typed.
 -- 6. A register refresh changes nothing here. A starred lawyer who has changed firm, or left the register, is marked until he taps that he has seen it.
 -- Nothing here sends anything. No referral payments (Tim, "1. None"), and the DwellHub share is a later step: nothing here is for it.
 -- Additive: four new tables; no stored row changes. Only professional_sites starts with rows: the sites whose terms say no.
@@ -31,6 +33,7 @@ set local lock_timeout = '5s';
 do $x$ begin
   if to_regprocedure('public.directory_lawyers_read(boolean)') is null or to_regprocedure('public.double_known(text)') is null or to_regprocedure('public.contact_take(uuid,boolean,uuid[],uuid[],text,uuid[],uuid[])') is null then
     raise exception 'STOPPED: the directory (081), the check for doubles (097) and contact profiles (072) go live before this one'; end if;
+  if to_regprocedure('public.agent_search(text,jsonb)') is null then raise exception 'STOPPED: one search bar (114) goes live before this one'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = 'public.person_join_carry(uuid,uuid)'::regprocedure) <> '908ad2c9ade412cf5e93d2276f169340' then
     raise exception 'STOPPED: person_join_carry is not the function 115 was written from. Read it again and put 115''s marked line into it'; end if;
 end $x$;
@@ -761,11 +764,53 @@ do $x$ declare r record; f text; begin
   end loop;
 end $x$;
 
+-- ═══════════════ one search bar (114) ═══════════════
+-- what somebody in Professionals is, in a line under their name: "Lawyer, their firm", "Agent, their agency", "Builders, Painters". Null for anyone else
+create function public.professional_brief(p_contact uuid) returns text language sql stable security definer set search_path = public as $$
+  select case when w.lawyer_id is not null then concat_ws(', ', 'Lawyer', (select nullif(public.directory_shown('firm', f.id, public.directory_raw(f))->'v'->>'name', '') from public.lawyers l join public.law_firms f on f.id = l.firm_id where l.id = w.lawyer_id))
+      when w.licensee_id is not null then concat_ws(', ', 'Agent', (select nullif(public.directory_shown('agency', g.id, public.directory_raw(g))->'v'->>'agency', '') from public.licensees a join public.agencies g on g.id = a.agency_id where a.id = w.licensee_id))
+      else array_to_string(w.trades, ', ') end
+    from public.professionals w where w.contact_id = p_contact
+$$;
+-- the lines they are found by: a lawyer's specialities, his line on them, and the phone or email that isn't on their own profile already (never one of
+-- somebody not to be contacted)
+create function public.professional_lines() returns table (cid uuid, a text, t text) language sql stable security definer set search_path = public as $$
+  with w as (select x.contact_id, x.why, x.dnc, l.v lv, d.own_phone, d.own_email, case when d.agency_id is not distinct from a.agency_id then d.phone end phone, case when d.agency_id is not distinct from a.agency_id then d.email end email
+      from (select z.* , public.professional_no(c.id, c.status) dnc from public.professionals z join public.crm_contacts c on c.id = z.contact_id) x left join lateral (select public.directory_shown('lawyer', y.id, public.directory_raw(y))->'v' v from public.lawyers y where y.id = x.lawyer_id) l on true
+      left join public.licensees a on a.id = x.licensee_id left join public.licensee_details d on d.licensee_id = x.licensee_id)
+  select w.contact_id, 'why', w.why from w where w.why <> ''
+  union all select w.contact_id, 'lawyer', string_agg(e.v, ', ' order by e.n) from w cross join lateral jsonb_array_elements_text(case when jsonb_typeof(w.lv->'areas') = 'array' then w.lv->'areas' else '[]'::jsonb end) with ordinality e(v, n) group by w.contact_id
+  union all select r.contact_id, r.a, r.t from (select w.contact_id, w.dnc, 'phone' a, coalesce(w.lv->>'phone', w.own_phone, w.phone) t from w union all select w.contact_id, w.dnc, 'email', coalesce(w.lv->>'email', w.own_email, w.email) from w) r
+   where not r.dnc and coalesce(r.t, '') <> '' and not exists (select 1 from public.crm_contact_methods m where m.contact_id = r.contact_id and m.value_norm = public.crm_norm_value(r.a, r.t))
+$$;
+-- 114's own two functions, each piece put where it stands once in the text that is there now; it stops if it can't find a place. tests/professionals-undo.sql
+-- puts the same pieces back
+create function public.professional_search_text(p_fn text, p_on boolean) returns text language plpgsql stable set search_path = public as $$
+declare f text := pg_get_functiondef(p_fn::regprocedure); r record; a text; b text; begin
+  for r in select * from (values
+      ('public.search_rows()', $a$  -- homes (an owner's name is on the home's own name line, so here it is only what that doesn't say)
+$a$, $b$  -- somebody in Professionals (115)
+  return query select null::uuid, y.cid, null::uuid, 'pro'::text, y.a, null::jsonb, null::timestamptz, null::text, false, array[y.t], null::uuid, null::timestamptz from public.professional_lines() y;
+  -- homes (an owner's name is on the home's own name line, so here it is only what that doesn't say)
+$b$),
+      ('public.agent_search(text,jsonb)', $a$      or (not exists (select 1 from public.crm_communication_links z join$a$, $b$      or (not exists (select 1 from public.professionals z where z.contact_id = y.id) and not exists (select 1 from public.crm_communication_links z join$b$),
+      ('public.agent_search(text,jsonb)', $a$select concat_ws(' · ', nullif(btrim(c.organisation_name), ''), coalesce($a$, $b$select concat_ws(' · ', nullif(btrim(c.organisation_name), ''), public.professional_brief(c.id), coalesce($b$),
+      ('public.agent_search(text,jsonb)', $a$x.phone from public.directory_lawyers_read(false) x union all$a$, $b$x.phone from public.directory_lawyers_read(false) x where not exists (select 1 from public.professionals w join public.crm_contacts c on c.id = w.contact_id where w.lawyer_id = x.id and c.archived_at is null) union all$b$),
+      ('public.agent_search(text,jsonb)', $a$, '' from public.directory_licensees_read(false) x),$a$, $b$, coalesce(k.own_phone, case when k.agency_id is not distinct from x.agency_id then k.phone end, '') from public.directory_licensees_read(false) x left join public.licensee_details k on k.licensee_id = x.id where not exists (select 1 from public.professionals w join public.crm_contacts c on c.id = w.contact_id where w.licensee_id = x.id and c.archived_at is null)),$b$)) v(fn, was, now_) where fn = p_fn loop
+    a := case when p_on then r.was else r.now_ end; b := case when p_on then r.now_ else r.was end;
+    if (length(f) - length(replace(f, a, ''))) <> length(a) then raise exception 'STOPPED: 115 can''t find its place in %', p_fn; end if;
+    f := replace(f, a, b);
+  end loop;
+  return f;
+end $$;
+do $x$ begin execute public.professional_search_text('public.search_rows()', true); execute public.professional_search_text('public.agent_search(text,jsonb)', true); end $x$;
+
 -- ═══════════════ privileges ═══════════════
 revoke all on function public.professional_kind(public.professionals), public.professional_trades(jsonb), public.professional_page_ok(text), public.professional_state(public.professionals), public.professional_take(uuid[]),
   public.professional_rows(uuid), public.professional_maybe(text, text, text, text, text), public.professional_put(uuid, jsonb), public.professional_join(uuid, uuid),
   public.professional_join_no(uuid, uuid), public.professional_join_says(uuid, uuid), public.professional_regrow(text, uuid, uuid), public.professional_open(text, text[]), public.professional_shut(),
-  public.professional_no(uuid, text), public.professional_lists(jsonb, text), public.professional_before(jsonb, uuid), public.professional_said(jsonb), public.professional_ungrow(text, uuid, uuid, jsonb), public.professional_uncopy(uuid, text[]), public.professional_left(public.professionals) from public, anon, authenticated, service_role;
+  public.professional_no(uuid, text), public.professional_lists(jsonb, text), public.professional_before(jsonb, uuid), public.professional_said(jsonb), public.professional_ungrow(text, uuid, uuid, jsonb), public.professional_uncopy(uuid, text[]), public.professional_left(public.professionals),
+  public.professional_brief(uuid), public.professional_lines(), public.professional_search_text(text, boolean) from public, anon, authenticated, service_role;
 revoke all on function public.agent_professionals(), public.agent_professional(uuid), public.agent_professional_make(text, uuid, jsonb), public.agent_professional_save(uuid, jsonb), public.agent_professional_order(uuid[]), public.agent_trade_rename(text, text),
   public.agent_details_file(jsonb), public.agent_details_set(uuid, jsonb), public.agent_area_ideas_file(jsonb), public.agent_area_idea(uuid, boolean), public.agent_professional_site(text, boolean, date, text) from public, anon;
 grant execute on function public.agent_professionals(), public.agent_professional(uuid), public.agent_professional_make(text, uuid, jsonb), public.agent_professional_save(uuid, jsonb), public.agent_professional_order(uuid[]), public.agent_trade_rename(text, text),

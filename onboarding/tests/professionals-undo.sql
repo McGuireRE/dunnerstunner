@@ -17,7 +17,9 @@ end $$;
 do $x$ declare f text := pg_get_functiondef('public.double_plan(text,uuid,uuid)'::regprocedure); g text; begin
   g := (select string_agg(l, E'\n' order by o) from regexp_split_to_table(f, E'\n') with ordinality q(l, o) where l !~ '-- 115$'); if g = f then raise exception 'double_plan has no line of 115''s'; end if; execute g;
 end $x$;
-drop function public.agent_professionals(), public.agent_professional_make(text, uuid, jsonb), public.agent_professional_save(uuid, jsonb), public.agent_professional_order(uuid[]), public.agent_trade_rename(text, text),
+-- the search bar as 114 has it: a professional is found as a register row again
+do $x$ begin execute public.professional_search_text('public.search_rows()', false); execute public.professional_search_text('public.agent_search(text,jsonb)', false); end $x$;
+drop function public.professional_brief(uuid), public.professional_lines(), public.professional_search_text(text, boolean), public.agent_professionals(), public.agent_professional_make(text, uuid, jsonb), public.agent_professional_save(uuid, jsonb), public.agent_professional_order(uuid[]), public.agent_trade_rename(text, text),
   public.agent_details_file(jsonb), public.agent_details_set(uuid, jsonb), public.agent_area_ideas_file(jsonb), public.agent_area_idea(uuid, boolean), public.agent_professional(uuid), public.professional_rows(uuid),
   public.professional_maybe(text, text, text, text, text), public.professional_put(uuid, jsonb), public.professional_join(uuid, uuid), public.professional_join_no(uuid, uuid), public.professional_take(uuid[]),
   public.professional_state(public.professionals), public.professional_kind(public.professionals), public.professional_trades(jsonb), public.professional_page_ok(text), public.agent_professional_site(text, boolean, date, text),

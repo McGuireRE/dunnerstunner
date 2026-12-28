@@ -8,7 +8,7 @@
 //            correction, an idea ticked and a save, each way round: no deadlock, and what he typed is there after.
 //   file     agents' details filed during a register refresh: it waits, then is kept as from the office it was read for.
 //   control  agent_professional_make with its lock taken out makes two people of one name, to show the test would see it.
-// Makes a scratch database from tc_tpl (tests/tell-claude-build.sh) and applies 115. Made-up people only. Nothing is emailed or texted.
+// Makes a scratch database from pro_tpl (tests/professionals-build.sh) and applies 115. Made-up people only. Nothing is emailed or texted.
 // Run: node onboarding/tests/professionals-race.js   (named .js, not .test.js, so run-all.js doesn't run it: it needs PostgreSQL)
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
 const DB = 'prorace_' + process.pid, S = ['-u', 'postgres'], M = path.join(__dirname, '..', 'migrations'), errs = []; let n = 0;
@@ -21,7 +21,7 @@ const slow = (sql, s = 0.8) => `begin; ${sql} select pg_sleep(${s}); commit;`, c
 const make = (kind, id, p) => `select public.agent_professional_make('${kind}', ${id ? `'${id}'` : 'null'}, '${JSON.stringify(p)}');`;
 const save = (id, p) => `select public.agent_professional_save('${id}', '${JSON.stringify(p)}');`;
 (async () => {
-  execFileSync('sudo', [...S, 'createdb', '-T', 'tc_tpl', DB], { cwd: '/tmp' });
+  execFileSync('sudo', [...S, 'createdb', '-T', 'pro_tpl', DB], { cwd: '/tmp' });
   try {
     const up = await psql('begin;\n' + fs.readFileSync(path.join(M, fs.readdirSync(M).find(f => /^\d{3}_professionals\.sql$/.test(f))), 'utf8') + '\ncommit;'); if (up.c) throw new Error(up.e);
     const today = await one(`select (now() at time zone 'Pacific/Auckland')::date;`);

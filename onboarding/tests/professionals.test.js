@@ -102,6 +102,12 @@ const L = 'people/professionals';
     await T.go(L + '/agent/A3', 1000); ok(/when they were at Sample Realty, City/.test(await T.txt('#prosWas')) && !(await T.has('#pfReach')), S + 'details from an agency they have left are said to be, with nothing to tap: ' + await T.txt('#prosWas'));
     await p.click('#prosMakeGo'); await T.wait(1400); const jude = (await T.db()).professionals.find(w => w.licensee_id === 'A3'); ok(jude && new RegExp('people/' + jude.contact_id + '$').test(p.url()) && /Agent/.test(await T.txt('#ppPros h2')) && !(await T.has('#ppWhy')), S + 'given a page of their own, for a photo and notes'); await p.goBack(); await T.wait(900); ok(!/agent\/A3/.test(p.url()), S + 'Back does not land on the page that is no longer theirs');
 
+    // ── one search bar (114): a professional is found once, as themselves, by what they do, and a register row opens on its page ──
+    await T.go('', 1500); const find = async q => { await p.fill('#srQ', q); await T.wait(900); return T.txt('[data-srres]'); };
+    let r = await find('ari example'); ok((await p.$$('[data-srhit="pK1"]')).length === 1 && !(await T.has('[data-srlaw]')) && /Lawyer, /.test(r), S + 'a lawyer with a profile is one result: ' + r);
+    r = await find('builder'); ok(/Kit Mockup ?Mockup Builders · Builders/.test(r), S + 'a trade, by what they do: ' + r); r = await find('explains plainly'); ok(/Why you recommend them/.test(r) && (await p.$$('[data-srhit]')).length === 1, S + 'by why: ' + r);
+    r = await find('bea'); ok(/Lawyers and agents ?1/.test(r), S + 'one with no profile is a register row: ' + r); ok(!(await T.side()), S + 'no sideways scroll: found'); await p.click('[data-srlaw]'); await T.wait(1000); ok(p.url().endsWith(L + '/lawyer/W2') && /Bea Sample/.test(await T.txt('#prosEntry')), S + 'opening on their page');
+
     // ── do not contact: no buttons, and it says so ──
     await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.crm_contacts.find(c => c.id === 'K4').status = 'do_not_contact'; localStorage.setItem('mockdb', JSON.stringify(d)); }); await T.go(L + '/trades', 1100); ok(/Do not contact/.test(await T.txt('[data-pros="p:K4"]')), S + 'on the tile'); await T.go('people/K4', 1200); ok(!(await T.has('#pfReach')), S + 'nothing to tap on their page');
     // ── a save that fails says so where he tapped, and nothing changes ──

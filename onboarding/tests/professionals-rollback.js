@@ -1,6 +1,6 @@
 // Builds the rollback test for migration 115 (Professionals): the migration goes inside the test's DO block, and it raises at the end, so nothing is kept.
-//   bash onboarding/tests/tell-claude-build.sh        (makes tc_tpl, the local copy it runs on)
-//   node onboarding/tests/professionals-rollback.js | sudo -u postgres psql -d tc_tpl -v ON_ERROR_STOP=1 -f -
+//   bash onboarding/tests/professionals-build.sh       (makes pro_tpl, the local copy it runs on)
+//   node onboarding/tests/professionals-rollback.js | sudo -u postgres psql -d pro_tpl -v ON_ERROR_STOP=1 -f -
 // or, only with Tim's "ready", as the practice run on live. It passes when the error says "ROLLBACK 0 of <n> failed". (Named .js, not .test.js, so
 // run-all.js doesn't run it.)
 const fs = require('fs'), path = require('path'), DIR = path.join(__dirname, '..', 'migrations');

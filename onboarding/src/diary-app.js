@@ -361,12 +361,12 @@
   // the Diary and Home are one page (viewPortalHome in app.js): this is its Diary side, drawn and wired there
   function viewDiary() { return viewPortalHome(); }
   const dyColHTML = () => `<section class="ph-col ph-diary dy-pad" id="dyPage" aria-labelledby="d-diary"><div class="ph-head"><h2 id="d-diary">Diary</h2>${plink('diary/new', 'Write a note', 'btn primary')}</div>
-      <label class="sr" for="dyQ">Search words, people or properties</label><input type="search" id="dyQ" data-nodirty autocomplete="off" maxlength="200" placeholder="Search words, people or properties" value="${esc(DYL.q)}">
+      ${DYL.q ? `<p class="small" id="dyOnly" style="margin:6px 0">Only entries that say <b translate="no">${esc(DYL.q)}</b>. <button class="btn link" type="button" id="dyAll">Show all</button></p>` : ''}
       <div class="chip-row ld-tabs dy-tabs" role="group" aria-label="Show">${DY_FILTERS.map(([k, t]) => `<button class="chip" type="button" data-dyf="${k}" aria-pressed="${DYL.filter === k}">${t}</button>`).join('')}</div>
       <div data-dykept=""></div><div id="dyDrafts"></div><div id="dyList"><div class="loading">Loading...</div></div><div id="dyMore"></div></section>`;
   // gives back the list's own loading
   function dyColWire() {
-    $('#dyQ').addEventListener('input', () => { clearTimeout(DYL.t); DYL.t = setTimeout(() => { const q = $('#dyQ'); if (q && (CUR === '' || CUR === 'diary')) { DYL.q = q.value.trim(); dyListLoad(); } }, 350); });
+    const all = $('#dyAll'); if (all) all.addEventListener('click', () => { DYL.q = ''; $('#dyOnly').remove(); dyListLoad(); });   // 114: its words come from a page that opened it, never a box here: Home's one bar searches
     $$('[data-dyf]').forEach(b => b.addEventListener('click', () => { DYL.filter = b.dataset.dyf; $$('[data-dyf]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); dyListLoad(); }));
     dyPaint(); dyDraftsDraw(); return dyListLoad();
   }
