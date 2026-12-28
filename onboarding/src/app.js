@@ -1788,7 +1788,7 @@ function lawyerForm(id, title, blurb) {
     let pforms = []; if (live) { try { const { data, error } = await sb.from('property_forms').select('*').eq('agreement_id', live.id); if (!error) pforms = data || []; } catch (_) { } }
     let pinsp = []; try { const { data, error } = await sb.from('property_inspections').select('id,status,started_at,finished_at,sent_at,facts,declaration').eq('property_id', id).order('started_at', { ascending: false }); if (!error) pinsp = (data || []).filter(x => !p.cycle_at || x.started_at >= p.cycle_at); } catch (_) { }
     let pfv = []; try { const { data, error } = await sb.from('first_visits').select('id,started_at,decision').eq('property_id', id).order('started_at', { ascending: false }); if (!error) pfv = data || []; } catch (_) { }
-    let pevents = []; try { const { data, error } = await sb.from('property_events').select('at,actor,kind,detail').eq('property_id', id).order('at', { ascending: false }); if (!error) pevents = data || []; } catch (_) { }
+    let pevents = []; try { const { data, error } = await sb.from('property_events').select('at,actor,kind,detail').eq('property_id', id).order('at', { ascending: false }); if (!error) pevents = (data || []).filter(e => e.kind !== 'diary_seal_later'); } catch (_) { }   // 116: his "Not now" isn't a move
     const OFX = await offersLoad(id);   // the Offers tile (offers phase 1): agent only
     // LW3 phase A: the property's appraisal reports (portal only, Tim only)
     let papr = []; if (PORTAL) { try { const { data, error } = await sb.from('appraisal_views').select('id,title,status,updated_at,setup').eq('property_id', id).order('updated_at', { ascending: false }); if (!error) papr = (data || []).filter(r => okId(r.id)); } catch (_) { } }
@@ -12505,7 +12505,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 100: the Diary (src/diary-app.js). The add screen before diary/:id, which would take "new" as an id
     R('diary', 'diary', () => viewDiary()),
     R('diary/new(?:\\?(person|property|lead|corrects)=:id)?', 'diaryNew', (k, id) => viewDiaryNew(k, id)),
+    R('diary/seal/:id', 'diarySeal', h => viewDiarySeal(h)),   // 116
     R('diary/:id', 'diaryEntry', e => viewDiaryEntry(e)),
+    R('diary/:id/edit', 'diaryEdit', e => viewDiaryEdit(e)),   // 116
     R('diary/:id/tags', 'diaryTags', e => viewDiaryTags(e)),
     R('diary/:id/gaps', 'diaryGaps', e => viewDiaryGaps(e)),
     R('diary/:id/account', 'diaryAccount', e => viewDiaryAccount(e)),

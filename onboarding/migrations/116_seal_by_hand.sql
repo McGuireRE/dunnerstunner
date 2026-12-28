@@ -1,6 +1,7 @@
 -- 116 (holding number): Diary entries stay open until Tim seals them. Tim, 2:31pm NZDT 28 December 2026: "immediately sealing diary notes
 -- automatically is a problem. please remove the automatic sealing, and make sealing a manual feature at any stage. sealing should be offered once a
--- property is transacted." NOT applied. Tests: tests/seal-rollback.js, tests/seal-race.js. Undo: put the page back; the database can stay (116's
+-- property is transacted." And 2:45pm, by card: "Yes, open them all", so the 10 entries already on live open too: nothing here seals an existing row.
+-- NOT applied. Tests: tests/seal-rollback.js, tests/seal-race.js. Undo: put the page back; the database can stay (116's
 -- own functions are then simply not called, and entries stay open).
 --
 -- An entry is open when sealed_at is null. While it is open its words, how it happened and when can change (agent_diary_edit), and each wording it had

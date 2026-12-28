@@ -30,7 +30,7 @@ portal's Home card. Try the link again once Portal security's lock is live.
 - Adds only. Person changes through 072's change history and Undo; property changes to property_events; photos by a link into the portal's own
   uploader, signed in. Never an undoable note through agent_lead_touch once the Diary is live (touches lock for good), and never
   agent_lead_save (it replaces the whole notes field).
-- Calls and meetings: a Diary draft Tim locks. Changing, removing or sending: a yes on the portal, never in the chat.
+- Calls and meetings: a Diary draft Tim keeps (it said "locks" until 116: an entry is now open until he seals it). Changing, removing or sending: a yes on the portal, never in the chat.
 - Out of reach: signing, ID checks, offers, DwellHub.
 
 ## 3. Sign-in: what was checked, 28 Dec 2026
