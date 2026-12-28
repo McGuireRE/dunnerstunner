@@ -56,7 +56,7 @@ Sits on ed8bf2c7 (parts 1 and 2, migration 118). Takes migration 119. Full revie
 - No warning beside the kicker (Tim, 8:58am: "Remove the box and dont replace it with anything"), and five explaining lines cut (9:08am, "Yes, cut them").
 - Your priorities: the question about other agents is reworded (`QA.newer` for drafts and templates; 119's section 8 for the standard set). Sent copies keep theirs: 119
   stops if one has no question list of its own, or if an agreement is already signed with one set amount (its guide page would read differently). Both were none on 29 December.
-- Checked: `tests/sign-up-rollback.sql` (180), `sign-up.test.js`, `signup-core.test.js`, `fee-core.test.js`, undone exactly. Reviewed independently nine times.
+- Checked: `tests/sign-up-rollback.sql` (180), `sign-up.test.js`, `signup-core.test.js`, `fee-core.test.js`, undone exactly. Reviewed independently ten times.
 - Go-live: practice run `tests/sign-up-practice.sql`; 119 after 118; main straight after; then notify, the functions that make agreement PDFs, and
   lawyer-view, pinned to the commit, each with the sign-in setting it had. Prove a real emailed code first: the check reads the sign-in's own time (`amr`).
 

@@ -4988,7 +4988,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // what he typed before choosing the file is kept under it straight away, and wins over what he left on this page before
       if (carry) T.put = ['c', 'an'].flatMap(s => Object.keys(carry[s] || {}).map(k => s[0] + ':' + k)).concat((carry.people || []).some(x => String(x.legal_name || x.email || '').trim()) ? ['people'] : []);
       const had = KEEP.peek('agl', tLocalId()) || {}; tPut(Object.fromEntries(Object.keys(had).filter(k => !carry || !(T.put.includes(k) || (preset && k === 'campaign'))).map(k => [k, had[k]]))); }
-    await tOffers(); if (carry && carry.here && !carry.here()) return;
+    { const seq = PORTAL ? NAV_SEQ : 0; await tOffers(); if ((carry && carry.here && !carry.here()) || (PORTAL && seq !== NAV_SEQ)) return; }
     tShow(page || 0);
   }
 
@@ -5059,7 +5059,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // it and never write it, so nothing here can be laid over what the owners settle. He changes it on the appraisal. Asked when the agreement opens and at each save
   async function tOffers() {
     const was = T.offered, t = T; if (!PORTAL || !T.id || !okId(T.ag.property_id)) return;
-    try { const L = await must(sb.from('signup_offers').select('agreement_id').eq('agreement_id', T.id)), x = (L || []).length ? await SGU.onIt(T.ag.property_id) : null; if (t !== T) return; T.offered = x && x.id === T.id && x.fee.offers ? x.fee : null; if (was || T.offered) await tFeeIn([T.c, (T.db || {}).config]); } catch (_) { }
+    try { const L = await must(sb.from('signup_offers').select('agreement_id').eq('agreement_id', T.id)), x = (L || []).length ? await SGU.onIt(T.ag.property_id) : null; if (t !== T) return; T.offered = x && x.id === T.id && x.fee.offers ? x.fee : null; if (was || T.offered) await tFeeIn([T.c, (T.db || {}).config]);
+      if (T.offered) ['agr', 'agl'].forEach(k => KEEP.forget(k, T.id, window.FEE.KEYS.map(f => 'c:' + f))); } catch (e) { if (was) throw e; }   // a fee typed here before they were offered isn't the fee now. Not known, once it was on: nothing is saved over it
   }
   // the fee on the agreement now, put into each of these in place of the one there
   const tFeeAs = (fee, L) => L.forEach(o => { if (o) window.FEE.KEYS.forEach(k => { if ((fee || {})[k] === undefined) delete o[k]; else o[k] = fee[k]; }); });
@@ -5565,7 +5566,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   /* page 3 */
   const agClient = (people, an) => people.filter(p => p.legal_name).map(p => p.legal_name).join(' and ') + (an.capacity && an.capacity !== 'Owners' && an.entity ? `, as ${an.capacity.toLowerCase()} for ${an.entity}` : '');
-  const tFront = () => frontOf({ c: tConfig(), an: T.an, people: T.people, address: T.ag.address, legal: T.legalPick || (T.ag.legal || {}).choice });
+  const tFront = () => Object.assign(frontOf({ c: tConfig(), an: T.an, people: T.people, address: T.ag.address, legal: T.legalPick || (T.ag.legal || {}).choice }), window.FEE.missing(T.c) ? { commission: T.offered ? 'Still being chosen' : 'Not filled in yet', example: '' } : {});
   // the front page's words for any agreement: Tim's own page, and the appraisal's last page (119)
   function frontOf({ c, an, people, address, legal }) {
     const pk = pkgOf(c), later = c.mktMode === 'later', pend = c.appr === 'pending';
@@ -5576,7 +5577,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       starts: pend ? 'On receipt of written appraisal' : (c.start ? fmtDate(c.start) : 'On signing'),
       review: '90 days after commencement',
       commission: commText(c),
-      example: pend ? 'To be added with the written appraisal' : `At ${money(num(c.ask))}: ${money(r2(commission(c, num(c.ask))))} plus GST`,
+      example: pend ?'To be added with the written appraisal' :`At ${money(num(c.ask))}: ${money(r2(commission(c, num(c.ask))))} plus GST`,
       costs: [limAmt(c) ? 'LIM ' + money(limAmt(c)) : '', adminAmt(c) ? 'administration fee ' + money(adminAmt(c)) : '', 'marketing ' + (later ? 'to be agreed' : money(pk.amt))].filter(Boolean).join(', ') + ' (including GST)',
       condition: pend ? 'Takes effect on receipt of a written appraisal. The client may cancel within 2 working days of receiving it, at no cost.' : '',
       legal: legal === 'have' ? 'Received' : legal === 'waive' ? 'Chose to go ahead without it' : 'Not recorded yet',
@@ -5637,6 +5638,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (['have', 'waive'].includes(pick) && (T.ag.legal || {}).choice !== pick) { await must(sb.rpc('agent_set_legal', { a: T.id, choice: pick })); T.ag.legal = Object.assign({}, T.ag.legal, { choice: pick }); }
   }
   function tBind3() {
+    const feeSeen = JSON.stringify(window.FEE.pick(T.c));   // the fee on this page as they read it: nobody signs to another
     const FV = dvWire({ id: 'tFrontDv' }); dvWire({ id: 'tNoticeDv' });
     // a signer with no email: whether Tim has handed them their signed copy, or a tick to say he has
     { const rows = $$('[data-tcopyrow]'); if (rows.length && T.id) (async () => { const ev = (await ofSafe(sb.from('agreement_events').select('kind,detail,at').eq('agreement_id', T.id).eq('kind', 'copy_handed_over'))) || [];
@@ -5677,6 +5679,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       try {
         const blob = await new Promise(res => $('#pad_' + pid).toBlob(res, 'image/png'));
         if (!(await tSave())) return;
+        if (JSON.stringify(window.FEE.pick(T.c)) !== feeSeen) { tShow(2); return tErr('The fee has changed since this page was opened. Go through it again before anyone signs.'); }
         await tRecordLegal();
         const path = `agreements/${T.id}/signatures/${pid}-${Date.now()}.png`;
         await must(sb.storage.from('private').upload(path, blob, { contentType: 'image/png' }));
