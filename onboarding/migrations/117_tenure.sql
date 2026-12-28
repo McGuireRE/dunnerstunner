@@ -36,13 +36,14 @@ comment on column public.appraisal_comps.tenure is '117: how the land is owned, 
 -- after the street, which the key leaves out ("Apartment 5, Level 2, 14 ...", "14 ... Street, Flat 2"). Null otherwise. The words are fn/property_lookup_core.ts's
 create function public.tenure_key(p_address text, p_suburb text) returns text language sql immutable set search_path = public as $$
   select case when (k ~ '^(lot ?[0-9]+[a-z]? )?(([0-9]+[a-z]?|[a-z])/)?[0-9]+[a-z]?(-[0-9]+[a-z]?)? [a-z]' or k ~ '^lot ?[0-9]+[a-z]? [a-z]')
-      and tail !~ '\m(flat|unit|apartment|apt|villa|townhouse|house|suite|studio|lot|level|floor|block|rear|front|upstairs|downstairs)\M' and tail !~ '[0-9]' then k end
+      and tail !~ '\m(flat|unit|apartment|apt|penthouse|villa|townhouse|house|suite|studio|lot|level|floor|block|rear|front|upstairs|downstairs)\M' and tail !~ '[0-9]'
+      and tail !~ '\m(upper|lower) *($|[,)])' and tail !~ '[,(] *[a-z] *($|[,)])' then k end
     from (select public.sales_addr_key(p_address, p_suburb) k,
-      -- after the street's own word (a highway's number is its name), or after the first comma or bracket where it has none; a postcode, "RD 2" and
+      -- after the street's own word (a highway's number is its name), or after the house number where it has none ("Highgate"); a postcode, ", RD 2" and
       -- "New Zealand" don't count
       case when a ~ '\m(street|st|road|rd|avenue|ave|terrace|tce|place|pl|crescent|cres|drive|dr|lane|ln|way|court|ct|close|cl|grove|gr|parade|pde|esplanade|quay|rise|view|heights|square|sq|track|mews|row|walk|hill|loop|line|boulevard|blvd|highway|hwy|sh)\M' then regexp_replace(regexp_replace(a, '^.*?\m(street|st|road|rd|avenue|ave|terrace|tce|place|pl|crescent|cres|drive|dr|lane|ln|way|court|ct|close|cl|grove|gr|parade|pde|esplanade|quay|rise|view|heights|square|sq|track|mews|row|walk|hill|loop|line|boulevard|blvd|highway|hwy|sh)\M', ''), case when a ~ '\m(highway|hwy|sh)\M' then '^ *[0-9]+[a-z]?\M' else '^$' end, '')
-        else coalesce(substring(a from '[,(](.*)$'), '') end tail
-      from (select regexp_replace(regexp_replace(regexp_replace(lower(regexp_replace(btrim(coalesce(p_address, '')), '\s+', ' ', 'g')), '[, ]+new zealand$', ''), '[, ]+[0-9]{4}$', ''), '\mr\.?d\.? ?[0-9]+\M', '', 'g') a) z) q $$;
+        else regexp_replace(a, '^((flat|unit|apartment|apt|lot)\.? *)?([0-9a-z]+ *[,/]? *)?[0-9]+[a-z]?(-[0-9]+[a-z]?)? ', '') end tail
+      from (select regexp_replace(regexp_replace(regexp_replace(lower(regexp_replace(btrim(coalesce(p_address, '')), '\s+', ' ', 'g')), '[, ]+(new zealand|nz)$', ''), '[, ]+[0-9]{4}$', ''), ', *r\.?d\.? ?[0-9]+\M', '', 'g') a) z) q $$;
 -- are these the same home? By that key, else word for word
 create function public.tenure_same_home(p_addr1 text, p_sub1 text, p_addr2 text, p_sub2 text) returns boolean language sql immutable set search_path = public as $$
   select coalesce(k1 = k2, w1 = w2 and w1 <> ',')

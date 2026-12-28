@@ -380,15 +380,15 @@ const sameNumber = (typed: string, matched: string) => { const n = /^\W*(?:(?:fl
 // supplementary record sheet goes with a unit title. Anything else (no title type, a life estate, a gazette notice, two kinds) is for Tim to say.
 const LINZ_TENURE: Record<string, string> = { "freehold": "Freehold", "cross lease": "Cross-lease", "unit": "Unit title", "leasehold": "Leasehold" };
 // what an address says beyond its flat, house number, street and towns: words before the number, a range of numbers, and after the street a flat, level or
-// number (117's tenure_key in the database has the same words). A postcode, "RD 2" and "New Zealand" say nothing more; a highway's number is its name
+// number (117's tenure_key in the database has the same words). A street with no such word ("Highgate") is read from the house number on. A postcode, ", RD 2" and "New Zealand" say nothing more; a highway's number is its name
 const STREET_WORD = /\b(?:street|st|road|rd|avenue|ave|terrace|tce|place|pl|crescent|cres|drive|dr|lane|ln|way|court|ct|close|cl|grove|gr|parade|pde|esplanade|quay|rise|view|heights|square|sq|track|mews|row|walk|hill|loop|line|boulevard|blvd|highway|hwy|sh)\b/;
-const PART_WORD = /\b(?:flat|unit|apartment|apt|villa|townhouse|house|suite|studio|lot|level|floor|block|rear|front|upstairs|downstairs)\b\.?\s*[0-9a-z]{0,3}\b|#?\d+[a-z]?\b/g;
+const PART_WORD = /\b(?:flat|unit|apartment|apt|penthouse|villa|townhouse|house|suite|studio|lot|level|floor|block|rear|front|upstairs|downstairs)\b\.?\s*[0-9a-z]{0,3}\b|#?\d+[a-z]?\b|\b(?:upper|lower)\b(?=\s*(?:$|[,)]))|[,(]\s*[a-z]\s*(?=$|[,)])/g;
 export function partOf(address: string): string {
-  let s = String(address || "").toLowerCase().replace(/\s+/g, " ").trim().replace(/[, ]+new zealand$/, "").replace(/[, ]+\d{4}$/, "").replace(/\br\.?d\.? ?\d+\b/g, ""); const u = parseUnit(s);
+  let s = String(address || "").toLowerCase().replace(/\s+/g, " ").trim().replace(/[, ]+(new zealand|nz)$/, "").replace(/[, ]+\d{4}$/, "").replace(/, *r\.?d\.? ?\d+\b/g, ""); const u = parseUnit(s);
   if (u) s = s.slice(s.search(new RegExp(`\\b${u.number.toLowerCase()}\\b(?!\\s*[/,])`)));
   const at = s.search(/\d/); if (at < 0) return s;
   const front = s.slice(0, at), rest = s.slice(at), range = (/^\d+[a-z]?\s*[-\u2013&+]\s*\d+[a-z]?/.exec(rest) || [""])[0].replace(/\s+/g, "");
-  const st = STREET_WORD.exec(rest); let tail = st ? rest.slice(st.index + st[0].length) : (/[,(](.*)$/.exec(rest) || ["", ""])[1];
+  const st = STREET_WORD.exec(rest); let tail = st ? rest.slice(st.index + st[0].length) : rest.replace(/^\d+[a-z]?(\s*[-\u2013&+]\s*\d+[a-z]?)?/, "");
   if (st && /^(highway|hwy|sh)$/.test(st[0])) tail = tail.replace(/^ *\d+[a-z]?\b/, "");
   return [front, range, (tail.match(PART_WORD) || []).join(" ")].map((x) => x.trim()).filter(Boolean).join(" ");
 }
