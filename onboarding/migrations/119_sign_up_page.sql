@@ -189,11 +189,20 @@ create function public.signup_live(p_snapshot uuid, p_code boolean) returns publ
      and (not p_code or public.signin_code_at() >= date_trunc('second', o.opened_at))
    limit 1 $$;
 
+-- this seller's own agreement, once they have tapped: the lock ends with the last tap, and a reply lost on the way must never leave them told they haven't agreed.
+-- { agreement_id, remaining, cooling_off_until, already }, or null. Only their own email's own tap, and nothing of the agreement's words or fee
+create function public.signup_agreed(p_snapshot uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('agreement_id', ag.id, 'remaining', (select count(*) from public.agreement_people p where p.agreement_id = ag.id and p.signed_at is null and p.legal_name <> ''), 'cooling_off_until', ag.cooling_off_until, 'already', true)
+    from public.signup_opens o join public.agreements ag on ag.id = o.agreement_id join public.agreement_people pr on pr.id = o.person_id and pr.agreement_id = ag.id
+   where auth.uid() is not null and o.snapshot_id = p_snapshot and o.email = lower(coalesce(auth.jwt()->>'email', '')) and lower(btrim(pr.email)) = o.email and o.agreed_at is not null and pr.signed_at is not null
+     and ag.status in ('draft', 'sent', 'parked', 'signed', 'countersigned')
+   order by o.agreed_at desc limit 1 $$;
+
 -- ═══════════════ 5. the page, and what the seller ticks on it ═══════════════
--- { open, id, code, ends_at, names }: is there a page open for them, does it still want their code, and (a seller only) the names it was addressed to, for
+-- { open, id, code, ends_at, names, agreed }: is there a page open for them, does it still want their code, and (a seller only) the names it was addressed to, for
 -- "who can be there". Names alone, never another owner's email. Anyone else is told only that it is locked
 create function public.vendor_signup_state(p_snapshot uuid) returns jsonb language sql stable security definer set search_path = public as $$
-  select jsonb_build_object('open', o.id is not null, 'id', o.id, 'code', o.id is not null and (public.signup_live(p_snapshot, true)).id is null, 'ends_at', o.ends_at,
+  select jsonb_build_object('open', o.id is not null, 'id', o.id, 'code', o.id is not null and (public.signup_live(p_snapshot, true)).id is null, 'ends_at', o.ends_at, 'agreed', public.signup_agreed(p_snapshot),
     'names', case when coalesce(public.appraisal_vendor_ok(p_snapshot), false) then (select jsonb_agg(btrim(coalesce(r->>'name', '')) order by i) from public.appraisal_snapshots s, jsonb_array_elements(s.recipients) with ordinality as x(r, i) where s.id = p_snapshot) end)
     from (select (public.signup_live(p_snapshot, false)).*) o $$;
 -- the terms as they stand, in one short mark: the page gives back the mark it was shown, so nobody agrees to terms or summaries changed since. Not the ticks
@@ -216,7 +225,8 @@ end $$;
 create function public.vendor_signup_tick(p_snapshot uuid, p_what text, p_value jsonb) returns void language plpgsql security definer set search_path = public as $$
 declare o public.signup_opens := public.signup_live(p_snapshot, true); top int;
 begin
-  if o.id is null then raise exception 'This page is locked'; end if;
+  if o.id is null then if public.signup_agreed(p_snapshot) is not null then return; end if; raise exception 'This page is locked'; end if;
+  perform 1 from public.agreements where id = o.agreement_id for no key update;   -- a tick waiting on somebody's tap finds it made
   if exists (select 1 from public.agreement_people where agreement_id = o.agreement_id and signed_at is not null) then return; end if;   -- once anyone has agreed, the terms and ticks are fixed
   if p_what = 'legal' then
     if coalesce(p_value #>> '{}', '') not in ('have', 'waive') then raise exception 'Invalid choice'; end if;
@@ -237,12 +247,16 @@ declare o public.signup_opens; ag public.agreements; me public.agreement_people;
 begin
   select chain_id into chain from public.appraisal_snapshots where id = p_snapshot; if chain is null then raise exception 'This page is locked'; end if;
   perform public.share_hold(chain);
-  o := public.signup_live(p_snapshot, true); if o.id is null then raise exception 'This page is locked'; end if;
+  o := public.signup_live(p_snapshot, true); if o.id is null and public.signup_agreed(p_snapshot) is not null then return public.signup_agreed(p_snapshot); end if;   -- tapped again: it only ever counts once
+  if o.id is null then raise exception 'This page is locked'; end if;
   select * into ag from public.agreements where id = o.agreement_id for no key update;
   o := public.signup_live(p_snapshot, true); if o.id is null then raise exception 'This page is locked'; end if;   -- looked at again after any wait
+  select * into me from public.agreement_people where id = o.person_id;
+  if me.signed_at is not null then if public.signup_agreed(p_snapshot) is not null then return public.signup_agreed(p_snapshot); end if; raise exception 'You''ve already signed'; end if;
   if public.fee_pick(p_fee) is distinct from o.fee then raise exception 'The fee has changed since this page was opened. Please look at it again'; end if;
   if (p_shown->>'seen') is distinct from public.signup_seen(ag) then raise exception 'The agreement has changed since this page was opened. Please look at it again'; end if;
   if coalesce(ag.legal->>'choice', '') not in ('have', 'waive') then raise exception 'Please answer the legal advice question first'; end if;
+  if (p_shown->>'legal_choice') is distinct from (ag.legal->>'choice') then raise exception 'The legal advice answer has changed since this page was opened. Please look at it again'; end if;
   if jsonb_typeof(ag.answers->'guide') is distinct from 'array' or jsonb_typeof(ag.answers->'acks') is distinct from 'array' then raise exception 'Please go through each part of the agreement first'; end if;
   for k in select generate_series(0, 7)::text loop if not (ag.answers->'guide') ? k then raise exception 'Please go through each part of the agreement first'; end if; end loop;
   for k in select generate_series(0, 10)::text loop if not (ag.answers->'acks') ? k then raise exception 'Please tick each item before you agree'; end if; end loop;
@@ -252,8 +266,6 @@ begin
     if not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_shown->'rea_guides') = 'array' then p_shown->'rea_guides' else '[]'::jsonb end) g where g->>'guide' = k and btrim(coalesce(g->>'version', '')) <> '' and btrim(coalesce(g->>'file', '')) <> '') then
       raise exception 'The Real Estate Authority''s guides didn''t load. Please open the page again'; end if;
   end loop;
-  select * into me from public.agreement_people where id = o.person_id;
-  if me.signed_at is not null then raise exception 'You''ve already agreed'; end if;
   -- after the first, the ticks are fixed, so each later owner says for themselves that it all happened
   if exists (select 1 from public.agreement_people where agreement_id = ag.id and signed_at is not null) and (p_shown->'confirmed') is distinct from 'true'::jsonb then raise exception 'Please tick that these happened for you too'; end if;
   if me.user_id is not null and me.user_id <> auth.uid() then raise exception 'Signer not found'; end if;
@@ -265,13 +277,14 @@ begin
       'where', case o.mode when 'in_person' then 'With Tim, on his device' else 'From their own link' end, 'fee', o.fee,
       'summaries', (select coalesce(jsonb_agg(jsonb_build_object('part', x.part, 'gist', x.gist, 'more', x.more) order by x.part), '[]'::jsonb) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null)));
   -- the agreement stays a draft until the last of them agrees: once it is 'sent', everyone on it can read it all, the fee too, from their own sign-in
-  update public.agreement_people set user_id = auth.uid() where id = me.id and user_id is null;
+  update public.signup_opens set agreed_at = tapped where id = o.id;   -- first: the signature below is refused without it
   insert into public.signatures (agreement_id, person_id, signer_role, signer_name, image_path, snapshot, snapshot_sha256, user_agent)
     values (ag.id, me.id, 'client', me.legal_name, null, snap, encode(digest(snap::text, 'sha256'), 'hex'), left(p_user_agent, 1000));
   update public.agreement_people set signed_at = tapped where id = me.id;
-  update public.signup_opens set agreed_at = tapped where id = o.id;
   perform public.log_event(ag.id, o.email, 'signed', jsonb_build_object('name', me.legal_name, 'method', 'tapped to agree'));
   select count(*) into remaining from public.agreement_people where agreement_id = ag.id and signed_at is null and legal_name <> '';
+  -- tied to their sign-in only once the agreement is theirs to read, as claim_my_agreements does (which ties the others when they next sign in)
+  if remaining = 0 or ag.status <> 'draft' then update public.agreement_people set user_id = auth.uid() where id = me.id and user_id is null; end if;
   if remaining = 0 then
     dl := public.cooling_off_deadline(tapped, coalesce((ag.config->>'approach') = 'unsolicited', false));
     update public.agreements set status = 'signed', sent_at = coalesce(sent_at, now()), signed_at = tapped, cooling_off_until = dl where id = ag.id;
@@ -280,6 +293,16 @@ begin
   end if;
   return jsonb_build_object('agreement_id', ag.id, 'remaining', remaining, 'cooling_off_until', dl);
 end $$;
+
+-- a signature may say it was tapped, with a code, only when this page did it: the ordinary way of signing takes its words from the seller's own page
+create function public.guard_tapped_signature() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if (new.snapshot ? 'tap' or coalesce(new.snapshot->>'signing_method', '') ilike '%tapping%')
+     and not exists (select 1 from public.signup_opens o where o.agreement_id = new.agreement_id and o.person_id = new.person_id and o.agreed_at = now()) then
+    raise exception 'That couldn''t be read. Please open the page again'; end if;
+  return new;
+end $$;
+create trigger signatures_tapped before insert on public.signatures for each row execute function public.guard_tapped_signature();
 
 -- ═══════════════ 7. the sealed copy: look 17 ═══════════════
 -- The closing panel's standard words said the fee can wait. Page two now ends with a request for a fee discussion, so the standard blurb says how that
@@ -300,7 +323,7 @@ end $x$;
 -- ═══════════════ 8. who may call what ═══════════════
 do $x$ declare f regprocedure; begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer',
-      'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'signup_seen', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'ap_blurb_17') loop
+      'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'signup_seen', 'signup_agreed', 'guard_tapped_signature', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'ap_blurb_17') loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     if f::text ~ '^(public\.)?(agent_|vendor_|signup_code_claim)' then execute format('grant execute on function %s to authenticated', f); end if;
   end loop;
