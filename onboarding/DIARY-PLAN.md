@@ -101,13 +101,14 @@ pages, and nothing written is lost.
 ## Sealing by hand: migrations/116_seal_by_hand.sql (28 December 2026, NOT live; after 112 to 115)
 Tim, 2:31pm: "immediately sealing diary notes automatically is a problem. please remove the automatic sealing, and make sealing a manual feature at any
 stage. sealing should be offered once a property is transacted." By card, 2:45pm: "Yes, open them all" (the 10 entries already on live).
-- Saving never seals. An open entry has Edit (`/diary/<id>/edit`): words, how, day and time, saved as he types by the shared keeper (113), with one
-  earlier wording kept for each visit (`diary_earlier`), shown folded under the entry. A meeting and a correction: words only. A line the portal filed: none.
+- Saving never seals. An open entry has Edit (`/diary/<id>/edit`): words, how, day and time, saved as he types by the shared keeper (113), with the
+  earlier wording kept each time one visit takes over from another (`diary_earlier`), shown folded under the entry. A meeting and a correction: words only. A line the portal filed: none.
 - "Seal this entry" is on every open entry and asks first. It takes the entry's open corrections with it, only if nothing has changed since he saw it
   (`seen`). A sealed entry takes corrections and tag fixes, never new words. It can't be unsealed.
 - Offered, never done: when a home's file is sold (unconditional) or settled and has open entries, Home's Needs you and the home's own Diary say so.
   `/diary/seal/<home>` lists them, ticked unless one is also about another home. "Not now" is kept until the stage next changes, so once more at settlement.
 - An account rests on the words it was written from: change them and it says so, and can't be approved until it is looked at again.
 - What Tell Claude drafts is kept, not locked: same path, open like any other.
+- Left as it is: move a call made before an area report, then tap "Not sent after all" on the report, and "last in touch" goes back to the call's old day.
 - Tests: tests/seal-build.sh (the local copy, sl_tpl), seal-rollback.js and .sql (builds seal-practice.sql, which undoes itself), seal-race.js, seal.test.js.
 - Go-live: 112 to 115 first, then 116, the page, then tell-claude (its wording only). Undo: the page back; the database can stay.
