@@ -1,6 +1,7 @@
 // 061 Several leads, one contact: pictures of the new views for a by-eye check, at 390 x 844, light and dark, against the mock database
 // with invented people only. Written to /tmp/shots3 (or SHOTS_DIR). The test fails only on sideways scroll or a view that does not
 // appear; what the pictures look like is for a person to check against Tim's approved pictures (/home/claude/mock/shots).
+const plus = require('./add-kit.js');
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
@@ -70,14 +71,14 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
 
     await go('leads'); await snap('1-leads-list', '#ldRows');
     await go('people/' + mary); await snap('2-person-goals', '#ppPage');
-    await p.click('#ppAddGoal summary'); await wait(p, 300); await snap('3-add-a-goal', '#ppGoals');
+    await plus(p, '#ppAddGoal'); await wait(p, 300); await snap('3-add-a-goal', '#ppGoals');
     await go('leads/' + o1.id, 1500); await snap('4-working-together', '#ldGoalPeople');
-    await p.click('#ldGpAdd summary'); await wait(p, 300); await snap('4b-add-someone', '#ldGpAdd');
+    await plus(p, '#ldGpAdd'); await wait(p, 300); await snap('4b-add-someone', '#ldGpAdd');
     await go('leads/' + dd.id, 1500); await snap('5-same-person', '.ld-doubt');
     await go('', 1500); await snap('5b-home-same-person', '#pNeeds');
     // (review) a goal's own wants, a shared goal "1 of 3 connected", and a record joined to another person
     await rpc('agent_lead_want', { p_id: a2.id, p: { price_max: '650000', suburbs: ['Mosgiel'], bedrooms_min: '3', note: 'Garage' } });
-    await go('leads/' + a2.id, 1500); await snap('7-goal-wants', '#ldSeen'); await p.click('#ldSeenFold summary'); await wait(p, 300); await snap('7c-goal-wants-edit', '#ldWantH');
+    await go('leads/' + a2.id, 1500); await snap('7-goal-wants', '#ldSeen'); await plus(p, '#ldSeenFold'); await wait(p, 300); await snap('7c-goal-wants-edit', '#ldWantH');
     await go('leads', 1200); await snap('7b-leads-connected-count', `#ldRows li[data-lead="${o1.id}"]`);
     const lk = (await rpc('agent_lead_get', { p_id: dd.id })).doubts[0].link_id; await rpc('agent_person_link_resolve', { p_link: lk, p_same: true });
     await go('people/' + dd.person.contact_id); await snap('8-joined-record', '#ppJoined');

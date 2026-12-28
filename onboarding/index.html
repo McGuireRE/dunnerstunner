@@ -2364,10 +2364,8 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .pp-ed input[type="text"], .pp-ed input[type="email"], .pp-ed input[type="tel"], .pp-ed input[type="date"] { width: 100%; min-width: 0; box-sizing: border-box; }
 .pp-tag { margin: 0 0 0 4px; }
 .pp-argo, .pp-kept { margin: 8px 0 0; }
-.pp-addwant { align-self: flex-start; margin: 0; }
-.pp-addwant .btn.link { text-align: left; }
 .pp-arlist { max-height: 280px; overflow-y: auto; }
-.pp-arlist .btn.link, .pp-argo .btn.link, .pp-addwant .btn.link { min-height: 44px; }
+.pp-arlist .btn.link { min-height: 44px; }
 .pp-changes .what > .small { display: block; }
 .pp-chask { display: block !important; }
 /* 060: works with no signal. The one line at the top while the portal is open with no signal; quick captures kept on this phone */
@@ -3674,8 +3672,6 @@ body:has([data-pf-head]) { overflow-x: clip; }
 .pf-gb .ld-body > .card { background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; margin: 0; padding: 12px 0; box-shadow: none; }
 .pf-gb .ld-body > .card.okc { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
 .pf-gb .ld-body h2 { font-size: 19px; }
-.pp-adds .v { display: flex; flex-wrap: wrap; gap: 0 16px; }
-.pp-adds .btn.link { min-height: 40px; }
 /* the switch for their texts is a button, not words in a line of words (Tim, 25 December 2026: "It needs clarity") */
 .pf-txt .btn.link { display: flex; align-items: center; justify-content: center; width: fit-content; min-height: 44px; margin-top: 8px; padding: 0 16px; border: 1px solid var(--accent); border-radius: 10px; text-decoration: none; font-weight: 600; }
 .pp-l2 > .pfold { margin: 0 0 10px; }
@@ -3713,6 +3709,55 @@ body:has([data-pf-head]) { overflow-x: clip; }
   body.pnav-on .pf-circle { width: 116px; height: 116px; font-size: 44px; }
 }
 @media print { .pf-head { height: auto; min-height: 0; background: none; color: inherit; margin: 0 0 10px; } .pf-hbg, .pf-circle, .pf-head::after { display: none !important; } .pf-ht h1, .pf-hs { color: #000; text-shadow: none; } }
+/* the one Add button (add-core.js; Tim, 28 December 2026): a card's + at the top right of its heading, its short menu, and "+ Add" at the
+   foot of a list being filled in. What the + opens stays out of sight until it is open */
+.add-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.add-head > h2 { flex: 1; min-width: 0; }
+.add-btn { position: relative; flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px; margin: -1px 0 0; padding: 0; border: 1.5px solid var(--accent); border-radius: 50%; background: none; color: var(--accent); cursor: pointer; transition: transform .15s; }
+.add-btn::after { content: ""; position: absolute; inset: -7px; }   /* 45 px to tap */
+.add-btn:hover, .add-btn[aria-expanded="true"] { background: var(--accent-soft); }
+.add-btn[aria-expanded="true"]:not([aria-haspopup]) { transform: rotate(45deg); }   /* open: the + turns to a cross, which puts it away */
+.add-btn:focus-visible, .add-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.add-menu { position: fixed; z-index: 40; box-sizing: border-box; min-width: 200px; max-width: calc(100vw - 24px); padding: 6px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 22px rgb(0 0 0 / .22); }
+.add-menu button { display: block; width: 100%; min-height: 46px; padding: 10px 14px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 16.5px; text-align: left; cursor: pointer; }
+.add-menu button:hover, .add-menu button:focus { background: var(--accent-soft); outline: none; }
+.add-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+details.add-src:not([open]), button.add-src:not([aria-expanded="true"]) { display: none; }
+.add-pill, .add-fold:not([open]) > summary { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; margin: 8px 0 0; padding: 8px 16px 8px 12px; border: 1.5px solid var(--accent); border-radius: 999px; background: none; color: var(--accent); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.add-pill:hover { background: var(--accent-soft); }
+.add-pill[disabled] { opacity: .45; cursor: not-allowed; }
+.add-fold { border-top: 0; }
+.add-fold > summary { list-style: none; }
+.add-fold > summary::-webkit-details-marker { display: none; }
+.add-fold:not([open]) > summary { width: fit-content; min-height: 44px; }
+.add-fold:not([open]) > summary::before { content: "+"; font-size: 21px; line-height: 1; }
+/* the pen beside it, and the small icons in place of red Remove, Up, Down and Change words on a row (ADDER.pen, ADDER.icon). The word is still in
+   the button, out of sight; once it asks "Tap again to remove" (data-sure) the button is words again */
+.add-two { display: flex; flex: none; gap: 14px; }
+.add-pen { border-color: transparent; }
+.add-btn.add-pen[aria-expanded="true"] { transform: none; }
+.ic:not([data-sure="1"]) { --ic: none; }
+.btn.link.ic:not([data-sure="1"]) { position: relative; flex: none; display: inline-block; vertical-align: middle; width: 44px; height: 44px; min-width: 44px; padding: 0; border-radius: 50%; overflow: hidden; white-space: nowrap; text-align: left; text-indent: 60px; text-decoration: none; }
+.btn.link.ic:not([data-sure="1"])::before { content: ""; position: absolute; inset: 12px; background: currentColor; -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
+.btn.link.ic:not([data-sure="1"]):hover, .btn.link.ic[aria-expanded="true"] { background: var(--accent-soft); }
+.btn.link.ic[data-sure="1"] { min-height: 44px !important; text-align: right; }
+.ic.ic-bin:not([data-sure="1"]) { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16'/%3E%3Cpath d='M9 7V4h6v3'/%3E%3Cpath d='M6 7l1 13h10l1-13'/%3E%3Cpath d='M10 11v5'/%3E%3Cpath d='M14 11v5'/%3E%3C/svg%3E"); }
+.ic.ic-up:not([data-sure="1"]) { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20V5'/%3E%3Cpath d='M5 12l7-7 7 7'/%3E%3C/svg%3E"); }
+.ic.ic-down:not([data-sure="1"]) { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v15'/%3E%3Cpath d='M5 12l7 7 7-7'/%3E%3C/svg%3E"); }
+.ic.ic-pen:not([data-sure="1"]) { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/%3E%3C/svg%3E"); }
+.toolbar:has(> .ic) { align-items: center; }
+.chip-editrow { text-align: right; }
+.pen-fold:not([open]) > summary::before { content: ""; width: 18px; height: 18px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.ld-next:has(> .add-btn) { position: relative; padding-right: 48px; min-height: 40px; }
+.ld-next > .add-btn { position: absolute; right: 0; top: 3px; margin: 0; }
+.aps-ord-b:has(> .ic) { flex: 1 1 auto; }
+.aps-ord-b:has(> .ic) > :first-child { margin-right: auto; }
+.ld-pp .ld-head > .add-btn { margin: 0 0 0 6px; }
+.ld-pp .ld-head:has(> .add-btn) > :nth-last-child(2):not(.ld-who) { margin-left: auto; }
+.tl-steps li { position: relative; }
+.tl-steps li:has(> .add-pen) > .tl-tick, .tl-steps li:has(> .add-pen) > .tl-stw { padding-right: 48px; }
+.tl-steps li > .add-pen { position: absolute; right: 2px; top: 12px; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .add-btn { transition: none; } }
 </style>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -10069,6 +10114,79 @@ window.JOURNEY_MEDIA_HINTS = {
 
 </script>
 <script>
+// The one Add button (Tim, 28 December 2026: "many menus across Portal are cluttered with text ... replace with an add button. if needed,
+// create a dropdown for multiple options off the add button"). A card's red "Add ..." lines become one + at the top right of its heading.
+// With one thing to add, a tap opens it; with several, a tap drops a short menu. It never saves and never draws a form: it only opens the
+// fold, or presses the button, that the page already has (class "add-src": out of sight until it is open).
+//   ADDER.head(titleHTML, items)   the heading row: the h2 and its +. No items (or none that hold): just the h2
+//   ADDER.btn(items)               the + alone
+//   ADDER.pill(attrs, label)       "+ Add" at the foot of a list being filled in, where the next blank line appears. label: said in full to a screen reader
+//   ADDER.head(title, items, pen)  the same with a pen before the +, for what is there already. pen: one item, or false
+//   ADDER.pen(item)                the pen alone. A tap opens the fold it names, a second tap puts it away
+//   ADDER.icon(kind, attrs, word, full)   a small icon in place of a red word on a row. kind: 'bin', 'up', 'down' or 'pen'. The word stays in the
+//                                  button for a screen reader, and full (what it does, to what) is its tooltip. A button that asks "Tap again
+//                                  to remove" (data-sure) shows those words as soon as it asks. A bin is only for what asks first or can be
+//                                  put back: where one tap takes something away for good, the word "Remove" stays
+// items: [[label, selector, focus?], ...], anything false left out. selector: a <details> or a button in the same card; focus: the box to land in
+(function () {
+  'use strict';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const PLUS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  const PEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+  const low = t => t.charAt(0).toLowerCase() + t.slice(1);
+  const pen = it => it ? `<button class="add-btn add-pen no-print" type="button" data-adder="${esc(JSON.stringify([it]))}" aria-label="${esc('Change ' + low(it[0]))}" title="${esc('Change ' + low(it[0]))}" aria-expanded="false">${PEN}</button>` : '';
+  const icon = (kind, attrs, word, full) => `<button class="btn link ic ic-${kind}" type="button" ${attrs} title="${esc(full || word)}">${esc(word)}</button>`;
+  const btn = items => { const L = (items || []).filter(Boolean); if (!L.length) return '';
+    const one = L.length === 1, say = one ? 'Add ' + low(L[0][0]) : 'Add';
+    return `<button class="add-btn no-print" type="button" data-adder="${esc(JSON.stringify(L))}" aria-label="${esc(say)}" title="${esc(say)}"${one ? '' : ' aria-haspopup="menu"'} aria-expanded="false">${PLUS}</button>`; };
+  const head = (title, items, p) => { const b = pen(p) + btn(items); return b ? `<div class="add-head"><h2>${title}</h2>${p ? `<span class="add-two">${b}</span>` : b}</div>` : `<h2>${title}</h2>`; };
+  const pill = (attrs, label) => `<button class="add-pill" type="button" ${attrs} aria-label="${esc(label)}">${PLUS}<span>Add</span></button>`;
+
+  const itemsOf = b => { try { return JSON.parse(b.dataset.adder) || []; } catch (_) { return []; } };
+  const find = (b, sel) => { const card = b.closest('.card, section'); return (card && card.querySelector(sel)) || document.querySelector(sel); };
+  let MENU = null, FROM = null, AT = 0;
+  const shut = back => { if (!MENU) return; const f = FROM; MENU.remove(); MENU = FROM = null; if (f && f.isConnected) { f.setAttribute('aria-expanded', 'false'); if (back) f.focus({ preventScroll: true }); } };
+
+  function press(b, it, only) {
+    const el = find(b, it[1]); if (!el) return;
+    if (el.tagName === 'DETAILS') {
+      if (el.open && only) { el.open = false; return; }   // the same + again puts it away
+      el.open = true; const f = (it[2] && el.querySelector(it[2])) || [...el.querySelectorAll('input:not([type="hidden"]), select, textarea')].find(x => x.offsetParent);
+      el.scrollIntoView({ block: 'nearest' }); if (f) f.focus(); return; }
+    // a button out of sight can't take the focus back when its box is put away: the + does
+    el.focus = o => (b.isConnected ? b : document.querySelector('[data-adder]') || document.body).focus(o);
+    el.click(); if (it[2]) { const f = document.querySelector(it[2]); if (f) f.focus(); }
+  }
+  function drop(b, L) {
+    shut(); const m = document.createElement('div'); m.className = 'add-menu no-print'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', 'Add');
+    m.innerHTML = L.map((it, i) => `<button type="button" role="menuitem" tabindex="-1" data-addi="${i}">${esc(it[0])}</button>`).join(''); document.body.appendChild(m);
+    const r = b.getBoundingClientRect(), vw = document.documentElement.clientWidth, h = m.offsetHeight, under = r.bottom + 6;
+    m.style.left = Math.max(12, Math.min(r.right - m.offsetWidth, vw - m.offsetWidth - 12)) + 'px';
+    m.style.top = (under + h > window.innerHeight - 8 && r.top - h - 6 > 0 ? r.top - h - 6 : under) + 'px';
+    MENU = m; FROM = b; AT = r.top; b.setAttribute('aria-expanded', 'true'); m.firstElementChild.focus({ preventScroll: true });
+  }
+  document.addEventListener('click', e => { const t = e.target.closest ? e.target : null; if (!t) return;
+    const pick = MENU && t.closest('[data-addi]');
+    if (pick && MENU.contains(pick)) { const b = FROM, it = itemsOf(b)[+pick.dataset.addi]; shut(true); return press(b, it, false); }
+    const b = t.closest('[data-adder]'), was = FROM; if (MENU && !MENU.contains(t)) shut();
+    if (!b || b === was) return;
+    const L = itemsOf(b); if (L.length === 1) press(b, L[0], true); else drop(b, L); });
+  document.addEventListener('keydown', e => { if (!MENU) return; const L = [...MENU.children], i = L.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); return shut(true); } if (e.key === 'Tab') return shut(true);
+    const to = { ArrowDown: (i + 1) % L.length, ArrowUp: (i - 1 + L.length) % L.length, Home: 0, End: L.length - 1 }[e.key]; if (to != null) { e.preventDefault(); L[to].focus(); } });
+  // put away once its + has moved from where it was tapped, never by the tail end of a scroll that was over before the tap
+  window.addEventListener('scroll', () => { if (MENU && (!FROM.isConnected || Math.abs(FROM.getBoundingClientRect().top - AT) > 8)) shut(); }, { passive: true }); window.addEventListener('resize', () => shut());
+  // a fold opened or shut any way at all: its + says which, and takes the focus when the fold is put away under it
+  document.addEventListener('toggle', e => { const d = e.target; if (!d.matches || !d.matches('details.add-src')) return; const card = d.closest('.card, section'); if (!card) return;
+    const b = [...card.querySelectorAll('[data-adder]')].find(x => itemsOf(x).some(it => find(x, it[1]) === d)); if (!b) return;
+    if (itemsOf(b).length === 1) b.setAttribute('aria-expanded', String(d.open));
+    const a = document.activeElement; if (!d.open && (a === document.body || d.contains(a))) b.focus({ preventScroll: true }); }, true);
+
+  window.ADDER = { btn, head, pill, pen, icon };
+})();
+
+</script>
+<script>
 // A shared step scale (066, Tim, 16 December 2026: "create a 7 point slider ... by default, comparable"): a short row of steps to tap,
 // the middle one a little larger, the chosen one filled, with words under the two ends and the middle. It knows nothing about what the
 // steps mean, so any page can use it (the appraisal's comparables first; the buyer area report later). Its look is in styles.html
@@ -16258,7 +16376,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
         ${CATALOGUE.slice(1).map(s => `<div class="cb-sec">${esc(s.sec)}${s.note ? ` <span class="small">${esc(s.note)}</span>` : ''}</div>${s.items.map(row).join('')}`).join('')}
         <div class="cb-sec">Other items <span class="small">Any supplier or service, at an agreed price</span></div>
         ${(camp.extras || []).map((x, n) => `<div class="cb-row on"><button type="button" class="btn link" data-rmx="${n}" aria-label="Remove">✕</button><input type="text" placeholder="Item" value="${esc(x.name)}" data-xname="${n}"><input type="text" inputmode="decimal" placeholder="$" value="${esc(x.price)}" data-xprice="${n}" class="cb-quote"></div>`).join('')}
-        <button type="button" class="btn link" id="cbAddX">Add an item</button>
+        ${ADDER.pill('id="cbAddX"', 'Add an item')}
       </div></details>
       <div class="card tight" style="margin-top:12px">${campaignHTML(cc) || '<p class="small" style="margin:0">Nothing selected yet.</p>'}</div>
       <label class="f" for="cbOverride">Agreed campaign total <span class="opt">(optional, overrides the total above)</span></label>
@@ -16288,7 +16406,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
       <p class="small">Dates are worked out from the commencement date (or today). Change anything to suit.</p>
       <div class="cb-sec">Key dates</div>
       ${ev.map((e, n) => `<div class="se-ev"><input type="date" value="${esc(e.date || '')}" data-evd="${n}" aria-label="Date"><input type="text" value="${esc(e.time || '')}" data-evt="${n}" placeholder="Time" aria-label="Time"><input type="text" value="${esc(e.title || '')}" data-evn="${n}" placeholder="What happens" aria-label="Event"><button type="button" class="btn link" data-rme="${n}" aria-label="Remove">✕</button></div>`).join('')}
-      <button type="button" class="btn link" id="seAddEv">Add a date</button>
+      ${ADDER.pill('id="seAddEv"', 'Add a date')}
       <div class="cb-sec">Phases</div>
       ${(sch.phases || []).map((p, n) => `<div class="card tight"><div class="row2 stack"><div><label class="f" style="margin-top:0">Phase</label><input type="text" value="${esc(p.title)}" data-pt="${n}"></div><div><label class="f" style="margin-top:0">Commencing</label><input type="date" value="${esc(p.start || '')}" data-pd="${n}"></div></div>
         <label class="f">What happens <span class="opt">(one per line)</span></label><textarea data-pi="${n}" rows="${Math.max(3, (p.items || []).length)}">${esc((p.items || []).join('\n'))}</textarea></div>`).join('')}`;
@@ -17596,7 +17714,7 @@ function lawyerForm(id, title, blurb) {
           ${papr.map(r => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${esc(r.title || 'Appraisal')}<br><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></span>${plink(`appraisals/${r.id}`, 'Open', 'btn link')}</div></div>`).join('') || '<p class="small" style="margin:0 0 8px">Your written opinion of price for this property, started from its file.</p>'}
           <div class="toolbar">${plink(`appraisals/new/${id}`, papr.length ? 'New appraisal report' : 'Start an appraisal report', 'btn ghost')}</div></div>` : '';
     const ownersBody = `${locked ? `<div class="card tight">${PF.people.map(person).join('') || '<p class="small" style="margin:0">No owners yet.</p>'}<p class="small" style="margin:10px 0 0">The agreement is under way, so change owners there. Changes flow back here.</p></div>`
-        : `<div id="pfPeople">${PF.people.map(person).join('')}</div><button class="btn link" type="button" id="pfAddP">Add an owner</button>`}
+        : `<div id="pfPeople">${PF.people.map(person).join('')}</div>${ADDER.pill('id="pfAddP"', 'Add an owner')}`}
       ${PF.contacts.length ? `<div class="card tight"><h3 style="margin:0 0 4px">Also in touch <span class="opt">(not owners, so not signers)</span></h3>${PF.contacts.map((x, i) => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${esc(x.legal_name || x.email)}<br><span class="small">${esc([x.email, x.phone].filter(Boolean).join(' · '))}</span></span>${locked ? '' : `<button class="btn link" type="button" data-pfown="${i}">Make an owner</button>`}</div></div>`).join('')}</div>` : ''}
       ${PF.formers.length ? `<details class="card tight"><summary class="small">Earlier owners and people set aside (${PF.formers.length})</summary>${PF.formers.map(x => `<div class="fact"><div class="v" style="font-weight:400">${esc(x.legal_name || x.email)} <span class="small">${esc(x.email || '')}</span></div></div>`).join('')}</details>` : ''}`;
     const propBody = `${locked ? `<table class="sum">
@@ -17692,7 +17810,7 @@ function lawyerForm(id, title, blurb) {
       </div>
       <div class="pfolds pf-side">
         ${fold('prop', `Property ${qm(profWhy)}`, propFact, `<div class="pfold-b"><div id="pfProfile">${profileGridHTML([], PF.legacy, id)}</div>
-          ${locked ? '' : `<details class="pf-edit" id="pfEdit"${hasFacts ? '' : ' open'}><summary>Edit the address, title and details</summary>${propBody}</details>`}</div>`)}
+          ${locked ? '' : `<details class="pf-edit add-fold pen-fold" id="pfEdit"${hasFacts ? '' : ' open'}><summary aria-label="Edit the address, title and details">Edit</summary>${propBody}</details>`}</div>`)}
         ${fold('own', 'Owners', ownFact, `<div class="pfold-b">${ownersBody}</div>`)}
         ${saveBar}
       </div>
@@ -18068,7 +18186,7 @@ function lawyerForm(id, title, blurb) {
         ${me ? `<button class="btn link" type="button" data-rp-me="${mine ? '' : esc(d.id)}">${mine ? 'Stop using as their picture' : 'Use as their picture'}</button>` : ''}
         ${gen ? '' : `<button class="btn link" type="button" data-rp-edit>Details</button>`}
         ${gen || person ? '' : can ? `<button class="btn link" type="button" data-rp-share="${d.shared_at ? 'off' : 'on'}">${d.shared_at ? 'Stop sharing' : 'Share with the vendors'}</button>` : `<span class="small repo-never">${!here ? 'Dropped in for reading, so not shared' : !fo ? 'Choose a kind to share it' : 'Never shared'}</span>`}
-        ${gen ? '' : `<button class="btn link" type="button" data-rp-archive>Remove</button>`}
+        ${gen ? '' : ADDER.icon('bin', 'data-rp-archive', 'Remove', 'Remove ' + (d.title || d.name))}
       </div>
       <div class="repo-edit" hidden></div>
     </div>`;
@@ -18865,7 +18983,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const order = k => { const g = CR_GROUPS.indexOf((f[k] || {}).group); return g < 0 ? 9 : g; };
     const onFile = { title_ref: p.title_ref, legal_description: p.legal_description, pLand: (p.description || {}).pLand };
     const rows = ks.sort((a, b) => order(a) - order(b)).map(k => { const v = f[k] || {}, kept = v.field && v.written === false;
-      return `<div class="fact"><div class="k">${esc(v.label || k)}${kept ? ' <span class="src-badge">You kept your own</span>' : ''}</div><div class="v" style="font-weight:400">${kept ? `On the file: ${nt(onFile[v.field] || '')}<br><span class="small">Public record: ${nt(v.display || v.value)}</span>` : nt(v.display || v.value)}${v.note ? `<br><span class="small">${esc(v.note)}</span>` : ''}<br><span class="small">${crSrcLine(v)} You used it ${esc(crDay(v.used_at))}.</span><br><button class="btn link cr-rm" type="button" data-cr-rm="${esc(k)}">Remove</button></div></div>`; }).join('');
+      return `<div class="fact"><div class="k">${esc(v.label || k)}${kept ? ' <span class="src-badge">You kept your own</span>' : ''}</div><div class="v" style="font-weight:400">${kept ? `On the file: ${nt(onFile[v.field] || '')}<br><span class="small">Public record: ${nt(v.display || v.value)}</span>` : nt(v.display || v.value)}${v.note ? `<br><span class="small">${esc(v.note)}</span>` : ''}<br><span class="small">${crSrcLine(v)} You used it ${esc(crDay(v.used_at))}.</span><br>${ADDER.icon('bin', `data-cr-rm="${esc(k)}"`, 'Remove', 'Remove ' + (v.label || k))}</div></div>`; }).join('');
     const why = 'Look the property up on the councils\' public records: title, land area, rating valuation, rates, zone and hazards.';
     return `<div class="card ptile cr-tile no-print" id="crTile"><h3>Public records${PORTAL ? ' ' + qm(why) : ''}</h3>
       ${rows || (PORTAL ? '' : `<p class="small" style="margin:0 0 8px">${esc(why)}</p>`)}
@@ -19626,11 +19744,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const st = (T.steps || []).filter(x => +x.stage === n);
     return `<ul class="tl-steps">${st.map(x => `<li data-step="${esc(x.id)}" class="${x.done_at ? 'done' : ''}"><label class="tl-tick"><input type="checkbox" data-sttick="${esc(x.id)}"${x.done_at ? ' checked' : ''}><span>${esc(x.title)}</span></label>
         <span class="small tl-stw">${x.on_date ? esc(TLC.fmt(x.on_date)) : n === 6 ? 'when offers come' : 'no date'}${x.on_date && x.at_time ? ', ' + esc(x.at_time) : ''}${x.hidden ? ' · hidden from the sellers' : ''} · ${x.segment ? 'from ' + esc(segName(x.segment)) : 'yours'}</span>
-        <details class="tl-sted"><summary>Change</summary><label class="f" for="ste-t-${esc(x.id)}">Step</label><input type="text" id="ste-t-${esc(x.id)}" maxlength="200" value="${esc(x.title)}">
+        ${ADDER.pen(['The step: ' + x.title, '#ste-' + x.id])}
+        <details class="tl-sted add-src" id="ste-${esc(x.id)}"><summary>Change</summary><label class="f" for="ste-t-${esc(x.id)}">Step</label><input type="text" id="ste-t-${esc(x.id)}" maxlength="200" value="${esc(x.title)}">
           ${n === 6 ? '' : `<div class="row2"><div><label class="f" for="ste-d-${esc(x.id)}">Day</label><input type="date" id="ste-d-${esc(x.id)}" value="${esc(x.on_date || '')}"></div><div><label class="f" for="ste-h-${esc(x.id)}">Time <span class="opt">(optional)</span></label><input type="text" id="ste-h-${esc(x.id)}" maxlength="20" value="${esc(x.at_time || '')}" placeholder="11am"></div></div>`}
           ${seller ? `<label class="tl-chk"><input type="checkbox" id="ste-x-${esc(x.id)}"${x.hidden ? ' checked' : ''}> Hide from the sellers</label>` : ''}
-          <div class="toolbar"><button class="btn ghost" type="button" data-stsave="${esc(x.id)}">Save the step</button><button class="btn link" type="button" data-strm="${esc(x.id)}">Remove</button></div></details></li>`).join('') || '<li class="small">No steps yet.</li>'}</ul>
-      <details class="pf-edit" id="tsAdd"><summary>+ Add a step</summary><label class="f" for="tsAddT">Step</label><input type="text" id="tsAddT" maxlength="200" placeholder="Call the sellers">
+          <div class="toolbar"><button class="btn ghost" type="button" data-stsave="${esc(x.id)}">Save the step</button>${ADDER.icon('bin', `data-strm="${esc(x.id)}"`, 'Remove', 'Remove this step')}</div></details></li>`).join('') || '<li class="small">No steps yet.</li>'}</ul>
+      <details class="pf-edit add-fold" id="tsAdd"><summary>Add a step</summary><label class="f" for="tsAddT">Step</label><input type="text" id="tsAddT" maxlength="200" placeholder="Call the sellers">
         ${n === 6 ? '' : '<div class="row2"><div><label class="f" for="tsAddD">Day <span class="opt">(optional)</span></label><input type="date" id="tsAddD"></div><div><label class="f" for="tsAddH">Time <span class="opt">(optional)</span></label><input type="text" id="tsAddH" maxlength="20" placeholder="11am"></div></div>'}
         ${seller ? '<label class="tl-chk"><input type="checkbox" id="tsAddX"> Hide from the sellers</label>' : ''}
         <div class="toolbar"><button class="btn primary" type="button" id="tsAddGo">Add the step</button></div></details>`;
@@ -19745,7 +19864,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const body = `<h3>A whole home</h3><p class="small" style="margin:0 0 6px">Applying one asks for their date first (or no date yet), then places every stage.</p>
       <ul class="needs">${wholes.map(g => `<li><div class="what"><strong>${esc(g.name)}</strong><span class="small">${esc(g.blurb || '')}${T.timeline.template_key === g.key ? ' · on this home now' : ''}</span></div><button class="btn ghost" type="button" data-tlapply="${esc(g.key)}">Apply</button></li>`).join('') || '<li class="small">None on your list.</li>'}</ul>
       <h3>Segments on this home</h3>
-      <ul class="needs">${on.map(k => `<li><div class="what"><strong>${esc(k === 'signed_schedule' ? 'From the signed schedule' : ((tlTpl(k) || {}).name || k))}</strong><span class="small">${(T.steps || []).filter(x => x.segment === k).length} steps</span></div><button class="btn link" type="button" data-segoff="${esc(k)}">Remove</button></li>`).join('') || '<li class="small">None yet.</li>'}</ul>
+      <ul class="needs">${on.map(k => `<li><div class="what"><strong>${esc(k === 'signed_schedule' ? 'From the signed schedule' : ((tlTpl(k) || {}).name || k))}</strong><span class="small">${(T.steps || []).filter(x => x.segment === k).length} steps</span></div>${ADDER.icon('bin', `data-segoff="${esc(k)}"`, 'Remove', 'Remove this template\'s steps')}</li>`).join('') || '<li class="small">None yet.</li>'}</ul>
       <p class="small">Removing a segment takes off only the steps that came from it. Steps you added, changed or ticked stay.</p>
       ${free.length ? `<label class="f" for="tlSegAdd">Add a segment</label><div class="row2"><select id="tlSegAdd">${free.map(g => `<option value="${esc(g.key)}">${esc(g.name)}</option>`).join('')}</select><button class="btn ghost" type="button" id="tlSegGo">Add it</button></div>` : ''}
       <details class="pf-edit" id="tlClear"><summary>Clear all steps</summary><p class="small">Takes off every step that came from a template and hasn't been ticked or changed. Your own steps stay. The stage dates stay.</p><div class="toolbar"><button class="btn ghost btn-danger" type="button" id="tlClearGo">Clear the template steps</button></div></details>
@@ -19980,7 +20099,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const sug = !b.chosen && (V.r.sug && V.r.sug.buyers || []).includes(b.id), nm = b.name || (b.kind === 'mirror' ? BUYD.MIRROR : 'No name yet'), mir = b.kind === 'mirror', ed = V.edit === b.id, who = mir ? (b.who || BUYD.wordsText(d)) : b.who, id = esc(b.id);
     return `<li class="bd-card"${mir ? ' data-bdmirror' : ` data-ord="${id}"`} data-bdcard="${id}">
       <label class="choice cb"><input type="checkbox" data-bdpick="${id}"${b.chosen || sug ? ' checked' : ''}><span class="mark"></span><span><span class="ct" translate="no">${esc(nm)}</span>${!V.present && b.kind === 'ai' ? ' <span class="pill of-draft">AI draft</span>' : ''}${sug ? ' <span class="pill okp">Suggested</span>' : ''}${mir ? '<span class="cd">The person they had in mind, in their own words</span>' : ''}<span class="cd bd-who">${esc(who || (mir ? 'Ask them in step 2, and their words appear here.' : ''))}</span>${!mir && b.why ? `<span class="cd bd-who"><em>Why this home:</em> ${esc(b.why)}</span>` : ''}</span></label>
-      <div class="bd-btns">${mir ? '' : `<span class="bd-grip" aria-hidden="true" title="Drag to move">⋮⋮</span><button class="btn link" type="button" data-bda="up" data-id="${id}" aria-label="Move up: ${esc(nm)}"${i ? '' : ' disabled'}>↑</button><button class="btn link" type="button" data-bda="down" data-id="${id}" aria-label="Move down: ${esc(nm)}"${i < L - 1 ? '' : ' disabled'}>↓</button>`}<button class="btn link" type="button" data-bda="edit" data-id="${id}" aria-expanded="${ed}" aria-label="${ed ? 'Close' : 'Change'}: ${esc(nm)}">${ed ? 'Close' : 'Change'}</button>${mir ? '' : `<button class="btn link" type="button" data-bda="rm" data-id="${id}" aria-label="Take off: ${esc(nm)}">Take off</button>`}</div>
+      <div class="bd-btns">${mir ? '' : `<span class="bd-grip" aria-hidden="true" title="Drag to move">⋮⋮</span><button class="btn link" type="button" data-bda="up" data-id="${id}" aria-label="Move up: ${esc(nm)}"${i ? '' : ' disabled'}>↑</button><button class="btn link" type="button" data-bda="down" data-id="${id}" aria-label="Move down: ${esc(nm)}"${i < L - 1 ? '' : ' disabled'}>↓</button>`}${ADDER.icon('pen', `data-bda="edit" data-id="${id}" aria-expanded="${ed}" aria-label="${ed ? 'Close' : 'Change'}: ${esc(nm)}"`, ed ? 'Close' : 'Change', `${ed ? 'Close' : 'Change'}: ${nm}`)}${mir ? '' : ADDER.icon('bin', `data-bda="rm" data-id="${id}" aria-label="Take off: ${esc(nm)}"`, 'Take off', 'Take off: ' + nm)}</div>
       ${ed ? `<div class="bd-ed"><label class="f" for="bdN">What we call them</label><input type="text" id="bdN" maxlength="${BUYD.LIMITS.name}" value="${esc(b.name)}" placeholder="${mir ? BUYD.MIRROR : 'For example: The hands-on maker'}" data-bdb="name" data-id="${id}">
         ${mir ? '<p class="small">Their words come from step 2.</p>' : buyArea('bdW', 'Who they are', b.who, { rows: 2, max: BUYD.LIMITS.who, attr: `data-bdb="who" data-id="${id}"`, ph: 'The life they want, not their age or family' }) + buyArea('bdY', 'Why this home', b.why, { rows: 2, max: BUYD.LIMITS.why, attr: `data-bdb="why" data-id="${id}"` })}
         ${V.present ? '' : buyArea('bdP', 'Private note', b.note, { rows: 1, max: BUYD.LIMITS.note, attr: `data-bdb="note" data-id="${id}"`, opt: '(only you see this)' })}</div>` : !V.present && b.note ? `<p class="small bd-priv">Your note: ${esc(b.note)}</p>` : ''}
@@ -21020,7 +21139,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="row2 stack">${TF.text('c', 'owners', 'Registered owners <span class="opt">(from the title)</span>')}${TF.text('c', 'title', 'Title reference')}</div>
       <h2>Who's selling</h2>
       <p class="small">Everyone on the title signs. An email for each person is needed for their signed copy.</p>      <div id="tPeople"></div>
-      <button class="btn link" type="button" id="tAddP">Add a person</button>
+      ${ADDER.pill('id="tAddP"', 'Add a person')}
       <div class="choices" style="margin-top:12px">
         ${TF.radio('an', 'capacity', 'Owners', 'They own it personally', '', 'Owners')}${TF.radio('an', 'capacity', 'Trustee', 'As trustees of a trust', '', 'Owners')}${TF.radio('an', 'capacity', 'Director', 'As directors of a company', '', 'Owners')}${TF.radio('an', 'capacity', 'Authorised signatory, agent or attorney', 'On someone else\'s behalf', 'For example as attorney, executor or authorised signatory', 'Owners')}
       </div>
@@ -21171,10 +21290,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${TF.text('an', 'vNotes', 'Pets, keys, alarm or access notes', { opt: true })}
       <h2>Other agents</h2><p class="small"><span class="clause">Clause 3</span></p>
       <div class="choices">${TF.radio('an', 'prior', 'none', 'No other agent', '', 'none')}${TF.radio('an', 'prior', 'yes', 'They have or had another agency', 'Check it has ended before signing, or they could owe two commissions', 'none')}</div>
-      <div data-treveal="an:prior:yes"><p class="small">Each previous agency gets a cancellation notice, signed with the agreement. You check and send it afterwards.</p><div id="tPrior"></div><button class="btn link" type="button" id="tAddPA">Add another agency</button></div>
+      <div data-treveal="an:prior:yes"><p class="small">Each previous agency gets a cancellation notice, signed with the agreement. You check and send it afterwards.</p><div id="tPrior"></div>${ADDER.pill('id="tAddPA"', 'Add another agency')}</div>
       <h2>People who have already expressed interest in buying <span class="opt small" style="font-family:var(--body)">(optional)</span></h2>
       <p class="small">Fold them into the campaign, or exclude them for 10 working days. <span class="clause">Clause 2.3</span></p>
-      <div id="tBuyers"></div><button class="btn link" type="button" id="tAddB">Add someone</button>
+      <div id="tBuyers"></div>${ADDER.pill('id="tAddB"', 'Add someone interested in buying')}
       <h2>Marketing</h2><p class="small">Paid through List Now; the vendor chooses how to settle. <span class="clause">Page 1, section E and clause 6</span></p>
       <div class="choices two">${TF.radio('c', 'mktMode', 'build', 'Agree the campaign now', '', 'build')}${TF.radio('c', 'mktMode', 'later', 'Agree marketing later', 'Nothing is booked or spent until they approve it in writing', 'build')}</div>
       <div data-treveal="c:mktMode:build">${T.fromCamp ? '<p class="small" id="tFromCamp">Started from the package you chose in Your campaign. Change anything here: it only changes this agreement.</p>' : ''}<div id="campBox"></div><h2>Campaign schedule</h2><div id="schedBox"></div></div><div id="mdevBox"></div>`;
@@ -23679,7 +23798,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${['submitted', 'plan', 'question'].includes(pl.status) ? `<h2>Your updated plan for them</h2>
         <p class="small">Write each one as a pair: what they said, and what you've changed. They'll tick that it addresses their concerns before they can go on to sign.</p>
         <label class="f" for="plIntro">Opening line <span class="opt">(optional)</span></label><textarea id="plIntro" rows="2" placeholder="Here's how I've adjusted the plan around what you told me.">${esc(plan.intro || '')}</textarea>
-        <div id="plPairs"></div><button class="btn link" type="button" id="plAddPair">+ Add another</button>
+        <div id="plPairs"></div>${ADDER.pill('id="plAddPair"', 'Add another')}
         <div class="toolbar"><button class="btn primary" type="button" id="plPublish">${pl.status === 'submitted' ? 'Publish the plan to them' : 'Publish the updated plan again'}</button></div>` : ''}
       ${APP_TRANSLATION && ['plan', 'question', 'accepted'].includes(pl.status) ? '<h2>Your plan in other languages</h2><div id="trPlan"></div>' : ''}
       <h2>Appraisal page</h2>
@@ -25786,7 +25905,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <p class="small">Change any wording here. The timing, dates and working days are the small highlighted pieces: tap one to change it. ${newest && !ap ? 'Drag a term to move it, or use its up and down buttons.' : ''} Changes go on the next draft.</p>
         <ol class="dr-terms" id="drTermList">${(ft.terms || []).map(t => { const tpl = t.custom && t.placeholder ? (t.wording || '') : t.template != null ? t.template : t.text;
           return `<li class="dr-term-i" data-term="${esc(t.id)}" ><div class="dr-thead">${newest && !ap ? '<span class="dr-grip" aria-hidden="true" title="Drag to move">&#8942;&#8942;</span>' : ''}<span class="dr-tno"><strong>${DR.termNo(t.number, ft.number_style || 'dot')} ${esc(t.title)}</strong>${t.placeholder ? ' <span class="pill of-warnp">Needs you</span>' : ''}${t.ai ? ' <span class="pill">AI draft, ticked by you</span>' : ''}</span>
-            ${newest && !ap ? `<span class="dr-tbtns"><button class="btn link" type="button" data-tup="${esc(t.id)}" aria-label="Move ${esc(t.title)} up">Up</button><button class="btn link" type="button" data-tdown="${esc(t.id)}" aria-label="Move ${esc(t.title)} down">Down</button>${t.removable ? `<button class="btn link" type="button" data-trm="${esc(t.id)}">Remove</button>` : ''}</span>` : ''}</div>
+            ${newest && !ap ? `<span class="dr-tbtns">${ADDER.icon('up', `data-tup="${esc(t.id)}" aria-label="Move ${esc(t.title)} up"`, 'Up', 'Move up')}${ADDER.icon('down', `data-tdown="${esc(t.id)}" aria-label="Move ${esc(t.title)} down"`, 'Down', 'Move down')}${t.removable ? ADDER.icon('bin', `data-trm="${esc(t.id)}"`, 'Remove', 'Remove ' + t.title) : ''}</span>` : ''}</div>
             ${t.custom ? `<p class="small" style="margin:0">The buyer asked for: ${esc(t.request || '(no description)')}${t.ai ? ' (worded with AI help)' : ''}</p>` : ''}
             <div class="dr-rich" contenteditable="${newest && !ap ? 'true' : 'false'}" role="textbox" aria-multiline="true" aria-label="Wording of further term ${DR.termNo(t.number, ft.number_style || 'dot')}, ${esc(t.title)}" data-rich="${esc(t.id)}" data-orig="${esc(tpl)}">${drRichHTML(t, tpl)}</div></li>`; }).join('')}</ol>
         <div class="card tight dr-chiped" id="drChipEd" hidden><p class="small" style="margin:0 0 4px" id="drChipFor"></p>
@@ -27520,12 +27639,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   PLISTS.FACTS.forEach(f => { if (f[3]) CHIP_SETS[PLISTS.listOf(f[0])] = { title: f[1], base: f[3], marked: 'Homes', max: 80, fact: f[0] }; });   // every chip list on the First visit's property step
   const mayRename = standard => !standard;
   // id: only where one page has the same list several times (Comparables), so the keyboard goes back to the right one
-  const chipEditLink = (name, id) => `<div class="chip-editrow"><button class="btn link chip-edit" type="button" data-chipedit="${esc(name)}"${id ? ` id="${esc(id)}"` : ''}>Edit these chips</button></div>`;
+  const chipPen = (name, id) => ADDER.icon('pen', `data-chipedit="${esc(name)}"${id ? ` id="${esc(id)}"` : ''}`, 'Edit these chips').replace('class="btn link ic', 'class="btn link chip-edit ic');
+  const chipEditLink = (name, id) => `<div class="chip-editrow">${chipPen(name, id)}</div>`;
   // one row: the chips (one: only one can be tapped), "+ Add" with its box, and the link. A tapped chip stays on its row until this save, even
   // if it has just been hidden or removed
   const chipIn = (name, cur, one) => { const S = CHIP_SETS[name], on = (one ? [cur] : cur || []).filter(Boolean), all = chipsWith(fvList(name, S.base), on);
-    return fvChips(name, all, one ? cur : on, { one }).replace(/<\/div>$/, `<button type="button" class="chip-add" data-chipadd aria-expanded="false">+ Add</button></div>`)
-      + `<div class="fv-own chip-addbox" data-nodirty hidden><input type="text" maxlength="${S.max}" placeholder="Your own chip" aria-label="${esc('Your own chip for ' + S.title)}"><div class="toolbar"><button class="btn ghost" type="button" data-chipaddgo>Add</button><button class="btn link" type="button" data-chipaddx>Cancel</button></div></div>${chipEditLink(name)}`; };
+    return fvChips(name, all, one ? cur : on, { one }).replace(/<\/div>$/, `<button type="button" class="chip-add" data-chipadd aria-expanded="false">+ Add</button>${chipPen(name)}</div>`)
+      + `<div class="fv-own chip-addbox" data-nodirty hidden><input type="text" maxlength="${S.max}" placeholder="Your own chip" aria-label="${esc('Your own chip for ' + S.title)}"><div class="toolbar"><button class="btn ghost" type="button" data-chipaddgo>Add</button><button class="btn link" type="button" data-chipaddx>Cancel</button></div></div>`; };
   const chipRow = (name, cur, one) => `<div class="chip-set" data-chipset="${esc(name)}"${one ? ' data-one="1"' : ''}>${chipIn(name, cur, one)}</div>`;
   const chipOn = box => box ? $$('.fv-chips input:checked', box).map(i => i.value) : [];
   // the row drawn again, its tapped chips kept (map: a chip renamed just now)
@@ -30553,17 +30673,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function profPropHTML(d, facts, docs, view) {
     const p = d.property; if (!p) return '';
     const file = !p.profile_only;
-    return `<section class="card tight ld-prop" id="ldProp"><h2>The property ${qm('The same record a property file uses: its profile, public records, photos and documents and your notes. When you start a First visit or an appraisal from this lead, this becomes the property file with all of it.')}</h2>
+    return `<section class="card tight ld-prop" id="ldProp">${ADDER.head(`The property ${qm('The same record a property file uses: its profile, public records, photos and documents and your notes. When you start a First visit or an appraisal from this lead, this becomes the property file with all of it.')}`, [!file && d.id && !p.address && ['The street address', '#ldAddrFold', '#ldAddr'], d.note_key && ['A note on the place', '#ldPNoteFold', '#ldPNote']], !file && d.id && p.address && ['The address', '#ldAddrFold', '#ldAddr'])}
       ${file ? `<p class="small">This is a property file now. ${plink('properties/' + p.id, 'Open the property file')}</p>` : ''}
       <div class="pf-facts"><div class="pf-fact w"><span class="k">Address</span><span class="v" translate="no" id="ldAddrV">${esc(p.address || 'Not known yet')}</span></div></div>
-      ${file || !d.id ? '' : ldAddrHTML(p)}
+      ${file || !d.id ? '' : ldAddrHTML(p, true)}
       <div id="ldProfile">${profileGridHTML(facts, [], p.id)}</div>
       ${d.id ? `<details class="pf-edit" id="ldCouncilFold"><summary id="ldCouncilSum">${crAddrOk(String(p.address || '')) ? 'Public records' : 'Public records: looked up once there is a street address'}</summary><div id="ldCouncil"></div></details>` : ''}
       <div class="pf-facts">
         <div class="pf-fact w"><span class="k">Past sales here</span><span class="v ld-v" id="ldSales">Looking...</span></div>
         ${!d.id ? '' : `<div class="pf-fact w"><span class="k">Notes on the place ${qm('Private notes on this address, kept in the one home for notes on an address (the Sales library shows them too). Needs a street address.')}</span><span class="v ld-v" id="ldPNotes">${(d.place_notes || []).map(n => `<span class="ld-note"><span class="ld-when">${esc(shortDay(n.created_at))}</span> ${esc(n.body)}</span>`).join('') || 'None yet'}</span></div>`}
       </div>
-      ${d.note_key ? `<details class="pf-edit" id="ldPNoteFold"><summary>Add a note on the place</summary><textarea id="ldPNote" rows="2" maxlength="4000"></textarea><div class="toolbar"><button class="btn primary" type="button" id="ldPNoteSave">Save the note</button></div></details>` : ''}
+      ${d.note_key ? `<details class="pf-edit add-src" id="ldPNoteFold"><summary>Add a note on the place</summary><textarea id="ldPNote" rows="2" maxlength="4000"></textarea><div class="toolbar"><button class="btn primary" type="button" id="ldPNoteSave">Save the note</button></div></details>` : ''}
     </section>
     <details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${(docs || []).filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML(p.id, docs, { lead: true, view })}</details>`;
   }
@@ -30584,7 +30704,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     profRecords(d, redraw, wireProf);
   }
   // the street address of a goal's home: on the home's page, and on the person's goal while there is none
-  const ldAddrHTML = p => `<details class="pf-edit" id="ldAddrFold"><summary>${p.address ? 'Change the address' : 'Add the street address'}</summary><label class="f" for="ldAddr">Street address</label><input type="text" id="ldAddr" maxlength="300" value="${esc(p.address || '')}" placeholder="Street, suburb, Dunedin"><div class="toolbar"><button class="btn primary" type="button" id="ldAddrSave">Save the address</button></div></details>`;
+  const ldAddrHTML = (p, plus) => `<details class="pf-edit${plus ? ' add-src' : ''}" id="ldAddrFold"><summary>${p.address ? 'Change the address' : 'Add the street address'}</summary><label class="f" for="ldAddr">Street address</label><input type="text" id="ldAddr" maxlength="300" value="${esc(p.address || '')}" placeholder="Street, suburb, Dunedin"><div class="toolbar"><button class="btn primary" type="button" id="ldAddrSave">Save the address</button></div></details>`;
   function ldAddrWire(d, redraw) {
     const a = $('#ldAddrSave'); if (a) a.addEventListener('click', async () => { const r = await leadCall(a, 'agent_lead_save', { p_id: d.id, p: { address: $('#ldAddr').value } }); if (r) return redraw('Address saved.');
       // 061: the address is already a place on record that is not a property file (on your leads, or on someone's profile): "Use that
@@ -30657,7 +30777,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const ppHowTxt = c => c.how_met ? [lbl(PP_HOW, c.how_met), c.met_on ? dayText(String(c.met_on).slice(0, 10)) : '', c.how_met_note || ''].filter(Boolean).join(', ') : 'Not noted';
   const ppWhen = t => { const s = shortDay(t); return (s === 'today' ? 'Today' : s) + ', ' + apTime(t); };
   const ppFact = (key, k, v, pen, wide, vid) => `<div class="pf-fact pp-f${wide ? ' w' : ''}" data-fact="${esc(key)}"><span class="k">${esc(k)}</span><span class="v"${vid ? ` id="${vid}"` : ''}>${v}</span>${pen}</div>`;
-  // 105: the page's own sections, each fact once: Properties, Contact, Notes. Blank facts wait behind "Add a detail"
+  // 105: the page's own sections, each fact once: Properties, Contact, Notes. Blank facts wait behind each card's + (add-core.js); .pp-adds
+  // holds the pens it presses, out of sight
   function profPersonHTML(c) {
     const mkind = m => m.kind === 'social' && m.label ? m.label : lbl(LEAD_MKIND, m.kind);
     const how = m => m.got === 'found' ? `Found${m.found_where ? ' on ' + esc(m.found_where) : ''}${m.found_on ? ', ' + esc(shortDay(m.found_on + 'T12:00:00')) : ''}` : m.got === 'given' ? 'Given' : '';
@@ -30667,17 +30788,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const wantFacts = [ws.motivation && ['Motivation', ws.motivation, 'seller'], ws.timeframe && ['Timeframe', ws.timeframe, 'seller'], ws.price_expectation != null && ['Price hopes', money(+ws.price_expectation), 'seller'], ws.note && ['Seller note', ws.note, 'seller'],
       (wb.price_min != null || wb.price_max != null) && ['Price range', [wb.price_min, wb.price_max].map(v => v == null ? '' : money(+v)).join(' to '), 'buyer'], (wb.suburbs || []).length && ['Areas', wb.suburbs.join(', '), 'buyer'], wb.bedrooms_min != null && ['Bedrooms', wb.bedrooms_min + ' or more', 'buyer'], wb.note && ['Wish-list', wb.note, 'buyer']].filter(Boolean);
     const owns = c.owns || [], nm = `<span translate="no">${esc(c.name || 'Name not known')}</span>`;
-    const fact = ppFact, adds = [!c.preferred_name && ['names', 'what they like to be called'], !c.legal_name && ['names', 'legal name'], !c.how_met && ['how', 'how you met']].filter(Boolean);
-    return `<section class="card tight" id="pfProps"><h2>Properties</h2>
-      ${owns.length ? `<ul class="needs" id="ppOwns">${owns.map(x => `<li data-own="${esc(x.id)}"><div class="what">${okId(x.property_id) ? plink('properties/' + x.property_id, `<strong translate="no">${esc(x.address || 'No address yet')}</strong>`) : `<strong translate="no">${esc(x.address || 'No address yet')}</strong>`}<span class="small">${x.is_current ? 'Owns now' : 'Owned before'}${x.profile_only ? '' : ' · Property file'}${x.started_on && x.ended_on ? ' · ' + esc(dayText(x.started_on) + ' to ' + dayText(x.ended_on)) : x.started_on ? ' · since ' + esc(dayText(x.started_on)) : x.ended_on ? ' · until ' + esc(dayText(x.ended_on)) : ''}${/^Told you when you met/.test(x.notes || '') ? '' : x.source === 'relab_tim' ? ' · Relab, typed by you ' + esc(shortDay(x.created_at)) : x.source === 'lead' ? ' · From your lead' : ''}${x.notes ? ' · ' + esc(x.notes) : ''}</span></div><span class="needbtns">${x.profile_only && !okId(x.goal_id) && x.is_current && 'goals' in c ? `<button class="btn ghost" type="button" data-startlead="${esc(x.property_id)}">Start a lead</button>` : ''}${x.source === 'relab_tim' ? `<button class="btn link" type="button" data-ownrm="${esc(x.id)}">Remove</button>` : ''}</span></li>`).join('')}</ul>` : files.length ? '' : '<p class="small">Nothing recorded yet.</p>'}
+    const fact = ppFact, adds = [!c.preferred_name && ['names', 'what they like to be called', '#ppNPref'], !c.legal_name && ['names', 'legal name', '#ppNLegal'], !c.how_met && ['how', 'how you met']].filter(Boolean);
+    return `<section class="card tight" id="pfProps">${ADDER.head('Properties', [['A property they own or owned', '#ppAddOwn', '#ppOAddr']])}
+      ${owns.length ? `<ul class="needs" id="ppOwns">${owns.map(x => `<li data-own="${esc(x.id)}"><div class="what">${okId(x.property_id) ? plink('properties/' + x.property_id, `<strong translate="no">${esc(x.address || 'No address yet')}</strong>`) : `<strong translate="no">${esc(x.address || 'No address yet')}</strong>`}<span class="small">${x.is_current ? 'Owns now' : 'Owned before'}${x.profile_only ? '' : ' · Property file'}${x.started_on && x.ended_on ? ' · ' + esc(dayText(x.started_on) + ' to ' + dayText(x.ended_on)) : x.started_on ? ' · since ' + esc(dayText(x.started_on)) : x.ended_on ? ' · until ' + esc(dayText(x.ended_on)) : ''}${/^Told you when you met/.test(x.notes || '') ? '' : x.source === 'relab_tim' ? ' · Relab, typed by you ' + esc(shortDay(x.created_at)) : x.source === 'lead' ? ' · From your lead' : ''}${x.notes ? ' · ' + esc(x.notes) : ''}</span></div><span class="needbtns">${x.profile_only && !okId(x.goal_id) && x.is_current && 'goals' in c ? `<button class="btn ghost" type="button" data-startlead="${esc(x.property_id)}">Start a lead</button>` : ''}${x.source === 'relab_tim' ? ADDER.icon('bin', `data-ownrm="${esc(x.id)}"`, 'Remove', 'Remove ' + (x.address || 'this home')) : ''}</span></li>`).join('')}</ul>` : files.length ? '' : '<p class="small">Nothing recorded yet.</p>'}
       ${files.length ? `<ul class="needs" id="ppFiles">${files.map(f => `<li data-pfile="${esc(f.property_id)}"><div class="what">${plink('properties/' + f.property_id, `<strong translate="no">${esc(f.address || 'No address yet')}</strong>`)}<span class="small">${f.role === 'former' ? 'Earlier owner' : f.role === 'contact' ? 'Contact' : 'Owner'} · Property file</span></div></li>`).join('')}</ul>` : ''}
-      <details class="pf-edit" id="ppAddOwn"><summary>Add a property they own or owned</summary>
+      <details class="pf-edit add-src" id="ppAddOwn"><summary>Add a property they own or owned</summary>
         <label class="f" for="ppOAddr">Address</label><input type="text" id="ppOAddr" maxlength="300" autocomplete="off">
         <label class="chip" style="margin-top:10px"><input type="checkbox" id="ppONow" checked>They own it now</label>
         <div class="row2 stack"><div><label class="f" for="ppOFrom">From</label><input type="date" id="ppOFrom"></div><div><label class="f" for="ppOTo">To</label><input type="date" id="ppOTo"></div></div>
         <label class="f" for="ppONote">Anything else</label><input type="text" id="ppONote" maxlength="1000">
         <div class="toolbar"><button class="btn primary" type="button" id="ppOSave">Add</button></div></details></section>
-    <section class="card tight ld-person" id="pfContact"><h2>Contact</h2>
+    <section class="card tight ld-person" id="pfContact">${ADDER.head('Contact', [['A way to reach them', '#ppAddM', '#ppMKind']].concat(adds.map(([k, t, at]) => [t.charAt(0).toUpperCase() + t.slice(1), `.pp-adds [data-pen="${k}"]`, at])))}
       <div class="pf-facts">
         ${fact('names', 'Name', nm, ppPen('names', 'name'), true)}
         ${c.preferred_name ? fact('names', 'Likes to be called', `<span translate="no">${esc(c.preferred_name)}</span>`, ppPen('names', 'what they like to be called')) : ''}
@@ -30686,21 +30807,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${fact('temp', 'Temperature', esc(LEAD_TEMP[c.temperature] || 'Dormant'), ppPen('temp', 'temperature'), false, 'ppTemp')}
         ${c.how_met ? fact('how', 'How you met', esc(ppHowTxt(c)), ppPen('how', 'how you met'), false, 'ppHow') : ''}
         ${(c.methods || []).map(m => `<div class="pf-fact w pp-f" data-method="${esc(m.id)}" data-fact="m:${esc(m.id)}"><span class="k">${esc(mkind(m))}${m.is_primary ? ' <span class="ld-tag pp-tag">Main</span>' : ''}${m.opted_out ? ' <span class="ld-tag pp-tag">Opted out</span>' : ''}</span><span class="v" translate="no">${esc(m.value)} <span class="small ld-how">${how(m)}</span></span>${c.relationship === 'lead' && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}${m.got === 'found' ? ` <button class="btn link ld-given" type="button" data-mgiven="${esc(m.id)}">They've given me this now</button>` : ''}${ppPen('m:' + m.id, mkind(m).toLowerCase() + ' ' + m.value)}</div>`).join('')}
-        ${adds.length ? `<div class="pf-fact w pp-adds"><span class="k">Add a detail</span><span class="v">${adds.map(([k, t]) => `<button class="btn link" type="button" data-pen="${k}" aria-label="Add ${t}" aria-expanded="false" aria-controls="ppEd">${t.charAt(0).toUpperCase() + t.slice(1)}</button>`).join('')}</span></div>` : ''}
+        ${adds.length ? `<div class="pf-fact w pp-adds" hidden><span class="v">${adds.map(([k, t]) => `<button class="btn link" type="button" data-pen="${k}" aria-label="Add ${t}" aria-expanded="false" aria-controls="ppEd">${t.charAt(0).toUpperCase() + t.slice(1)}</button>`).join('')}</span></div>` : ''}
       </div>
-      <details class="pf-edit" id="ppAddM"><summary>Add a way to reach them</summary>
+      <details class="pf-edit add-src" id="ppAddM"><summary>Add a way to reach them</summary>
         <div class="row2 stack"><div><label class="f" for="ppMKind">What</label><select id="ppMKind">${LEAD_MKIND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></div>
           <div><label class="f" for="ppMLabel">Platform <span class="opt">(for social)</span></label><input type="text" id="ppMLabel" maxlength="60" list="ppSocial"><datalist id="ppSocial">${LEAD_SOCIAL.map(s => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
         <label class="f" for="ppMValue">Details</label><input type="text" id="ppMValue" maxlength="300" autocomplete="off">
         <div class="chip-row" role="radiogroup" aria-label="Given or found"><label class="chip"><input type="radio" name="ppMGot" value="given" checked>They gave it</label><label class="chip"><input type="radio" name="ppMGot" value="found">I found it</label></div>
         <label class="f" for="ppMWhere">Where you found it <span class="opt">(if found)</span></label><input type="text" id="ppMWhere" maxlength="200">
         <div class="toolbar"><button class="btn primary" type="button" id="ppMSave">Add</button></div><p class="small" id="ppMWho" hidden></p></details></section>
-    <section class="card tight" id="pfNotes"><h2>Notes</h2>
+    <section class="card tight" id="pfNotes">${ADDER.head('Notes', [['A note on them', '#ppEdit', '#ppNotes'], ['What they want if selling', '#ppEdit', '#ppMot'], ['What they want if buying', '#ppEdit', '#ppMin']])}
       <div class="pf-facts">
-        ${fact('notes', 'On them', esc(c.notes || 'None yet'), ppPen('notes', 'notes', 'ppEdit') + (wantFacts.length ? '' : '<span class="small pp-addwant"><button class="btn link" type="button" id="ppAddWant" aria-controls="ppEdit">+ Add what they want</button></span>'), true, 'ppNotesV')}
+        ${fact('notes', 'On them', esc(c.notes || 'None yet'), ppPen('notes', 'notes', 'ppEdit'), true, 'ppNotesV')}
         ${wantFacts.map(([k, v, t]) => fact('want:' + t, k, esc(v), ppPen('want:' + t, 'what they want', 'ppEdit'))).join('')}
       </div>
-      <details class="pf-edit" id="ppEdit"><summary>Notes and what they want</summary>
+      <details class="pf-edit add-src" id="ppEdit"><summary>Notes and what they want</summary>
         <label class="f" for="ppNotes">Notes on them</label><textarea id="ppNotes" rows="3" maxlength="20000">${esc(c.notes || '')}</textarea>
         <h3>If selling</h3><div class="row2 stack"><div><label class="f" for="ppMot">Motivation</label><input type="text" id="ppMot" maxlength="1000" value="${esc(ws.motivation || '')}"></div><div><label class="f" for="ppTime">Timeframe</label><input type="text" id="ppTime" maxlength="200" value="${esc(ws.timeframe || '')}"></div></div>
         <label class="f" for="ppHope">Price hopes ($)</label><input type="text" id="ppHope" inputmode="numeric" maxlength="12" value="${esc(ws.price_expectation != null ? String(ws.price_expectation) : '')}">
@@ -30716,8 +30837,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const profFoldsWire = id => $$('[data-profold]').forEach(f => f.addEventListener('toggle', () => { if (PROF_FOLDS.id === id && f.isConnected) PROF_FOLDS.open[f.open ? 'add' : 'delete'](f.dataset.profold); }));
   // 072: who is around them, added and taken off here too
   function ppAroundHTML(c) {
-    return `${(c.around || []).length ? `<ul class="needs" id="ppAround">${c.around.map(r => `<li data-around="${esc(r.id)}"><div class="what">${plink('people/' + r.other_id, `<strong translate="no">${dncTag(r.other_id)}${esc(r.other_name || 'Someone')}</strong>`)}<span class="small">${esc(lbl(LEAD_AROUND, r.as))}${r.from_me ? '' : ' (of theirs)'}</span></div><span class="needbtns"><button class="btn link ld-rm" type="button" data-arrm="${esc(r.id)}">Remove</button></span></li>`).join('')}</ul>` : '<p class="small" id="ppAroundNone">None recorded yet.</p>'}
-      <div class="small pp-argo"><button class="btn link" type="button" id="ppArGo" aria-expanded="false" aria-controls="ppArBox">+ Add someone around them</button></div>
+    return `${(c.around || []).length ? `<ul class="needs" id="ppAround">${c.around.map(r => `<li data-around="${esc(r.id)}"><div class="what">${plink('people/' + r.other_id, `<strong translate="no">${dncTag(r.other_id)}${esc(r.other_name || 'Someone')}</strong>`)}<span class="small">${esc(lbl(LEAD_AROUND, r.as))}${r.from_me ? '' : ' (of theirs)'}</span></div><span class="needbtns">${ADDER.icon('bin', `data-arrm="${esc(r.id)}"`, 'Remove', 'Remove ' + (r.other_name || 'this person'))}</span></li>`).join('')}</ul>` : '<p class="small" id="ppAroundNone">None recorded yet.</p>'}
+      <div class="small pp-argo">${ADDER.pill('id="ppArGo" aria-expanded="false" aria-controls="ppArBox"', 'Add someone around them')}</div>
       <div class="pf-edit pp-ar" id="ppArBox" hidden></div>`;
   }
   // every change made to their record (072), with Undo
@@ -30924,7 +31045,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           : `<label class="f" for="ppMEVal">${esc(mkind(m))}</label><input type="${m.kind === 'email' ? 'email' : ['mobile', 'phone'].includes(m.kind) ? 'tel' : 'text'}" id="ppMEVal" maxlength="300" autocomplete="off" value="${esc(m.value)}">`}
         <div class="chip-row"><label class="chip"><input type="checkbox" id="ppMEMain"${m.is_primary ? ' checked disabled' : ''}>Main</label><label class="chip"><input type="checkbox" id="ppMEOut"${m.opted_out ? ' checked' : ''}>Opted out</label></div>
         ${m.is_primary ? '<p class="small">This is the main one. It stays main until you make another one main.</p>' : ''}
-        ${bar('ppMESave', `<button class="btn link ld-rm" type="button" id="ppMERm" data-mrm="${esc(m.id)}">Remove</button>`)}
+        ${bar('ppMESave', ADDER.icon('bin', `id="ppMERm" data-mrm="${esc(m.id)}"`, 'Remove'))}
         <div id="ppMEAsk" hidden></div><p class="small" id="ppMEWho" hidden></p>`, (box, close) => {
         const sv = $('#ppMESave', box), rm = $('#ppMERm', box), ask = $('#ppMEAsk', box);
         const go = async (btn, confirm) => {
@@ -30943,11 +31064,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         rm.addEventListener('click', async () => { if (rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Tap again to remove'; return; }
           const r = await leadCall(rm, 'agent_contact_method', { p_contact: c.id, p: { remove: true, id: m.id } });
           if (r) redraw((r.copied_to || []).length ? `Removed. Also taken off the property file for ${andList(r.copied_to)}.` : 'Removed.'); }); })); });
-    // notes and what they want: their editor as before, opened by the pens (or "+ Add what they want")
+    // notes and what they want: their editor as before, opened by the pens (or the card's +)
     const ed = $('#ppEdit');
     const notesOpen = t => { if (!ed) return; shut(); ed.open = true; const f = t === 'seller' ? $('#ppMot') : t === 'buyer' ? $('#ppMin') : $('#ppNotes'); ed.scrollIntoView({ block: 'nearest' }); if (f) f.focus(); };
     $$('[data-pen="notes"],[data-pen^="want:"]', card).forEach(b => b.addEventListener('click', () => notesOpen(b.dataset.pen.split(':')[1])));
-    const aw = $('#ppAddWant'); if (aw) aw.addEventListener('click', () => notesOpen('seller'));
     if (ed) ed.addEventListener('toggle', () => $$('.pp-pen[aria-controls="ppEdit"]', card).forEach(b => b.setAttribute('aria-expanded', String(ed.open))));
     // people around them (people/<id>): someone in People (review: everyone in People, leads, vendors, lawyers and offer signers too, found
     // by part of any of their names with agent_person_pick) or someone new; Remove asks twice. Someone new with the very name of someone
@@ -31262,7 +31382,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const doubts = d.doubts || [];
     const noAddr = onP && d.kind === 'seller' && p && !pFile && !String(p.address || '').trim();
     // the people around them, the touches and the steps done, or (on a person's page, which has those itself) only who told him about it
-    const told = `<details class="pf-edit" id="ldAddP"><summary>${onP ? 'Add who told you about it' : c ? 'Add someone around them' : 'signs' in d && d.kind === 'seller' ? 'Add the owner, or the person to connect with' : 'Add the person to connect with'}</summary>
+    const toldT = onP ? 'Who told you about it' : c ? 'Someone around them' : 'signs' in d && d.kind === 'seller' ? 'The owner, or the person to connect with' : 'The person to connect with', toldAdd = [toldT, '#ldAddP', '#ldPName'];
+    const told = `<details class="pf-edit add-src" id="ldAddP"><summary>Add ${toldT.charAt(0).toLowerCase() + toldT.slice(1)}</summary>
           ${onP ? '<input type="hidden" id="ldPAs" value="told_by">' : c ? `<label class="f" for="ldPAs">Who are they</label><select id="ldPAs">${LEAD_AROUND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}<option value="told_by">Told you about it</option></select>` : '<input type="hidden" id="ldPAs" value="main">'}
           <label class="f" for="ldPName">Name</label><input type="text" id="ldPName" maxlength="200" autocomplete="off">
           <div class="row2 stack"><div><label class="f" for="ldPEmail">Email</label><input type="email" id="ldPEmail" maxlength="200" autocomplete="off"></div><div><label class="f" for="ldPPhone">Phone</label><input type="tel" id="ldPPhone" maxlength="40" autocomplete="off"></div></div>
@@ -31281,10 +31402,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${onP && p && !pFile && d.kind === 'seller' ? `<div class="toolbar ld-tohome">${plink('properties/' + p.id, 'Open the property', 'btn ghost')}</div>` : ''}
       ${pFile && mode !== 'file' ? `<div class="card okc tight" id="ldFileCard"><p class="small" style="margin:0">${d.became_file_at ? `This lead became a property file ${(() => { const s = shortDay(d.became_file_at), nz = x => new Date(x).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }); return s === 'today' ? 'today' : nz(d.became_file_at) === nz(Date.now() - 864e5) ? 'yesterday' : 'on ' + esc(s); })()}.` : 'This place is a property file.'} Its photos, documents, notes and profile are kept on the file.</p><div class="toolbar" style="margin:6px 0 0">${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</div></div>` : ''}
       ${leadAboutHTML(d, c, pFile)}
-      ${noAddr ? ldAddrHTML(p) : ''}
+      ${noAddr ? ldAddrHTML(p, true) : ''}
       <section class="card tight ld-work" id="ldWork">
-        <div class="ld-next"><span class="k">Next step</span> <span class="v" id="ldStepV" data-step="${esc(step && okId(step.id) ? step.id : '')}">${step ? `${esc(step.title)} <span class="small">${esc(shortDay(step.due_at))}</span>` : 'None set'}</span>${open && step ? ' <button class="btn link" type="button" id="ldStepDone">Done</button>' : ''}</div>
-        ${open ? `<details class="pf-edit" id="ldStepFold"><summary>${step ? 'Change the next step' : 'Set the next step'}</summary>
+        <div class="ld-next"><span class="k">Next step</span> <span class="v" id="ldStepV" data-step="${esc(step && okId(step.id) ? step.id : '')}">${step ? `${esc(step.title)} <span class="small">${esc(shortDay(step.due_at))}</span>` : 'None set'}</span>${open && step ? ' <button class="btn link" type="button" id="ldStepDone">Done</button>' : ''}${!open ? '' : step ? ADDER.pen(['The next step', '#ldStepFold', '#ldStepT']) : ADDER.btn([['The next step', '#ldStepFold', '#ldStepT']])}</div>
+        ${open ? `<details class="pf-edit add-src" id="ldStepFold"><summary>${step ? 'Change the next step' : 'Set the next step'}</summary>
           <div class="row2 stack"><div><label class="f" for="ldStepT">What</label><input type="text" id="ldStepT" maxlength="200" value="${esc(step ? step.title : '')}" placeholder="Call after the weekend"></div>
           <div><label class="f" for="ldStepD">When</label><input type="date" id="ldStepD" value="${esc(step ? nzDayOf(step.due_at) : nzDayOf(Date.now()))}"></div></div>
           <div class="toolbar"><button class="btn primary" type="button" id="ldStepSave">Save the step</button></div></details>
@@ -31301,14 +31422,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${p && okId(p.id) && d.kind === 'seller' && mode !== 'file' ? tlCardSlot(p.id, true) : ''}
         ${past}
       </section>
-      ${gp.length || doubts.length ? `<section class="card tight" id="ldGoalPeople"><h2>People on this goal ${qm('Each person is their own record, with their part in this goal. "Connect first" is the one you are working with first. "I\'ve connected" is about that person: it makes them a contact and covers every goal of theirs. Connecting with one person does not connect the others.')}</h2>
-        <ul class="needs">${gp.map(x => `<li class="ld-pp" data-gp="${esc(x.id)}"><div class="ld-head">${x.id === me ? `<strong class="ld-who" translate="no">${dncTag(x.id)}${esc(x.name || 'Name not known')}</strong>` : plink('people/' + x.id, `<strong translate="no">${dncTag(x.id)}${esc(x.name || 'Name not known')}</strong>`, 'ld-who')}${x.id === me ? '' : x.relationship === 'lead' ?`<button class="btn link" type="button" data-pconnect="${esc(x.id)}"${x.connect_first ? ' id="ldConnect"' : ''}>I've connected</button>` : '<span class="pill okp ld-conn">Connected</span>'}</div>
+      ${gp.length || doubts.length ? `<section class="card tight" id="ldGoalPeople">${ADDER.head(`People on this goal ${qm('Each person is their own record, with their part in this goal. "Connect first" is the one you are working with first. "I\'ve connected" is about that person: it makes them a contact and covers every goal of theirs. Connecting with one person does not connect the others.')}`, [open && ['Someone and their part', '#ldGpAdd', '#lgpWho'], !onP && toldAdd])}
+        <ul class="needs">${gp.map(x => `<li class="ld-pp" data-gp="${esc(x.id)}"><div class="ld-head">${x.id === me ? `<strong class="ld-who" translate="no">${dncTag(x.id)}${esc(x.name || 'Name not known')}</strong>` : plink('people/' + x.id, `<strong translate="no">${dncTag(x.id)}${esc(x.name || 'Name not known')}</strong>`, 'ld-who')}${x.id === me ? '' : x.relationship === 'lead' ?`<button class="btn link" type="button" data-pconnect="${esc(x.id)}"${x.connect_first ? ' id="ldConnect"' : ''}>I've connected</button>` : '<span class="pill okp ld-conn">Connected</span>'}${open && gp.length > 1 ? ADDER.pen(['The part of ' + (x.name || 'this person'), '#gpMore-' + x.id]) : ''}</div>
           <span class="small ld-pline">${esc(lbl(LEAD_PART, x.part) || 'Owner')}${x.connect_first ? ' · Connect first' : ''} · ${esc(LEAD_REL[x.relationship] || 'Contact')}</span>
           ${doubts.filter(q => q.contact_id === x.id).map(doubtRowHTML).join('')}
-          ${open && gp.length > 1 ? `<details class="ld-pmore"><summary>Change</summary><div class="row2 stack"><div><label class="f" for="gpPart-${esc(x.id)}">Their part</label><select id="gpPart-${esc(x.id)}">${LEAD_PART.map(([k, t]) => `<option value="${k}"${k === x.part ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>
+          ${open && gp.length > 1 ? `<details class="ld-pmore add-src" id="gpMore-${esc(x.id)}"><summary>Change</summary><div class="row2 stack"><div><label class="f" for="gpPart-${esc(x.id)}">Their part</label><select id="gpPart-${esc(x.id)}">${LEAD_PART.map(([k, t]) => `<option value="${k}"${k === x.part ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>
             <div class="toolbar"><button class="btn ghost" type="button" data-ppart="${esc(x.id)}">Save their part</button>${x.connect_first ? '' : `<button class="btn ghost" type="button" data-pfirst="${esc(x.id)}">Connect with them first</button><button class="btn link" type="button" data-poff="${esc(x.id)}">Take them off this goal</button>`}</div></details>` : ''}</li>`).join('')}</ul>
         ${doubts.filter(q => !gp.some(x => x.id === q.contact_id)).map(doubtRowHTML).join('')}
-        ${open ? `<details class="pf-edit" id="ldGpAdd"><summary>Add someone and their part</summary>
+        ${open ? `<details class="pf-edit add-src" id="ldGpAdd"><summary>Add someone and their part</summary>
           <label class="f" for="lgpWho">Who</label><select id="lgpWho"><option value="">Someone new: type their details</option></select>
           <div id="lgpNew"><label class="f" for="lgpName">Name</label><input type="text" id="lgpName" maxlength="200" autocomplete="off">
             <div class="row2 stack"><div><label class="f" for="lgpEmail">Email</label><input type="email" id="lgpEmail" maxlength="200" autocomplete="off"></div><div><label class="f" for="lgpPhone">Phone</label><input type="tel" id="lgpPhone" maxlength="40" autocomplete="off"></div></div>
@@ -31318,7 +31439,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="toolbar"><button class="btn primary" type="button" id="lgpSave">Add</button></div></details>` : ''}
         ${gp.length > 1 ? '<p class="small ld-goalsfoot">Connecting with one person does not connect the others.</p>' : ''}
         ${onP ? '' : `<div id="ldPeople" class="ld-around">${aroundOf()}</div>`}</section>` : ''}
-      <section class="card tight ld-seen" id="ldSeen"><h2>The sighting</h2>
+      <section class="card tight ld-seen" id="ldSeen">${ADDER.head('The sighting', [onP && toldAdd], ['The sighting', '#ldSeenFold'])}
         ${c && wantWords(d.want) ? `<div class="pf-facts"><div class="pf-fact w"><span class="k">What they want for this goal ${qm('Each goal keeps its own. Changing it never changes another goal of theirs or what is on their own record. Change it under Edit the sighting.')}</span><span class="v ld-v" id="ldWantV">${esc(wantWords(d.want))}</span></div></div>` : ''}
         <div class="pf-facts">
           ${d.came_from && !('signs' in d) ? `<div class="pf-fact"><span class="k">Where it came from</span><span class="v">${esc(d.came_from)}</span></div>` : ''}
@@ -31328,7 +31449,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="pf-fact w"><span class="k">Your notes</span><span class="v" style="font-weight:400;white-space:pre-wrap" id="ldNotesV">${esc(d.notes || 'None yet')}</span></div>
         </div>
         ${rsu.length ? `<details class="pf-edit ld-report" id="ldReport" open><summary>From the sales report</summary>${rsu.map(s => reportSignupHTML(s)).join('')}</details>` : ''}
-        <details class="pf-edit" id="ldSeenFold"><summary>Edit the sighting</summary>
+        <details class="pf-edit add-src" id="ldSeenFold"><summary>Edit the sighting</summary>
           <label class="f" for="ldEPlace">Place</label><input type="text" id="ldEPlace" maxlength="300" value="${esc(d.place || '')}">
           <div class="row2 stack"><div><label class="f" for="ldEFrom">${'signs' in d ? 'A note on where it came from' : 'Where it came from'}</label><input type="text" id="ldEFrom" maxlength="200" value="${esc(d.came_from || '')}"></div><div><label class="f" for="ldETold">Who told you</label><input type="text" id="ldETold" maxlength="200" value="${esc(d.told_by || '')}"></div></div>
           <label class="f" for="ldELink">Link</label><input type="url" id="ldELink" maxlength="1000" value="${esc(d.link || '')}">
@@ -31346,7 +31467,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         </details>
         ${onP ? told : ''}
       </section>
-      ${onP || gp.length || doubts.length ? '' : `<section class="card tight" id="ldPeople">${aroundOf()}</section>`}
+      ${onP || gp.length || doubts.length ? '' : `<section class="card tight" id="ldPeople">${ADDER.head('People', [toldAdd])}${aroundOf()}</section>`}
     </div>`;
   }
   // the sales report's and the sale texts' own taps, wherever a sign-up shows (a person's page, or a home's goal with nobody on it yet)
@@ -31546,9 +31667,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function personGoalsHTML(c, o) {
     const goals = (c.goals || []).filter(g => g.closed_reason !== 'joined'), ws = (c.wants || []).find(w => w.type === 'buyer') || {};
     const free = (c.owns || []).filter(x => x.is_current && x.profile_only && !okId(x.goal_id) && String(x.address || '').trim());
-    return `<section class="card tight" id="ppGoals"><h2>Goals ${qm('Each goal is its own lead: a place they may sell or what they want to buy, with its own next step and its own ending. Tap one to open it here. Closing one never touches the others. A touch is logged once on the person and shows on all their goals.')}</h2>
+    return `<section class="card tight" id="ppGoals">${ADDER.head(`Goals ${qm('Each goal is its own lead: a place they may sell or what they want to buy, with its own next step and its own ending. Tap one to open it here. Closing one never touches the others. A touch is logged once on the person and shows on all their goals.')}`, [['A goal', '#ppAddGoal']])}
       ${goals.length ? goalsHTML(goals, { open: o.open, body: o.body, me: c.id }) : '<p class="small">No goals yet.</p>'}
-      <details class="pf-edit" id="ppAddGoal"><summary>Add a goal</summary>
+      <details class="pf-edit add-src" id="ppAddGoal"><summary>Add a goal</summary>
         <p class="small" style="margin:6px 0">Their details are already here. Nothing to retype.</p>
         <div class="chip-row" role="radiogroup" aria-label="What is the goal"><label class="chip"><input type="radio" name="pgKind" value="seller" checked>Sell a place</label><label class="chip"><input type="radio" name="pgKind" value="buyer">Buy</label></div>
         <div id="pgSell"><label class="f">Which place</label>
@@ -31632,12 +31753,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function personTagsHTML(c) {
     if (!Array.isArray(c.tags)) return '';
     const ints = c.interests || [];
-    return `<section class="card tight" id="ppTags"><h2>Tags ${qm('Your own words for people: the church, the gym, a street. Type a few letters and the tags you already use come up first, so one word never becomes two. Filter People or Leads by any tag.')}</h2>
-      <div class="chip-row pt-chips">${c.tags.map(t => `<button class="chip lt-chip pt-tag" type="button" data-tagoff="${esc(t.name)}" aria-label="Take off the tag ${esc(t.name)}"><span translate="no">${esc(t.name)}</span> ${PP_X}</button>`).join('')}<button class="chip lt-chip" type="button" id="ptAdd" aria-expanded="false" aria-controls="ptBox">+ Add a tag</button></div>
+    return `<section class="card tight" id="ppTags">${ADDER.head(`Tags ${qm('Your own words for people: the church, the gym, a street. Type a few letters and the tags you already use come up first, so one word never becomes two. Filter People or Leads by any tag.')}`, [['A tag', '#ptAdd'], ['A home they were interested in', '#piAdd', '#piAddr']])}
+      <div class="chip-row pt-chips">${c.tags.map(t => `<button class="chip lt-chip pt-tag" type="button" data-tagoff="${esc(t.name)}" aria-label="Take off the tag ${esc(t.name)}"><span translate="no">${esc(t.name)}</span> ${PP_X}</button>`).join('') || '<span class="small">None yet.</span>'}<button class="chip lt-chip add-src" type="button" id="ptAdd" aria-expanded="false" aria-controls="ptBox">Done adding tags</button></div>
       <div id="ptBox" hidden><input type="text" id="ptQ" data-nodirty maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="Type a tag" aria-label="Type a tag"><ul class="needs pt-list" id="ptList"></ul></div>
       <h3>Interested in ${qm('Homes they enquired about, came to an open home of, or viewed. Filter People by a home to see everyone who came. A home not on record yet gets its one record here, so the place never has two.')}</h3>
-      ${ints.length ? `<ul class="needs" id="piList">${ints.map(i => `<li data-int="${esc(i.id)}"><div class="what">${i.profile_only ? `<strong translate="no">${esc(i.address || 'No address yet')}</strong>` : plink('properties/' + i.property_id, `<strong translate="no">${esc(i.address || 'No address yet')}</strong>`)}<span class="small">${esc(TL.word(TL.HOWS, i.how))}${i.on ? ' ' + esc(shortDay(i.on + 'T12:00:00+12:00')) : ''}</span></div><span class="needbtns"><button class="btn link ld-rm" type="button" data-intoff="${esc(i.id)}">Remove</button></span></li>`).join('')}</ul>` : '<p class="small" id="piNone">Nothing noted yet.</p>'}
-      <details class="pf-edit" id="piAdd"><summary>Add a home they were interested in</summary>
+      ${ints.length ? `<ul class="needs" id="piList">${ints.map(i => `<li data-int="${esc(i.id)}"><div class="what">${i.profile_only ? `<strong translate="no">${esc(i.address || 'No address yet')}</strong>` : plink('properties/' + i.property_id, `<strong translate="no">${esc(i.address || 'No address yet')}</strong>`)}<span class="small">${esc(TL.word(TL.HOWS, i.how))}${i.on ? ' ' + esc(shortDay(i.on + 'T12:00:00+12:00')) : ''}</span></div><span class="needbtns">${ADDER.icon('bin', `data-intoff="${esc(i.id)}"`, 'Remove', 'Remove ' + (i.address || 'this home'))}</span></li>`).join('')}</ul>` : '<p class="small" id="piNone">Nothing noted yet.</p>'}
+      <details class="pf-edit add-src" id="piAdd"><summary>Add a home they were interested in</summary>
         <label class="f" for="piAddr">Which home</label><input type="text" id="piAddr" maxlength="300" autocomplete="off" placeholder="14 Example Street, Mornington"><div id="piMatches"></div>
         <div class="chip-row" role="radiogroup" aria-label="How they were interested">${TL.HOWS.map(([k, t], i) => `<label class="chip"><input type="radio" name="piHow" value="${k}"${i === 1 ? ' checked' : ''}>${esc(t)}</label>`).join('')}</div>
         <label class="f" for="piOn">When</label><input type="date" id="piOn" max="${esc(nzDayOf(Date.now()))}" value="${esc(nzDayOf(Date.now()))}">
@@ -32672,11 +32793,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="row2"><div><label class="f" for="apsPrepCost${i}">Rough cost <span class="opt">(optional)</span></label><input type="text" id="apsPrepCost${i}" value="${esc(x.cost)}" placeholder="About $2,500, or to be quoted"></div>
           <div><label class="f" for="apsPrepWho${i}">Who can do it <span class="opt">(optional)</span></label><input type="text" id="apsPrepWho${i}" value="${esc(x.who)}" placeholder="A painter, or built into the marketing"></div></div>
         <div class="choices" role="radiogroup" aria-label="Whose idea it is">${radio('apsPrepTag' + i, 'plan', 'Your plan', 'They raised it', x.tag === 'plan')}${radio('apsPrepTag' + i, 'rec', 'Recommended', 'Your advice', x.tag !== 'plan')}</div>
-        <div class="toolbar" style="margin-top:6px">${i ? `<button class="btn link" type="button" data-aps-prep-up="${i}">Move up</button>` : ''}${i < preps.length - 1 ? `<button class="btn link" type="button" data-aps-prep-down="${i}">Move down</button>` : ''}<button class="btn link" type="button" data-aps-prep-rm="${i}">Remove</button></div></div>`).join('')
+        <div class="toolbar" style="margin-top:6px">${i ? ADDER.icon('up', `data-aps-prep-up="${i}"`, 'Move up') : ''}${i < preps.length - 1 ? ADDER.icon('down', `data-aps-prep-down="${i}"`, 'Move down') : ''}<button class="btn link" type="button" data-aps-prep-rm="${i}">Remove</button></div></div>`).join('')
       : '<p class="small" style="margin:0 0 6px" id="apsPrepNone">None yet, so the appraisal has no Before you sell section.</p>';
     const orderHTML = () => order.map((k, i) => `<li class="aps-ord" data-ord="${k}"><span class="aps-ord-n">${esc(APPR.TPL_BLOCKS[k])}</span><span class="aps-ord-b">${APPR.TPL_OFFABLE.includes(k)
         ? `<label class="aps-show"><input type="checkbox" data-aps-show="${k}"${offSet.has(k) ? '' : ' checked'}> Show</label>` : `<span class="small">${k === 'price' ? 'Always shown' : 'Shows when it has something'}</span>`}
-        ${i ? `<button class="btn link" type="button" data-aps-ord-up="${i}" aria-label="Move ${esc(APPR.TPL_BLOCKS[k])} up">Up</button>` : ''}${i < order.length - 1 ? `<button class="btn link" type="button" data-aps-ord-down="${i}" aria-label="Move ${esc(APPR.TPL_BLOCKS[k])} down">Down</button>` : ''}</span></li>`).join('');
+        ${i ? ADDER.icon('up', `data-aps-ord-up="${i}" aria-label="Move ${esc(APPR.TPL_BLOCKS[k])} up"`, 'Up', 'Move up') : ''}${i < order.length - 1 ? ADDER.icon('down', `data-aps-ord-down="${i}" aria-label="Move ${esc(APPR.TPL_BLOCKS[k])} down"`, 'Down', 'Move down') : ''}</span></li>`).join('');
     const wIn = (k, label, rows) => rows ? `<label class="f" for="apsW_${k}">${label}</label><textarea id="apsW_${k}" rows="${rows}">${esc(k === 'panel' ? W.panel.join('\n\n') : W[k])}</textarea>`
       : `<label class="f" for="apsW_${k}">${label}</label><input type="text" id="apsW_${k}" maxlength="120" value="${esc(W[k])}">`;
     const tplNow = !tpl && S.template && S.template.id ? S.template : null;
@@ -32690,7 +32811,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const docsHTML = () => docs.map((d, i) => { const locked = d.kind === 'std' && APPR.DOC_STD[d.std].locked;
       return `<div class="card tight aps-doc" data-doc-i="${i}" data-doc-id="${esc(d.id)}"><label class="f" for="apsDocT${i}" style="margin-top:0">Title</label><input type="text" id="apsDocT${i}" maxlength="${APPR.DOC_TITLE_MAX}" value="${esc(d.title)}">
         <p class="aps-doc-k" translate="no">${esc(docKind(d))}</p>
-        <div class="toolbar" style="margin-top:2px">${i ? `<button class="btn link" type="button" data-aps-doc-up="${i}" aria-label="Move ${esc(d.title)} up">Up</button>` : ''}${i < docs.length - 1 ? `<button class="btn link" type="button" data-aps-doc-down="${i}" aria-label="Move ${esc(d.title)} down">Down</button>` : ''}
+        <div class="toolbar" style="margin-top:2px">${i ? ADDER.icon('up', `data-aps-doc-up="${i}" aria-label="Move ${esc(d.title)} up"`, 'Up', 'Move up') : ''}${i < docs.length - 1 ? ADDER.icon('down', `data-aps-doc-down="${i}" aria-label="Move ${esc(d.title)} down"`, 'Down', 'Move down') : ''}
           ${locked ? '<span class="small">Can\'t be removed</span>' : `<button class="btn link" type="button" data-aps-doc-rm="${i}">Remove</button>`}</div></div>`; }).join('');
     const docsAddHTML = () => { const missing = APPR.DOC_STD_ORDER.filter(k => !docs.some(d => d.id === k)), free = Object.entries(pdfs).filter(([id]) => !docs.some(d => d.doc === id)), freeLib = Object.entries(libs).filter(([id]) => !docs.some(d => d.lib === id));
       return `${missing.length ? `<div><label class="f" for="apsDocStd">Add back a standard one</label><div class="row2"><select id="apsDocStd">${missing.map(k => `<option value="${k}">${esc(APPR.DOC_STD[k].title)}</option>`).join('')}</select><button class="btn ghost" type="button" id="apsDocStdAdd">Add it back</button></div></div>` : ''}
@@ -32716,7 +32837,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div data-pri-tick${q.type === 'tick' ? '' : ' hidden'}><label class="f" for="apsPriK${i}">The tick's words</label><input type="text" id="apsPriK${i}" maxlength="${QA.LEN.tick}" value="${esc(q.tick || QA.DEFAULT_TICK)}"></div>
         <label class="f" for="apsPriH${i}">Helper line <span class="opt">(optional, under the question)</span></label><input type="text" id="apsPriH${i}" maxlength="${QA.LEN.help}" value="${esc(q.help || '')}">
         <label class="aps-show" style="margin-top:8px"><input type="checkbox" id="apsPriOn${i}"${q.off ? '' : ' checked'}> Ask this question</label>
-        <div class="toolbar" style="margin-top:4px">${i ? `<button class="btn link" type="button" data-aps-pri-up="${i}" aria-label="Move question ${i + 1} up">Up</button>` : ''}${i < pri.qs.length - 1 ? `<button class="btn link" type="button" data-aps-pri-down="${i}" aria-label="Move question ${i + 1} down">Down</button>` : ''}<button class="btn link" type="button" data-aps-pri-rm="${i}">Remove</button></div></div>`; }).join('')
+        <div class="toolbar" style="margin-top:4px">${i ? ADDER.icon('up', `data-aps-pri-up="${i}" aria-label="Move question ${i + 1} up"`, 'Up', 'Move up') : ''}${i < pri.qs.length - 1 ? ADDER.icon('down', `data-aps-pri-down="${i}" aria-label="Move question ${i + 1} down"`, 'Down', 'Move down') : ''}${ADDER.icon('bin', `data-aps-pri-rm="${i}"`, 'Remove', 'Remove question ' + (i + 1))}</div></div>`; }).join('')
       : '<p class="small" style="margin:0 0 6px">No questions, so they go straight from the opening line to the thank-you.</p>';
     main().innerHTML = `<div class="view-pad aps${tpl ? ' aps-tpl' : ''}" id="apsPage"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template set-up' : 'Appraisal set-up'}</h1>
       <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
@@ -32753,13 +32874,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${tpl ? '' : `<h2>Your range</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">One range for each part that sells. These are your figures: nothing is priced for you.</p>
         <div id="apsParts">${partsHTML()}</div>
-        <button class="btn link" type="button" id="apsAddPart">Add a part</button>
+        ${ADDER.pill('id="apsAddPart"', 'Add a part')}
         <p class="small" style="margin:6px 0 0">For an "as it is" estimate beside one with the work done, use two parts: the first shows as a smaller pile of cherries beside the second.</p></div>`}
       </div><div class="aps-grp">
       <h2>Before you sell</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">What would improve or present the home, shown just above the price. With two parts, a line says the range assumes this work is done.</p>
         <div id="apsPreps">${prepHTML()}</div>
-        <button class="btn link" type="button" id="apsAddPrep">Add a recommendation</button></div>
+        ${ADDER.pill('id="apsAddPrep"', 'Add a recommendation')}</div>
       </div><div class="aps-grp">
       <h2>Your price wording</h2>
       <div class="card tight"><label class="f" for="apsPriceWords" style="margin-top:0">Beside the price pyramid in your opinion of price <span class="opt">(a blank line starts a new paragraph; clear it and none shows)</span></label><textarea id="apsPriceWords" rows="6">${esc(S.priceWording)}</textarea>
@@ -34257,7 +34378,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="toolbar"><button class="btn ghost" type="button" data-hl-title="${id}" id="hlSave-${id}">Save title</button>
             ${c.archived_at ? `<button class="btn ghost" type="button" data-hl-arch="${id}" data-on="0" id="hlArch-${id}">Bring back</button>`
               : `${c.is_default ? '' : `<button class="btn ghost" type="button" data-hl-def="${id}" id="hlDef-${id}">Make default</button><button class="btn link" type="button" data-hl-arch="${id}" data-on="1" id="hlArch-${id}">Archive</button>`}`}
-            ${c.is_default ? '' : `<button class="btn link" type="button" data-hl-del="${id}" id="hlDel-${id}">Delete</button>`}</div></div></li>`; };
+            ${c.is_default ? '' : ADDER.icon('bin', `data-hl-del="${id}" id="hlDel-${id}"`, 'Delete')}</div></div></li>`; };
     main().innerHTML = `<div class="view-pad" id="hlPage"><span class="agent-flag af-plain">Only you see this</span><h1>Header library</h1>
       <p class="lede">Your Dunedin NZ Visual Library clips, for the header of your appraisals. They stay private: only you, and a vendor reading their appraisal, ever see them, through short-lived links. Each plays muted and slowly on a loop, exactly as the library made it, credited DunedinNZ.</p>
       ${all ? '' : '<div class="card warnc tight"><p class="small" style="margin:0">Your library didn\'t load. Check you have signal, then open this page again.</p></div>'}
@@ -34689,6 +34810,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let row = null; try { const d = await must(sb.from('site_profile').select('*')); row = Array.isArray(d) ? d[0] : d; } catch (_) { row = null; }
     if (!$('#main .loading')) return;
     row = row || { name: '', licence: '', phone: '', email: '', photo_path: null, about: {}, channels: [] };
+    const card = 'role' in row, CARD_URL = SB_URL + '/functions/v1/contact-card/' + (String(row.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'contact') + '.vcf', chOn = (...ks) => (row.channels || []).some(c => ks.includes(c.key) && c.on);   // 112
     const st = { photo_path: row.photo_path || null, about: { tim: Object.assign({ heading: '', body: '', image_path: null }, (row.about || {}).tim || {}), agency: Object.assign({ heading: '', body: '', image_path: null }, (row.about || {}).agency || {}) },
       channels: Object.keys(CHANNELS).map(k => Object.assign({ key: k, on: false, value: '' }, (row.channels || []).find(c => c.key === k) || {})).sort((a, b) => { const ia = (row.channels || []).findIndex(c => c.key === a.key), ib = (row.channels || []).findIndex(c => c.key === b.key); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); }) };
     const draw = () => {
@@ -34699,6 +34821,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <label class="f" for="spName" style="margin-top:0">Name</label><input type="text" id="spName" maxlength="80" value="${esc(row.name)}">
           <label class="f" for="spLic">Licence line <span class="opt">(optional)</span></label><input type="text" id="spLic" maxlength="160" value="${esc(row.licence)}" placeholder="Licensed salesperson, REAA 2008">
           <div class="row2"><div><label class="f" for="spPhone">Phone</label><input type="tel" id="spPhone" maxlength="30" value="${esc(row.phone)}"></div><div><label class="f" for="spEmail">Email</label><input type="email" id="spEmail" maxlength="254" value="${esc(row.email)}"></div></div></div>
+        ${card ? `<h2>Your contact card ${qm('What "Save my contact" on the Dunedin Sales Report puts in someone\'s phone: your picture, your details above, these, and each message app switched on below. Leave a box empty and it isn\'t on the card.')}</h2><div class="card tight">
+          <div class="row2"><div><label class="f" for="spRole" style="margin-top:0">Role</label><input type="text" id="spRole" maxlength="80" value="${esc(row.role)}"></div><div><label class="f" for="spCompany" style="margin-top:0">Company</label><input type="text" id="spCompany" maxlength="80" value="${esc(row.company)}"></div></div>
+          <label class="f" for="spOffice">Office address</label><input type="text" id="spOffice" maxlength="200" value="${esc(row.office)}" placeholder="Street, suburb and postcode">
+          <div class="row2"><div><label class="f" for="spWebsite">Website</label><input type="text" inputmode="url" autocapitalize="none" id="spWebsite" maxlength="200" value="${esc(row.website)}"></div><div><label class="f" for="spFacebook">Facebook page name</label><input type="text" autocapitalize="none" id="spFacebook" maxlength="200" value="${esc(row.facebook)}"></div></div>
+          ${row.name && ((row.phone && chOn('call', 'text')) || (row.email && chOn('email'))) ? `<p style="margin:12px 0 0"><a class="btn ghost" id="spCard" href="${esc(CARD_URL)}">See my card</a></p>` : ''}</div>` : ''}
         <h2>Ways to reach you ${qm('Each one you switch on shows as a button, in this order. One with no detail doesn\'t show. "Send a message" is a short form for people signed in to your pages; you read the messages on Needs you, and you get an email for each.')}</h2><div class="card tight">
           <ol class="sp-ch">${st.channels.map((c, i) => { const d = CHANNELS[c.key], arr = up => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${up ? 'M12 19V5' : 'M12 5v14'}"/><path d="${up ? 'm5 12 7-7 7 7' : 'm19 12-7 7-7-7'}"/></svg>`;
             // one row per way (screen economy pass 4): a switch, its name, and the arrows; its detail shows only while it is switched on
@@ -34715,15 +34842,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     };
     const read = () => { $$('[data-ch-on]').forEach(x => { const c = st.channels.find(y => y.key === x.dataset.chOn); c.on = x.checked; }); $$('[data-ch-val]').forEach(x => { st.channels.find(y => y.key === x.dataset.chVal).value = x.value.trim(); });
       ['tim', 'agency'].forEach(k => { st.about[k].heading = $('#spH-' + k).value.trim(); st.about[k].body = $('#spB-' + k).value.trim(); });
-      row.name = $('#spName').value.trim(); row.licence = $('#spLic').value.trim(); row.phone = $('#spPhone').value.trim(); row.email = $('#spEmail').value.trim(); };
+      row.name = $('#spName').value.trim(); row.licence = $('#spLic').value.trim(); row.phone = $('#spPhone').value.trim(); row.email = $('#spEmail').value.trim();
+      // 112: the card's own boxes. A whole Facebook address is kept as the page's name
+      if (card) { row.role = $('#spRole').value.trim(); row.company = $('#spCompany').value.trim(); row.office = $('#spOffice').value.trim(); row.website = $('#spWebsite').value.trim();
+        row.facebook = $('#spFacebook').value.trim().replace(/^(https?:\/\/)?([a-z]+\.)?(facebook|fb)\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, ''); $('#spFacebook').value = row.facebook; } };
     const save = async (btn, okMsg) => {
       read();
       const badCh = st.channels.find(c => c.on && CHANNELS[c.key].re && c.value && !CHANNELS[c.key].re.test(c.value));
       if (badCh) { atBtn(btn, 'That ' + CHANNELS[badCh.key].label + ' detail doesn\'t look right. ' + (badCh.key === 'whatsapp' || badCh.key === 'signal' ? 'Use the phone number, such as +64 27 000 0000.' : badCh.key === 'discord' ? 'Use the invite code only, not the whole link.' : 'Use the username only, not the whole link.'), 'err'); return false; }
       if (row.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) { atBtn(btn, 'That email address doesn\'t look right.', 'err'); return false; }
       if (row.phone && !/^\+?[0-9 ()-]{6,30}$/.test(row.phone)) { atBtn(btn, 'That phone number doesn\'t look right.', 'err'); return false; }
+      if (card && row.website && !/^(https?:\/\/)?[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(\/[^\s"'<>]*)?$/.test(row.website)) { atBtn(btn, 'That website doesn\'t look right. Use an address such as example.co.nz.', 'err'); return false; }
+      if (card && row.facebook && (!/^[A-Za-z0-9.]{3,50}$/.test(row.facebook) || /^(.*\.php|people|pages|share|groups|events|watch|photo|reel|marketplace|(.*\.)?(facebook|fb|messenger|instagram)\.com|(fb|m)\.me|\.+)$/i.test(row.facebook))) { atBtn(btn, 'That Facebook page name doesn\'t look right. It is the part after facebook.com/ in the page\'s address.', 'err'); return false; }
       btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
-      const { data, error } = await sb.rpc('agent_site_profile_save', { p: { name: row.name, licence: row.licence, phone: row.phone, email: row.email, photo_path: st.photo_path, about: st.about, channels: st.channels } });
+      const { data, error } = await sb.rpc('agent_site_profile_save', { p: Object.assign({ name: row.name, licence: row.licence, phone: row.phone, email: row.email, photo_path: st.photo_path, about: st.about, channels: st.channels },
+        card ? { role: row.role, company: row.company, office: row.office, website: row.website, facebook: row.facebook } : {}) });
       btn.disabled = false;
       if (error || !data) { atBtn(btn, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); return false; }
       JDIRTY = false; SITE = null; SITE_P = null; await siteReady(); atBtn(btn, okMsg || 'Saved. Every page uses it now.', 'ok'); return true;
@@ -35169,7 +35302,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${ro || !c.sale_id ? '' : CMP_BRING[c.id] ? cmpBringHTML(c.id) : cmpOfferHTML(c.id, slInfo[c.id], ph.length)}
         ${ro ? '' : `<div class="toolbar cmp-tools"><button class="btn ghost" type="button" data-cmp-edit="${esc(c.id)}" id="cmpEdit-${esc(c.id)}">Edit</button><button class="btn ghost" type="button" data-cmp-hide="${esc(c.id)}" id="cmpHide-${esc(c.id)}">${c.shown === false ? 'Show' : 'Hide'}</button>
           <button class="btn ghost" type="button" data-cmp-move="-1" data-id="${esc(c.id)}" id="cmpUp-${esc(c.id)}"${i === 0 || grpOf(comps[i - 1]) !== grpOf(c) ? ' disabled' : ''} aria-label="Move up">Up</button><button class="btn ghost" type="button" data-cmp-move="1" data-id="${esc(c.id)}" id="cmpDown-${esc(c.id)}"${i === comps.length - 1 || grpOf(comps[i + 1]) !== grpOf(c) ? ' disabled' : ''} aria-label="Move down">Down</button>
-          <label class="btn ghost cmp-addph" id="cmpPh-${esc(c.id)}">Add photos<input type="file" accept="image/jpeg,image/png,image/webp" multiple data-cmp-photos="${esc(c.id)}" hidden></label><button class="btn ghost" type="button" data-cmp-fetch="${esc(c.id)}" id="cmpFetch-${esc(c.id)}">Photos from a listing</button><button class="btn ghost" type="button" data-cmp-draft="${esc(c.id)}" id="cmpDraft-${esc(c.id)}">Draft the comparison</button><button class="btn link" type="button" data-cmp-rm="${esc(c.id)}" id="cmpRm-${esc(c.id)}">Remove</button></div>`}
+          <label class="btn ghost cmp-addph" id="cmpPh-${esc(c.id)}">Add photos<input type="file" accept="image/jpeg,image/png,image/webp" multiple data-cmp-photos="${esc(c.id)}" hidden></label><button class="btn ghost" type="button" data-cmp-fetch="${esc(c.id)}" id="cmpFetch-${esc(c.id)}">Photos from a listing</button><button class="btn ghost" type="button" data-cmp-draft="${esc(c.id)}" id="cmpDraft-${esc(c.id)}">Draft the comparison</button>${ADDER.icon('bin', `data-cmp-rm="${esc(c.id)}" id="cmpRm-${esc(c.id)}"`, 'Remove', 'Remove ' + (c.address || 'this comparable'))}</div>`}
         ${CMP_FETCH && CMP_FETCH.cid === c.id && !ro ? fetchBox(c) : ''}
         ${CMP_EDIT === c.id && !ro ? editor(c) : ''}</li>`; };
     // photos from a listing page (or the pack's photo links): fetched by the appraisal-fetch function, then Tim ticks the ones to keep
@@ -37255,7 +37388,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${drafted('heard', S.heard.lines.length ? 'Draft again with AI' : 'Draft with AI')}${probs('heard')}
         <div id="absLines">${S.heard.lines.map((l, i) => `<div class="abs-line" data-abline="${i}"><label class="f" for="absL${i}" style="margin-top:0">Line ${i + 1}</label><textarea id="absL${i}" data-abl="${i}" rows="2"${dis}>${esc(l.text || '')}</textarea>
           <div class="choices"><label class="choice cb"><input type="checkbox" data-abt="${i}"${l.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Show this line</span></span></label></div><button class="btn link" type="button" data-abr="${i}"${dis}>Remove this line</button></div>`).join('') || '<p class="small" style="margin:8px 0 0">No lines yet.</p>'}</div>
-        <button class="btn link" type="button" id="absHeardAdd"${dis}>Add a line</button>${privBox('heard')}</div>`}
+        ${ADDER.pill(`id="absHeardAdd"${dis}`, 'Add a line')}${privBox('heard')}</div>`}
       </div><div class="abs-grp">
       <h2 id="absHomeH">Their home as a mockup listing</h2>
       <div class="card tight" id="absHome"><div class="choices"><label class="choice cb"><input type="checkbox" id="absHomeOn"${S.home.on ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Show the mockup listing</span><span class="cd">Labelled on their page as a mockup, not live. It shows once it has a photo or a ticked advertisement.</span></span></label></div>

@@ -5,6 +5,7 @@
 //   3. "Same person" on a name on a file carries tags and interests to the person kept (the mock behaves as person_join_carry does).
 //   4. a tag typed with a non-breaking space is the same tag.
 // Against the mock database, invented people and places only (tiles-help.js).
+const plus = require('./add-kit.js');
 const { chromium } = require('playwright'); const H = require('./tiles-help.js');
 const errs = [], out = {};
 (async () => {
@@ -59,8 +60,8 @@ const errs = [], out = {};
   await T.go('people/C3', 1400); ok((await T.all('#ppTags .pt-tag')).join() === 'Choir,Church,Gym' && (await T.all('#piList li .what')).length === 3, 'and their page shows them: ' + (await T.all('#ppTags .pt-tag')).join());
 
   // ── 4. a non-breaking space in a tag ──
-  await p.click('#ptAdd'); await p.fill('#ptQ', 'Surf club'); await p.press('#ptQ', 'Enter'); await T.wait(900); const u = await T.rpc('agent_person_tag', { p_contact: 'C1', p_name: '\u2003surf\u00a0 CLUB\u202f', p_on: true }); d = await T.db();
+  await plus(p, '#ptAdd'); await p.fill('#ptQ', 'Surf club'); await p.press('#ptQ', 'Enter'); await T.wait(900); const u = await T.rpc('agent_person_tag', { p_contact: 'C1', p_name: '\u2003surf\u00a0 CLUB\u202f', p_on: true }); d = await T.db();
   ok(!u.err && d.crm_tags.filter(x => /surf/i.test(x.name)).length === 1 && d.crm_contact_tags.some(x => x.contact_id === 'C1' && x.tag_id === d.crm_tags.find(y => y.name === 'Surf club').id), 'any kind of space is a space, so it is the one tag: ' + JSON.stringify(d.crm_tags.map(x => x.name)));
-  await T.go('people/C1', 1200); await p.click('#ptAdd'); await p.fill('#ptQ', 'surf\u00a0club'); ok(/They have that tag/.test((await T.all('#ptList li')).join()), 'and the box knows it: ' + JSON.stringify(await T.all('#ptList li'))); await T.ctx.close(); await b.close();
+  await T.go('people/C1', 1200); await plus(p, '#ptAdd'); await p.fill('#ptQ', 'surf\u00a0club'); ok(/They have that tag/.test((await T.all('#ptList li')).join()), 'and the box knows it: ' + JSON.stringify(await T.all('#ptList li'))); await T.ctx.close(); await b.close();
   console.log(JSON.stringify({ out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })();
