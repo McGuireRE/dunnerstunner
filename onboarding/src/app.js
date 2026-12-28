@@ -4371,7 +4371,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   let OVER_DROP = null;
   // nobody is signed in now (100): whatever stands over the page goes with it, before the sign-in page is drawn. What waits on this device stays
   function overClear() {
-    if (OVER_DROP) { OVER_DROP(); BUY.cur = null; }
+    if (OVER_DROP) { OVER_DROP(); BUY.cur = null; } SRCH.forget();   // 114: and what he searched for
     [window.LBX, window.QA].forEach(x => { if (x && x.isOpen) x.close(true); }); closeAbout(); document.body.classList.remove('dv-lock');   // (a document full screen goes with the page it is on)
   }
   function pageOver(o) {
@@ -12620,8 +12620,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!at && (LEADS.st.view === 'timeline' || !was.at)) return; const o = Object.assign({}, was, { portal: CUR, at }); if (!at) delete o.at;
     if (JSON.stringify(o.at) !== JSON.stringify(was.at)) history.replaceState(o, ''); } catch (_) { } }
   const placeLater = () => { clearTimeout(placeLater.t); placeLater.t = setTimeout(placeKeep, 250); };
-  async function portalNav(path, sigAsked) {
+  async function portalNav(path, sigAsked, up) {
     if (!(await leaveOk(sigAsked))) { ABS_GO = null; return; }   // he stayed: a way-in link tapped just now must not scroll a later visit
+    if (!up && (path === '' || path === 'diary')) SRCH.forget();   // 114: a tap on Home is a new visit; Back, and the arrow up, come back to what he searched for
     NAV_AT = null; if (path !== CUR) placeKeep();
     try { if (path !== CUR) history.pushState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { }
     return portalOpen(path);
@@ -12759,7 +12760,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     document.addEventListener('click', e => {
       const a = e.target.closest && e.target.closest('a[data-plink]'); if (!a || !IS_AGENT) return;
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault(); portalNav(a.dataset.plink);
+      e.preventDefault(); portalNav(a.dataset.plink, false, a.id === 'pUp');
     });
     window.addEventListener('popstate', async e => {
       if (!IS_AGENT || !SESSION) return;
@@ -12918,6 +12919,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad" id="pHome" data-tab="${tab}">
       <span class="agent-flag af-plain">Only you see this</span>
       <h1 class="sr">${h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening'}, Tim</h1>
+      ${SRCH.barHTML()}<div id="phRest">
       ${OFF.on ? `<div class="toolbar" id="pOffNew">${plink('leads/new', '+ New lead', 'btn primary')}${plink('diary/new', 'Write a note', 'btn ghost')}</div><div data-capbox="line"></div><div data-dykept="line"></div>` : ''}
       ${homeTilesHTML()}
       <div class="ph-seg" role="group" aria-label="Show"><button type="button" ${press('feed')}>Feed<span class="ph-n" data-phn></span></button><button type="button" ${press('diary')}>Diary</button></div>
@@ -12928,7 +12930,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${OFF.on ? '' : '<div data-capbox="said"></div>'}<div id="pTidy"></div><div id="pClaude"></div>
           <div id="pNews" hidden><h3>News</h3><div id="pNewsList"></div></div>
         </section>
-      </div>
+      </div></div>
     </div>`;
     const page = $('#pHome');
     $$('[data-phtile]', page).forEach(b => b.addEventListener('click', () => { const open = b.getAttribute('aria-expanded') !== 'true';
@@ -12937,7 +12939,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-phtab]', page).forEach(b => b.addEventListener('click', () => { const t = b.dataset.phtab; page.dataset.tab = t;
       $$('[data-phtab]', page).forEach(x => x.setAttribute('aria-pressed', String(x === b))); setAddr(t === 'diary' ? 'diary' : '', 'replace'); }));
     const list = dyColWire();
-    top();
+    top(); SRCH.home($('#phRest'));   // 114: while there are words, what was found stands in place of the rest
     HOME_N = 0; await Promise.all([list, homeFeed(), OFF.on ? null : CLU.home(homeCount)]);
   }
   // Processes: every way to start something
@@ -13318,6 +13320,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     refused: e => { if (e) lkRefused(e); }, gone: el => TYPED.gone(el), diary: () => { if ($('#dyList')) dyListLoad(true); }, addPhotos: (files, pid) => rqAdd(files, { pid, kind: 'Photo' }) });
   // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
   const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
+  // 114: one search bar (search-ui.js): Home's, and the magnifier's beside his picture
+  const SRCH = window.SEARCHUI({ $, $$, netErr, ask: (n, a) => dyAsk(n, a), off: () => dyOff(), at: () => CUR, nav: p => portalNav(p), over: o => pageOver(o), kept: async () => (await dyAll()).concat(await capAll()), how: c => DY.how(c), day: t => shortDay(t),
+    stage: k => (STAGES.find(s => s[0] === k) || ['', ''])[1], quiet: () => PUI.quiet(), link: (p, h, c) => plink(p, h, c), openPerson: (list, id, name) => { DIR_FILTER[list] = Object.assign(dirNew(), { q: name }); DIR_WANT = id; }, openLetters: q => { PR.q = q; PR.found = null; },
+    openSales: q => { SL_FILTER = { q, group: '', from: '', to: '', min: '', max: '', type: '', page: 0 }; } });
   // off (107) keeps the kinds tapped off, so its chips read the other way round
   const tfOn = (st, k, v) => k === 'off' ? !st.off.includes(v) : Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
   const tfChip = (st, k, v, text, n, more) => `<button class="chip lt-chip" type="button" data-tf="${k}" data-v="${esc(v)}" aria-pressed="${tfOn(st, k, v)}"${more || ''}>${text}${n == null ? '' : ` <span class="small">${n}</span>`}</button>`;
@@ -18185,7 +18191,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const w = document.createElement('span'); w.className = 'acct no-print'; w.setAttribute('data-no-tr', '');
     w.innerHTML = `<button type="button" class="acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false" aria-controls="acctMenu" aria-label="Your menu">T</button>
       <div class="acct-menu" id="acctMenu" hidden><button type="button" id="acctAbout" hidden>About and contact</button>${plink('settings/security', 'Lock and sign-in code')}${plink('claude', 'Claude')}<button type="button" data-theme-toggle data-theme-word>Dark mode</button><button type="button" id="acctOut">Sign out</button></div>`;
-    host.append(hi, w);
+    host.append(hi, w); SRCH.button(host, w);
     $('#acctBtn').addEventListener('click', () => { const m = $('#acctMenu'); if (!m.hidden) return acctClose(); ACCT_AT = CUR; $('#acctAbout').hidden = !(SITE && (SITE.photo_url || APPR.aboutTabs().length)); m.hidden = false; $('#acctBtn').setAttribute('aria-expanded', 'true'); themeShow(); });
     $('#acctAbout').addEventListener('click', () => { acctClose(); openAbout($('#acctBtn')); });
     $$('#acctMenu a').forEach(a => a.addEventListener('click', () => acctClose()));
@@ -18199,7 +18205,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const home = on && !!$('#pHome'), hi = $('#hdrHi');
     document.body.classList.toggle('acct-on', on); document.body.classList.toggle('home-on', home);
     if (hi) { const t = home ? $('#pHome h1').textContent : ''; if (hi.textContent !== t) hi.textContent = t; }
-    if (!on || CUR !== ACCT_AT) acctClose();
+    if (!on || CUR !== ACCT_AT) acctClose(); SRCH.sync(on && !home);
   }
   // the header circle: on every page (vendor onboarding and the portal), opposite the logo. No picture: nothing.
   function siteHeader() {
@@ -20029,7 +20035,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     licensee: [['name', 'Name'], ['licence_number', 'Licence number']],
     agency: [['agency', 'Agency'], ['office', 'Office'], ['company', 'Licensed company']] };
   const dirNew = () => ({ q: '', prop: false, gone: false, page: 0 });
-  let DIR_FILTER = { lawyers: dirNew(), agents: dirNew() }, DIR_OPEN = null, DIR_EDIT = null, DIR_SEQ = 0, DIR_WAIT = null;   // DIR_WAIT: the search he is still typing
+  let DIR_FILTER = { lawyers: dirNew(), agents: dirNew() }, DIR_OPEN = null, DIR_EDIT = null, DIR_SEQ = 0, DIR_WAIT = null, DIR_WANT = null;   // DIR_WAIT: the search he is still typing. DIR_WANT: who the search bar found, to open here
   // the person (0) and their firm or agency (1): what it is called in the database, its id, its values as shown, and its corrections
   const dirPart = (law, r, k) => law ? (k ? { kind: 'firm', id: r.firm_id, v: { name: r.firm, phone: r.firm_phone, address: r.firm_address, postal_address: r.firm_postal_address }, c: r.firm_corrected || {}, n: +r.firm_people || 0 } : { kind: 'lawyer', id: r.id, v: r, c: r.corrected || {} })
     : (k ? { kind: 'agency', id: r.agency_id, v: { agency: r.agency, office: r.office, company: r.company }, c: r.agency_corrected || {}, n: +r.agency_people || 0 } : { kind: 'licensee', id: r.id, v: r, c: r.corrected || {} });
@@ -20071,7 +20077,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function viewDirectory(list) {
     clearTimeout(DIR_WAIT);   // a search typed on the other tab never runs on this one
     const law = list === 'lawyers', F = DIR_FILTER[list], n = (x, one, many) => `${(+x || 0).toLocaleString('en-NZ')} ${+x === 1 ? one : many}`;
-    header('Lawyers and agents', '', 0); actions(false); document.body.classList.remove('apv-present'); DIR_OPEN = null; DIR_EDIT = null;
+    header('Lawyers and agents', '', 0); actions(false); document.body.classList.remove('apv-present'); DIR_OPEN = DIR_WANT; DIR_WANT = null; DIR_EDIT = null;
     main().innerHTML = `<div class="view-pad sl dir" id="dirPage"><span class="agent-flag af-plain">Only you see this</span><h1>Lawyers and agents</h1>
       <p class="small" id="dirLine" role="status">Loading...</p>
       <div class="chip-row ld-tabs" role="tablist" aria-label="Which list">${[['lawyers', 'Lawyers', 'directory'], ['agents', 'Agents', 'directory/agents']].map(([k, t, to]) => `<button class="chip" type="button" role="tab" id="dirTab-${k}" data-dirtab="${to}" aria-selected="${k === list}">${t}</button>`).join('')}</div>

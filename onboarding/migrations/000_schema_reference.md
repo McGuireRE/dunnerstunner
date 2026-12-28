@@ -2732,3 +2732,12 @@ purchaser's turn in offers-portal.test.js.
   `contact.card` = `{role, company, office: bool, whatsapp: bool}`, or null.
 - `double_plan`: a sales report reminder on the goal that goes is said to be ticked off. `lead_person_join`: the higher relationship and the earlier
   `contact_since` go to the one kept, and their other goals' `connected_at` follow. `person_join_take`: the kept one's goals are held in the "met" part too.
+
+## 114 (provisional number, built 28 December 2026, NOT applied): one search bar (SEARCH-PLAN.md)
+Additive and read only: five `stable` or `immutable` functions, no table, index, trigger or policy, and nothing already here replaced. Undo: tests/search-undo.sql.
+- `agent_search(p_q text, p_opts jsonb default '{}')`: Tim only (`is_agent()` first), granted to authenticated. `p_opts` is `{person: id}` or `{home: id}` for only
+  that one. Answers `{q, only, total: {h, p, o}, found: [{k, id, name, sub, stage, to, top, n, lines: [{k, a, w, at, to, private, t}]}]}`, and when it searches
+  everything `people: {n, rows}` (lawyers and agents) and `also: {letters, sales}` (counts). Plain text: the page escapes and marks it (src/search-core.js, src/search-ui.js).
+- `search_rows()` is the only thing that reads his records for it, so what it doesn't name can't be found: a new table with words in it goes there, with a planted
+  word in tests/search-rollback.sql. `search_words`, `search_walk` (an appraisal's words, by an allow-list of names) and `search_snip` help it. Nobody may call these four.
+- Tests: tests/search-build.sh (the local copy, se_tpl), search-rollback.js and .sql (builds search-practice.sql, which undoes itself), search-seed.sql (timing), search-core.test.js, search.test.js.
