@@ -1,0 +1,196 @@
+// The sellers' marketing plan (Tim, 28 December 2026: "completed right there at the appraisal"; "I can review it and uh, make corrections after the
+// fact as well"). The rules and the money are plan-core.js's (APL), the items and prices catalogue.js's.
+//   const PLU = window.PLANUI(H)
+//     .attach(o)      the builder on page two of an appraisal, opened by any [data-plan-build] button in o.doc, drawn in its [data-plan-box]
+//        o: { doc, mode: 'vendor' | 'tim' | 'read', key (whose draft, on this device), plans (the plans section's items), ranges, prep (work from
+//        "Before you sell"), pics: () => Promise of { kind: address }, st: { mine, mine_at, settled, settled_at, closed }, send: plan => Promise of { ok, msg }, reach }
+//     .check(id)      "The marketing they chose": Tim's check of what each seller sent, for an appraisal
+//     .examples()     the example pictures, one for each kind of marketing
+//     .examplesNow()  Promise of { kind: address } of the ones he has now       .examplePaths()  their paths, for the copies made at Send
+(function () {
+  window.PLANUI = function (H) {
+    const A = window.APL, { $, $$, esc, sb } = H, nm = s => `<span translate="no">${esc(s)}</span>`;
+    const cash = n => '$' + Number(n).toLocaleString('en-NZ', Math.round(n) === n ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+    const itemName = (id, n) => { const i = ITEMS[id]; return (i ? i.name : id) + (i && i.qty && n > 1 ? ` × ${n}` : ''); };
+    const asks = p => p.ask ? `, plus ${plural(p.ask, 'quote')}` : '';
+    const totalHTML = p => `<strong class="apl-n">${esc(cash(p.total))}</strong> <span>incl. GST${asks(p)}</span>`;
+    const why = (plan, p) => p.saving ? `Includes the ${PACKAGES[plan.base].name} plan's saving of ${cash(p.saving)}.` : plan.base && !p.kept ? `Something in the ${PACKAGES[plan.base].name} plan was taken out, so each item is at its own price.` : '';
+    const linesOf = plan => CATALOGUE.flatMap(s => s.items).filter(i => plan.sel[i.id]).map(i => itemName(i.id, plan.sel[i.id])).concat(plan.prep || []);
+    const listHTML = plan => `<ul class="apl-list">${linesOf(plan).map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    // what changed from one plan to another, in words: { added, out }. A different number of the same thing says both
+    function changes(from, to) {
+      const added = [], out = [], a = from.sel, b = to.sel, tm = k => /^tm_/.test(k);
+      A.diff(a, b).forEach(d => { if (tm(d.id) && Object.keys(d.now ? a : b).some(tm)) return; if (d.was && d.now) added.push(`${itemName(d.id)}: ${d.now} in place of ${d.was}`); else (d.now ? added : out).push(itemName(d.id, d.now || d.was)); });
+      (to.prep || []).filter(x => !(from.prep || []).includes(x)).forEach(x => added.push(x)); (from.prep || []).filter(x => !(to.prep || []).includes(x)).forEach(x => out.push(x));
+      return { added, out };
+    }
+    const changeHTML = (c, who) => (c.added.length ? `<p><strong>${who} added:</strong> ${esc(list(c.added))}.</p>` : '') + (c.out.length ? `<p><strong>${who} took out:</strong> ${esc(list(c.out))}.</p>` : '');
+
+    // ── the draft on this device: what is ticked is never lost to a lost signal, a call or a closed page
+    const store = { get(k) { try { const d = JSON.parse(localStorage.getItem('aplDraft:' + k) || 'null'); return d && d.plan && d.plan.sel ? d : null; } catch (_) { return null; } },
+      put(k, plan) { try { localStorage.setItem('aplDraft:' + k, JSON.stringify({ plan, at: Date.now() })); } catch (_) { } }, drop(k) { try { localStorage.removeItem('aplDraft:' + k); } catch (_) { } } };
+
+    /* ── the list itself, the same one for the sellers and for Tim. E: { host, plan, prep, pics, quotes (Tim's: a box for each price still to
+       come), ro, changed(plan) } ── */
+    function editor(E) {
+      let pics = {}; const ro = !!E.ro, opened = new Set(E.open || []);
+      const inPlan = id => !!E.plan.sel[id];
+      const picBtn = id => { const k = A.PIC_OF[id]; return k && pics[k] ? `<button type="button" class="apl-pic" data-pic="${esc(k)}" aria-label="See an example: ${esc(A.PICS.find(x => x[0] === k)[1])}"><img src="${esc(pics[k])}" alt="" loading="lazy"></button>` : ''; };
+      const quoteBox = (k, on) => E.quotes && on ? `<label class="apl-q"><span>Quote, incl. GST</span><input type="text" inputmode="decimal" data-nodirty data-quote="${esc(k)}" maxlength="10" value="${esc((E.plan.quoted || {})[k] || '')}" placeholder="$"></label>` : '';
+      function row(i) {
+        const on = inPlan(i.id), dx = i.id === 'rc_dx', can = A.open(E.plan.sel, i.id), fixed = i.fixed || i.required, n = E.plan.sel[i.id] || 0;
+        const price = i.fixed ? 'Included' : i.poa ? ((E.plan.quoted || {})[i.id] ? cash((E.plan.quoted || {})[i.id]) : 'Quote') : dx && !can ? '' : cash(A.unit(i.id, E.plan.sel)) + (i.qty ? ` a ${i.unit[0]}` : '');
+        const desc = i.required ? i.desc : dx && !can ? (inPlan('rc_plat') ? 'Platinum already includes it' : 'Goes with Bronze, Silver or Gold') : i.group === 'trademe' ? '' : i.desc || '';
+        const words = `<span class="apl-w"><span class="apl-t">${esc(i.name)}</span>${desc ? `<span class="small">${esc(desc)}</span>` : ''}</span><span class="apl-p">${esc(price)}</span>`;
+        return `<li class="apl-row${on || i.fixed ? ' on' : ''}" data-item="${esc(i.id)}">${i.fixed ? `<div class="apl-l"><span class="apl-k" aria-hidden="true">✓</span>${words}</div>`
+          : `<label class="apl-l"><input type="checkbox" data-nodirty data-tick="${esc(i.id)}"${on ? ' checked' : ''}${ro || fixed || (dx && !can) ? ' disabled' : ''}>${words}</label>`}${picBtn(i.id)}
+          ${i.qty && on ? `<div class="apl-qty"><button type="button" data-step="-1" aria-label="One fewer: ${esc(i.name)}"${ro ? ' disabled' : ''}>−</button><span role="status">${esc(plural(n, i.unit[0]))}</span><button type="button" data-step="1" aria-label="One more: ${esc(i.name)}"${ro || n >= i.max ? ' disabled' : ''}>+</button></div>` : ''}${i.poa ? quoteBox(i.id, on) : ''}</li>`;
+      }
+      const secs = () => CATALOGUE.map((s, x) => ({ key: 's' + x, name: s.sec, note: s.note && !/^(No charge|Platinum)/.test(s.note) ? s.note : '', fixed: s.items.every(i => i.fixed),
+        items: s.items.filter(i => i.group !== 'trademe' || i.id === E.plan.band) })).concat(E.prep.length ? [{ key: 'prep', name: 'Getting the home ready', prep: true }] : []);
+      const count = s => s.prep ? (E.plan.prep || []).length : s.items.filter(i => inPlan(i.id)).length;
+      const countText = s => s.fixed ? 'No charge' : count(s) ? `${count(s)} chosen` : 'None chosen';
+      const body = s => s.prep ? `<p class="small">Work Tim has suggested. Each one is quoted before it counts.</p><ul class="apl-rows">${E.prep.map((w, i) => { const on = (E.plan.prep || []).includes(w), q = (E.plan.quoted || {})[w];
+          return `<li class="apl-row${on ? ' on' : ''}" data-prep="${i}"><label class="apl-l"><input type="checkbox" data-nodirty data-work="${i}"${on ? ' checked' : ''}${ro ? ' disabled' : ''}><span class="apl-w"><span class="apl-t">${esc(w)}</span></span><span class="apl-p">${q ? esc(cash(q)) : 'Quote'}</span></label>${quoteBox(w, on)}</li>`; }).join('')}</ul>`
+        : `${s.note ? `<p class="small">${esc(s.note)}</p>` : ''}<ul class="apl-rows">${s.items.map(row).join('')}</ul>`;
+      const draw = () => { E.host.innerHTML = secs().map(s => `<details class="apl-sec" data-sec="${s.key}"${opened.has(s.key) ? ' open' : ''}><summary><span>${esc(s.name)}</span><span class="small" data-count>${countText(s)}</span></summary><div class="apl-in">${body(s)}</div></details>`).join('');
+        E.host.querySelectorAll('.apl-sec').forEach(d => d.addEventListener('toggle', () => { if (d.isConnected) opened[d.open ? 'add' : 'delete'](d.dataset.sec); })); };
+      // one tap redraws its own part of the list, and any other whose rows it changed, so the page never jumps
+      const redraw = focus => { const S = secs(); S.forEach(s => { const d = E.host.querySelector(`[data-sec="${s.key}"]`); d.querySelector('[data-count]').textContent = countText(s); const n = body(s), box = d.querySelector('.apl-in'); if (box.dataset.was !== n) { box.innerHTML = n; box.dataset.was = n; } });
+        if (focus) { const f = E.host.querySelector(focus); if (f && !f.disabled) f.focus({ preventScroll: true }); } };
+      const put = (p, focus) => { E.plan = p; redraw(focus); E.changed(p); };
+      E.host.onchange = e => { const t = e.target; if (ro) return; if (t.dataset.tick) put(A.set(E.plan, t.dataset.tick, t.checked ? 1 : 0), `[data-tick="${t.dataset.tick}"]`);
+        if (t.dataset.work) { const w = E.prep[+t.dataset.work], L = (E.plan.prep || []).filter(x => x !== w); put(Object.assign({}, E.plan, { prep: t.checked ? E.prep.filter(x => x === w || L.includes(x)) : L }), `[data-work="${t.dataset.work}"]`); }
+        if (t.dataset.quote) redraw(); };
+      E.host.oninput = e => { const t = e.target; if (!t.dataset.quote) return; const n = Math.round(parseFloat(t.value.replace(/[^0-9.]/g, '')) * 100) / 100, q = Object.assign({}, E.plan.quoted); if (n > 0 && n <= 1000000) q[t.dataset.quote] = n; else delete q[t.dataset.quote]; E.plan = Object.assign({}, E.plan, { quoted: q }); E.changed(E.plan); };
+      E.host.onclick = e => { const s = e.target.closest('[data-step]'), p = e.target.closest('[data-pic]');
+        if (s && !ro) { const id = s.closest('[data-item]').dataset.item; put(A.set(E.plan, id, (E.plan.sel[id] || 0) + +s.dataset.step), `[data-item="${id}"] [data-step="${s.dataset.step}"]`); }
+        if (p) { const k = p.dataset.pic, n = A.PICS.find(x => x[0] === k)[1]; H.look({ items: [{ src: pics[k], alt: n, caption: `${n}: an example, not your home` }], label: 'An example', opener: p }); } };
+      draw(); Promise.resolve(E.pics ? E.pics() : {}).then(x => { if (!E.host.isConnected || !x || !Object.keys(x).length) return; pics = x; redraw(); }, () => { });
+      return { set: p => { E.plan = p; redraw(); E.changed(p); }, plan: () => E.plan };
+    }
+
+    /* ── page two of an appraisal ── */
+    function attach(o) {
+      const box = o.doc && o.doc.querySelector('[data-plan-box]'); if (!box) return;
+      const band = A.bandOf(o.ranges), prep = Array.from(new Set((o.prep || []).filter(Boolean))), st = o.st || {}, read = o.mode === 'read' || !!st.closed, vendor = o.mode === 'vendor';
+      const known = p => { const c = A.clean(p, band); c.prep = c.prep.filter(x => prep.includes(x)); return c; };
+      const offered = (o.plans || []).filter(p => PACKAGES[p.key]).map(p => p.key), first = ((o.plans || []).find(p => p.rec && PACKAGES[p.key]) || {}).key || offered[0] || 'premium';
+      box.innerHTML = '<div data-apl="says"></div><div data-apl="build" class="no-print"></div>'; const says = box.querySelector('[data-apl="says"]'), build = box.querySelector('[data-apl="build"]');
+      const settled = st.settled ? known(st.settled) : null, mine = st.mine ? known(st.mine) : null;
+      function sayDraw(note) {
+        const s = settled ? `<section class="apv-card apl-card" id="aplSettled"><h3 class="apv-h3">Your plan, checked by Tim</h3><p class="apv-note">${esc(H.when(st.settled_at))}</p>${mine && String(st.mine_at) < String(st.settled_at) ? changeHTML(changes(mine, settled), 'Tim') || '<p>Everything you chose is in it.</p>' : ''}${listHTML(settled)}<p>${totalHTML(A.price(settled))}</p></section>` : '';
+        const m = mine && (!settled || String(st.mine_at) > String(st.settled_at)) ? `<section class="apv-card apl-card" id="aplMine"><h3 class="apv-h3">${settled ? 'Your newer list' : 'Your list'}</h3><p class="apv-note">Sent to Tim ${esc(H.when(st.mine_at))}. He'll check it and add any quotes. Nothing is booked, and there's nothing to pay.</p>${listHTML(mine)}<p>${totalHTML(A.price(mine))}</p></section>` : '';
+        says.innerHTML = (note ? `<p class="apl-said" role="status">${esc(note)}</p>` : '') + s + m + (st.closed && vendor ? `<p class="apv-note" id="aplClosed">Your agreement has been sent to be signed, so the list is closed. ${esc(o.reach || 'Get in touch with Tim')} to change it.</p>` : '');
+        const c = o.doc.querySelector('.apv-plan[data-plan="custom"] [data-plan-build]'); if (c && vendor && !read && (mine || store.get(o.key))) c.textContent = 'Change your list';
+      }
+      let ed = null, busy = false;
+      const mineNow = () => { const d = read ? null : store.get(o.key), at = Math.max(Date.parse(st.mine_at || 0) || 0, Date.parse(st.settled_at || 0) || 0); return d && d.at > at ? known(d.plan) : mine && String(st.mine_at) > String(st.settled_at || '') ? mine : settled || mine; };
+      function open(key) {
+        const own = mineNow(), start = own && !(read && PACKAGES[key]) ? own : A.start(PACKAGES[key] ? key : first, band);
+        const other = own && !read && PACKAGES[key] && own.base !== key, h = read ? `What's in ${PACKAGES[start.base] ? PACKAGES[start.base].name : 'it'}` : 'Build your own';
+        build.innerHTML = `<section class="apv-card apl" id="aplBuild" aria-label="${esc(h)}"><h3 class="apv-h3" tabindex="-1">${esc(h)}</h3>
+          ${read ? '' : `<p>${own ? 'This is your list so far.' : `It starts with everything in the ${esc(PACKAGES[start.base].name)} plan.`} Tick what you'd like. The total changes as you go.</p>
+          <div class="apl-from" role="group" aria-label="Start again from a plan"><span class="small">${own ? 'Start again from' : 'Start from'}</span>${(offered.length ? offered : Object.keys(PACKAGES)).map(k => `<button type="button" class="apl-chip" data-from="${k}">${esc(PACKAGES[k].name)}</button>`).join('')}</div>${other ? `<p class="apv-note">Your ticks are kept. To see the ${esc(PACKAGES[key].name)} plan instead, tap ${esc(PACKAGES[key].name)} above.</p>` : ''}`}
+          <div id="aplList"></div><div class="apl-tot"><div id="aplTot" role="status"></div>${read || !o.send ? '' : `<button type="button" class="apv-cp-btn" id="aplSend">${vendor ? 'Send my choice to Tim' : 'Use this plan'}</button>`}<p class="apl-note" id="aplNote" role="status"></p></div></section>`;
+        const say = (t, k) => { const n = build.querySelector('#aplNote'); if (n) { n.textContent = t; n.dataset.kind = k || ''; } };
+        const tot = p => { const x = A.price(p), w = why(p, x); build.querySelector('#aplTot').innerHTML = `${totalHTML(x)}${w ? `<span class="small">${esc(w)}</span>` : ''}`; };
+        ed = editor({ host: build.querySelector('#aplList'), plan: start, prep, pics: o.pics, ro: read, open: ['s1', 's2'], changed: p => { tot(p); store.put(o.key, p); say(''); } }); tot(start);
+        build.querySelectorAll('[data-from]').forEach(b => b.addEventListener('click', () => { ed.set(A.start(b.dataset.from, band)); build.querySelector('.apl .apv-h3 + p').textContent = `It starts with everything in the ${PACKAGES[b.dataset.from].name} plan. Tick what you'd like. The total changes as you go.`; }));
+        const s = build.querySelector('#aplSend'); if (s) s.addEventListener('click', async () => {
+          if (busy) return; busy = true; s.disabled = true; say(vendor ? 'Sending...' : 'Saving...'); const plan = ed.plan(); let r; try { r = await o.send(plan); } catch (e) { r = { ok: false, msg: H.netErr(e) ? '' : String((e && e.message) || '') }; } busy = false; if (!s.isConnected) return; s.disabled = false;
+          if (!r || !r.ok) return say((r && r.msg) || `${vendor ? 'Not sent' : 'Not saved'}: there's no signal. Your ticks are kept on this device. Try again when you have it.`, 'err');
+          // ticked again while it was on its way: that stays on the device, still to send
+          const same = JSON.stringify(ed.plan()) === JSON.stringify(plan); if (same) store.drop(o.key); if (r.st) Object.assign(st, r.st);
+          if (same) return attach(Object.assign({}, o, { st, said: r.msg })); say(r.msg + ' You have changed it since: send it again to update it.'); });
+        const t = build.querySelector('.apv-h3'); t.scrollIntoView({ block: 'start', behavior: 'auto' }); t.focus({ preventScroll: true });
+      }
+      sayDraw(o.said); if (o.said) says.scrollIntoView({ block: 'nearest' });
+      o.doc.querySelectorAll('[data-plan-build]').forEach(b => { b.onclick = () => open(b.dataset.planBuild); });
+    }
+
+    /* ── Tim's own pages ── */
+    const pubPics = async () => { const { data, error } = await sb.from('site_profile').select('example_pictures'); if (error) throw error; const r = Array.isArray(data) ? data[0] : data; return (r && r.example_pictures) || {}; };
+    const examplesNow = async () => { const e = await pubPics(); return Object.fromEntries(Object.entries(e).filter(([, v]) => v && v.path).map(([k, v]) => [k, H.pubUrl(v.path)])); };
+    const examplePaths = async () => { try { return Object.values(await pubPics()).map(v => v && v.path).filter(Boolean); } catch (_) { return []; } };
+    const canon = x => x && typeof x === 'object' ? Array.isArray(x) ? x.map(canon) : Object.fromEntries(Object.keys(x).sort().map(k => [k, canon(x[k])])) : x, eq = (a, b) => JSON.stringify(canon(a || null)) === JSON.stringify(canon(b || null));
+    const timeline = async pid => { const { data, error } = await sb.rpc('agent_timeline_get', { p_property: pid }); if (error || !data || !data.timeline) throw error || new Error('The home\'s timeline didn\'t open. Try again.'); return data.timeline; };
+    const settle = (snap, plan, seen, was) => sb.rpc('agent_appraisal_plan_settle', { p_snapshot: snap, p_plan: Object.assign(A.toSave(plan), { quoted: plan.quoted || {} }), p_seen: seen, p_package: A.toPackage(plan), p_package_was: was || null });
+
+    // presenting, or on his own page: the plan they agree on there and then. On a sent appraisal it is settled for its sellers to see; before that it is
+    // kept as the home's marketing package, which the campaign and a new agreement start from
+    function useNow(rec, sd) { let sure = null; return async plan => {
+      if (!H.okId(rec.property_id)) return { ok: false, msg: 'This appraisal isn\'t on a home\'s file yet, so there is nowhere to keep the plan. Your ticks are kept on this device.' };
+      const t = await timeline(rec.property_id), was = t.campaign_package || null, snap = sd && sd.snaps[0], last = sd && sd.plans.find(p => p.email === 'from-tim');
+      const theirs = last ? A.toPackage(A.clean(last.plan)) : null;
+      if (was && !eq(was, A.toPackage(plan)) && !(theirs && eq(was, theirs)) && !eq(sure, was)) { sure = was; return { ok: false, msg: 'A plan has already been chosen for this home. Tap again to use this one in its place.' }; }
+      if (snap && snap.appraisal_id === rec.id) { const { data, error } = await settle(snap.id, plan, sd.plans.map(p => p.id), was); if (error) throw error;
+        if (!data.ok) return { ok: false, msg: data.stale === 'plans' ? 'One of the sellers has sent a new list since this page opened. Open the page again to see it.' : 'The campaign\'s package has changed since. Tap again to use this one in its place.' };
+        sd.plans = sd.plans.filter(p => p.email !== 'from-tim').concat({ id: data.plan_id, email: 'from-tim', plan: Object.assign({}, A.toSave(plan), { quoted: plan.quoted || {} }), created_at: new Date().toISOString() }); }
+      else { const { data, error } = await sb.rpc('agent_campaign_package', { p_timeline: t.id, p_package: A.toPackage(plan), p_was: was }); if (error) throw error; if (!data || !data.ok) return { ok: false, msg: 'The campaign\'s package has changed since. Tap again to use this one in its place.' }; }
+      return { ok: true, msg: 'That\'s your plan. Your campaign starts from it.', st: { settled: plan, settled_at: new Date().toISOString() } }; }; }
+
+    async function check(id) {
+      H.header('Marketing', '', 0); H.actions(false); document.body.classList.remove('apv-present'); H.main().innerHTML = '<div class="loading">Loading...</div>'; const seq = H.seq();
+      const flag = '<span class="agent-flag af-plain">Only you see this</span>', back = H.plink(`appraisals/${id}`, 'Back to the appraisal', 'btn ghost');
+      const stop = (h, t) => { H.main().innerHTML = `<div class="view-pad" id="aplNone">${flag}<h1>${h}</h1><p class="lede">${t}</p><div class="toolbar">${back}</div></div>`; H.top(); };
+      let sd, snap, tl = null, closed = false, bad = null;
+      try { sd = await H.sentData(id); snap = sd.snaps[0]; if (snap) { const s = await H.must(sb.from('appraisal_snapshots').select('id,property_id,appraisal_id,version,content').eq('id', snap.id)); snap = Object.assign({}, snap, Array.isArray(s) ? s[0] : s); tl = await timeline(snap.property_id); closed = await H.outForSigning(snap.property_id); } } catch (e) { bad = e; }
+      if (seq !== H.seq()) return;
+      if (bad) return stop('This didn\'t open', H.netErr(bad) ? 'This needs signal. Try again when you have it.' : esc(bad.message || 'Try again.'));
+      if (!snap) return stop('Not sent yet', 'Sellers choose their marketing on the appraisal you send. Presenting it, you can choose it with them on page two.');
+      if (H.withdrawn(sd, snap)) return stop('You have withdrawn this appraisal', 'They can\'t see a plan on it, so there is nothing to check here.');
+      const c = snap.content || {}, secs = c.sections || [], band = A.bandOf((c.fields || {}).ranges), prep = Array.from(new Set(secs.filter(s => s.type === 'prep').flatMap(s => (s.items || []).map(i => String(i.what || '').trim())).filter(Boolean)));
+      const last = sd.plans.find(p => p.email === 'from-tim') || null, L = sd.plans.filter(p => p.email !== 'from-tim').sort((a, b) => a.created_at < b.created_at ? -1 : 1).map(p => ({ id: p.id, who: H.who(snap, p.email), at: p.created_at, plan: A.clean(p.plan, band), newer: !!last && p.created_at > last.created_at }));
+      const settled = last ? A.clean(last.plan, band) : null, key = 'tim:' + sd.chain, draft = closed ? null : store.get(key), kept = draft && (!last || draft.at > Date.parse(last.created_at)) ? A.clean(draft.plan, band) : null;
+      let was = tl.campaign_package || null, ed = null; const first = n => String(n).includes('@') ? n : String(n).split(/\s+/)[0], differ = L.length > 1 && L.slice(1).some(x => { const d = changes(L[0].plan, x.plan); return d.added.length || d.out.length; });
+      const has = (p, k) => p.sel[k] || 0, tm = k => /^tm_/.test(k);
+      const diffs = !differ ? [] : Object.keys(ITEMS).filter(k => !tm(k) && new Set(L.map(x => has(x.plan, k))).size > 1).map(k => [ITEMS[k].name, L.map(x => has(x.plan, k) ? ITEMS[k].qty ? String(has(x.plan, k)) : 'Yes' : 'No')])
+        .concat(prep.filter(w => new Set(L.map(x => x.plan.prep.includes(w))).size > 1).map(w => [w, L.map(x => x.plan.prep.includes(w) ? 'Yes' : 'No')]));
+      const rec = ((secs.find(s => s.type === 'plans') || {}).items || []).find(p => p.rec && PACKAGES[p.key]), recKey = rec ? rec.key : 'premium';
+      const starts = L.map(x => ({ label: `${first(x.who)}'s list`, plan: x.plan })).concat(settled ? [{ label: 'What you settled', plan: settled }] : [], [{ label: `The ${PACKAGES[recKey].name} plan`, plan: A.start(recKey, band) }]);
+      const begin = kept || (settled && !L.some(x => x.newer) ? settled : L.length && !differ ? L[L.length - 1].plan : null), other = was && !(settled && eq(was, A.toPackage(settled)));
+      H.main().innerHTML = `<div class="view-pad" id="aplCheck">${flag}<h1>The marketing they chose</h1><p class="lede">${nm(c.address || '')}</p>
+        ${closed ? '<div class="card note tight"><p style="margin:0">The agreement has gone to be signed, so the plan is closed. Change the marketing on the agreement.</p></div>' : ''}
+        ${L.length ? L.map(x => { const b = x.plan.base, d = b ? changes(A.start(b, x.plan.band), x.plan) : null, p = A.price(x.plan);
+          return `<section class="card" data-list="${esc(x.id)}"><h2>${nm(first(x.who))}'s list${x.newer ? ' <span class="pill">New since you settled it</span>' : ''}</h2><p class="small">Sent ${esc(H.when(x.at))}</p><p><strong>${esc(A.title(x.plan))}</strong>: ${esc(cash(p.total))} incl. GST${asks(p)}</p>${d ? changeHTML(d, 'They') : ''}<details class="pf-edit"><summary>Everything on it</summary>${listHTML(x.plan)}</details></section>`; }).join('')
+          : '<section class="card"><p style="margin:0">Nobody has sent you a list yet. You can still set the plan here, and they\'ll see it on their appraisal.</p></section>'}
+        ${L.length > 1 ? differ ? `<section class="card" id="aplDiffer"><h2>Where they differ</h2><p class="small">Neither sees the other's list.</p><table class="tbl"><thead><tr><th></th>${L.map(x => `<th>${nm(first(x.who))}</th>`).join('')}</tr></thead><tbody>${diffs.map(([n, v]) => `<tr><td>${esc(n)}</td>${v.map(y => `<td>${y}</td>`).join('')}</tr>`).join('')}</tbody></table></section>` : '<p class="small" id="aplSame">They both chose the same things.</p>' : ''}
+        ${closed ? '' : `<section class="card apl" id="aplSet"><h2>The plan you settle</h2><p class="small">${settled ? `They've seen the one you settled ${esc(H.when(last.created_at))}. ` : ''}Their own lists stay as they sent them. They see what you add or take out, and when.</p>
+          <div class="apl-from" role="group" aria-label="Start from"><span class="small">Start from</span>${starts.map((s, i) => `<button type="button" class="apl-chip" data-start="${i}">${esc(s.label)}</button>`).join('')}</div><div id="aplWork"></div></section>`}
+        <div class="toolbar">${back}</div></div>`;
+      const say = (t, k) => { const n = $('#aplNote'); if (n) { n.textContent = t; n.dataset.kind = k || ''; } };
+      const work = (plan, keep) => {
+        if (ed) { ed.set(plan); return; }
+        $('#aplWork').innerHTML = `<div id="aplList"></div>${other ? '<p class="small" id="aplOther">Your campaign already has a marketing package, chosen there. Saving puts this one in its place.</p>' : ''}<div class="apl-tot"><div id="aplTot" role="status"></div><button type="button" class="btn primary" id="aplSave">Save and show them</button><p class="apl-note" id="aplNote" role="status"></p></div>`;
+        const tot = p => { const x = A.price(p), w = why(p, x); $('#aplTot').innerHTML = `${totalHTML(x)}${w ? `<span class="small">${esc(w)}</span>` : ''}`; };
+        ed = editor({ host: $('#aplList'), plan, prep, pics: examplesNow, quotes: true, open: CATALOGUE.map((s, i) => 's' + i).filter((k, i) => i && CATALOGUE[i].items.some(x => x.poa && plan.sel[x.id])).concat((plan.prep || []).length ? ['prep'] : [], ['s1']), changed: p => { tot(p); store.put(key, p); say('Kept on this device. They see nothing until you save.'); } }); tot(plan);
+        if (keep) say('You were part way through this. What you changed is still here.');
+        $('#aplSave').addEventListener('click', async () => { const b = $('#aplSave'), p = ed.plan(); b.disabled = true; say('Saving...'); let r; try { r = await settle(snap.id, p, sd.plans.map(x => x.id), was); } catch (e) { r = { error: e }; } if (!b.isConnected) return; b.disabled = false;
+          if (r.error || !r.data) return say(H.netErr(r.error) ? 'Not saved: there\'s no signal. What you changed is kept on this device.' : 'Not saved: ' + String((r.error && r.error.message) || 'try again').replace(/\.?$/, '.'), 'err');
+          if (r.data.stale === 'package') { was = r.data.package || null; return say('Not saved: the package in Your campaign has changed since you opened this. Save again to put this one in its place.', 'err'); }
+          if (r.data.stale) { say('Not saved: a new list has come in since you opened this. What you changed is kept.', 'err'); $('#aplNote').insertAdjacentHTML('beforeend', ' <button type="button" class="btn link" id="aplAgain">Show it</button>'); $('#aplAgain').addEventListener('click', () => check(id)); return; }
+          if (JSON.stringify(ed.plan()) === JSON.stringify(p)) store.drop(key); H.toast('Saved. They can see it on their appraisal now.'); if (seq === H.seq()) check(id); });
+      };
+      $$('[data-start]').forEach(b => b.addEventListener('click', () => work(starts[+b.dataset.start].plan))); if (!closed && begin) work(begin, !!kept); H.top();
+    }
+
+    async function examples() {
+      H.header('Example pictures', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>'; const seq = H.seq(); let have = null, bad = null; try { have = await pubPics(); } catch (e) { bad = e; } if (seq !== H.seq()) return;
+      if (bad) { H.main().innerHTML = `<div class="view-pad"><h1>Example pictures</h1><p class="lede">${H.netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t open. Try again.'}</p></div>`; return; }
+      const draw = () => { const n = A.PICS.filter(([k]) => have[k]).length; H.main().innerHTML = `<div class="view-pad" id="aplPics"><span class="agent-flag af-plain">Only you see this</span><h1>Example pictures</h1><p class="lede">One picture for each kind of marketing. Sellers can tap it when they build their own plan.</p>
+        <p class="small" id="aplHave">${n} of ${A.PICS.length} added. One without a picture just shows its words. A change here reaches the next appraisal you send, never one already sent.</p><ul class="apl-ex">${A.PICS.map(([k, t]) => `<li data-kind="${k}">${have[k] ? `<img src="${esc(H.pubUrl(have[k].path))}" alt="">` : '<span class="apl-empty" aria-hidden="true"></span>'}<div><strong>${esc(t)}</strong><div class="apl-exb"><label class="btn ghost">${have[k] ? 'Replace' : 'Add'}<input type="file" accept="image/jpeg,image/png,image/webp" data-expic="${k}" class="apl-file" aria-label="${have[k] ? 'Replace' : 'Add'}: ${esc(t)}"></label>${have[k] ? `<button type="button" class="btn link" data-exoff="${k}">Remove</button>` : ''}</div><p class="small" data-exsay role="status"></p></div></li>`).join('')}</ul>
+        <p class="small">Use your own work, or something you have permission to show. If it's another home's, check nothing on it is private.</p></div>`;
+        $$('[data-expic]').forEach(f => f.addEventListener('change', () => { const file = f.files[0]; if (file) save(f.dataset.expic, file); }));
+        $$('[data-exoff]').forEach(b => b.addEventListener('click', () => { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; } save(b.dataset.exoff, null); })); };
+      const save = async (k, file) => { const li = $(`#aplPics [data-kind="${k}"]`), say = t => { const e = li.querySelector('[data-exsay]'); if (e) e.textContent = t; }; li.querySelectorAll('input,button').forEach(x => { x.disabled = true; }); say(file ? 'Adding...' : 'Removing...');
+        try { let path = null; if (file) { const r = await H.image(file, 1400); path = `about/example-${k}-${H.rand()}.jpg`; const up = await sb.storage.from('site-public').upload(path, r.blob, { contentType: r.mime || 'image/jpeg', upsert: false }); if (up.error) throw up.error; }
+          const { data, error } = await sb.rpc('agent_example_picture', { p_kind: k, p_path: path }); if (error) throw error; const old = have[k] && have[k].path; have = data; if (old && old !== path) sb.storage.from('site-public').remove([old]).then(() => { }, () => { }); if (seq === H.seq()) draw(); }
+        catch (e) { if (seq !== H.seq()) return; li.querySelectorAll('input,button').forEach(x => { x.disabled = false; }); say(H.netErr(e) ? 'Not saved: there\'s no signal. Try again when you have it.' : 'Not saved: ' + String((e && e.message) || 'try again').replace(/\.?$/, '.')); } };
+      draw(); H.top();
+    }
+    const outFor = async pid => { try { return await H.outForSigning(pid); } catch (_) { return false; } };
+    return { attach, check, examples, examplesNow, examplePaths, useNow, outFor };
+  };
+})();
