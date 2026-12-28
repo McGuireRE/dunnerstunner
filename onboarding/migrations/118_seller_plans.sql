@@ -67,7 +67,7 @@ begin
     jsonb_array_elements(case when s->>'type' = 'prep' and jsonb_typeof(s->'items') = 'array' then s->'items' else '[]'::jsonb end) i;
   if jsonb_typeof(coalesce(p_plan->'prep', '[]'::jsonb)) <> 'array' then raise exception '%', bad; end if;
   for v in select value from jsonb_array_elements(coalesce(p_plan->'prep', '[]'::jsonb)) loop
-    if jsonb_typeof(v) <> 'string' or not (v #>> '{}') = any (works) then raise exception 'Some of that work isn''t in this appraisal. Open it again, then choose'; end if;
+    if jsonb_typeof(v) <> 'string' or not coalesce((v #>> '{}') = any (works), false) then raise exception 'Some of that work isn''t in this appraisal. Open it again, then choose'; end if;
     if not prep @> jsonb_build_array(v) then prep := prep || jsonb_build_array(v); end if;
   end loop;
   if p_tim and jsonb_typeof(p_plan->'quoted') = 'object' then
