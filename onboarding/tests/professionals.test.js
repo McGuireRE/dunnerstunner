@@ -9,7 +9,7 @@ const errs = [], ok = (c, m) => { if (!c) errs.push(m); }, OUT = path.join(__dir
 const L = 'people/professionals';
 (async () => {
   const b = await chromium.launch();
-  for (const scheme of ['light', 'dark']) {
+  await Promise.all(['light', 'dark'].map(async scheme => {
     const T = await K.open(b, { width: 390, scheme, errs }), p = T.p, S = scheme + ': ';
     const heads = () => T.all('.pros-gh h2'), names = h => p.$$eval('.pros-g', (l, h) => (l.find(x => x.dataset.head === h) || { querySelectorAll: () => [] }).querySelectorAll ? [...(l.find(x => x.dataset.head === h) || document.createElement('i')).querySelectorAll('.pros-t strong')].map(x => x.textContent.trim()) : [], h);
     const star = (key, h) => p.locator(h ? `[data-head="${h}"] [data-prostar="${key}"]` : `[data-prostar="${key}"]`).first(), said = () => T.txt('#prosSaid'), undo = async () => { await p.click('#prosSaid button'); await T.wait(500); };
@@ -107,13 +107,12 @@ const L = 'people/professionals';
     // ── a save that fails says so where he tapped, and nothing changes ──
     await T.go(L, 1100); await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_professional_save')); await star('p:K3').click(); await T.wait(500); ok(/Not saved\. Check you have signal/.test(await T.txt('[data-pros="p:K3"]')) && await star('p:K3').getAttribute('aria-pressed') === 'true', S + 'no signal is said at the star'); await p.evaluate(() => localStorage.removeItem('mockFailRpc'));
     await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_professionals')); await T.go(L, 1100); ok(/The list didn't load\. Check you have signal/.test(await T.txt('#prosErr')), S + 'and when the list can\'t load'); await p.evaluate(() => localStorage.removeItem('mockFailRpc'));
-    // ── a database before 115: no switch, and People as it was ──
     ok(!T.out.some(u => /example\/|linz/.test(u)), S + 'nothing was asked of a website'); await T.ctx.close();
-  }
+  }));
   // nobody starred and no trades yet
   const N = await K.open(b, { width: 390, scheme: 'light', errs, seed: () => { const s = K.seed(); s.professionals = []; return s; } }); await N.go(L, 1100); ok(/No one starred yet/.test(await N.txt('#prosNone')), 'nobody starred: says how'); await N.go(L + '/trades', 1000); ok(/No trades yet\. Tap the \+/.test(await N.txt('#prosNone')), 'no trades: says how'); await N.ctx.close();
   // a laptop: more across, and nothing off the side
-  const W = await K.open(b, { width: 1440, scheme: 'light', errs }); await W.go(L + '/lawyers', 1200); const ys = await W.p.$$eval('[data-head="Property"] li', l => l.map(x => Math.round(x.getBoundingClientRect().y))); ok(ys.filter(y => y === ys[0]).length >= 4 && !(await W.side()), 'more across on a laptop: ' + ys); await W.p.screenshot({ path: OUT + '/professionals_lawyers_1440.png' }); await W.go('people/K1', 1300); ok(!(await W.side()), 'their page on a laptop'); await W.p.screenshot({ path: OUT + '/professionals_page_1440.png' }); await W.ctx.close();
+  const W = await K.open(b, { width: 1440, scheme: 'light', errs }); await W.go(L + '/lawyers', 1200); const ys = await W.p.$$eval('[data-head="Property"] li', l => l.map(x => Math.round(x.getBoundingClientRect().y))); ok(ys.filter(y => y === ys[0]).length === 5 && !(await W.side()), 'more across on a laptop: ' + ys); await W.p.screenshot({ path: OUT + '/professionals_lawyers_1440.png' }); await W.go('people/K1', 1300); ok(!(await W.side()), 'their page on a laptop'); await W.p.screenshot({ path: OUT + '/professionals_page_1440.png' }); await W.ctx.close();
   await b.close(); console.log(JSON.stringify({ errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })();
 function dialogs(T) { return T.dialogs || []; }

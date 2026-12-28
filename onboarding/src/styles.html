@@ -2761,10 +2761,10 @@ button.ps-row:hover { border-color: var(--accent); }
    the wrapper divs in the markup are plain stacked blocks. */
 @media screen and (min-width: 900px) {
   body.pnav-on main:has(> .pf-page > .pf-two), body.pnav-on main:has(> #hmPage), body.pnav-on main:has(> #ppPage), body.pnav-on main:has(> #pPropList),
-  body.pnav-on main:has(> #pPeople), body.pnav-on main:has(> #apvList), body.pnav-on main:has(> #slPage),
+  body.pnav-on main:has(> #pPeople), body.pnav-on main:has(> #prosPage), body.pnav-on main:has(> #apvList), body.pnav-on main:has(> #slPage),
   body.pnav-on main:has(> #apsPage), body.pnav-on main:has(> #absPage), body.pnav-on main:has(> #cmpPage) { max-width: 1180px; }
   body:has(main > .pf-page > .pf-two) :is(.p-up-row, .off-bar), body:has(main > #hmPage) :is(.p-up-row, .off-bar), body:has(main > #ppPage) :is(.p-up-row, .off-bar),
-  body:has(main > #pPropList) :is(.p-up-row, .off-bar), body:has(main > #pPeople) :is(.p-up-row, .off-bar), body:has(main > #apvList) :is(.p-up-row, .off-bar),
+  body:has(main > #pPropList) :is(.p-up-row, .off-bar), body:has(main > #pPeople) :is(.p-up-row, .off-bar), body:has(main > #prosPage) :is(.p-up-row, .off-bar), body:has(main > #apvList) :is(.p-up-row, .off-bar),
   body:has(main > #slPage) :is(.p-up-row, .off-bar), body:has(main > #apsPage) :is(.p-up-row, .off-bar), body:has(main > #absPage) :is(.p-up-row, .off-bar),
   body:has(main > #cmpPage) :is(.p-up-row, .off-bar) { max-width: 1180px; }
   /* a property file: the next step and the work on the left, the property and its owners (open from the start) on the right */
@@ -3801,5 +3801,6 @@ details.add-src:not([open]), button.add-src:not([aria-expanded="true"]) { displa
 #prosCheck { margin-top: 12px; }
 #prosCheck > summary { font-weight: 600; min-height: 36px; cursor: pointer; }
 #prosFoot { margin-top: 22px; }
+@media screen and (min-width: 900px) { body.pnav-on #prosPage :is(.pros-seg, #prosQ, #prosAdd, #prosCheck) { max-width: 620px; } }
 @media (min-width: 900px) { body.pnav-on .pros-said { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); } }
 </style>

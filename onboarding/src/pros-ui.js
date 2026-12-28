@@ -152,7 +152,9 @@
     async function again() { const d = await read(); if (!d.err) { V.d = d; if (here()) draw(); } }
     async function pics() {
       const ids = [...new Set((V.d ? V.d.rows : []).filter(mine).map(r => r.contact_id))]; if (!ids.length) { V.pics = { by: new Map(), circles: null }; return; }
-      const [by, circles] = await Promise.all([H.picsLoad(ids, 'contact_id'), H.circles()]); V.pics = { by, circles }; if (here()) draw();
+      const [by, circles] = await Promise.all([H.picsLoad(ids, 'contact_id'), H.circles()]); V.pics = { by, circles }; if (!here()) return;
+      // the pictures came in after he had tapped something: only they change, so the same button by its place is the one he was on
+      const F = () => $$('#prosOut a, #prosOut button'), i = F().indexOf(document.activeElement); draw(); if (i >= 0 && F()[i]) F()[i].focus({ preventScroll: true });
     }
 
     // ── adding a trade ──
