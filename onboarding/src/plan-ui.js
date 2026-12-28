@@ -76,8 +76,10 @@
       E.host.onchange = e => { const t = e.target; if (ro) return; if (t.dataset.tick) put(A.set(E.plan, t.dataset.tick, t.checked ? 1 : 0), `[data-tick="${t.dataset.tick}"]`);
         if (t.dataset.work) { const w = E.prep[+t.dataset.work], L = (E.plan.prep || []).filter(x => x !== w); put(Object.assign({}, E.plan, { prep: t.checked ? E.prep.filter(x => x === w || L.includes(x)) : L }), `[data-work="${t.dataset.work}"]`); }
         // "450 to 500" isn't an amount: what he typed stays, and it says so
-        if (t.dataset.quote) { const k = t.dataset.quote; if (t.value.trim() && !(E.plan.quoted || {})[k]) refused[k] = t.value; else delete refused[k]; redraw(); } };
-      E.host.oninput = e => { const t = e.target; if (!t.dataset.quote) return; const n = Math.round(A.amount(t.value) * 100) / 100, q = Object.assign({}, E.plan.quoted); if (n > 0 && n <= 1000000) q[t.dataset.quote] = n; else delete q[t.dataset.quote]; E.plan = Object.assign({}, E.plan, { quoted: q }); E.changed(E.plan); };
+        if (t.dataset.quote) { const k = t.dataset.quote; if (t.value.trim() && !(E.plan.quoted || {})[k]) refused[k] = t.value; else delete refused[k]; const g = (E.plan.quoted || {})[k], li = t.closest('li'), bad = k in refused;
+          // its own row only, in place: drawn again, the tick or box he is on his way to would be lost
+          li.querySelector('.apl-p').textContent = g ? cash(g) : 'Quote'; t.closest('.apl-q').querySelector('span').textContent = bad ? 'One amount, please, such as 450' : 'Quote, incl. GST'; if (!bad) t.value = g || ''; t[bad ? 'setAttribute' : 'removeAttribute']('aria-invalid', 'true'); delete t.closest('.apl-in').dataset.was; } };
+      E.host.oninput = e => { const t = e.target; if (!t.dataset.quote) return; const n = Math.round(A.amount(t.value) * 100) / 100, q = Object.assign({}, E.plan.quoted); if (n > 0 && n <= 1000000) { q[t.dataset.quote] = n; delete refused[t.dataset.quote]; } else delete q[t.dataset.quote]; E.plan = Object.assign({}, E.plan, { quoted: q }); E.changed(E.plan); };
       E.host.onclick = e => { const s = e.target.closest('[data-step]'), p = e.target.closest('[data-pic]');
         if (s && !ro) { const id = s.closest('[data-item]').dataset.item; put(A.set(E.plan, id, (E.plan.sel[id] || 0) + +s.dataset.step), `[data-item="${id}"] [data-step="${s.dataset.step}"]`); }
         if (p) { const k = p.dataset.pic, n = A.PICS.find(x => x[0] === k)[1]; H.look({ items: [{ src: pics[k], alt: n, caption: `${n}: an example, not your home` }], label: 'An example', opener: p }); } };
