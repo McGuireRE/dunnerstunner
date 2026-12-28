@@ -5067,9 +5067,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           const g = await must(sb.from('agreements').select('id,status').eq('id', T.id).single()), ll = await must(sb.from('lawyer_links').select('id').eq('agreement_id', T.id)); T.ag.status = g.status; T.lawyer = (ll || []).length > 0; mine = tAuto(); if (mine) throw new Error('kept'); KEEP.hand('agr', 'agl', T.id); }
         if (mine) row = { address: T.ag.address }; }
       const was = tLocalId();
-      // 119: once anyone has signed the terms are fixed, and only the other owners' own details are left to save
-      if (T.id && T.people.some(p => p.signed_at)) row = {};
-      else if (T.id) await must(sb.from('agreements').update(row).eq('id', T.id));
+      if (T.id) await must(sb.from('agreements').update(row).eq('id', T.id));
       else {
         const r = await must(sb.from('agreements').insert(row).select('*').single());
         T.id = r.id; T.ag = Object.assign(T.ag, r);
@@ -5692,7 +5690,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       { const named_ = T.people.filter(p => (p.legal_name || '').trim()), ems = named_.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);
         if (new Set(ems).size !== ems.length) { const m = 'Two people share an email. Each person needs their own email to sign on their own phone, or they can sign here with you.'; atBtn(sp, m, 'err'); return tErr(m); } }
       const guideDone = (T.an.guide || []).length >= GUIDE.length, acksDone = (T.an.acks || []).length >= acksList(T.c).length, legal = ['have', 'waive'].includes(T.legalPick || (T.ag.legal || {}).choice);
-      if (!T.people.some(p => p.signed_at)) T.an._step = !guideDone ? 6 : (!acksDone || !legal) ? 7 : 9;
+      T.an._step = !guideDone ? 6 : (!acksDone || !legal) ? 7 : 9;
       if (!(await tSave())) return;
       if (legal) await tRecordLegal();
       await must(sb.from('agreements').update({ status: 'sent', sent_at: T.ag.sent_at || new Date().toISOString() }).eq('id', T.id).in('status', ['draft', 'sent']));
@@ -5727,8 +5725,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pre = ['draft', 'sent', 'parked'].includes(ag.status), signedish = ['signed', 'countersigned'].includes(ag.status);
     const backBar = `<div class="toolbar no-print"><button class="btn ghost" type="button" id="toList">Dashboard</button>${ag.property_id ? '<button class="btn ghost" type="button" id="toProp">Property file</button>' : ''}</div>`;
     const sendMsg = justSent || ag.status === 'sent' ? `<div class="card note no-print"><h3>Send this to the vendor</h3><p class="small">Text or email them this message. They sign in with the email you entered.</p><div class="copybox" id="msgBox">${esc(msg)}</div><div class="toolbar"><button class="btn ghost" type="button" id="copyMsg">Copy message</button></div></div>`
-      // 119: one owner has agreed on the appraisal's last page. The rest can too, or sign by hand from here
-      : ag.status === 'draft' && people.some(p => p.signed_at) ? `<div class="card note no-print"><h3>Part way through</h3><p class="small">Agreed so far: ${esc(joinNames(people.filter(p => p.signed_at).map(p => callName(p))))}. Still to go: ${esc(joinNames(people.filter(p => !p.signed_at && p.legal_name).map(p => callName(p))))}. Open the appraisal's last page for them, or let them sign by hand on their own phone. They'd see the whole agreement, the fee too.</p><div class="toolbar"><button class="btn ghost" type="button" id="agRest">Let them sign by hand</button></div></div>` : '';
+      // 119: one owner has agreed on the appraisal's last page. The rest do the same, so everyone's is sealed one way
+      : ag.status === 'draft' && people.some(p => p.signed_at) ? `<div class="card note no-print"><h3>Part way through</h3><p class="small">Agreed so far: ${esc(joinNames(people.filter(p => p.signed_at).map(p => callName(p))))}. Still to go: ${esc(joinNames(people.filter(p => !p.signed_at && p.legal_name).map(p => callName(p))))}. Open the appraisal's last page for them, on their own link or while you present. If they'd rather sign by hand, end this agreement and start a new one that everyone signs.</p></div>` : '';
     const editBtn = `<button class="btn ${pre ? 'primary' : 'ghost'}" type="button" id="editAg">${pre ? 'Open appointment flow' : 'Review the three pages'}</button>`;
     const counterBtn = ag.status === 'signed' ? '<button class="btn primary" type="button" id="counterBtn">Countersign</button>' : '';
     const pdfBtn = '<button class="btn primary" type="button" data-pdf="1">Full agreement (PDF)</button>';
@@ -5929,15 +5927,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#toList').addEventListener('click', viewAgentList);
     const tpb = $('#toProp'); if (tpb) tpb.addEventListener('click', () => viewProperty(ag.property_id));
     const cm = $('#copyMsg'); if (cm) cm.addEventListener('click', async () => { try { await navigator.clipboard.writeText(msg); toast('Copied'); } catch { toast('Select the text and copy it', 'err'); } });
-    const ed = $('#editAg'); if (ed) ed.addEventListener('click', () => viewTable(id));
-    const sr = $('#agRest'); if (sr) sr.addEventListener('click', async () => {   // 119
-      if (sr.dataset.sure !== '1') { sr.dataset.sure = '1'; sr.textContent = 'Tap again to send it'; return; }
-      sr.disabled = true;
-      try { await must(sb.from('agreements').update({ status: 'sent', sent_at: ag.sent_at || new Date().toISOString() }).eq('id', id).eq('status', 'draft')); await must(sb.from('agreement_events').insert({ agreement_id: id, actor: SESSION.user.email, kind: 'sent_to_vendor', detail: { from: 'part_agreed' } })); }
-      catch (e) { sr.disabled = false; return atBtn(sr, netErr(e) ? 'Not sent. There\'s no signal. Try again when you have it.' : 'Not sent. ' + String((e && e.message) || 'Try again.'), 'err'); }
-      viewAgentDetail(id, true);
-    });
-    const sa = $('#saveAdj'); if (sa) sa.addEventListener('click', async () => {
+    const ed = $('#editAg'); if (ed) ed.addEventListener('click', () => viewTable(id));    const sa = $('#saveAdj'); if (sa) sa.addEventListener('click', async () => {
       for (const row of $$('[data-pc]')) await must(sb.from('agreement_people').update({ phone: $('[data-pcphone]', row).value.trim(), pref_name: $('[data-pcpref]', row).value.trim() }).eq('id', row.dataset.pc));
       await must(sb.from('agreements').update({ config: Object.assign({}, cfg, { agent_notes: $('#agNotes').value }) }).eq('id', id));
       await must(sb.from('agreement_events').insert({ agreement_id: id, actor: SESSION.user.email, kind: 'adjustments_saved', detail: { fields: 'contact details, private notes' } }));

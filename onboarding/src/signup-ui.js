@@ -100,7 +100,7 @@
         <section class="apv-card sg-tap"><h3 class="apv-h3">${nm(me.legal_name || '')}</h3><div data-sg-wait hidden><p>That's no problem. Nothing is agreed. Tim can send your lawyer this agreement, and this page can be opened again when you're ready.</p></div><div data-sg-go>
           ${prior.length ? `${H.noticeHTML(a, V.people)}<div class="ack"><input type="checkbox" id="${id}n" data-nodirty data-notice><label for="${id}n"><span class="what">I also agree to the notice${prior.length > 1 ? 's' : ''} cancelling my agency with ${nm(and(prior.map(x => x.agency)))}</span></label></div>` : ''}
           <p>${o.tim ? 'This was opened with a code sent to your own email, so we know it\'s you.' : 'You opened this with a code sent to you, so we know it\'s you.'} Your agreement includes the terms above, the property description and the verification of ownership.</p>
-          <button type="button" class="apv-cp-btn" data-sg-agree>I'm ${nm(who)}, and I agree to this agreement</button><p class="apv-note">Rather sign by hand? Tell Tim, and you can do that instead.</p></div><p data-sg-note role="status"></p></section>`;
+          <button type="button" class="apv-cp-btn" data-sg-agree>I'm ${nm(who)}, and I agree to this agreement</button>${fixed ? '' : '<p class="apv-note">Rather sign by hand? Tell Tim, and you can do that instead.</p>'}</div><p data-sg-note role="status"></p></section>`;
       const q = s => host.querySelector(s), note = (t, k) => { const n = q('[data-sg-note]'); n.textContent = t; n.dataset.kind = k || ''; }, saved = {};
       let line = Promise.resolve();
       // kept as they go, one after another, and all sent again on the tap: another owner may have been ticking since
@@ -131,7 +131,7 @@
         o.done(r);
       });
     }
-    const agreedHTML = (V, r) => { const left = V.people.filter(p => !p.agreed && p.id !== V.person_id), all = r && r.remaining != null ? r.remaining === 0 : !left.length; return `<section class="apv-card sg-done"><h3 class="apv-h3" tabindex="-1">You've agreed</h3><p>${all ? 'Everyone has agreed. Your own copy is on its way by email, and Tim signs next.' : `Still to agree: ${left.length ? nm(and(left.map(first))) : 'someone else'}. Once everyone has, you each get your own copy by email, and Tim signs too.`}</p></section>`; };
+    const agreedHTML = (V, r) => { const left = V.people.filter(p => !p.agreed && p.id !== V.person_id), all = r && r.remaining != null ? r.remaining === 0 : !left.length; return `<section class="apv-card sg-done"><h3 class="apv-h3" tabindex="-1">You've agreed</h3><p>${all ? `Everyone has agreed. ${r && r.already ? 'Your own copy comes by email.' : 'Your own copy is on its way by email, and Tim signs next.'}` : `Still to agree: ${left.length ? nm(and(left.map(first))) : 'someone else'}. Once everyone has, you each get your own copy by email, and Tim signs too.`}</p></section>`; };
     const lockedHTML = t => `<div class="apv-card"><h3 class="apv-h3" tabindex="-1">Tim will open this with you</h3><p>${t || 'This page is for when you\'re talking it through together, in person or on a call.'}</p></div>`;
     const codeForm = (id, to) => `<label class="f" for="${id}">The code in the email</label><div class="sg-code"><input type="text" id="${id}" data-nodirty inputmode="numeric" autocomplete="one-time-code" maxlength="12" data-sg-code><button type="button" class="apv-cp-btn" data-sg-check>Check it</button></div><button type="button" class="btn link" data-sg-again>Send another code</button><p data-sg-note role="status">${to}</p>`;
     // what the email says went wrong, in words
@@ -151,8 +151,9 @@
       async function look(fresh) {
         if (busy || !alive()) return; busy = true; let s = null; try { const { data, error } = await sb.rpc('vendor_signup_state', { p_snapshot: o.sid }); if (!error) s = data; } catch (_) { } busy = false; if (!alive() || !s) return;
         state = s;
-        // agreed already, whatever became of the reply: said so, and the copies asked for again (they only ever go once)
-        if (s.agreed && mode !== 'agreed') { mode = 'agreed'; make(); tell(false); box.innerHTML = agreedHTML({ people: [] }, s.agreed); if (s.agreed.remaining === 0) H.signed(s.agreed.agreement_id); return; }
+        // agreed already, whatever became of the reply: said so, and the copies asked for again, half a minute on, by when the tap's own ask has been
+        // answered (they aren't sent again once they have gone). A page he has open for them comes first: it may be a newer agreement's
+        if (s.agreed && !s.open && mode !== 'agreed') { mode = 'agreed'; make(); tell(false); box.innerHTML = agreedHTML({ people: [] }, s.agreed); if (s.agreed.remaining === 0) setTimeout(() => { if (alive()) H.signed(s.agreed.agreement_id); }, 30000); return; }
         if (s.open) make(); if (doc.dataset.on === '3') told = true; tell(s.open && !told && mode !== 'agreed'); if (!box || mode === 'agreed') return;
         if (!s.open) { if (mode === 'page' || mode === 'code') { box.innerHTML = lockedHTML('This page has locked again. Tim can open it when you\'re next talking it through.'); } mode = 'locked'; told = false; return; }
         if (doc.dataset.on && doc.dataset.on !== '3') return;   // read only once they go there: he is told when they have

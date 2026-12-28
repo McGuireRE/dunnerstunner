@@ -16075,7 +16075,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         <section class="apv-card sg-tap"><h3 class="apv-h3">${nm(me.legal_name || '')}</h3><div data-sg-wait hidden><p>That's no problem. Nothing is agreed. Tim can send your lawyer this agreement, and this page can be opened again when you're ready.</p></div><div data-sg-go>
           ${prior.length ? `${H.noticeHTML(a, V.people)}<div class="ack"><input type="checkbox" id="${id}n" data-nodirty data-notice><label for="${id}n"><span class="what">I also agree to the notice${prior.length > 1 ? 's' : ''} cancelling my agency with ${nm(and(prior.map(x => x.agency)))}</span></label></div>` : ''}
           <p>${o.tim ? 'This was opened with a code sent to your own email, so we know it\'s you.' : 'You opened this with a code sent to you, so we know it\'s you.'} Your agreement includes the terms above, the property description and the verification of ownership.</p>
-          <button type="button" class="apv-cp-btn" data-sg-agree>I'm ${nm(who)}, and I agree to this agreement</button><p class="apv-note">Rather sign by hand? Tell Tim, and you can do that instead.</p></div><p data-sg-note role="status"></p></section>`;
+          <button type="button" class="apv-cp-btn" data-sg-agree>I'm ${nm(who)}, and I agree to this agreement</button>${fixed ? '' : '<p class="apv-note">Rather sign by hand? Tell Tim, and you can do that instead.</p>'}</div><p data-sg-note role="status"></p></section>`;
       const q = s => host.querySelector(s), note = (t, k) => { const n = q('[data-sg-note]'); n.textContent = t; n.dataset.kind = k || ''; }, saved = {};
       let line = Promise.resolve();
       // kept as they go, one after another, and all sent again on the tap: another owner may have been ticking since
@@ -16106,7 +16106,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         o.done(r);
       });
     }
-    const agreedHTML = (V, r) => { const left = V.people.filter(p => !p.agreed && p.id !== V.person_id), all = r && r.remaining != null ? r.remaining === 0 : !left.length; return `<section class="apv-card sg-done"><h3 class="apv-h3" tabindex="-1">You've agreed</h3><p>${all ? 'Everyone has agreed. Your own copy is on its way by email, and Tim signs next.' : `Still to agree: ${left.length ? nm(and(left.map(first))) : 'someone else'}. Once everyone has, you each get your own copy by email, and Tim signs too.`}</p></section>`; };
+    const agreedHTML = (V, r) => { const left = V.people.filter(p => !p.agreed && p.id !== V.person_id), all = r && r.remaining != null ? r.remaining === 0 : !left.length; return `<section class="apv-card sg-done"><h3 class="apv-h3" tabindex="-1">You've agreed</h3><p>${all ? `Everyone has agreed. ${r && r.already ? 'Your own copy comes by email.' : 'Your own copy is on its way by email, and Tim signs next.'}` : `Still to agree: ${left.length ? nm(and(left.map(first))) : 'someone else'}. Once everyone has, you each get your own copy by email, and Tim signs too.`}</p></section>`; };
     const lockedHTML = t => `<div class="apv-card"><h3 class="apv-h3" tabindex="-1">Tim will open this with you</h3><p>${t || 'This page is for when you\'re talking it through together, in person or on a call.'}</p></div>`;
     const codeForm = (id, to) => `<label class="f" for="${id}">The code in the email</label><div class="sg-code"><input type="text" id="${id}" data-nodirty inputmode="numeric" autocomplete="one-time-code" maxlength="12" data-sg-code><button type="button" class="apv-cp-btn" data-sg-check>Check it</button></div><button type="button" class="btn link" data-sg-again>Send another code</button><p data-sg-note role="status">${to}</p>`;
     // what the email says went wrong, in words
@@ -16126,8 +16126,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       async function look(fresh) {
         if (busy || !alive()) return; busy = true; let s = null; try { const { data, error } = await sb.rpc('vendor_signup_state', { p_snapshot: o.sid }); if (!error) s = data; } catch (_) { } busy = false; if (!alive() || !s) return;
         state = s;
-        // agreed already, whatever became of the reply: said so, and the copies asked for again (they only ever go once)
-        if (s.agreed && mode !== 'agreed') { mode = 'agreed'; make(); tell(false); box.innerHTML = agreedHTML({ people: [] }, s.agreed); if (s.agreed.remaining === 0) H.signed(s.agreed.agreement_id); return; }
+        // agreed already, whatever became of the reply: said so, and the copies asked for again, half a minute on, by when the tap's own ask has been
+        // answered (they aren't sent again once they have gone). A page he has open for them comes first: it may be a newer agreement's
+        if (s.agreed && !s.open && mode !== 'agreed') { mode = 'agreed'; make(); tell(false); box.innerHTML = agreedHTML({ people: [] }, s.agreed); if (s.agreed.remaining === 0) setTimeout(() => { if (alive()) H.signed(s.agreed.agreement_id); }, 30000); return; }
         if (s.open) make(); if (doc.dataset.on === '3') told = true; tell(s.open && !told && mode !== 'agreed'); if (!box || mode === 'agreed') return;
         if (!s.open) { if (mode === 'page' || mode === 'code') { box.innerHTML = lockedHTML('This page has locked again. Tim can open it when you\'re next talking it through.'); } mode = 'locked'; told = false; return; }
         if (doc.dataset.on && doc.dataset.on !== '3') return;   // read only once they go there: he is told when they have
@@ -23375,9 +23376,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           const g = await must(sb.from('agreements').select('id,status').eq('id', T.id).single()), ll = await must(sb.from('lawyer_links').select('id').eq('agreement_id', T.id)); T.ag.status = g.status; T.lawyer = (ll || []).length > 0; mine = tAuto(); if (mine) throw new Error('kept'); KEEP.hand('agr', 'agl', T.id); }
         if (mine) row = { address: T.ag.address }; }
       const was = tLocalId();
-      // 119: once anyone has signed the terms are fixed, and only the other owners' own details are left to save
-      if (T.id && T.people.some(p => p.signed_at)) row = {};
-      else if (T.id) await must(sb.from('agreements').update(row).eq('id', T.id));
+      if (T.id) await must(sb.from('agreements').update(row).eq('id', T.id));
       else {
         const r = await must(sb.from('agreements').insert(row).select('*').single());
         T.id = r.id; T.ag = Object.assign(T.ag, r);
@@ -24000,7 +23999,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       { const named_ = T.people.filter(p => (p.legal_name || '').trim()), ems = named_.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);
         if (new Set(ems).size !== ems.length) { const m = 'Two people share an email. Each person needs their own email to sign on their own phone, or they can sign here with you.'; atBtn(sp, m, 'err'); return tErr(m); } }
       const guideDone = (T.an.guide || []).length >= GUIDE.length, acksDone = (T.an.acks || []).length >= acksList(T.c).length, legal = ['have', 'waive'].includes(T.legalPick || (T.ag.legal || {}).choice);
-      if (!T.people.some(p => p.signed_at)) T.an._step = !guideDone ? 6 : (!acksDone || !legal) ? 7 : 9;
+      T.an._step = !guideDone ? 6 : (!acksDone || !legal) ? 7 : 9;
       if (!(await tSave())) return;
       if (legal) await tRecordLegal();
       await must(sb.from('agreements').update({ status: 'sent', sent_at: T.ag.sent_at || new Date().toISOString() }).eq('id', T.id).in('status', ['draft', 'sent']));
@@ -24035,8 +24034,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pre = ['draft', 'sent', 'parked'].includes(ag.status), signedish = ['signed', 'countersigned'].includes(ag.status);
     const backBar = `<div class="toolbar no-print"><button class="btn ghost" type="button" id="toList">Dashboard</button>${ag.property_id ? '<button class="btn ghost" type="button" id="toProp">Property file</button>' : ''}</div>`;
     const sendMsg = justSent || ag.status === 'sent' ? `<div class="card note no-print"><h3>Send this to the vendor</h3><p class="small">Text or email them this message. They sign in with the email you entered.</p><div class="copybox" id="msgBox">${esc(msg)}</div><div class="toolbar"><button class="btn ghost" type="button" id="copyMsg">Copy message</button></div></div>`
-      // 119: one owner has agreed on the appraisal's last page. The rest can too, or sign by hand from here
-      : ag.status === 'draft' && people.some(p => p.signed_at) ? `<div class="card note no-print"><h3>Part way through</h3><p class="small">Agreed so far: ${esc(joinNames(people.filter(p => p.signed_at).map(p => callName(p))))}. Still to go: ${esc(joinNames(people.filter(p => !p.signed_at && p.legal_name).map(p => callName(p))))}. Open the appraisal's last page for them, or let them sign by hand on their own phone. They'd see the whole agreement, the fee too.</p><div class="toolbar"><button class="btn ghost" type="button" id="agRest">Let them sign by hand</button></div></div>` : '';
+      // 119: one owner has agreed on the appraisal's last page. The rest do the same, so everyone's is sealed one way
+      : ag.status === 'draft' && people.some(p => p.signed_at) ? `<div class="card note no-print"><h3>Part way through</h3><p class="small">Agreed so far: ${esc(joinNames(people.filter(p => p.signed_at).map(p => callName(p))))}. Still to go: ${esc(joinNames(people.filter(p => !p.signed_at && p.legal_name).map(p => callName(p))))}. Open the appraisal's last page for them, on their own link or while you present. If they'd rather sign by hand, end this agreement and start a new one that everyone signs.</p></div>` : '';
     const editBtn = `<button class="btn ${pre ? 'primary' : 'ghost'}" type="button" id="editAg">${pre ? 'Open appointment flow' : 'Review the three pages'}</button>`;
     const counterBtn = ag.status === 'signed' ? '<button class="btn primary" type="button" id="counterBtn">Countersign</button>' : '';
     const pdfBtn = '<button class="btn primary" type="button" data-pdf="1">Full agreement (PDF)</button>';
@@ -24237,15 +24236,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#toList').addEventListener('click', viewAgentList);
     const tpb = $('#toProp'); if (tpb) tpb.addEventListener('click', () => viewProperty(ag.property_id));
     const cm = $('#copyMsg'); if (cm) cm.addEventListener('click', async () => { try { await navigator.clipboard.writeText(msg); toast('Copied'); } catch { toast('Select the text and copy it', 'err'); } });
-    const ed = $('#editAg'); if (ed) ed.addEventListener('click', () => viewTable(id));
-    const sr = $('#agRest'); if (sr) sr.addEventListener('click', async () => {   // 119
-      if (sr.dataset.sure !== '1') { sr.dataset.sure = '1'; sr.textContent = 'Tap again to send it'; return; }
-      sr.disabled = true;
-      try { await must(sb.from('agreements').update({ status: 'sent', sent_at: ag.sent_at || new Date().toISOString() }).eq('id', id).eq('status', 'draft')); await must(sb.from('agreement_events').insert({ agreement_id: id, actor: SESSION.user.email, kind: 'sent_to_vendor', detail: { from: 'part_agreed' } })); }
-      catch (e) { sr.disabled = false; return atBtn(sr, netErr(e) ? 'Not sent. There\'s no signal. Try again when you have it.' : 'Not sent. ' + String((e && e.message) || 'Try again.'), 'err'); }
-      viewAgentDetail(id, true);
-    });
-    const sa = $('#saveAdj'); if (sa) sa.addEventListener('click', async () => {
+    const ed = $('#editAg'); if (ed) ed.addEventListener('click', () => viewTable(id));    const sa = $('#saveAdj'); if (sa) sa.addEventListener('click', async () => {
       for (const row of $$('[data-pc]')) await must(sb.from('agreement_people').update({ phone: $('[data-pcphone]', row).value.trim(), pref_name: $('[data-pcpref]', row).value.trim() }).eq('id', row.dataset.pc));
       await must(sb.from('agreements').update({ config: Object.assign({}, cfg, { agent_notes: $('#agNotes').value }) }).eq('id', id));
       await must(sb.from('agreement_events').insert({ agreement_id: id, actor: SESSION.user.email, kind: 'adjustments_saved', detail: { fields: 'contact details, private notes' } }));
