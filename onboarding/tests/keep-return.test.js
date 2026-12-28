@@ -177,7 +177,37 @@ const errs = [];
       await k.signIn(s); await k.go(at, 2500); await p.click('[data-pen="m:M1"]'); await p.fill('#ppMEVal', '021 111 2222'); await k.wait(700); await k.set({ mockSlowRpc: { agent_contact_method: 6000 } }); await p.click('#ppMESave'); await k.wait(400); await menu('people'); await p.evaluate(() => history.back()); await k.wait(2500); expect(!!(await kept())[at], 'kept while it is still out'); await k.wait(5000);
       expect((await k.db()).crm_contact_methods[0].value === '021 111 2222' && !(await kept())[at] && !(await p.locator('.kp-cut').count()), 'saved, and nothing is said to be waiting: ' + JSON.stringify(await kept())); await k.set({ mockSlowRpc: null });
       await k.go('appraisals/templates', 2500); await open(); const id = await p.locator('[id^="tplName_"]').last().getAttribute('id'); await p.locator('#' + id).fill('Half a name'); await k.wait(700); await menu('people'); await k.go('appraisals/templates', 3500); expect(await p.locator('#' + id).inputValue() === 'Half a name', 'its own box again: ' + await p.locator('#' + id).inputValue());
+    }],
+    // the same line for two records on one page: saving the one leaves the other's on the device, whether or not its own form was open first
+    ['the same line twice', async ({ k, p, expect, kept, menu, asked, open }) => {
+      const s = K.seed(), at = 'settings/timeline', mk = (key, name, position) => ({ id: 'T' + position, key, kind: 'segment', name, blurb: '', part: null, position, lengths: {}, stages: [4], method: null, parts: [], archived_at: null, steps: [{ stage: 4, title: 'Step of ' + name, day: 0, from: 'start' }] });
+      s.timeline_templates = [mk('madeup_a', 'Photos', 1), mk('madeup_b', 'Open homes', 2)]; await k.signIn(s); await k.go(at, 2500); await open();
+      await p.fill('#tb-madeup_a', 'Used most weeks'); await p.fill('#tb-madeup_b', 'Used most weeks'); await k.wait(700); await p.locator('[data-tpl="madeup_b"] [data-tsave]').click(); await k.wait(2000);
+      expect(JSON.stringify((await kept())[at]) === JSON.stringify({ '#tb-madeup_a': 'Used most weeks' }), 'only the saved one goes: ' + JSON.stringify(await kept())); asked.length = 0; await menu('people'); await k.go(at, 3500); expect(await p.inputValue('#tb-madeup_a') === 'Used most weeks', 'and the other is back');
+      await open(); await p.locator('[data-tpl="madeup_a"] [data-tsave]').click(); await k.wait(2000); expect(!(await kept())[at], 'saved in its turn: ' + JSON.stringify(await kept()));
+    }],
+    // a document's Details: the kept words say whose they are, and the same note on two documents is two notes
+    ['documents', async ({ k, p, expect, kept, menu }) => {
+      const s = K.seed(), t = new Date().toISOString(), D = n => `aaaaaaaa-0000-4000-8000-00000000000${n}`; s.property_documents = [1, 2].map(n => ({ id: D(n), property_id: ID.P12, kind: 'Other', name: `paper${n}.pdf`, title: `Paper ${n}`, path: `x/paper${n}.pdf`, mime_type: 'application/pdf', size_bytes: 10, created_at: t, uploaded_by: 'agent' }));
+      await k.signIn(s); await k.go(P, 3000); await p.evaluate(() => document.querySelectorAll('#main details').forEach(d => { d.open = true; })); const card = n => p.locator(`[data-doc="${D(n)}"]`).first();
+      for (const n of [1, 2]) { await card(n).locator('[data-rp-edit]').click(); await card(n).locator('[data-re="caption"]').fill('From the council'); } await k.wait(700); await card(2).locator('[data-re-save]').click(); await k.wait(2500);
+      expect((await k.db()).property_documents.find(d => d.id === D(2)).caption === 'From the council', 'the second is saved'); expect(JSON.stringify(Object.values((await kept())[P] || {})) === '["From the council"]', 'the first still waits: ' + JSON.stringify(await kept())); await menu('people'); await k.go(P, 3500);
+      expect(/Paper 1: Note\s*From the council/.test(await k.text('.kp-cut')) && !/A box/.test(await k.text('.kp-cut')), 'and says whose it is: ' + await k.text('.kp-cut'));
+    }],
+    // a touch logged, or taken to the Diary as a note, with something else half typed: the line has gone where he sent it, and never comes back to be sent again
+    ['a touch', async ({ k, p, expect, kept, val, menu }) => {
+      const L = ID.LEAD, at = 'people/' + ID.ARI, go = async () => { await k.go(at + '/goals/' + L, 3000); await p.evaluate(() => { for (const s of ['#ldStepT', '#ldTouchSum']) for (let e = document.querySelector(s); e; e = e.parentElement) if (e.tagName === 'DETAILS') e.open = true; }); }, line = async () => Object.entries((await kept())[at] || {}).filter(x => /ldTouchSum/.test(x[0])).map(x => x[1]).join();
+      await k.signIn(K.seed()); await go(); await p.fill('#ldStepT', 'Send the plans'); await p.fill('#ldTouchSum', 'Rang about Saturday'); await k.wait(700); expect(await line() === 'Rang about Saturday', 'kept while it is typed'); await p.locator('#ldPage [data-touch="call"]').first().click(); await k.wait(3500);
+      expect((await k.db()).crm_communications.filter(x => /Rang about Saturday/.test(x.summary || x.words || '')).length === 1, 'logged once'); expect(await line() === '', 'not kept as well: ' + JSON.stringify(await kept())); expect(Object.values((await kept())[at] || {}).includes('Send the plans'), 'the next step still waits'); await menu('people'); await go();
+      expect(await val('#ldTouchSum') === '', 'and is not back in its box: ' + await val('#ldTouchSum')); await p.fill('#ldTouchSum', 'Keen on the garden'); await k.wait(700); await p.locator('#ldPage [data-dynote]').first().click(); await k.wait(2500); expect(/^diary\/new/.test(await k.where()) && await p.inputValue('#dyWords') === 'Keen on the garden', 'taken to the Diary: ' + await k.where()); expect(await line() === '', 'and not left behind: ' + JSON.stringify(await kept()));
+    }],
+    // Home's Carry on lands on the box that waits, though its fold is out of sight until it is opened
+    ['carry on', async ({ k, p, expect, menu }) => {
+      const L = ID.LEAD, at = 'people/' + ID.ARI + '/goals/' + L, seen = s => p.evaluate(s => { const e = document.querySelector(s), r = e && e.getBoundingClientRect(); return !!r && r.height > 0 && r.top > 0 && r.bottom < innerHeight; }, s);
+      for (const [fold, box] of [['#ldSeenFold', '#lwMin'], ['#ppEdit', '#ppMax']]) {
+        await k.signIn(K.seed()); await k.go(at, 2500); await require('./add-kit.js')(p, fold); await p.fill(box, '650k'); await p.locator(box).blur(); await k.wait(1500); await menu(''); await k.wait(800); expect(await p.locator('#pKeep .rowgo').count() === 1, box + ': on Home: ' + await k.text('#pKeep'));
+        await p.locator('#pKeep .rowgo').first().click(); await k.wait(2500); expect(await p.$eval(fold, d => d.open) && await seen(box), box + ': its fold is open and the box is in sight'); expect(await p.inputValue(box) === '650k' && /as a number/.test(await k.text(fold)), 'with what he typed, and why it waits: ' + await k.text(fold)); }
     }]];
-  for (const l of [parts.slice(0, 4), parts.slice(4, 9), parts.slice(9, 14), parts.slice(14, 18), parts.slice(18)]) await Promise.all(l.map(x => part(x[0], x[1])));
+  for (const l of [parts.slice(0, 4), parts.slice(4, 9), parts.slice(9, 14), parts.slice(14, 18), parts.slice(18, 22), parts.slice(22)]) await Promise.all(l.map(x => part(x[0], x[1])));
   await b.close(); console.log(JSON.stringify({ errs }, null, 1)); if (errs.length) process.exit(1);
 })().catch(e => { console.log(JSON.stringify({ crashed: String(e && e.stack || e), errs: ['crashed'].concat(errs) }, null, 1)); process.exit(1); });

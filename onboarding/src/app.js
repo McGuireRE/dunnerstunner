@@ -2588,11 +2588,12 @@ function lawyerForm(id, title, blurb) {
         const ed = $('.repo-edit', card); if (!ed.hidden) { ed.hidden = true; return; }
         // 063: a person's file is only a photo, a post screenshot or a document, and has no room
         const pk = !!d.contact_id, pkOpts = REPO.PERSON_KINDS.map(k => `<option value="${esc(k)}"${k === d.kind ? ' selected' : ''}>${esc(k === 'Other' ? 'Document' : k)}</option>`).join('');
-        ed.innerHTML = `<div class="row2 stack"><div><label class="f">Kind</label><select data-re="kind">${pk ? pkOpts : (REPO.kindInfo(d.kind) ? '' : `<option value="" selected>${esc(d.kind || 'Choose a kind')}</option>`) + kindOptions(d.kind)}</select></div>
-          <div><label class="f">Title</label><input type="text" maxlength="200" data-re="title" value="${esc(d.title || '')}" placeholder="${esc(d.name)}"></div></div>
-          <div class="row2 stack"><div><label class="f">Date issued <span class="opt">(if it has one)</span></label><input type="date" data-re="issued_on" value="${esc(d.issued_on || '')}"></div>
-          ${pk ? '' : `<div><label class="f">Room or area</label><select data-re="room">${roomOptions(d.room || '')}</select></div>`}</div>
-          <label class="f">Note</label><input type="text" maxlength="1000" data-re="caption" value="${esc(d.caption || '')}">
+        const rid = k => `re-${k}-${esc(d.id)}`; ed.dataset.kpid = d.id; ed.dataset.kpfor = d.title || d.name || 'A document';   // 113: whose details these are
+        ed.innerHTML = `<div class="row2 stack"><div><label class="f" for="${rid('kind')}">Kind</label><select id="${rid('kind')}" data-re="kind">${pk ? pkOpts : (REPO.kindInfo(d.kind) ? '' : `<option value="" selected>${esc(d.kind || 'Choose a kind')}</option>`) + kindOptions(d.kind)}</select></div>
+          <div><label class="f" for="${rid('title')}">Title</label><input type="text" id="${rid('title')}" maxlength="200" data-re="title" value="${esc(d.title || '')}" placeholder="${esc(d.name)}"></div></div>
+          <div class="row2 stack"><div><label class="f" for="${rid('date')}">Date issued <span class="opt">(if it has one)</span></label><input type="date" id="${rid('date')}" data-re="issued_on" value="${esc(d.issued_on || '')}"></div>
+          ${pk ? '' : `<div><label class="f" for="${rid('room')}">Room or area</label><select id="${rid('room')}" data-re="room">${roomOptions(d.room || '')}</select></div>`}</div>
+          <label class="f" for="${rid('note')}">Note</label><input type="text" id="${rid('note')}" maxlength="1000" data-re="caption" value="${esc(d.caption || '')}">
           <div class="toolbar"><button class="btn primary" type="button" data-re-save>Save</button><button class="btn ghost" type="button" data-re-cancel>Cancel</button></div><div class="err" role="alert"></div>`;
         ed.hidden = false; (REPO_VIEW.eds ||= new Map()).set(d.id, ed);
         $('[data-re-cancel]', ed).addEventListener('click', () => { ed.hidden = true; });
@@ -15116,9 +15117,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // whom it was with (as chosen; by default the person to connect with first) and the place, as agent_lead_touch did
     const dyT = () => { const tw = $('#ldTouchWho'), w = tw && okId(tw.value) ? gp.find(x => x.id === tw.value) : gp.find(x => x.connect_first) || gp[0] || c;
       return [{ kind: 'lead', id: d.id, label: String(d.place || '').trim() || (d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead'), sub: d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead' }].concat(w && okId(w.id) ? [{ kind: 'person', id: w.id, label: w.name || '', sub: LEAD_REL[w.relationship] || 'Contact' }] : [], p && okId(p.id) ? [{ kind: 'property', id: p.id, label: p.address || '', sub: pFile ? 'Property file' : 'Their place' }] : []); };
-    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) s.value = ''; JDIRTY = false; goalRefire(); }, sent: redraw })));
+    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) { TYPED.gone(s); s.value = ''; } JDIRTY = false;   // let go of first: it is in the Diary now, and must not come back to be logged again
+ goalRefire(); }, sent: redraw })));
     $$('#ldPage [data-dynote]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), line = s ? s.value : '';   // a line he had begun goes with him; anything else typed on the page is still asked about
-      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false; dyNoteFrom('lead', id, dyT(), line); }));
+      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false;
+      if (s) TYPED.gone(s); dyNoteFrom('lead', id, dyT(), line).then(() => { if (s && s.isConnected && s.value) s.dispatchEvent(new Event('input', { bubbles: true })); }); }));   // he chose to stay: the line is his again
     if (G.dyB) dyBlockSet(G.dyB);
     // starting a First visit or an appraisal makes this the property file: asked once, in the page, before it happens
     const ask = $('#ldStartAsk'); let goTo = null;

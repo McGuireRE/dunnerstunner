@@ -91,14 +91,24 @@
     const own = (p, el) => { if (!el || !el.isConnected || !p.el.isConnected) return true; const F = Node.DOCUMENT_POSITION_FOLLOWING, after = (a, b) => !!(a.compareDocumentPosition(b) & F), [a, b] = after(el, p.el) ? [el, p.el] : [p.el, el];
       return !Array.from(p.part.querySelectorAll('button')).some(x => x !== p.el && /\bsave\b/i.test(x.textContent || '') && after(a, x) && after(x, b)); };
     const alive = p => !!p && !p.failed && Date.now() - p.seen < 3000;
+    // words that went with a call may be another form's: the same line typed for two records, or on two pages' keepers, is two things. They are this
+    // box's when it is in the form whose button was pressed, or when nothing else he typed holds them (a box the page filled in by itself, copying
+    // his, doesn't count, unless it is in the form he pressed). In doubt they stay
+    const kin = (a, b) => !a || !b || a === b || a.endsWith('/' + b) || b.endsWith('/' + a);
+    function its(r, el, v, p, quiet) {
+      if (el && p && !p.whole && p.part.contains(el) && own(p, el)) return true;
+      if ((p && !kin(r.who, whoOf(p.el))) || (quiet && !el)) return false;
+      const f = flat(v), has = x => x !== el && x !== r.el && !isChoice(x) && flat(valueOf(x)).includes(f);
+      return !Array.from(recs.values()).some(q => q !== r && !isChoice(q.el) && flat(q.value).includes(f)) && !Array.from(document.querySelectorAll('[data-keep]')).some(has) && !(p && !p.whole && Array.from(p.part.querySelectorAll('textarea, input')).some(has));
+    }
     // which boxes a call that starts now will have saved, if it succeeds
     function covers(sent, p, quiet) {
       const out = [], last = Math.max(0, ...Array.from(recs.values(), r => r.at)), page = p && PAGE_SAVE.test(p.words), inPart = p && PART_SAVE.test(p.words);
       recs.forEach(r => {
-        const el = here(r), v = el ? valueOf(el) : r.value, its = !taken(r);
-        const mine = its && p && p.at > r.at && (p.whole ? page : inPart && (page || !p.off) && p.part.contains(el || r.el) && own(p, el));   // "Make an owner" on a card of its own, with no box in it, isn't the Save of the boxes beyond it
-        const itself = its && !quiet && r.at === last && !(press && press.at > r.at) && r.left && Date.now() - r.left < 2500 && (isChoice(r.el) || !/\p{L}{3}/u.test(String(v)));
-        if (mine || itself || went(v, sent)) out.push({ r, v });
+        const el = here(r), v = el ? valueOf(el) : r.value, mineYet = !taken(r);
+        const mine = mineYet && p && p.at > r.at && (p.whole ? page : inPart && (page || !p.off) && p.part.contains(el || r.el) && own(p, el));   // "Make an owner" on a card of its own, with no box in it, isn't the Save of the boxes beyond it
+        const itself = mineYet && !quiet && r.at === last && !(press && press.at > r.at) && r.left && Date.now() - r.left < 2500 && (isChoice(r.el) || !/\p{L}{3}/u.test(String(v)));
+        if (mine || itself || (went(v, sent) && its(r, el, v, p, quiet))) out.push({ r, v });
       });
       return out;
     }

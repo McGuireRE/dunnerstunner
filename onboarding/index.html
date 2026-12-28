@@ -10422,14 +10422,24 @@ window.JOURNEY_MEDIA_HINTS = {
     const own = (p, el) => { if (!el || !el.isConnected || !p.el.isConnected) return true; const F = Node.DOCUMENT_POSITION_FOLLOWING, after = (a, b) => !!(a.compareDocumentPosition(b) & F), [a, b] = after(el, p.el) ? [el, p.el] : [p.el, el];
       return !Array.from(p.part.querySelectorAll('button')).some(x => x !== p.el && /\bsave\b/i.test(x.textContent || '') && after(a, x) && after(x, b)); };
     const alive = p => !!p && !p.failed && Date.now() - p.seen < 3000;
+    // words that went with a call may be another form's: the same line typed for two records, or on two pages' keepers, is two things. They are this
+    // box's when it is in the form whose button was pressed, or when nothing else he typed holds them (a box the page filled in by itself, copying
+    // his, doesn't count, unless it is in the form he pressed). In doubt they stay
+    const kin = (a, b) => !a || !b || a === b || a.endsWith('/' + b) || b.endsWith('/' + a);
+    function its(r, el, v, p, quiet) {
+      if (el && p && !p.whole && p.part.contains(el) && own(p, el)) return true;
+      if ((p && !kin(r.who, whoOf(p.el))) || (quiet && !el)) return false;
+      const f = flat(v), has = x => x !== el && x !== r.el && !isChoice(x) && flat(valueOf(x)).includes(f);
+      return !Array.from(recs.values()).some(q => q !== r && !isChoice(q.el) && flat(q.value).includes(f)) && !Array.from(document.querySelectorAll('[data-keep]')).some(has) && !(p && !p.whole && Array.from(p.part.querySelectorAll('textarea, input')).some(has));
+    }
     // which boxes a call that starts now will have saved, if it succeeds
     function covers(sent, p, quiet) {
       const out = [], last = Math.max(0, ...Array.from(recs.values(), r => r.at)), page = p && PAGE_SAVE.test(p.words), inPart = p && PART_SAVE.test(p.words);
       recs.forEach(r => {
-        const el = here(r), v = el ? valueOf(el) : r.value, its = !taken(r);
-        const mine = its && p && p.at > r.at && (p.whole ? page : inPart && (page || !p.off) && p.part.contains(el || r.el) && own(p, el));   // "Make an owner" on a card of its own, with no box in it, isn't the Save of the boxes beyond it
-        const itself = its && !quiet && r.at === last && !(press && press.at > r.at) && r.left && Date.now() - r.left < 2500 && (isChoice(r.el) || !/\p{L}{3}/u.test(String(v)));
-        if (mine || itself || went(v, sent)) out.push({ r, v });
+        const el = here(r), v = el ? valueOf(el) : r.value, mineYet = !taken(r);
+        const mine = mineYet && p && p.at > r.at && (p.whole ? page : inPart && (page || !p.off) && p.part.contains(el || r.el) && own(p, el));   // "Make an owner" on a card of its own, with no box in it, isn't the Save of the boxes beyond it
+        const itself = mineYet && !quiet && r.at === last && !(press && press.at > r.at) && r.left && Date.now() - r.left < 2500 && (isChoice(r.el) || !/\p{L}{3}/u.test(String(v)));
+        if (mine || itself || (went(v, sent) && its(r, el, v, p, quiet))) out.push({ r, v });
       });
       return out;
     }
@@ -15538,7 +15548,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       frame(M); banner(key); clashDraw(key); cutTo(key, o); paint(key); if (K.pending(r)) soon(key, 200);
       return r;
     }
-    const cutTo = (key, o) => { if (JUMP !== key) return; JUMP = ''; const c = $(`[data-kpcut="${CSS.escape(key)}"]`) || $('[data-kpclash]') || $(o.slot); setTimeout(() => { if (c && c.isConnected) c.scrollIntoView({ block: 'center' }); }, 60); };
+    const cutTo = (key, o) => { if (JUMP !== key) return; JUMP = ''; const c = $(`[data-kpcut="${CSS.escape(key)}"]`) || $('[data-kpclash]') || null, M = ON.get(key), r = read(key), f = r && M && !M.words && ([r.cut && r.cut.f].concat(Object.keys(r.v || {})).find(x => x && M.els[x])), el = f ? M.els[f] : null, to = c || el || $(o.slot);
+      [c, el, el ? null : $(o.slot)].forEach(unfold); setTimeout(() => { if (to && to.isConnected) to.scrollIntoView({ block: 'center' }); }, 60); };   // a fold can be out of sight until it is opened, with what waits inside it
+    const unfold = el => { for (let x = el; x; x = x.parentElement) { if (x.tagName === 'DETAILS') x.open = true; if (x.hidden && x.id) { const b = $(`button[aria-controls="${CSS.escape(x.id)}"]`); if (b) b.click(); } } };
     // a page of parts: one watch on the whole of it
     function parts(o) {
       const key = `${o.kind}:${o.id}`, old = read(key), again = ON.get(key), M = { o, key, typing: null, typedAt: again ? again.typedAt : 0, lastBox: again ? again.lastBox : '', els: {}, page: true };
@@ -15585,7 +15597,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       top.insertAdjacentHTML('beforebegin', `<div class="card warnc tight kp-cut" data-kpcut="${esc(key)}" role="status"><p class="small"><b>${lost ? 'You typed this here at' : 'You were part way through this at'} ${esc(when(r.cut.at))}${lost ? ', and it isn\'t saved.' : '.'}</b> ${lost ? 'It isn\'t in its box now, so copy it from here if you still want it.' : KINDS[r.kind].local ? 'Everything you typed is here, but it isn\'t saved yet.' : 'Everything you typed is here. Carry on, or say it\'s finished.'}</p><div class="toolbar">${lost ? '' : '<button class="btn ghost" type="button" data-kpgo>Carry on</button>'}${KINDS[r.kind].local ? '' : '<button class="btn ghost" type="button" data-kpfin>It\'s finished</button>'}${M.words ? '<button class="btn ghost" type="button" data-kpdrop>Let it go</button>' : ''}</div>${M.words && !lost && W && W.left.length ? '<p class="small">This was here too. It isn\'t in its box now:</p>' : ''}${M.words ? leftHTML(r) : ''}</div>`);
       { const d = $('[data-kpdrop]', $(`[data-kpcut="${CSS.escape(key)}"]`)); if (d) d.addEventListener('click', () => { if (d.dataset.sure !== '1') { d.dataset.sure = '1'; d.textContent = 'Tap again to remove these words'; return; } wordsDrop(key); }); }
       const el = M.words ? (r.cut.f ? M.box(r.cut.f) : null) : M.els[r.cut.f], c = $(`[data-kpcut="${CSS.escape(key)}"]`), l = el && !M.page && el.id && $(`label[for="${el.id}"]`); if (l) l.insertAdjacentHTML('beforeend', '<span class="kp-here">You were here</span>');
-      if ($('[data-kpgo]', c)) $('[data-kpgo]', c).addEventListener('click', () => { const d = top.closest('details'); if (d) d.open = true; if (M.words) for (let x = el; x; x = x.parentElement) { if (x.tagName === 'DETAILS') x.open = true; if (x.hidden && x.id) { const b = $(`button[aria-controls="${CSS.escape(x.id)}"]`); if (b) b.click(); } } if (el) { el.scrollIntoView({ block: M.page && el.offsetHeight > innerHeight * .6 ? 'start' : 'center' }); const b = M.page && !el.matches('input, textarea, select') ? $('input, textarea, select', el) : el; if (b) b.focus({ preventScroll: true }); } });
+      if ($('[data-kpgo]', c)) $('[data-kpgo]', c).addEventListener('click', () => { const d = top.closest('details'); if (d) d.open = true; unfold(el); if (el) { el.scrollIntoView({ block: M.page && el.offsetHeight > innerHeight * .6 ? 'start' : 'center' }); const b = M.page && !el.matches('input, textarea, select') ? $('input, textarea, select', el) : el; if (b) b.focus({ preventScroll: true }); } });
       if ($('[data-kpfin]', c)) $('[data-kpfin]', c).addEventListener('click', () => { const x = read(key); if (!x) return; K.finished(x); write(x); M.typedAt = 0; banner(key); say(M, 'Marked finished.'); });
     }
     const say = (M, t) => { const e = $(M.o.slot + ' [data-kpsay]'); if (e) e.textContent = t; };
@@ -19174,11 +19186,12 @@ function lawyerForm(id, title, blurb) {
         const ed = $('.repo-edit', card); if (!ed.hidden) { ed.hidden = true; return; }
         // 063: a person's file is only a photo, a post screenshot or a document, and has no room
         const pk = !!d.contact_id, pkOpts = REPO.PERSON_KINDS.map(k => `<option value="${esc(k)}"${k === d.kind ? ' selected' : ''}>${esc(k === 'Other' ? 'Document' : k)}</option>`).join('');
-        ed.innerHTML = `<div class="row2 stack"><div><label class="f">Kind</label><select data-re="kind">${pk ? pkOpts : (REPO.kindInfo(d.kind) ? '' : `<option value="" selected>${esc(d.kind || 'Choose a kind')}</option>`) + kindOptions(d.kind)}</select></div>
-          <div><label class="f">Title</label><input type="text" maxlength="200" data-re="title" value="${esc(d.title || '')}" placeholder="${esc(d.name)}"></div></div>
-          <div class="row2 stack"><div><label class="f">Date issued <span class="opt">(if it has one)</span></label><input type="date" data-re="issued_on" value="${esc(d.issued_on || '')}"></div>
-          ${pk ? '' : `<div><label class="f">Room or area</label><select data-re="room">${roomOptions(d.room || '')}</select></div>`}</div>
-          <label class="f">Note</label><input type="text" maxlength="1000" data-re="caption" value="${esc(d.caption || '')}">
+        const rid = k => `re-${k}-${esc(d.id)}`; ed.dataset.kpid = d.id; ed.dataset.kpfor = d.title || d.name || 'A document';   // 113: whose details these are
+        ed.innerHTML = `<div class="row2 stack"><div><label class="f" for="${rid('kind')}">Kind</label><select id="${rid('kind')}" data-re="kind">${pk ? pkOpts : (REPO.kindInfo(d.kind) ? '' : `<option value="" selected>${esc(d.kind || 'Choose a kind')}</option>`) + kindOptions(d.kind)}</select></div>
+          <div><label class="f" for="${rid('title')}">Title</label><input type="text" id="${rid('title')}" maxlength="200" data-re="title" value="${esc(d.title || '')}" placeholder="${esc(d.name)}"></div></div>
+          <div class="row2 stack"><div><label class="f" for="${rid('date')}">Date issued <span class="opt">(if it has one)</span></label><input type="date" id="${rid('date')}" data-re="issued_on" value="${esc(d.issued_on || '')}"></div>
+          ${pk ? '' : `<div><label class="f" for="${rid('room')}">Room or area</label><select id="${rid('room')}" data-re="room">${roomOptions(d.room || '')}</select></div>`}</div>
+          <label class="f" for="${rid('note')}">Note</label><input type="text" id="${rid('note')}" maxlength="1000" data-re="caption" value="${esc(d.caption || '')}">
           <div class="toolbar"><button class="btn primary" type="button" data-re-save>Save</button><button class="btn ghost" type="button" data-re-cancel>Cancel</button></div><div class="err" role="alert"></div>`;
         ed.hidden = false; (REPO_VIEW.eds ||= new Map()).set(d.id, ed);
         $('[data-re-cancel]', ed).addEventListener('click', () => { ed.hidden = true; });
@@ -31278,7 +31291,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     atBtn(b, r.refused ? 'It didn\'t save. The reason is with it below.' : 'Kept on this phone. It sends by itself when you have signal.', r.refused ? 'err' : 'ok');
   }
   // "Write a note" from a page: who or where he came from is ticked already
-  function dyNoteFrom(kind, id, tags, words) { DY_SEED = { origin: `${kind}:${id}`, tags, words }; const s = DY_SEED; Promise.resolve(portalNav(`diary/new?${kind}=${id}`)).then(() => { if (DY_SEED === s) DY_SEED = null; }); }   // he may choose to stay: then it is not kept for later
+  function dyNoteFrom(kind, id, tags, words) { DY_SEED = { origin: `${kind}:${id}`, tags, words }; const s = DY_SEED; return Promise.resolve(portalNav(`diary/new?${kind}=${id}`)).then(() => { if (DY_SEED === s) DY_SEED = null; }); }   // he may choose to stay: then it is not kept for later
   // 105: a home's Diary, on its one page, whether it is a file or not: what is about it, its goals, and the people on those goals (written once on a
   // person, shown on their home; the property's own read has its goals' and offers'). An entry of a person's that names another place and not this one, or another goal, stays off it. goals: homeGoals
   function dyHomeSet(pid, label, goals, o) {
@@ -32333,9 +32346,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // whom it was with (as chosen; by default the person to connect with first) and the place, as agent_lead_touch did
     const dyT = () => { const tw = $('#ldTouchWho'), w = tw && okId(tw.value) ? gp.find(x => x.id === tw.value) : gp.find(x => x.connect_first) || gp[0] || c;
       return [{ kind: 'lead', id: d.id, label: String(d.place || '').trim() || (d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead'), sub: d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead' }].concat(w && okId(w.id) ? [{ kind: 'person', id: w.id, label: w.name || '', sub: LEAD_REL[w.relationship] || 'Contact' }] : [], p && okId(p.id) ? [{ kind: 'property', id: p.id, label: p.address || '', sub: pFile ? 'Property file' : 'Their place' }] : []); };
-    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) s.value = ''; JDIRTY = false; goalRefire(); }, sent: redraw })));
+    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) { TYPED.gone(s); s.value = ''; } JDIRTY = false;   // let go of first: it is in the Diary now, and must not come back to be logged again
+ goalRefire(); }, sent: redraw })));
     $$('#ldPage [data-dynote]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), line = s ? s.value : '';   // a line he had begun goes with him; anything else typed on the page is still asked about
-      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false; dyNoteFrom('lead', id, dyT(), line); }));
+      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false;
+      if (s) TYPED.gone(s); dyNoteFrom('lead', id, dyT(), line).then(() => { if (s && s.isConnected && s.value) s.dispatchEvent(new Event('input', { bubbles: true })); }); }));   // he chose to stay: the line is his again
     if (G.dyB) dyBlockSet(G.dyB);
     // starting a First visit or an appraisal makes this the property file: asked once, in the page, before it happens
     const ask = $('#ldStartAsk'); let goTo = null;

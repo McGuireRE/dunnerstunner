@@ -605,7 +605,7 @@
     atBtn(b, r.refused ? 'It didn\'t save. The reason is with it below.' : 'Kept on this phone. It sends by itself when you have signal.', r.refused ? 'err' : 'ok');
   }
   // "Write a note" from a page: who or where he came from is ticked already
-  function dyNoteFrom(kind, id, tags, words) { DY_SEED = { origin: `${kind}:${id}`, tags, words }; const s = DY_SEED; Promise.resolve(portalNav(`diary/new?${kind}=${id}`)).then(() => { if (DY_SEED === s) DY_SEED = null; }); }   // he may choose to stay: then it is not kept for later
+  function dyNoteFrom(kind, id, tags, words) { DY_SEED = { origin: `${kind}:${id}`, tags, words }; const s = DY_SEED; return Promise.resolve(portalNav(`diary/new?${kind}=${id}`)).then(() => { if (DY_SEED === s) DY_SEED = null; }); }   // he may choose to stay: then it is not kept for later
   // 105: a home's Diary, on its one page, whether it is a file or not: what is about it, its goals, and the people on those goals (written once on a
   // person, shown on their home; the property's own read has its goals' and offers'). An entry of a person's that names another place and not this one, or another goal, stays off it. goals: homeGoals
   function dyHomeSet(pid, label, goals, o) {
