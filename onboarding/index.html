@@ -10341,9 +10341,12 @@ window.JOURNEY_MEDIA_HINTS = {
 //     .refused(button)    the page has said that press came to nothing (a detail to put right, no signal): what is sent later isn't its doing
 //     .changed(e)         a box was left, or a choice made (a change event): a box that saves by itself does so just after
 //     .watch(answer, sent, name, quiet)   a call to the database that may save something: sent is what went with it. Gives answer back as it
-//                         was. quiet: background work (the upload queue), which no press or box is behind: only the words that went count
+//                         was. quiet: background work (the upload queue, a tap sent late), which no press or box is behind: it lets go of nothing here,
+//                         as its words may be another record's. A page whose own boxes it carries says so with carried()
 //     .last(), .box(id), .kept(box)   for a page that keeps each change itself: the box just changed, or one by its id, and that it has been kept
-//     .sofar()            everything typed up to now, for a page's own Save outside it (the bar at the foot): call what it gives back once that has saved
+//     .sofar(which)       everything typed up to now (of the boxes which() says yes to), for a page's own Save outside it (the bar at the foot):
+//                         call what it gives back once that has saved
+//     .carried(sent)      the same, for the boxes whose words are in what a page's own background save sends
 //     .gone(part)         a part of the page is about to be put away unsaved, by his own Close: what was typed in it goes with it
 //     .clear()            everything on the page is saved, or the page has gone
 //     .list()             those boxes themselves, for keeping their words on the device (keep-ui.js)
@@ -10427,9 +10430,9 @@ window.JOURNEY_MEDIA_HINTS = {
     // box's when it is in the form whose button was pressed, or when nothing else he typed holds them (a box the page filled in by itself, copying
     // his, doesn't count, unless it is in the form he pressed), or, among boxes of one record, when they went as many times as he typed them. In doubt they stay
     const kin = (a, b) => !a || !b || a === b || a.endsWith('/' + b) || b.endsWith('/' + a);
-    function its(r, el, v, p, quiet, sent) {
+    function its(r, el, v, p, sent) {
       if (el && p && !p.whole && p.part.contains(el) && own(p, el)) return true;
-      if ((p && !kin(r.who, whoOf(p.el))) || (quiet && !el)) return false;
+      if (p && !kin(r.who, whoOf(p.el))) return false;
       const f = flat(v), has = x => x !== el && x !== r.el && !isChoice(x) && flat(valueOf(x)).includes(f);
       if (Array.from(document.querySelectorAll('[data-keep]')).some(has) || (p && !p.whole && Array.from(p.part.querySelectorAll('textarea, input')).some(has))) return false;
       const L = Array.from(recs.values()).filter(q => q !== r && !isChoice(q.el) && flat(q.value).includes(f)), times = s => s.split(f).length - 1, all = l => l.reduce((n, s) => n + times(s), 0);
@@ -10437,12 +10440,13 @@ window.JOURNEY_MEDIA_HINTS = {
     }
     // which boxes a call that starts now will have saved, if it succeeds
     function covers(sent, p, quiet) {
-      const out = [], last = Math.max(0, ...Array.from(recs.values(), r => r.at)), page = p && PAGE_SAVE.test(p.words), inPart = p && PART_SAVE.test(p.words);
+      const out = [], R = root(); if (quiet || (!p && R && R.closest('[inert]'))) return out;   // nor does a page standing over this one save what is on it
+      const last = Math.max(0, ...Array.from(recs.values(), r => r.at)), page = p && PAGE_SAVE.test(p.words), inPart = p && PART_SAVE.test(p.words);
       recs.forEach(r => {
         const el = here(r), v = el ? valueOf(el) : r.value, mineYet = !taken(r);
         const mine = mineYet && p && p.at > r.at && (p.whole ? page : inPart && (page || !p.off) && p.part.contains(el || r.el) && own(p, el));   // "Make an owner" on a card of its own, with no box in it, isn't the Save of the boxes beyond it
-        const itself = mineYet && !quiet && r.at === last && !(press && press.at > r.at) && r.left && Date.now() - r.left < 2500 && (isChoice(r.el) || !/\p{L}{3}/u.test(String(v)));
-        if (mine || itself || (went(v, sent) && its(r, el, v, p, quiet, sent))) out.push({ r, v });
+        const itself = mineYet && r.at === last && !(press && press.at > r.at) && r.left && Date.now() - r.left < 2500 && (isChoice(r.el) || !/\p{L}{3}/u.test(String(v)));
+        if (mine || itself || (went(v, sent) && its(r, el, v, p, sent))) out.push({ r, v });
       });
       return out;
     }
@@ -10472,7 +10476,9 @@ window.JOURNEY_MEDIA_HINTS = {
     const last = () => { const r = Array.from(recs.values()).pop(); return r && Date.now() - r.when < 100 ? r : null; };
     const box = id => recs.get('#' + id) || null;
     const kept = r => { if (r && recs.get(r.key) === r) { recs.delete(r.key); told(r); } };
-    const sofar = () => { const L = Array.from(recs.values()); return () => L.forEach(kept); };   // a box typed in since is a new record, and stays
+    // a box typed in since is a new record, and stays
+    const sofar = which => { const L = Array.from(recs.values()).filter(r => !which || which(here(r) || r.el)); return () => L.forEach(kept); };
+    const carried = sent => { const S = leaves(sent, [], 0); return sofar(el => !isChoice(el) && went(valueOf(el), S)); };
     // a table's insert, update and upsert, watched like a call
     function table(q) { ['insert', 'update', 'upsert'].forEach(k => { if (q && typeof q[k] === 'function') { const f = q[k].bind(q); q[k] = (sent, ...x) => watch(f(sent, ...x), sent, TABLE); } }); return q; }
     // a part of the page put away for good (a sheet closed without saving), before it is taken off the page
@@ -10481,7 +10487,7 @@ window.JOURNEY_MEDIA_HINTS = {
     // emptied; a box drawn again without his words is neither, and is left out. turning: the page is about to be drawn again, so what he cancelled goes
     const list = turning => Array.from(recs.values()).map(r => { const x = now(r), el = x && x !== LOST ? x : null;
       if ((turning && r.cancelled) || !live(r)) return r.cancelled || !x || el === r.el ? { first: r.el, off: true } : null; if (el && other(r, el)) return r.cancelled ? { first: r.el, off: true } : { el: null, first: r.el }; return { el, first: r.el, choice: isChoice(r.el), value: el ? valueOf(el) : r.value, base: r.hasBase ? r.base : null, when: r.when }; }).filter(Boolean);
-    return { list, typed, before, changed, pressed, gone, refused, last, box, kept, sofar, watch, table, clear: () => { recs.clear(); if (press) press.gone = []; }, any: () => Array.from(recs.values()).some(live) };
+    return { list, typed, before, changed, pressed, gone, refused, last, box, kept, sofar, carried, watch, table, clear: () => { recs.clear(); if (press) press.gone = []; }, any: () => Array.from(recs.values()).some(live) };
   }
   root_.UNSAVED = { make, went, leaves };
   if (typeof module !== 'undefined' && module.exports) module.exports = root_.UNSAVED;
@@ -15552,8 +15558,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       frame(M); banner(key); clashDraw(key); cutTo(key, o); paint(key); if (K.pending(r)) soon(key, 200);
       return r;
     }
-    const cutTo = (key, o) => { if (JUMP !== key) return; JUMP = ''; const c = $(`[data-kpcut="${CSS.escape(key)}"]`) || $('[data-kpclash]') || null, M = ON.get(key), r = read(key), f = r && M && !M.words && ([r.cut && r.cut.f].concat(Object.keys(r.v || {})).find(x => x && M.els[x])), el = f ? M.els[f] : null, to = c || el || $(o.slot);
-      [c, el, el ? null : $(o.slot)].forEach(unfold); setTimeout(() => { const far = c && el && c.isConnected && el.isConnected && Math.abs(el.getBoundingClientRect().bottom - c.getBoundingClientRect().top) > innerHeight * .7, x = to; if (far) beside(c, el); if (x && x.isConnected) x.scrollIntoView({ block: 'center' }); }, 60); };   // a fold can be out of sight until it is opened, with what waits inside it
+    const cutTo = (key, o) => { if (JUMP !== key) return; JUMP = ''; const c = $(`[data-kpcut="${CSS.escape(key)}"]`), M = ON.get(key), r = read(key), two = r && M ? K.clashes(r).map(x => M.els[x] && $(`[data-kpclash="${CSS.escape(x)}"]`, M.els[x].parentElement)).find(Boolean) || null : null, f = r && M && !M.words && ([r.cut && r.cut.f].concat(Object.keys(r.v || {})).find(x => x && M.els[x])), el = f ? M.els[f] : null, to = c || two || el || $(o.slot);   // two: this record's own "changed on your other device", which stays by its box
+      [c, two, el, el ? null : $(o.slot)].forEach(unfold); setTimeout(() => { const far = c && el && c.isConnected && el.isConnected && Math.abs(el.getBoundingClientRect().bottom - c.getBoundingClientRect().top) > innerHeight * .7, x = to; if (far) beside(c, el); if (x && x.isConnected) x.scrollIntoView({ block: 'center' }); }, 60); };   // a fold can be out of sight until it is opened, with what waits inside it
     // a long part of the page: the card comes down to the box it is about, above the row that box is in, so he sees both
     const beside = (c, el) => { const end = el.closest('details, section, .card'); let at = el; for (let x = el.parentElement; x && x !== end; x = x.parentElement) if (/grid|flex/.test(getComputedStyle(x).display)) at = x;
       const l = at === el && el.id && $(`label[for="${el.id}"]`); (l && l.parentElement === el.parentElement ? l : at).before(c); };
@@ -20749,20 +20755,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let done; BUY.running[pid] = new Promise(x => { done = x; }); buyPaint(); let state = 'ok', ask = false;
     const fail = async (e, undo) => { if (netErr(e) || await lkRefused(e)) {   // 100: refused only because his code is due: it waits, as with no signal
  BUY.off[pid] = true; state = 'offline'; return; } const x = buyRead(pid); if (undo) BUYD.unsend(x); x.err = String((e && e.message) || 'try again.'); buyWrite(x); state = 'err'; };
+    const mine = a => BUY.cur && BUY.cur.pid === pid && BUY.cur.host.isConnected && main().contains(BUY.cur.host) ? TYPED.carried(a) : () => { };   // the page for this home, and not one standing over another
     try {
       if (r.err) { r.err = ''; buyWrite(r); }
       for (let n = 0; n < 12 && state === 'ok'; n++) {
         if (n) r = buyRead(pid);
         const s = BUYD.nextSend(r, fvUid);
         if (s) {
-          buyWrite(r); let q; try { q = await bgRpc('agent_buyers_save', BUYD.sendArgs(r, s)); } catch (e) { q = { error: e }; }
-          if (q.error || !q.data) { await fail(q.error, true); break; }
+          buyWrite(r); const a = BUYD.sendArgs(r, s), typed = mine(a); let q; try { q = await bgRpc('agent_buyers_save', a); } catch (e) { q = { error: e }; }
+          if (q.error || !q.data) { await fail(q.error, true); break; } typed();
           r = buyRead(pid); BUYD.sent(r, s.id, q.data); buyWrite(r); BUY.off[pid] = false; if (r.stale) state = 'stale'; continue;
         }
         const k = Object.keys(r.words).find(x => r.words[x].other === undefined); if (k === undefined) { if (Object.keys(r.words).length) ask = true; break; }   // their words still to settle: not saved, whatever else is
-        const w = Object.assign({}, r.words[k]); let q; try { q = await bgRpc('agent_buyers_words', { p_property: pid, p_person: k || null, p_value: w.v, p_was: w.was }); } catch (e) { q = { error: e }; }
+        const w = Object.assign({}, r.words[k]), typed = mine([w.v]); let q; try { q = await bgRpc('agent_buyers_words', { p_property: pid, p_person: k || null, p_value: w.v, p_was: w.was }); } catch (e) { q = { error: e }; }
         if (q.error && /isn't on this property file/.test(String(q.error.message || ''))) { r = buyRead(pid); BUYD.wordsGone(r, k); buyWrite(r); state = 'stale'; break; }
-        if (q.error || !q.data) { await fail(q.error, false); break; }
+        if (q.error || !q.data) { await fail(q.error, false); break; } typed();
         r = buyRead(pid); BUYD.wordsSent(r, k, w.v, q.data); buyWrite(r); BUY.off[pid] = false; if (r.words[k] && r.words[k].other !== undefined) state = 'stale';
       }
       if (state === 'ok' && BUY.cur && BUY.cur.pid === pid) BUY.cur.old = false;
@@ -23445,8 +23452,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       sent[kind][k] = v; n++; size += w;
     }
     const stamps = {}; ['facts', 'decl', 'notes'].forEach(kind => Object.keys(sent[kind]).forEach(k => { const sk = KIND_P[kind] + ':' + k; if (sent.t[sk]) stamps[sk] = sent.t[sk]; }));
+    const typed = INS && INS.id === id && $('.view-pad.insp') ? TYPED.carried([sent.facts, sent.decl, sent.notes]) : () => { };   // this inspection's own page
     let res; try { res = await bgRpc('agent_inspection_save', { iid: id, p_facts: sent.facts, p_decl: sent.decl, p_notes: sent.notes, p_stamps: stamps }); } catch (e) { res = { error: e }; }
-    if (ep !== INS_EPOCH) return 'stopped';
+    if (ep !== INS_EPOCH) return 'stopped'; if (!res.error) typed();
     const cur = live() || c; cur.pending.t ||= {};
     if (res.error) {
       const msg = String(res.error.message || 'try again'), m = msg.match(/^Not saved \(([fdn]):([A-Za-z]+)\):\s*(.*)$/);
@@ -24128,7 +24136,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (picked('other')) { const o = $('#vOther').value.trim(); if (!o) return 'Describe the other change.'; c2.other = o; }
       return c2;
     };
-    const save = async () => { const c2 = read(); if (typeof c2 === 'string') { tErr(c2); return null; } const summary = varSummary(cur, c2), typed = TYPED.sofar(); await must(sb.from('agreement_variations').update({ changes: c2, summary, reason: $('#vReason').value.trim() || null }).eq('id', vid)); typed(); return summary; };
+    const save = async () => { const c2 = read(); if (typeof c2 === 'string') { tErr(c2); return null; } const summary = varSummary(cur, c2), typed = TYPED.sofar(el => !el.closest('#main [hidden]')); await must(sb.from('agreement_variations').update({ changes: c2, summary, reason: $('#vReason').value.trim() || null }).eq('id', vid)); typed(); return summary; };
     actions(true, 'Save and close', 'Next: sign and issue');
     onBack = async () => { if (await save()) { toast('Saved'); viewAgentDetail(agId); } };
     onNext = async () => { const s = await save(); if (!s) return; if (!s.length) return tErr('Tick at least one change.'); viewVarIssue(agId, vid); };
@@ -28927,6 +28935,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           if (!v.pid) { v.pid = fvUid(); await fvPut(v); }
           atBtn(lab, 'Getting them ready...', 'busy');
           const res = await rqAdd(files, { pid: v.pid, kind: 'Photo', room: r.label.slice(0, 60), caption: ($('[data-fvcap]', card).value || '').trim(), hold: v.server ? null : v.id });
+          if (res.added) TYPED.gone($('[data-fvcap]', card));   // the caption has gone with them
           r.photo_keys = (r.photo_keys || []).concat(res.keys || []); fvTouch(v, r, true); ph.value = ''; if (v.server) fvRelease(v);
           setTimeout(() => { fvDraw(v); const l2 = $(`#${lab.id}`); atBtn(l2, res.refused.length ? `${res.added} added. ${res.refused[0]}` : `${res.added} photo${res.added === 1 ? '' : 's'} added. ${fvOffline() || !v.server ? 'Kept on this phone; uploads by itself.' : 'Uploading.'}`, res.refused.length ? 'err' : 'ok'); }, 50);
         });
@@ -29457,9 +29466,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     window.addEventListener('beforeunload', e => { if (IS_AGENT && ((unsavedNow() && !(JDIRTY !== true && KEEP.wordsKept())) || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved') || Object.keys(ARQS).some(arLeft))) { e.preventDefault(); e.returnValue = ''; } });
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
+  const keepStart = () => { if (!keepStart.on) { keepStart.on = true; KEEP.start(); } };   // 113: with signal or without
   async function portalBoot() {
-    if (!portalBoot.kept) { portalBoot.kept = true; KEEP.start(); }
-    inspSyncAll(); fvSyncAll(); buySyncAll(); KEEP.sync(); capSendAll(); outSendAll().then(outFresh);   // 060: quick captures kept on this phone send when the portal opens
+    keepStart(); inspSyncAll(); fvSyncAll(); buySyncAll(); KEEP.sync(); capSendAll(); outSendAll().then(outFresh);   // 060: quick captures kept on this phone send when the portal opens
     let path = portalPath();
     const back = portalReturnTake();
     if (!path && back) { path = back; try { history.replaceState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { } }
@@ -29504,7 +29513,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function portalOffline() {
     const s = offSession(); if (!s) return viewLogin();
     OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true; lkArm(); if (LK_OUT) return;   // 100: the lock holds with no signal too; a code that is due is asked for when the signal returns
-    $('#signOut').hidden = false; setAgentNav(); offBar();
+    $('#signOut').hidden = false; setAgentNav(); offBar(); keepStart();
     clearInterval(OFF.t); OFF.t = setInterval(portalResume, 30000);   // a phone that says it has signal but had none: tried again every 30 seconds
     CUR = null;
     await portalOpen(portalPath());
@@ -32353,9 +32362,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // whom it was with (as chosen; by default the person to connect with first) and the place, as agent_lead_touch did
     const dyT = () => { const tw = $('#ldTouchWho'), w = tw && okId(tw.value) ? gp.find(x => x.id === tw.value) : gp.find(x => x.connect_first) || gp[0] || c;
       return [{ kind: 'lead', id: d.id, label: String(d.place || '').trim() || (d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead'), sub: d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead' }].concat(w && okId(w.id) ? [{ kind: 'person', id: w.id, label: w.name || '', sub: LEAD_REL[w.relationship] || 'Contact' }] : [], p && okId(p.id) ? [{ kind: 'property', id: p.id, label: p.address || '', sub: pFile ? 'Property file' : 'Their place' }] : []); };
-    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) { TYPED.gone(s); s.value = ''; } JDIRTY = false; goalRefire(); }, sent: redraw })));   // let go of first: it is in the Diary now, and must not come back to be logged again
+    // the line is let go of once it is in the Diary, and must not come back to be logged again. Only the line that went: what he has typed since, or
+    // on a page he has gone to since, stays (with no store of its own a browser lets go only when it has sent)
+    $$('[data-touch]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), v = s.value, who = KEEP.whoSays(s), at = CUR;
+      const clear = () => { if (CUR !== at) { if (s.value === v) KEEP.wordsSaved(s); return; }
+        const n = $('#ldTouchSum'); if (n && n.value === v && KEEP.whoSays(n) === who) { TYPED.gone(n); n.value = ''; } JDIRTY = false; goalRefire(); };
+      dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: v, clear, sent: redraw }); }));
     $$('#ldPage [data-dynote]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), line = s ? s.value : '';   // a line he had begun goes with him; anything else typed on the page is still asked about
-      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false;
+      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) { KEEP.wordsGo(); JDIRTY = false; }   // on the device first: the page must not take that for "saved" while it waits to go
       dyNoteFrom('lead', id, dyT(), line, () => { if (s) KEEP.wordsSaved(s); }); }));   // kept here until the Diary has it
     if (G.dyB) dyBlockSet(G.dyB);
     // starting a First visit or an appraisal makes this the property file: asked once, in the page, before it happens

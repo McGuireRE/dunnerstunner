@@ -4144,20 +4144,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let done; BUY.running[pid] = new Promise(x => { done = x; }); buyPaint(); let state = 'ok', ask = false;
     const fail = async (e, undo) => { if (netErr(e) || await lkRefused(e)) {   // 100: refused only because his code is due: it waits, as with no signal
  BUY.off[pid] = true; state = 'offline'; return; } const x = buyRead(pid); if (undo) BUYD.unsend(x); x.err = String((e && e.message) || 'try again.'); buyWrite(x); state = 'err'; };
+    const mine = a => BUY.cur && BUY.cur.pid === pid && BUY.cur.host.isConnected && main().contains(BUY.cur.host) ? TYPED.carried(a) : () => { };   // the page for this home, and not one standing over another
     try {
       if (r.err) { r.err = ''; buyWrite(r); }
       for (let n = 0; n < 12 && state === 'ok'; n++) {
         if (n) r = buyRead(pid);
         const s = BUYD.nextSend(r, fvUid);
         if (s) {
-          buyWrite(r); let q; try { q = await bgRpc('agent_buyers_save', BUYD.sendArgs(r, s)); } catch (e) { q = { error: e }; }
-          if (q.error || !q.data) { await fail(q.error, true); break; }
+          buyWrite(r); const a = BUYD.sendArgs(r, s), typed = mine(a); let q; try { q = await bgRpc('agent_buyers_save', a); } catch (e) { q = { error: e }; }
+          if (q.error || !q.data) { await fail(q.error, true); break; } typed();
           r = buyRead(pid); BUYD.sent(r, s.id, q.data); buyWrite(r); BUY.off[pid] = false; if (r.stale) state = 'stale'; continue;
         }
         const k = Object.keys(r.words).find(x => r.words[x].other === undefined); if (k === undefined) { if (Object.keys(r.words).length) ask = true; break; }   // their words still to settle: not saved, whatever else is
-        const w = Object.assign({}, r.words[k]); let q; try { q = await bgRpc('agent_buyers_words', { p_property: pid, p_person: k || null, p_value: w.v, p_was: w.was }); } catch (e) { q = { error: e }; }
+        const w = Object.assign({}, r.words[k]), typed = mine([w.v]); let q; try { q = await bgRpc('agent_buyers_words', { p_property: pid, p_person: k || null, p_value: w.v, p_was: w.was }); } catch (e) { q = { error: e }; }
         if (q.error && /isn't on this property file/.test(String(q.error.message || ''))) { r = buyRead(pid); BUYD.wordsGone(r, k); buyWrite(r); state = 'stale'; break; }
-        if (q.error || !q.data) { await fail(q.error, false); break; }
+        if (q.error || !q.data) { await fail(q.error, false); break; } typed();
         r = buyRead(pid); BUYD.wordsSent(r, k, w.v, q.data); buyWrite(r); BUY.off[pid] = false; if (r.words[k] && r.words[k].other !== undefined) state = 'stale';
       }
       if (state === 'ok' && BUY.cur && BUY.cur.pid === pid) BUY.cur.old = false;
@@ -6840,8 +6841,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       sent[kind][k] = v; n++; size += w;
     }
     const stamps = {}; ['facts', 'decl', 'notes'].forEach(kind => Object.keys(sent[kind]).forEach(k => { const sk = KIND_P[kind] + ':' + k; if (sent.t[sk]) stamps[sk] = sent.t[sk]; }));
+    const typed = INS && INS.id === id && $('.view-pad.insp') ? TYPED.carried([sent.facts, sent.decl, sent.notes]) : () => { };   // this inspection's own page
     let res; try { res = await bgRpc('agent_inspection_save', { iid: id, p_facts: sent.facts, p_decl: sent.decl, p_notes: sent.notes, p_stamps: stamps }); } catch (e) { res = { error: e }; }
-    if (ep !== INS_EPOCH) return 'stopped';
+    if (ep !== INS_EPOCH) return 'stopped'; if (!res.error) typed();
     const cur = live() || c; cur.pending.t ||= {};
     if (res.error) {
       const msg = String(res.error.message || 'try again'), m = msg.match(/^Not saved \(([fdn]):([A-Za-z]+)\):\s*(.*)$/);
@@ -7523,7 +7525,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (picked('other')) { const o = $('#vOther').value.trim(); if (!o) return 'Describe the other change.'; c2.other = o; }
       return c2;
     };
-    const save = async () => { const c2 = read(); if (typeof c2 === 'string') { tErr(c2); return null; } const summary = varSummary(cur, c2), typed = TYPED.sofar(); await must(sb.from('agreement_variations').update({ changes: c2, summary, reason: $('#vReason').value.trim() || null }).eq('id', vid)); typed(); return summary; };
+    const save = async () => { const c2 = read(); if (typeof c2 === 'string') { tErr(c2); return null; } const summary = varSummary(cur, c2), typed = TYPED.sofar(el => !el.closest('#main [hidden]')); await must(sb.from('agreement_variations').update({ changes: c2, summary, reason: $('#vReason').value.trim() || null }).eq('id', vid)); typed(); return summary; };
     actions(true, 'Save and close', 'Next: sign and issue');
     onBack = async () => { if (await save()) { toast('Saved'); viewAgentDetail(agId); } };
     onNext = async () => { const s = await save(); if (!s) return; if (!s.length) return tErr('Tick at least one change.'); viewVarIssue(agId, vid); };
@@ -12322,6 +12324,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           if (!v.pid) { v.pid = fvUid(); await fvPut(v); }
           atBtn(lab, 'Getting them ready...', 'busy');
           const res = await rqAdd(files, { pid: v.pid, kind: 'Photo', room: r.label.slice(0, 60), caption: ($('[data-fvcap]', card).value || '').trim(), hold: v.server ? null : v.id });
+          if (res.added) TYPED.gone($('[data-fvcap]', card));   // the caption has gone with them
           r.photo_keys = (r.photo_keys || []).concat(res.keys || []); fvTouch(v, r, true); ph.value = ''; if (v.server) fvRelease(v);
           setTimeout(() => { fvDraw(v); const l2 = $(`#${lab.id}`); atBtn(l2, res.refused.length ? `${res.added} added. ${res.refused[0]}` : `${res.added} photo${res.added === 1 ? '' : 's'} added. ${fvOffline() || !v.server ? 'Kept on this phone; uploads by itself.' : 'Uploading.'}`, res.refused.length ? 'err' : 'ok'); }, 50);
         });
@@ -12852,9 +12855,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     window.addEventListener('beforeunload', e => { if (IS_AGENT && ((unsavedNow() && !(JDIRTY !== true && KEEP.wordsKept())) || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved') || Object.keys(ARQS).some(arLeft))) { e.preventDefault(); e.returnValue = ''; } });
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
+  const keepStart = () => { if (!keepStart.on) { keepStart.on = true; KEEP.start(); } };   // 113: with signal or without
   async function portalBoot() {
-    if (!portalBoot.kept) { portalBoot.kept = true; KEEP.start(); }
-    inspSyncAll(); fvSyncAll(); buySyncAll(); KEEP.sync(); capSendAll(); outSendAll().then(outFresh);   // 060: quick captures kept on this phone send when the portal opens
+    keepStart(); inspSyncAll(); fvSyncAll(); buySyncAll(); KEEP.sync(); capSendAll(); outSendAll().then(outFresh);   // 060: quick captures kept on this phone send when the portal opens
     let path = portalPath();
     const back = portalReturnTake();
     if (!path && back) { path = back; try { history.replaceState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { } }
@@ -12899,7 +12902,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function portalOffline() {
     const s = offSession(); if (!s) return viewLogin();
     OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true; lkArm(); if (LK_OUT) return;   // 100: the lock holds with no signal too; a code that is due is asked for when the signal returns
-    $('#signOut').hidden = false; setAgentNav(); offBar();
+    $('#signOut').hidden = false; setAgentNav(); offBar(); keepStart();
     clearInterval(OFF.t); OFF.t = setInterval(portalResume, 30000);   // a phone that says it has signal but had none: tried again every 30 seconds
     CUR = null;
     await portalOpen(portalPath());
@@ -15117,9 +15120,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // whom it was with (as chosen; by default the person to connect with first) and the place, as agent_lead_touch did
     const dyT = () => { const tw = $('#ldTouchWho'), w = tw && okId(tw.value) ? gp.find(x => x.id === tw.value) : gp.find(x => x.connect_first) || gp[0] || c;
       return [{ kind: 'lead', id: d.id, label: String(d.place || '').trim() || (d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead'), sub: d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead' }].concat(w && okId(w.id) ? [{ kind: 'person', id: w.id, label: w.name || '', sub: LEAD_REL[w.relationship] || 'Contact' }] : [], p && okId(p.id) ? [{ kind: 'property', id: p.id, label: p.address || '', sub: pFile ? 'Property file' : 'Their place' }] : []); };
-    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) { TYPED.gone(s); s.value = ''; } JDIRTY = false; goalRefire(); }, sent: redraw })));   // let go of first: it is in the Diary now, and must not come back to be logged again
+    // the line is let go of once it is in the Diary, and must not come back to be logged again. Only the line that went: what he has typed since, or
+    // on a page he has gone to since, stays (with no store of its own a browser lets go only when it has sent)
+    $$('[data-touch]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), v = s.value, who = KEEP.whoSays(s), at = CUR;
+      const clear = () => { if (CUR !== at) { if (s.value === v) KEEP.wordsSaved(s); return; }
+        const n = $('#ldTouchSum'); if (n && n.value === v && KEEP.whoSays(n) === who) { TYPED.gone(n); n.value = ''; } JDIRTY = false; goalRefire(); };
+      dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: v, clear, sent: redraw }); }));
     $$('#ldPage [data-dynote]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), line = s ? s.value : '';   // a line he had begun goes with him; anything else typed on the page is still asked about
-      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false;
+      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) { KEEP.wordsGo(); JDIRTY = false; }   // on the device first: the page must not take that for "saved" while it waits to go
       dyNoteFrom('lead', id, dyT(), line, () => { if (s) KEEP.wordsSaved(s); }); }));   // kept here until the Diary has it
     if (G.dyB) dyBlockSet(G.dyB);
     // starting a First visit or an appraisal makes this the property file: asked once, in the page, before it happens
