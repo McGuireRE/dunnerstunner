@@ -140,14 +140,15 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
   const aboveT = c.aboveType || "pct";
   const thr = aboveT === "whole" ? 250000 : num(c.thr) || 250000;
   if (thr !== 250000) {
-    white(p1, 225.5, 361, 272, 373); txt(p1, money(thr), 226, 370.5, 9.5, B, INK);
-    white(p1, 313, 374, 359.5, 386); txt(p1, money(thr), 313.7, 383.5, 9.5, B, INK);
+    const ts = thr >= 1e8 ? 6.5 : thr >= 1e7 ? 7.2 : thr >= 1e6 ? 8 : 9.5;   // a price of a million or more still fits its space
+    white(p1, 225.5, 361, 272, 373); txt(p1, money(thr), 226, 370.5, ts, B, INK);
+    white(p1, 313, 374, 359.5, 386); txt(p1, money(thr), 313.7, 383.5, ts, B, INK);
   }
   // a rate on the whole price: the first line says it, and the second doesn't apply. The kicker is the form's own two lines, with a rate in each
   if (aboveT === "whole") {
     white(p1, 198, 361, 403, 373); txt(p1, `the fee is ${num(c.pct)}% of the whole Sale Price`, 199, 370.5, 9.5, B, INK, 200);
     strike(p1, 119, 470, 380.5); txt(p1, "Not applicable", 476, 383, 8, B, RED);
-  } else if (aboveT === "split") { white(p1, 318, 361, 403, 373); txt(p1, `${num(c.pct)}% of the Sale Price`, 320, 370.5, 9.5, B, INK, 200); }
+  } else if (aboveT === "split") { white(p1, 318, 361, 403, 373); txt(p1, `${num(c.pct)}% of the first ${money(thr)}`, 320, 370.5, 9.5, B, INK, 200); }
   else txt(p1, Number(num(c.flat)).toLocaleString("en-NZ"), 330, 370, 9.5, F, INK, 70);
   if (aboveT === "whole") { /* said above */ }
   else if (aboveT === "split") txt(p1, String(num(c.pct2)), 412, 383, 9.5, F, INK, 48);

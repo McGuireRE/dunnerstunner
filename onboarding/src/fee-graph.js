@@ -8,13 +8,15 @@
   'use strict';
   const F = root.FEE || (typeof require === 'function' ? require('./fee-core.js') : null), num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.]/g, '')) || 0;
   const W = 332, H = 372, L = 58, R = 10, A = [26, 128], B = [182, 322];
-  const cash = n => '$' + Math.round(n).toLocaleString('en-NZ'), brief = v => !v ? '$0' : v >= 1e6 ? '$' + v / 1e6 + 'm' : '$' + (v / 1e3).toLocaleString('en-NZ') + 'k';
+  const cash = n => { const v = Math.round(n) || 0; return (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-NZ'); }, brief = v => !v ? '$0' : v >= 1e6 ? '$' + v / 1e6 + 'm' : '$' + (v / 1e3).toLocaleString('en-NZ') + 'k';
   const step = (span, most) => { for (let p = 1; p < 1e9; p *= 10) for (const m of [1, 2, 2.5, 5]) if (span / (m * p * 100) <= most) return m * p * 100; return 1e11; };
   // the prices drawn: from below the amount, to above the range and the amount both, whatever is typed
   function frame(f, r) {
     const cut = num(f.thr), lo = r && r.lo > 0 ? r.lo : cut, hi = r && r.hi >= lo ? r.hi : lo, from = Math.floor(Math.min(cut, lo) * 0.9 / 10000) * 10000, gap = Math.max(hi - lo, Math.round(cut * 0.05 / 10000) * 10000, 10000);
     return { cut, lo, hi, from: Math.max(0, from), to: Math.max(hi, cut) + gap, range: !!(r && r.lo > 0 && r.hi >= r.lo) };
   }
+  // drawn only where two rising lines make sense: a rate that leaves them less the more it sells for, or a slip of the finger, gets the table alone
+  const draws = (f, X) => X.to <= 1e8 && num(f.min) <= 1e7 && num(f.pct) <= 50 && num(f.pct2) <= 50;
   const say = (f, X, p, own) => { const s = F.shown(f, p), b = F.at(f, X.cut); return `At <strong>${cash(p)}</strong> the whole fee is <strong>${cash(s.fee)}</strong> plus GST${p > X.cut && s.fee > b ? `: ${cash(b)} up to ${cash(X.cut)}, then ${cash(s.fee - b)} on the part above` : ''}. ${own ? 'They keep' : 'You keep'} <strong>${cash(s.keep)}</strong>.`; };
   function svg(f, X, at, own) {
     const { cut, lo, hi, from, to } = X, fee = p => F.at(f, p), keep = p => F.shown(f, p).keep, x = p => +(L + (p - from) / (to - from) * (W - L - R)).toFixed(1), p = Math.min(to, Math.max(from, at)), least = num(f.min), base = fee(cut);
@@ -35,12 +37,12 @@
   function html(f, r, own) {
     if (F.type(f) !== 'split' || F.missing(f)) return ''; const X = frame(f, r), at = X.hi, mid = Math.round((X.lo + X.hi) / 2), rows = [...new Map([[mid, X.range && X.hi > X.lo ? 'middle' : ''], [X.cut, 'your amount'], [X.lo, X.range ? 'low' : 'your amount'], [X.hi, X.range ? 'high' : 'your amount'], [X.to, 'above']])].sort((a, b) => a[0] - b[0]);
     if (!own) rows.forEach(w => { if (w[1] === 'your amount') w[1] = 'changes here'; });
-    return `<div class="fg" data-fg='${JSON.stringify({ f: F.pick(f), r: X.range ? { lo: X.lo, hi: X.hi } : null, own: !!own }).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/'/g, '&#39;')}'><svg viewBox="0 0 ${W} ${H}" role="slider" tabindex="0" aria-label="The sale price on the graph" aria-valuemin="${X.from}" aria-valuemax="${X.to}" aria-valuenow="${at}" aria-valuetext="${say(f, X, at, own).replace(/<[^>]+>/g, '')}">${svg(f, X, at, own)}</svg><p class="small" data-fg-say>${say(f, X, at, own)}</p><p class="small no-print">${X.range ? 'The grey band is the appraisal range. ' : ''}Slide along the graph to change the price.</p>
+    return `<div class="fg" data-fg='${JSON.stringify({ f: F.pick(f), r: X.range ? { lo: X.lo, hi: X.hi } : null, own: !!own }).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/'/g, '&#39;')}'>${draws(f, X) ? `<svg viewBox="0 0 ${W} ${H}" role="slider" tabindex="0" aria-label="The sale price on the graph" aria-valuemin="${X.from}" aria-valuemax="${X.to}" aria-valuenow="${at}" aria-valuetext="${say(f, X, at, own).replace(/<[^>]+>/g, '')}">${svg(f, X, at, own)}</svg><p class="small" data-fg-say>${say(f, X, at, own)}</p><p class="small no-print">${X.range ? 'The grey band is the appraisal range. ' : ''}Slide along the graph to change the price.</p>` : ''}
       <table class="fg-t"><thead><tr><th scope="col">Sells for</th><th scope="col">Fee + GST</th><th scope="col">${own ? 'They keep' : 'You keep'}</th></tr></thead><tbody>${rows.map(([p, w]) => { const s = F.shown(f, p); return `<tr${X.range && p >= X.lo && p <= X.hi ? ' class="fg-in"' : ''}><th scope="row">${cash(p)}${w ? `<span>${w}</span>` : ''}</th><td>${cash(s.fee)}</td><td>${cash(s.keep)}</td></tr>`; }).join('')}</tbody></table>
       <p class="small">${X.range ? '<span class="fg-in fg-sw"></span>Shaded rows are inside the appraisal range. ' : ''}What ${own ? 'they' : 'you'} keep is after the fee and its GST, before marketing, ${own ? 'their' : 'your'} lawyer and any mortgage.</p></div>`;
   }
   function wire(host) {
-    host.querySelectorAll('[data-fg]').forEach(b => { if (b.dataset.fgOn) return; b.dataset.fgOn = '1'; const d = JSON.parse(b.dataset.fg), X = frame(d.f, d.r), g = b.querySelector('svg'), out = b.querySelector('[data-fg-say]'); let at = X.hi;
+    host.querySelectorAll('[data-fg]').forEach(b => { if (b.dataset.fgOn) return; b.dataset.fgOn = '1'; const d = JSON.parse(b.dataset.fg), X = frame(d.f, d.r), g = b.querySelector('svg'), out = b.querySelector('[data-fg-say]'); if (!g) return; let at = X.hi;
       const put = p => { at = Math.min(X.to, Math.max(X.from, Math.round(p / 1000) * 1000)); g.innerHTML = svg(d.f, X, at, d.own); out.innerHTML = say(d.f, X, at, d.own); g.setAttribute('aria-valuenow', at); g.setAttribute('aria-valuetext', out.textContent); };
       const move = e => { const q = g.getBoundingClientRect(); put(X.from + ((e.clientX - q.left) / q.width * W - L) / (W - L - R) * (X.to - X.from)); };
       g.addEventListener('pointerdown', move); g.addEventListener('pointermove', move); g.addEventListener('keydown', e => { const k = { ArrowLeft: -5000, ArrowDown: -5000, ArrowRight: 5000, ArrowUp: 5000 }[e.key]; if (k) { e.preventDefault(); put(at + k); } }); });

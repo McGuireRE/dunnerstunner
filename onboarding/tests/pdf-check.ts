@@ -206,7 +206,7 @@ for (const f of ["onboarding/src/app.js", "fn/pdf.ts", "fn/pdfload.ts", "fn/noti
   expect(t.includes("Each client signed or agreed electronically") && (t.match(/Agreed by tapping/g) || []).length === 2, "only for the one who tapped");
 }
 // a rate on the whole price, and the kicker's two rows, on the printed form
-for (const [name, fee, says, sum] of [["fee-whole", { aboveType: "whole", pct: "3", min: "9000", flat: "", thr: "" }, ["Not applicable", "The fee is never less than $9,000."], 0.03], ["fee-split", { aboveType: "split", pct: "1", thr: "400,000", pct2: "10", flat: "", min: "" }, ["1% of the Sale Price", "$400,000"], 0]] as [string, any, string[], number][]) {
+for (const [name, fee, says, sum] of [["fee-whole", { aboveType: "whole", pct: "3", min: "9000", flat: "", thr: "" }, ["Not applicable", "The fee is never less than $9,000."], 0.03], ["fee-split", { aboveType: "split", pct: "1", thr: "400,000", pct2: "10", flat: "", min: "" }, ["1% of the first $400,000"], 0]] as [string, any, string[], number][]) {
   const cfg = Object.assign({}, config, fee, { ask: "650000" }), t = (await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, config: cfg }, sigs: [], sigImages: {} }), name)).replace(/\s+/g, " ");
   for (const w of says) expect(t.replace(/ /g, "").includes(w.replace(/ /g, "")), `${name}: ${w}`); expect(t.includes(sum ? "19,500.00" : "29,000.00"), `${name}: the example`); expect(!t.includes("NaN") && !t.includes("undefined"), `${name}: nothing stray`);
 }

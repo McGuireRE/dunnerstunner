@@ -20,4 +20,8 @@ is(F.full(Object.assign({ min: 11000 }, one)), F.words(one) + '. ' + F.least({ m
 [[{}, 'the fee'], [null, 'the fee'], [{ flat: 1 }, 'the price it covers'], [{ flat: 1, thr: 2 }, 'the rate above that price'], [{ flat: 1, thr: 2, aboveType: 'amount' }, 'the amount above that price'], [{ flat: 1, aboveType: 'none' }, ''], [one, ''], [two, ''],
   [Object.assign({}, one, { thr2: 600000 }), 'the second rate'], [Object.assign({}, one, { pct2: 1 }), 'the price the second rate starts at'], [Object.assign({}, two, { thr2: 300000 }), 'a second price above the first']].forEach(([f, w]) => is(F.missing(f), w, 'missing ' + JSON.stringify(f)));
 ok(F.same(one, Object.assign({ other: 1, min: '' }, one)) && !F.same(one, two), 'the same fee, or not');
+// the graph: only where it can be drawn truly, and never a broken figure in it
+{ const G = require('../src/fee-graph.js'), k = (o, r) => G.html(Object.assign({ aboveType: 'split', pct: '1', thr: '400000', pct2: '10' }, o), r, true), R = { lo: 450000, hi: 500000 };
+  ok(/<svg/.test(k({}, R)) && /<svg/.test(k({}, null)) && /<svg/.test(k({ thr: '900000', min: '9000' }, R)) && /<svg/.test(k({ thr: '100000' }, { lo: 450000, hi: 450000 })), 'drawn with a range, without one, and with the amount outside it');
+  [{ pct2: '86.95652' }, { pct2: '120' }, { thr: '99999999999999' }, { min: '99999999999' }].forEach(o => { const h = k(o, R); ok(!/<svg/.test(h) && /<table/.test(h) && h.length < 9000 && !/NaN|\$-/.test(h), 'the table alone: ' + JSON.stringify(o)); }); ok(!/NaN|Infinity/.test(k({}, R) + k({ min: '9000' }, R)) && k({ pct: '' }, R) === '', 'no broken figure'); }
 console.log(JSON.stringify({ errs }, null, 1)); if (errs.length) process.exit(1);

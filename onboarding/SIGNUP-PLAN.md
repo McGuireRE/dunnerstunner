@@ -43,7 +43,8 @@ Sits on ed8bf2c7 (parts 1 and 2, migration 118). Takes migration 119. Full revie
   shape set beforehand, empty, no word of the others, and the minimum set beforehand goes on with it, shown as its own card.
 - The PDF's guide ("not part of the agreement") says how the fee works for the shapes that aren't tiered. Waits on Tim's yes to its words.
 - Not built, waiting on Tim: offering more than one, the sellers choosing, and "Show the fee" in place of typing it.
-- Your priorities: the question about other agents is reworded (`QA.newer` for drafts and templates; 119's section 8 for the standard set). Sent copies keep theirs.
+- Your priorities: the question about other agents is reworded (`QA.newer` for drafts and templates; 119's section 8 for the standard set). Sent copies keep theirs: 119
+  stops if one has no question list of its own, or if an agreement is already signed with one set amount (its guide page would read differently). Both were none on 29 December.
 - Checked: `tests/sign-up-rollback.sql` (109), `sign-up.test.js`, `signup-core.test.js`, `fee-core.test.js`, undone exactly. Reviewed independently five times.
 - Go-live: practice run `tests/sign-up-practice.sql`; 119 after 118; main straight after; then notify, the functions that make agreement PDFs, and
   lawyer-view, pinned to the commit, each with the sign-in setting it had. Prove a real emailed code first: the check reads the sign-in's own time (`amr`).

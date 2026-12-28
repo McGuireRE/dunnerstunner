@@ -327,6 +327,12 @@ do $x$ declare d text; begin
 end $x$;
 
 -- ═══════════════ 8. the question about other agents, in clearer words (src/qa-core.js has the same) ═══════════════
+-- a sent appraisal with no question list of its own is read from the standard set, so its words would change under its sellers: stop instead. The same for a
+-- signed agreement with one set amount: its PDF's guide page would read differently (fn/pdf.ts guideFee). There were none of either on 29 December 2026
+do $x$ begin
+  if exists (select 1 from public.appraisal_views where status <> 'draft' and jsonb_typeof(setup->'priorities'->'qs') is distinct from 'array') then raise exception '119: a sent appraisal has no question list of its own'; end if;
+  if exists (select 1 from public.agreements where config->>'aboveType' = 'none' and signed_at is not null) then raise exception '119: an agreement is already signed with one set amount'; end if;
+end $x$;
 do $x$ declare d text; begin
   d := pg_get_functiondef('public.ap_pri_set(jsonb)'::regprocedure);
   if (length(d) - length(replace(d, 'Have you met with everyone you planned to?', ''))) <> length('Have you met with everyone you planned to?') or position('Still one or two to see' in d) = 0 then raise exception '119: ap_pri_set is not as expected'; end if;
