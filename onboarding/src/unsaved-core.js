@@ -109,7 +109,7 @@
     }
     // which boxes a call that starts now will have saved, if it succeeds
     function covers(sent, p, quiet) {
-      const out = [], R = root(); if (quiet || (!p && R && R.closest('[inert]'))) return out;   // nor does a page standing over this one save what is on it
+      const out = [], R = root(); if (quiet || (R && R.parentElement && R.parentElement.closest('[inert]'))) return out;   // nor does a page standing over this one save what is on it
       const last = Math.max(0, ...Array.from(recs.values(), r => r.at)), page = p && PAGE_SAVE.test(p.words), inPart = p && PART_SAVE.test(p.words);
       recs.forEach(r => {
         const el = here(r), v = el ? valueOf(el) : r.value, mineYet = !taken(r);

@@ -10440,7 +10440,7 @@ window.JOURNEY_MEDIA_HINTS = {
     }
     // which boxes a call that starts now will have saved, if it succeeds
     function covers(sent, p, quiet) {
-      const out = [], R = root(); if (quiet || (!p && R && R.closest('[inert]'))) return out;   // nor does a page standing over this one save what is on it
+      const out = [], R = root(); if (quiet || (R && R.parentElement && R.parentElement.closest('[inert]'))) return out;   // nor does a page standing over this one save what is on it
       const last = Math.max(0, ...Array.from(recs.values(), r => r.at)), page = p && PAGE_SAVE.test(p.words), inPart = p && PART_SAVE.test(p.words);
       recs.forEach(r => {
         const el = here(r), v = el ? valueOf(el) : r.value, mineYet = !taken(r);
@@ -28564,7 +28564,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function fvBegin(o, btn) {
     const v = fvNew(o);
     if (o.person && (o.person.name || o.person.email)) v.people.push({ key: fvUid(), name: o.person.name, email: o.person.email, phone: '', owner: true, dm: null, here: true, rev: 1, srev: 0 });
-    await fvPut(v);
+    await fvPut(v); if (o.from === 'address' && !FVS.noStore && $('#fvAddr')) TYPED.gone($('#fvAddr'));   // the visit has it now
     if (btn) atBtn(btn, 'Started. Saved on this phone.', 'ok');
     fvSync(v);
     return viewFirstVisit(v.id);
@@ -28916,7 +28916,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const el = $(`[data-fvroomid="${r.id}"]`); if (el) el.scrollIntoView({ block: 'start' });
       };
       $$('[data-fvaddroom]').forEach(b => b.addEventListener('click', () => addRoom(b.dataset.fvaddroom)));
-      $('#fvOtherAdd').addEventListener('click', () => { const t = $('#fvOtherRoom').value.replace(/\s+/g, ' ').trim(); if (!t) return atBtn($('#fvOtherAdd'), 'Type its name first.', 'err'); addRoom('other', t); });
+      $('#fvOtherAdd').addEventListener('click', () => { const t = $('#fvOtherRoom').value.replace(/\s+/g, ' ').trim(); if (!t) return atBtn($('#fvOtherAdd'), 'Type its name first.', 'err'); if (!FVS.noStore) TYPED.gone($('#fvOtherRoom')); addRoom('other', t); });
       $$('[data-fvroom]').forEach(b => b.addEventListener('click', () => { FVS.openRoom = FVS.openRoom === b.dataset.fvroom ? null : b.dataset.fvroom; fvDraw(v); const el = $(`[data-fvroomid="${b.dataset.fvroom}"]`); if (el) el.scrollIntoView({ block: 'start' }); }));
       const card = $('.fv-room.open'); const r = card && v.rooms.find(x => x.id === card.dataset.fvroomid);
       if (r) {
@@ -29015,7 +29015,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function fvOwnWire(scope, after) {
     $$('[data-fvown]', scope).forEach(b => { if (b._w) return; b._w = 1; b.addEventListener('click', async () => {
       const name = b.dataset.fvown, inp = $(`[data-fvown-in="${CSS.escape(name)}"]`, b.closest('.fv-own')), it = (inp.value || '').replace(/\s+/g, ' ').trim();
-      const res = await fvAddExtra(name, it, b); if (!res) return; inp.value = ''; const keep = b.id;
+      const res = await fvAddExtra(name, it, b); if (!res) return; TYPED.gone(inp); inp.value = ''; const keep = b.id;
       after(name, fvList(name, (CHIP_SETS[name] || {}).base || []).find(x => lowIn([it], x)) || it);   // a chip he has already is tapped in its own words
       const nb = keep && document.getElementById(keep); if (nb && nb !== b) atBtn(nb, res.msg, res.kind);   // the page redrew: the message follows the button
     }); });
@@ -29266,16 +29266,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // open the page for an address (after sign-in, a typed or saved address, back and forward, the menu and links)
   async function portalOpen(path) {
     tlShowEnd();   // Show the campaign ends when an address opens, and only then
-    const left = KEEP.leave();   // 113: what he typed on the page he leaves is sent as he goes, and the next page waits for it, as it may read the same record
-    const hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
-    NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
+    // 113: what he typed on the page he leaves is sent as he goes, and the next page waits for it, as it may read the same record. Until it opens,
+    // nothing can be typed or tapped on the one he has left: it is no longer looked after
+    const M = main(), wait = portalOpen.wait = {}, free = () => { if (portalOpen.wait === wait) M.inert = false; }; M.inert = true;
+    const left = KEEP.leave(), hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
+    const seq = ++NAV_SEQ; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
     { const cs = $('#capSent'); if (cs && cs.dataset.at !== path) cs.remove(); }   // "Saved to Leads" belonged to the page he was on
-    if (!hit) { portalChrome(); return viewPortalMissing(); }
+    if (!hit) { free(); portalChrome(); return viewPortalMissing(); }
     // 060: opened with no signal: a page that needs the records says so in one line, and opens by itself when the signal returns
     OFF.needed = OFF.on && !offOk(path);
-    if (OFF.needed) { portalChrome(); return viewNeedsSignal(); }
+    if (OFF.needed) { free(); portalChrome(); return viewNeedsSignal(); }
     const tok = {}; ROUTE_OPENING = tok;
-    try { portalChrome(); await left; if (ROUTE_OPENING !== tok) return;
+    // a tap while it waits doesn't call it off: only another page being opened does
+    try { portalChrome(); try { await left; } finally { free(); } if (seq !== NAV_SEQ) return; ROUTE_OPENING = tok;
       // 058: every page of a property file in Removed (its agreement, its questions, a new check) shows the file's notice instead
       const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
       if (pm && !OFF.on && (await propsGoneQuick()).has(pm[1]) && await propGoneShow(pm[1])) return;   // (060: opened with no signal, a First visit on the phone opens as it is)
