@@ -5,13 +5,14 @@
 // show "Not now"; no signal; 390 px with no sideways scroll, light and dark. Changing an entry is tests/diary-edit.test.js.
 const K = require('./diary-kit.js'), { ID } = K;
 const out = {}, errs = []; const expect = (c, m) => { if (!c) errs.push(m); };
-const E1 = '77777777-7777-4777-8777-777777777771', E2 = '77777777-7777-4777-8777-777777777772', E3 = '77777777-7777-4777-8777-777777777773', E4 = '77777777-7777-4777-8777-777777777774';
+const SL = '88888888-8888-4888-8888-888888888888', E1 = '77777777-7777-4777-8777-777777777771', E2 = '77777777-7777-4777-8777-777777777772', E3 = '77777777-7777-4777-8777-777777777773', E4 = '77777777-7777-4777-8777-777777777774';
 function seeded(stage) {
   const s = K.seed(), at = n => new Date(Date.now() - n * 864e5).toISOString(), m = (id, n, summary, corrects) => ({ id, channel: corrects ? 'note' : 'call', direction: 'out', occurred_at: at(n), day_only: false, summary, source: 'diary', client_key: id, pre_diary: false, attachments: [], corrects: corrects || null, created_at: at(n) });
   const l = (id, e, o) => Object.assign({ id, communication_id: e, contact_id: null, property_id: null, lead_id: null, offer_id: null, role: 'about', gone: {} }, o);
   s.properties[0].stage = stage; s.properties[0].stage_at = at(1); s.property_events = [{ id: 'PV1', property_id: ID.P12, at: at(1), actor: K.AGENT, kind: 'stage_changed', detail: { from: 'live', to: stage } }];
+  s.leads.push({ id: SL, kind: 'seller', status: 'open', place: '14 Example Street, Testville', property_id: ID.P14, contact_id: ID.JO, created_at: at(9), updated_at: at(9) });
   s.crm_communications.push(m(E1, 3, 'Jo said 600 <i>firm</i>'), m(E2, 4, 'Both homes in one call'), m(E3, 5, 'Only the other home'), m(E4, 2, 'It was 610', E1));
-  s.crm_communication_links.push(l('L1', E1, { contact_id: ID.JO }), l('L2', E1, { property_id: ID.P12 }), l('L3', E2, { property_id: ID.P12 }), l('L4', E2, { property_id: ID.P14 }), l('L5', E3, { property_id: ID.P14 }), l('L6', E4, { property_id: ID.P12 })); return s;
+  s.crm_communication_links.push(l('L1', E1, { contact_id: ID.JO }), l('L2', E1, { property_id: ID.P12 }), l('L3', E2, { property_id: ID.P12 }), l('L4', E2, { lead_id: SL })   /* 14 Example Street, by its lead only */, l('L5', E3, { property_id: ID.P14 }), l('L6', E4, { property_id: ID.P12 })); return s;
 }
 (async () => {
   const b = await K.chromium.launch(), part = async (n, f) => { try { await f(); } catch (e) { errs.push(n + ' stopped: ' + e.message.slice(0, 500)); } };

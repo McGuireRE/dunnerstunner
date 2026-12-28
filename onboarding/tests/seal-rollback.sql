@@ -74,6 +74,12 @@ __MIGRATION__
   CHECK(jsonb_array_length(r->'entry'->'earlier') = 2 and r->'entry'->'earlier'->0->>'words' = 'Mary said 630.' and r->'entry'->'earlier'->1->>'words' like 'Mary said 600%', 'the next visit keeps the next');
   r := public.agent_diary_edit(e1, '{"words":"Mary said 640."}', '{"words":"Mary said 640."}', gen_random_uuid());
   CHECK((r->>'ok')::boolean and jsonb_array_length(r->'entry'->'earlier') = 2, 'the same words again keep nothing');
+  -- two devices taking turns: every wording one takes over from the other is kept, and none can be written over behind the functions
+  r := public.agent_diary_edit(e1, '{"words":"Mary said 641."}', '{"words":"Mary said 640."}', v1); r := public.agent_diary_edit(e1, '{"words":"Mary said 642."}', '{"words":"Mary said 641."}', v2);
+  r := public.agent_diary_edit(e1, '{"words":"Mary said 643."}', '{"words":"Mary said 642."}', v1);
+  REFUSED_SQL(format('update public.crm_communications set summary = ''x'', edited_at = now(), edited_visit = %L where id = %L', v2, e1), 'cannot be changed', 'the owner, a visit whose kept wording isn''t the one there now');
+  r := public.agent_diary_edit(e1, '{"words":"Mary said 640."}', '{"words":"Mary said 643."}', v2);
+  CHECK((select array_agg(z->>'words' order by o) from jsonb_array_elements(r->'entry'->'earlier') with ordinality q(z, o))[1:4] = array['Mary said 643.', 'Mary said 642.', 'Mary said 641.', 'Mary said 640.'], 'phone and laptop in turn: every wording is kept');
   -- another device was there first
   r := public.agent_diary_edit(e1, '{"words":"From the laptop"}', '{"words":"Mary said 600."}', gen_random_uuid());
   CHECK(not (r->>'ok')::boolean and r->'stale' = '{"words":"Mary said 640."}' and (public.agent_diary_get(e1))->>'words' = 'Mary said 640.', 'words another device changed since are never written over');
@@ -112,6 +118,18 @@ __MIGRATION__
   REFUSED(public.agent_diary_edit(e1, '{"day":""}', jsonb_build_object('day', yd), v2), 'Check the date', 'no day');
   REFUSED(public.agent_diary_edit(e1, '{"time":"25:00"}', '{"time":""}', v2), 'Check the date', 'no such time');
   REFUSED(public.agent_diary_edit(e1, '{"day":"2026-09-27","time":"02:30"}', jsonb_build_object('day', yd, 'time', ''), v2), 'The clocks went forward', 'the hour that was skipped');
+  -- never later than he wrote it down; and "last in touch" is never something someone told him
+  update public.crm_contacts set last_contacted_at = null where id = ned;
+  execute 'alter table public.crm_communications disable trigger crm_communications_recorded';   -- two made up as written down days ago
+  insert into public.crm_communications (channel, direction, occurred_at, summary, source, created_at) values ('other', 'internal', now() - interval '6 days', 'Rb someone told me', 'met', now() - interval '6 days') returning id into e3;
+  insert into public.crm_communications (channel, direction, occurred_at, summary, source, created_at) values ('call', 'out', now() - interval '5 days', 'Rb rang Ned', 'lead', now() - interval '5 days') returning id into e4;
+  execute 'alter table public.crm_communications enable trigger crm_communications_recorded';
+  insert into public.crm_communication_links (communication_id, contact_id) values (e3, ned), (e4, ned); update public.crm_contacts set last_contacted_at = now() - interval '5 days' where id = ned;
+  x := to_char((now() - interval '5 days') at time zone 'Pacific/Auckland', 'YYYY-MM-DD'); s1 := to_char((now() - interval '5 days') at time zone 'Pacific/Auckland', 'HH24:MI');
+  REFUSED(public.agent_diary_edit(e4, jsonb_build_object('day', to_char(x::date + 2, 'YYYY-MM-DD')), jsonb_build_object('day', x), v1), 'after you wrote this down', 'a day after it was written down');
+  r := public.agent_diary_edit(e4, '{"time":""}', jsonb_build_object('time', s1), v1); CHECK((r->'entry'->>'happened_at')::timestamptz <= (r->'entry'->>'recorded_at')::timestamptz, 'no time noted is never later than that either');
+  r := public.agent_diary_edit(e4, jsonb_build_object('day', to_char(x::date - 20, 'YYYY-MM-DD')), jsonb_build_object('day', x), v1);
+  CHECK((select last_contacted_at from public.crm_contacts where id = ned) = (select occurred_at from public.crm_communications where id = e4), 'last in touch: the call, not what someone told him since');
   REFUSED(public.agent_diary_edit(e1, '{"how":"fax"}', '{"how":"meeting"}', v2), 'Choose how', 'a way that isn''t one');
   r := public.agent_diary_edit(e1, '{"words":""}', '{"words":"Mary said 640."}', v2); CHECK(r->'now'->>'words' = '', 'a meeting needs no words');
   REFUSED(public.agent_diary_edit(e1, '{"how":"note"}', '{"how":"meeting"}', v2), 'Write a few words first', 'a note to self does');
@@ -125,6 +143,10 @@ __MIGRATION__
   r := public.agent_diary_edit(e1, '{"how":"call"}', '{"how":"meeting"}', gen_random_uuid());
   REFUSED(public.agent_diary_account_approve(a1), 'or changed it, since the account was written', 'approving it after how it happened changed');
   r := public.agent_diary_account_edit(e1, a1, 'Rb account two.', r->'entry'->>'basis'); r := public.agent_diary_account_approve((r->'versions'->0->>'id')::uuid); CHECK(not (r->>'approved_stale')::boolean, 'it still stands, and is approved');
+
+  s1 := (public.agent_diary_get(e1))->>'words'; perform public.agent_diary_edit(e1, jsonb_build_object('words', s1 || 'x', 'time', '08:00'), jsonb_build_object('words', s1, 'time', ''), v1);
+  CHECK(((public.agent_diary_get(e1))->>'approved_stale')::boolean, 'changed: the approved account says so');
+  r := public.agent_diary_edit(e1, jsonb_build_object('words', s1, 'time', ''), jsonb_build_object('words', s1 || 'x', 'time', '08:00'), v1); CHECK(not (r->'entry'->>'approved_stale')::boolean, 'put back as it was: the approved account stands');
 
   -- 6. a correction is open too, and is sealed with its entry
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'note', 'words', 'Rb it was 660', 'corrects', e1)); c1 := (r->>'id')::uuid;
@@ -194,6 +216,7 @@ __MIGRATION__
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb about the lead', 'tags', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', l1)))); e3 := (r->>'id')::uuid;
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb about both', 'tags', jsonb_build_array(jsonb_build_object('kind', 'property', 'id', p1), jsonb_build_object('kind', 'property', 'id', p2)))); e4 := (r->>'id')::uuid;
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb about the other', 'tags', jsonb_build_array(jsonb_build_object('kind', 'property', 'id', p2)))); e5 := (r->>'id')::uuid;
+  CHECK((select jsonb_agg(z->>'address') from jsonb_array_elements((public.agent_diary_get(e4))->'homes') z) = '["12 Rb Seal Road", "14 Rb Seal Road"]' and (select jsonb_agg(z->>'id') from jsonb_array_elements((public.agent_diary_get(e3))->'homes') z) = jsonb_build_array(p1), 'the homes it is about: a lead''s home counts');
   CHECK(public.agent_diary_seal_offers(p1) = '[]', 'nothing is offered before it sells');
   REFUSED(public.agent_diary_seal_later(p1), 'isn''t sold', 'not now, before it sells');
   update public.properties set stage = 'under_offer', stage_at = now() - interval '3 hours' where id = p1; CHECK(public.agent_diary_seal_offers(p1) = '[]', 'nor under offer');

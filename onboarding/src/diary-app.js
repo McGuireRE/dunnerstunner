@@ -1,8 +1,8 @@
   /* ───────── 109: the Diary (onboarding/DIARY-PLAN.md; Tim, 25 December 2026: "Yes to 1 2 3 4 6. No to 5.") ─────────
      What was said or done, in Tim's own words, with when it happened and when it was recorded. He can change it until he seals it (116). A diary entry IS a touch. The shared
      rules (days and times, headings, who and where from his words) are in diary-core.js (window.DY).
-     His words are never lost: what he types is kept on this phone as he types it (a draft, one for each place he started from); "Save and
-     lock" puts the entry in the phone's one queue (IndexedDB 'mre-capture', beside the quick captures) before the box is cleared, then it
+     His words are never lost: what he types is kept on this phone as he types it (a draft, one for each place he started from); "Save"
+     puts the entry in the phone's one queue (IndexedDB 'mre-capture', beside the quick captures) before the box is cleared, then it
      is sent, oldest first. Its key is made once, with the draft, and goes with every try, so a retry or a second tap is never a second
      entry. A refused one stays with its reason until he opens it, sends it again or says not to keep it. A photo waits in the one uploader
      ('mre-repo'), held ('diary:<key>') until its entry is saved, then files itself with the place, or the person, ticked.
@@ -425,6 +425,7 @@
     const pj = people.map(dyTagHTML), who = pj.length < 2 ? pj.join('') : pj.slice(0, -1).join(', ') + ' and ' + pj[pj.length - 1], ans = (e.answers || []).filter(a => a.answer), skip = (e.answers || []).length - ans.length, say = DY_SAY[id]; delete DY_SAY[id];
     main().innerHTML = `<div class="view-pad dy-pad" id="dyEntry" data-nodirty><div class="p-head dy-top"><h1>Diary entry</h1><span class="pill" id="dyState">${e.sealed_at ? 'Sealed' : 'Not sealed'}</span></div>
       ${say ? `<div class="card note tight" id="dySayBox" role="status"><p class="small" style="margin:0">${esc(say)}</p></div>` : ''}
+      ${dyLateHTML(e)}
       <section class="card tight dy-card"><p class="dy-h"><strong>${esc(h.how)}</strong>${h.rest ? h.rest.split('\u0001').map(esc).join(who) : ''}</p>
         ${rest.length ? `<p class="small dy-places">${rest.map(dyTagHTML).join(' · ')}</p>` : dyWhere(e, []).length ? `<p class="small dy-places" translate="no">${esc(dyWhere(e, [])[0])}</p>` : ''}
         ${e.corrects ? `<p class="small">This corrects an earlier entry. ${plink('diary/' + e.corrects, 'Open the first entry')}</p>` : ''}
@@ -444,7 +445,7 @@
       ${(e.tag_changes || []).length ? `<p class="small" id="dyTagLog">Tags fixed. ${esc(e.tag_changes.map(x => `Until ${DY.when(x.at)}: ${(x.before || []).map(t => t.label).filter(Boolean).join(', ') || 'none'}`).join('. '))}.</p>` : ''}</div>`;
     $$(`[data-plink="diary/new?corrects=${e.corrects || id}"]`).forEach(a => a.addEventListener('click', () => { if (!e.corrects) DY_SEED = { origin: 'corrects:' + id, tags: [], entry: e }; }));
     const w = $('#dyWrite'); if (w) w.addEventListener('click', () => dyWriteUp(w, id));
-    dySealWire(e);
+    dySealWire(e); dyLateWire();
     dyFilesDraw(e); dyPersonalWire(e, () => viewDiaryEntry(id, true)); dyPaint(); if (!stay) top();
   }
   // ── 116: changing an entry, and sealing it. Nothing is ever sealed but by his own tap
@@ -452,11 +453,16 @@
   const dyEarlierHTML = e => { const L = e.earlier || []; return !L.length ? '' : `<details class="card tight" id="dyEarlier"><summary>Earlier wordings <span class="small">${L.length}</span></summary>${L.map(x => `<div class="dy-qa"><span class="small">Until ${esc(DY.when(x.until))}${x.channel !== e.channel || x.happened_at !== e.happened_at || x.day_only !== e.day_only ? `. ${esc(DY.how(x.channel))}, ${esc(DY.happened(x))}` : ''}</span><div class="dy-full" translate="no">${x.words ? esc(x.words) : '<span class="small">No words were written.</span>'}</div></div>`).join('')}</details>`; };
   const dySealItems = L => L.map(e => ({ id: e.id, seen: e.seen })), DY_SEALED = 'Once sealed, it stays sealed: the words, how it happened and when can\'t be changed. You can still add a correction.';
   // what he changed here that his records haven't got yet: it goes first, so what is sealed is what he wrote
-  const dyWaits = e => [e.id].concat((e.corrections || []).map(c => c.id)).some(x => KEEP.peek('diary', x));
+  const dyWaits = e => [e].concat(e.corrections || []).some(x => x.editable && KEEP.peek('diary', x.id));
+  // changes made here that his records haven't got: still to go, or, where it was sealed on his other device first, never to go. Shown, never dropped
+  const dyLateHTML = e => [e].concat(e.corrections || []).map(x => { const v = KEEP.peek('diary', x.id); if (!v) return '';
+    const L = [v.words != null ? v.words : '', [v.how ? DY.how(v.how) : '', v.day ? DY.dayText(v.day) : '', v.time || ''].filter(Boolean).join(', ')].filter(Boolean);
+    return `<section class="card warnc tight" data-dylate="${esc(x.id)}"><p class="small" style="margin:0"><strong>${x.editable ? 'Changed here, and not saved yet' : 'Changed here, but sealed before this was saved'}</strong></p>${L.map(t => `<div class="dy-full" translate="no">${esc(t)}</div>`).join('')}<p class="small">${x.editable ? 'It saves by itself when you have signal, or open Edit to see why it hasn\'t.' : 'It can\'t go in now. If you still need it, copy it into a correction.'}</p><div class="toolbar">${x.editable ? plink(`diary/${x.id}/edit`, 'Open Edit', 'btn ghost') : '<button class="btn link" type="button" data-dylet>Let it go</button>'}</div></section>`; }).join('');
+  function dyLateWire() { $$('[data-dylet]').forEach(b => b.addEventListener('click', () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove these words'; return; } const c = b.closest('[data-dylate]'); KEEP.drop('diary', c.dataset.dylate); c.remove(); })); }
   function dySealWire(e) {
     const b = $('#dySeal'), box = $('#dySealBox'); if (!b) return;
-    b.addEventListener('click', () => {
-      if (dyWaits(e)) return atBtn(b, 'What you changed here hasn\'t reached your records yet. Open Edit, and seal it once that is saved.', 'err');
+    b.addEventListener('click', async () => {
+      await KEEP.flushAll(); if (!b.isConnected) return; if (dyWaits(e)) return atBtn(b, 'What you changed here hasn\'t reached your records yet. Open Edit, and seal it once that is saved.', 'err');
       box.innerHTML = `<section class="card warnc tight" aria-label="Seal this entry"><p style="margin:0"><strong>Seal this entry?</strong></p><p class="small">${e.sealed_at ? 'It seals the correction you added.' : ''} ${DY_SEALED}</p><div class="toolbar"><button class="btn primary" type="button" id="dySealGo">Seal it</button><button class="btn ghost" type="button" id="dySealNo">Not yet</button></div></section>`;
       $('#dySealNo').addEventListener('click', () => { box.innerHTML = '<div class="toolbar"><button class="btn ghost" type="button" id="dySeal">Seal this entry</button></div>'; dySealWire(e); $('#dySeal').focus(); });
       const g = $('#dySealGo'); g.focus(); g.addEventListener('click', async () => { g.disabled = true; atBtn(g, 'Sealing...', 'busy'); const r = await dyAsk('agent_diary_seal', { p_items: dySealItems([e]) }); g.disabled = false;
@@ -466,15 +472,17 @@
     });
   }
   // its words, how and when: saved as he types by the shared keeper (113), one line in its history for each visit
-  let DY_KIND = false;
+  let DY_KIND = false, DY_TOP = 0;   // DY_TOP: when the entry on the page was written down; it can't have happened later
   function dyKind() {
     if (DY_KIND) return; DY_KIND = true;
     KEEP.kind('diary', { fields: { words: { label: 'What was said or done' }, how: { label: 'How' }, day: { label: 'The day', type: 'fig' }, time: { label: 'The time', type: 'fig' } },
       check: (f, v, a) => { v = v == null ? '' : String(v); const w = DY.clean(a.words == null ? '' : a.words);
         if (f === 'words') return DY.len(v) > DY.MAX ? 'that is too long for one entry (20,000 characters).' : !w && (!('how' in a) || ['note', 'other'].includes(a.how)) ? 'write a few words first.' : '';
         if (f === 'how') return !w && ['note', 'other'].includes(v) ? 'write a few words first.' : '';
-        if (f === 'day') return !DY.okDay(v) || v < '1990-01-01' ? 'choose the day.' : v > DY.day(Date.now()) ? 'that day is still to come.' : '';
-        if (f === 'time' && v) { const at = DY.okDay(a.day) && DY.at(a.day, v); return !at ? 'check the time.' : DY.clock(at) !== v ? 'the clocks went forward that morning, so that time was skipped.' : Date.parse(at) > Date.now() + 60000 ? 'that time is still to come.' : ''; }
+        // the day and the time together, whichever he changed: one his records would refuse never goes, so it never holds his words back
+        if (f === 'day' || f === 'time') { const d = f === 'day' ? v : a.day, t = String((f === 'time' ? v : a.time) || ''); if (!DY.okDay(d) || d < '1990-01-01') return f === 'day' ? 'choose the day.' : ''; const top = Math.min(DY_TOP || Date.now(), Date.now());
+          if (d > DY.day(Date.now())) return 'that day is still to come.'; if (d > DY.day(top)) return 'that is after you wrote this down. Write a new entry for it.'; if (!t) return '';
+          const at = DY.at(d, t); return !at ? 'check the time.' : DY.clock(at) !== t ? 'the clocks went forward that morning, so that time was skipped.' : Date.parse(at) > Date.now() + 60000 ? 'that time is still to come.' : Date.parse(at) > top + 60000 ? 'that is after you wrote this down. Write a new entry for it.' : ''; }
         return ''; },
       send: (id, s) => dyAsk('agent_diary_edit', { p_id: id, p: s.p, p_was: s.was, p_visit: s.visit }) });
   }
@@ -483,12 +491,12 @@
     const e = await dyEntry(id, here); if (!e) return; const back = 'diary/' + (e.corrects || id), only = !!e.met || !!e.corrects;
     if (!e.editable) { const kept = (KEEP.peek('diary', id) || {}).words;
       main().innerHTML = `<div class="view-pad dy-pad" id="dyEditNo"><h1>${e.sealed_at ? 'This entry is sealed' : 'The portal filed this line'}</h1><div class="card note tight"><p class="small" style="margin:0">Its words stay as they are. You can add a correction under them.</p><div class="toolbar">${plink('diary/new?corrects=' + (e.corrects || id), 'Add a correction', 'btn primary')}${plink(back, 'Back to the entry', 'btn ghost')}</div></div>${kept ? dySaidHTML('What you typed here, not saved', kept) : ''}</div>`; return top(); }
-    dyKind();
+    dyKind(); DY_TOP = Date.parse(e.recorded_at) || 0;
     main().innerHTML = `<div class="view-pad dy-pad" id="dyEdit"><div class="p-head dy-top"><h1>${e.corrects ? 'Edit the correction' : 'Edit entry'}</h1>${plink(back, 'Done', 'btn link')}</div>
       <p class="small">It saves as you type. What it said before is kept under the entry.</p>
       <label class="f" for="dyWords">${e.corrects ? 'What is right' : 'What was said or done'}</label><textarea id="dyWords" rows="8" autocapitalize="sentences"></textarea><p class="small dy-hint">Type it, or tap the microphone on your keyboard and talk.</p>
       ${only ? '' : `<label class="f" for="dyHowS">How</label><select id="dyHowS">${DY.HOW.concat(DY.HOW.includes(e.channel) ? [] : [e.channel]).map(k => `<option value="${esc(k)}">${esc(DY.how(k))}</option>`).join('')}</select>
-      <div class="row2 dy-when"><div><label class="f" for="dyDay">Day</label><input type="date" id="dyDay" min="1990-01-01" max="${DY.day(Date.now())}"></div><div><label class="f" for="dyTime">Time <span class="opt">(if you know it)</span></label><input type="time" id="dyTime"></div></div>`}
+      <div class="row2 dy-when"><div><label class="f" for="dyDay">Day</label><input type="date" id="dyDay" min="1990-01-01" max="${DY.day(e.recorded_at)}"></div><div><label class="f" for="dyTime">Time <span class="opt">(if you know it)</span></label><input type="time" id="dyTime"></div></div>`}
       <div id="dyKeep"></div></div>`;
     const srv = { words: e.words }, boxes = { words: '#dyWords' }; if (!only) { Object.assign(srv, { how: e.channel, day: DY.day(e.happened_at), time: e.day_only ? '' : DY.clock(e.happened_at) }); Object.assign(boxes, { how: '#dyHowS', day: '#dyDay', time: '#dyTime' }); }
     KEEP.mount({ kind: 'diary', id, name: 'Diary: ' + (e.corrects ? 'a correction' : dyNameOf(e)), path: here, srv, boxes, slot: '#dyKeep' }); top();
@@ -504,8 +512,8 @@
       const E = r.data.entries || []; E.forEach(e => { if (!seen.has(e.id)) { seen.add(e.id); L.push(e); } }); more = !!r.data.more && E.length > 0; if (more) before = { at: E[E.length - 1].happened_at, id: E[E.length - 1].id }; }
     if (CUR !== here) return;
     if (err) { main().innerHTML = `<div class="view-pad dy-pad" id="dyNoGo"><h1>Seal the diary</h1><div class="card note tight"><p class="small" style="margin:0">${esc(dySaid(err))}</p><div class="toolbar"><button class="btn primary" type="button" id="dyAgain">Try again</button></div></div></div>`; $('#dyAgain').addEventListener('click', () => viewDiarySeal(pid)); return top(); }
-    const home = (of && of.address) || (L.flatMap(e => e.tags || []).find(t => t.kind === 'property' && t.id === pid) || {}).label || '';
-    const also = e => (e.tags || []).filter(t => t.kind === 'property' && t.id !== pid).map(dyLbl), on = new Set(L.filter(e => !also(e).length && !dyWaits(e)).map(e => e.id));
+    const home = (of && of.address) || (L.flatMap(e => e.homes || []).find(h => h.id === pid) || {}).address || '';
+    const also = e => (e.homes || []).filter(h => h.id !== pid).map(h => h.address), on = new Set(L.filter(e => !also(e).length && !dyWaits(e)).map(e => e.id));
     main().innerHTML = `<div class="view-pad dy-pad" id="dySealPage" data-nodirty><div class="p-head dy-top"><h1>Seal the diary</h1>${plink('properties/' + pid, 'Close', 'btn link')}</div>${home ? `<p><strong translate="no">${esc(home)}</strong></p>` : ''}
       ${said ? `<div class="card note tight" role="status" id="dySayBox"><p class="small" style="margin:0">${esc(said)}</p></div>` : ''}
       ${!L.length ? '<div class="card okc tight"><p class="small" style="margin:0">Every entry about this home is sealed.</p></div>' : `<p class="small">${of ? DY_SEAL_SAY(of) + '. ' : ''}Tick the ones to seal. ${DY_SEALED}</p>
