@@ -67,3 +67,14 @@ what is live today (111) and doesn't need 112. Look afterwards: no table `crm_ke
 The old page first (a commit with the files as they were), then `113_autosave_undo.sql`, which writes the history line of any visit still open before it
 takes its line out of `double_known` and drops 113's functions and its one table. Words still waiting on a device (`localStorage`, `mre-keep:...`) stay there unread by the old page: send them first by
 opening Home on each device while the new page is up.
+
+## Left for the next batch
+Found by the last review of the batch that took this live. None is built. Line numbers are `app.js` at 2f4e9476.
+1. First: on the questions page with no file, choose Auction, set it back to blank, then choose a file. The file's page opens with Auction
+   chosen, because 8042 takes a held choice he has since cleared.
+2. Let's agree: older words left on the file's own new agreement are replaced by the new ones with nothing said. The questions page shows them.
+3. While a chosen file is being drawn, nothing says it is opening, and "Leave without saving" can't be tapped (5445).
+4. With 3: the drop at 5446 should depend on `viewTable` having drawn, and `me.picking` should be reset after the wait.
+5. "You had typed this here before" on the questions page shows only once.
+6. Signing out while a page is reading its own records still draws that page over the sign-in page. It did so before this work too.
+7. A campaign or timeline changed on the blank agreement page isn't carried to the file, or named. It wasn't before this work either.
