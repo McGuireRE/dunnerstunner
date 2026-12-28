@@ -34,7 +34,7 @@ let B = null;
   const { lawyerConfig } = await import(path.join(ROOT, 'fn', 'lawyer_config.ts'));   // what lawyer-view really gives a lawyer
   B = await chromium.launch(); let LAW = null;
   const mk = async scheme => {
-    const ctx = await B.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme, hasTouch: true, isMobile: true }); ctx.setDefaultTimeout(8000);
+    const ctx = await B.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme, hasTouch: true, isMobile: true }); ctx.setDefaultTimeout(8000); await require('./both-pages.js')(ctx);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock })); await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route('**/functions/v1/lawyer-view**', r => r.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: J(LAW) }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell })); await ctx.route(PK + '/portal**', r => r.fulfill({ contentType: 'text/html', body: shell })); await ctx.route(OB + '**', r => r.fulfill({ contentType: 'text/html', body: html }));

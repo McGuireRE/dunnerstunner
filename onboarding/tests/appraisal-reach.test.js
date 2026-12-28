@@ -40,7 +40,7 @@ for (const call of [true, false]) for (const text of [true, false]) for (const e
 }
 // with every way off, only the sentence holding the token goes
 A.brand.site = site(false, false, false);
-const one = t => { const h = A.render({ setup: { v: 1 }, title: 'T', status: 'draft', sections: [{ type: 'para', text: t }], fields: {} }, {}); return (/<p>([\s\S]*?)<\/p>/.exec(h) || [])[1] || ''; };
+const one = t => { const h = A.render({ setup: { v: 1 }, title: 'T', status: 'draft', sections: [{ type: 'para', text: t }], fields: {} }, {}).replace(/<section class="apv-next[\s\S]*?<\/section>/, ''); return (/<p>([\s\S]*?)<\/p>/.exec(h) || [])[1] || ''; };
 out.drop = { mid: one('Thank you for having me. I loved the garden. Any questions, {{reach}}.'), first: one('Any questions, {{reach}}. See you soon.'), only: one('Any questions, {{reach}}.'), two: one('One. Ring me: {{reach}}! Two.') };
 expect(out.drop.mid === 'Thank you for having me. I loved the garden.' && out.drop.first === 'See you soon.' && out.drop.only === '' && out.drop.two === 'One. Two.', 'every way off: only the sentence holding {{reach}} goes: ' + JSON.stringify(out.drop));
 expect(!/<p><\/p>/.test(A.render({ setup: { v: 1 }, title: 'T', status: 'draft', sections: [{ type: 'para', text: 'Any questions, {{reach}}.' }], fields: {} }, {})), 'a paragraph left with nothing is not drawn');
@@ -56,7 +56,7 @@ const hs = A.render({ setup: { v: 1 }, title: 'T', status: 'draft', sections: de
 expect(!/<b>1<\/b>/.test(hs) && !/<i>@x/.test(hs) && hs.includes('&lt;b&gt;1&lt;/b&gt;'), 'contact details with markup stay escaped wherever the token lands');
 // sentence edges, every way off: only the sentence holding the token goes; no stubs; empty lines and paragraphs vanish
 A.brand.site = site(false, false, false);
-const pp = t => A.render({ setup: { v: 1 }, title: 'T', status: 'draft', sections: [{ type: 'para', text: t }], fields: {} }, {}).replace(/<p class="apv-kick[^>]*>[^<]*<\/p>/g, '');
+const pp = t => A.render({ setup: { v: 1 }, title: 'T', status: 'draft', sections: [{ type: 'para', text: t }], fields: {} }, {}).replace(/<p class="apv-kick[^>]*>[^<]*<\/p>/g, '').replace(/<section class="apv-next[\s\S]*?<\/section>/, '');
 const EDGE = [['Homes here sell above $1.2m, so {{reach}}.', ''], ['See www.mcguire.co.nz or {{reach}}.', ''], ['See [my site](https://example.nz) or {{reach}}.', ''], ['Price: $1,200,000.00 or {{reach}}', ''],
   ['For anything, e.g. the chattels, {{reach}}.', ''], ['Thanks. For help e.g. {{reach}}. Bye.', 'Thanks. Bye.'], ['Line one\nAny questions {{reach}}.', 'Line one'], ['Line one.\nAny questions {{reach}}.\nLine three.', 'Line one.\nLine three.'],
   ['I sold 3 Main St. last year. Questions, {{reach}}.', 'I sold 3 Main St. last year.'], ['Sold above $1.2m. Questions, {{reach}}.', 'Sold above $1.2m.'], ['**Questions?** {{reach}}.', '**Questions?**']];

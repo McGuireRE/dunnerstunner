@@ -63,7 +63,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
 
   const b = await chromium.launch();
   const mk = async (w, scheme) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
@@ -101,7 +101,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
     blurb: document.querySelector('#apsCloseBlurb').value, title: document.querySelector('#apsPriTitle').value, pre: document.querySelector('#apsPriPre').value, thanks: document.querySelector('#apsPriThanks').value,
     qs: [...document.querySelectorAll('#apsPriList .aps-pri')].map(x => x.dataset.priKey) }));
   const S0 = out.setupDefaults;
-  expect(S0.heading === 'When you\'re ready, so is Tim' && S0.button === 'Let\'s plan your campaign' && S0.sign === 'Looking forward to working with you' && S0.blurb === "Until you've decided who you'd like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you're ready to list, we'll sit down together and talk it through properly. It's an important decision, so it's made with all owners present and confirmed in writing.",
+  expect(S0.heading === 'When you\'re ready, so is Tim' && S0.button === 'Let\'s talk about next steps' && S0.sign === 'Looking forward to working with you' && S0.blurb === "Until you've decided who you'd like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you're ready to list, we'll sit down together and talk it through properly. It's an important decision, so it's made with all owners present and confirmed in writing.",
     'the panel\'s standard words: ' + JSON.stringify([S0.heading, S0.button, S0.sign]));
   expect(S0.title === 'Your priorities' && S0.pre === Q.DEFAULT_PREAMBLE && S0.thanks === Q.DEFAULT_THANKS && S0.qs.length === 9, 'the standard set in the editor');
   expect(await p.evaluate(() => document.querySelector('#apsPriT8').disabled && /never offer names of agents/.test(document.querySelector('[data-pri-i="8"]').textContent)), 'the preferred-agent question is locked to open text, with the reason');
@@ -154,16 +154,17 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   out.panel = await panel(p);
   const P = out.panel;
   expect(P && P.order.join(',') === 'h2.,p.apv-cp-blurb,div.apv-cp-range,ul.apv-cp-tiles,p.apv-cp-act no-print,p.apv-cp-sign', 'the order: heading, blurb, range, tiles, button, sign-off: ' + JSON.stringify(P && P.order));
-  expect(P && P.heading === 'When you\'re ready, so is Tim' && P.button === 'Let\'s plan your campaign' && P.sign === 'RB Looking forward to working with you' && P.blurb === S0.blurb, 'Tim\'s words, the standard ones where he left them');
+  expect(P && P.heading === 'When you\'re ready, so is Tim' && P.button === 'Let\'s talk about next steps' && P.sign === 'RB Looking forward to working with you' && P.blurb === S0.blurb, 'Tim\'s words, the standard ones where he left them');
   expect(P && P.ranges.join('|') === 'As it is$520,000 to $560,000|With the work done$565,000 to $610,000', 'both ranges, named: ' + JSON.stringify(P && P.ranges));
   expect(P && P.tiles.length === 3 && /^Sale method/.test(P.tiles[0]) && P.tiles[1] === 'Proposed start15 February 2027' && /^Marketing expenses\$[\d,]+.*incl\. GST$/.test(P.tiles[2]), 'three tiles from the records: ' + JSON.stringify(P && P.tiles));
   expect(P && P.last, 'the panel ends the appraisal');
   // every sentence on the page that names a fee, a rate or commission holds no figure (the buyer-visit graph's percentages are not fees)
-  out.feeFig = await p.evaluate(() => { const D = document.querySelector('#apvDoc'), t = D.innerText; const sents = [...D.querySelectorAll('p, li, h2, h3, td, th, dd, figcaption')].map(x => x.textContent.replace(/\s+/g, ' ')).filter(x => /\b(fees?|commissions?|rates? of)\b/i.test(x));
+  out.feeFig = await p.evaluate(() => { const D = document.querySelector('#apvDoc'), t = D.innerText.replace(/Ways to pay[\s\S]*?recommends them on merit\./, '');   // 118: what paying through List Now costs isn't Tim's fee
+    const sents = [...D.querySelectorAll('p, li, h2, h3, td, th, dd, figcaption')].map(x => x.closest('.apv-pay') ? '' : x.textContent.replace(/\s+/g, ' ')).filter(x => /\b(fees?|commissions?|rates? of)\b/i.test(x));
     return { sents: sents.length, figure: sents.filter(x => /[0-9$%]|per ?cent/i.test(x)), commission: /commission/i.test(t) }; });
   expect(out.feeFig.sents >= 1 && !out.feeFig.figure.length && !out.feeFig.commission, 'no fee, rate or commission figure anywhere on the page: ' + JSON.stringify(out.feeFig));
   out.chips = await p.evaluate(() => [...document.querySelectorAll('.apv-jump .apv-chip')].map(x => x.textContent));
-  expect(out.chips[out.chips.length - 1] === 'Next step', 'a jump chip: ' + out.chips.join('|'));
+  expect(out.chips.slice(-2).join() === 'Next step,Documents', 'a jump chip: ' + out.chips.join('|'));
   expect(!(await side(p)), '390 light: no sideways scroll');
   await p.locator('#apvDoc .apv-cp').screenshot({ path: path.join(__dirname, 'out', 'appraisal_pri_panel_390_light.png') });
   // 098: on Tim's own page the button opens Your campaign for the property (the set-up keeps the preview of the questions)

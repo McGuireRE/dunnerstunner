@@ -47,7 +47,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   const b = await chromium.launch();
   const expect = (c, m) => { if (!c) errs.push(m); };
   const mk = async (w, scheme) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 844 }, colorScheme: scheme, hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(8000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 844 }, colorScheme: scheme, hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(8000); await require('./both-pages.js')(ctx);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://cdn.jsdelivr.net/npm/pdf*/**', r => r.fulfill({ status: 404, body: '' }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
@@ -70,7 +70,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   const shot = (p, n) => p.screenshot({ path: path.join(__dirname, 'out', `appraisal_setup_${n}.png`), fullPage: true });
   // 050: the closing panel's blurb talks about the fee in words (Tim, 1 December 2026), never a figure; everything else never names it
   let BLURB = '';
-  const banned = t => { t = BLURB ? String(t).split(BLURB).join('') : String(t); return /\bas[\s-]+is\b/i.test(t) || /\bfees?\b/i.test(t) || /\bcommissions?\b/i.test(t); };
+  const banned = t => { t = BLURB ? String(t).split(BLURB).join('') : String(t); t = t.replace(/Ways to pay[\s\S]*?recommends them on merit\./, ''); return /\bas[\s-]+is\b/i.test(t) || /\bfees?\b/i.test(t) || /\bcommissions?\b/i.test(t); };
   // the choice inputs are hidden behind their labels (as across the app): set one as a tap would, with the events the page listens for
   const tick = (p, sel) => p.evaluate(q => { const i = document.querySelector(q); if (!i) throw new Error('no ' + q); if (!i.checked) { i.click(); } }, sel);
   const pick = (p, name, v) => tick(p, `input[name="${name}"][value="${v}"]`);
@@ -87,7 +87,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
     fig: Array.from(d.querySelectorAll('.apv-opinion .apv-fig, .apv-opinion .apv-ranges td:last-child')).map(x => x.textContent), valn: (d.querySelector('.apv-valn') || {}).textContent || '',
     method: (d.querySelector('.apv-method') || {}).textContent || '', bars: w ? Array.from(w.querySelectorAll('.apv-wlab')).map(x => x.textContent) : [], pcts: w ? Array.from(w.querySelectorAll('.apv-wpct')).map(x => +x.textContent.replace('%', '')) : [],
     mark: w && w.querySelector('.apv-wmark') ? w.querySelector('.apv-wmark').textContent : '', on: w ? w.querySelectorAll('.apv-wcol.on').length : 0, sub: w ? w.querySelector('figcaption span').textContent : '',
-    steps: Array.from(d.querySelectorAll('ol.apv-list li')).map(x => x.textContent), mcs: Array.from(d.querySelectorAll('details.apv-mc')).map(x => [x.dataset.method, x.open, x.classList.contains('apv-rec')]),
+    steps: Array.from(d.querySelectorAll('.apv-weeks li')).map(x => x.textContent), mcs: Array.from(d.querySelectorAll('details.apv-mc')).map(x => [x.dataset.method, x.open, x.classList.contains('apv-rec')]),
     plans: Array.from(d.querySelectorAll('.apv-plan')).map(x => [x.dataset.plan, !!x.querySelector('.apv-tag')]), panel: (d.querySelector('.apv-panel') || {}).textContent || '' }; });
 
   // ── 1. Ways in: the Appraisals list, the Processes tile, a property file ──
@@ -114,7 +114,8 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   await p.click('#apsStartProp'); await wait(p, 900);
   out.setupAt = await at(p);
   let d = await db(p); const fromProp = d.appraisal_views.find(r => r.property_id === 'P1');
-  expect(fromProp && out.setupAt === '/portal/appraisals/' + fromProp.id + '/setup', 'started from the property, the set-up opens: ' + out.setupAt);
+  expect(fromProp && out.setupAt === '/portal/appraisals/' + fromProp.id + '/step/1', 'started from the property, step 1 of its set-up opens: ' + out.setupAt);
+  await p.goto(PB + 'appraisals/' + fromProp.id + '/setup'); await wait(p, 900); // everything on one page, as the rest of this test uses it
   expect(fromProp && fromProp.setup.v === 1 && fromProp.kind === 'standard' && fromProp.title === '12 Sample Road, Liberton, Dunedin 9010: Market Appraisal' && d.properties.length === 2, 'one appraisal on the property, no new file');
   out.prefill = { who: await p.inputValue('#apsFor'), suburb: await p.inputValue('#apsSuburb'), note: await p.inputValue('#apsNote') };
   expect(out.prefill.who === 'Robin and Sam' && out.prefill.suburb === 'Liberton' && /Thank you for having me through your home/.test(out.prefill.note), 'who it\'s for, the suburb and the note are offered: ' + JSON.stringify(out.prefill));
@@ -169,14 +170,14 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   let s = await docInfo(p); out.written = s;
   // in the sample's look the letter has no heading and ends with the signature line, the methods and plans sit under smaller headings inside the
   // campaign, the panel has its own heading, and the closing line ends the page: the agreed order holds across all of them
-  expect(s.order.join('|') === 'Tim McGuire · 027 562 7207 · tim@mcguire.co.nz|The price opinion|Recommended marketing method|Every way to sell, explained|Marketing plans|Tim is not like other agents|Key documents|When you\'re ready, so is Tim' && !s.noteK && s.h2.join('|') === 'The price opinion|Recommended marketing method|Key documents|When you\'re ready, so is Tim', 'the standard sections in the agreed order, the letter ending with the sample\'s signature line and no heading over it: ' + s.order.join('|'));
+  expect(s.order.join('|') === 'Tim McGuire · 027 562 7207 · tim@mcguire.co.nz|The price opinion|What it takes to get it seen|Recommended marketing method|The weeks ahead|Every way to sell, explained|Marketing plans|Ways to pay|Tim is not like other agents|When you\'re ready, so is Tim|Key documents' && !s.noteK && s.h2.join('|') === 'The price opinion|What it takes to get it seen|Recommended marketing method|When you\'re ready, so is Tim|Key documents', 'the standard sections in the agreed order, the letter ending with the sample\'s signature line and no heading over it: ' + s.order.join('|'));
   expect(/^Prepared for Robin and Sam by Tim McGuire, McGuire Real Estate, \d{1,2} [A-Z][a-z]+ 20\d\d$/.test(s.by), 'byline: ' + s.by);
   expect(s.lede === 'Thank you for having me through.', 'Tim\'s note, first paragraph as the lede: ' + s.lede);
   expect(s.fig.join('|') === '$520,000 to $575,000|$150,000 to $180,000', 'the opinion shows each part\'s range: ' + s.fig);
   expect(/not a registered valuation/.test(s.valn) && /^This is an appraisal/.test(s.valn), 'the opinion is labelled an appraisal, not a registered valuation: ' + s.valn);
   expect(s.bars.join(',') === 'Week 1,Week 2,Week 3,Week 4,Week 5 on' && s.pcts.join(',') === '35,25,15,5' && s.on === 3 && s.sub === '75% of interested buyers visit by week 3', 'standard wave: ' + JSON.stringify([s.bars, s.pcts, s.on, s.sub]));
   expect(s.mark === 'Offers due after the third open home' && /^A deadline sale is recommended, with offers due after the third open home/.test(s.method), 'deadline: marker and sentence: ' + s.mark + ' / ' + s.method);
-  expect(s.steps.length === 4 && /Offers due after the third open home/.test(s.steps[2]), 'deadline steps: ' + s.steps);
+  expect(s.steps.length === 4 && /^After the third open home ?Offers are due/.test(s.steps[3]), 'deadline steps: ' + s.steps);
   expect(JSON.stringify(s.mcs) === JSON.stringify([['deadline', true, true], ['tender', false, false], ['auction', false, false], ['eoi', false, false], ['negotiation', false, false]]), 'every method explained, the recommended one marked and open: ' + JSON.stringify(s.mcs));
   expect(s.plans[0][0] === 'elite' && s.plans[0][1] && s.plans.filter(x => x[1]).length === 1 && s.plans.map(x => x[0]).sort().join() === 'custom,digital,elite,premium', 'the plan Tim picked shows first, marked: ' + JSON.stringify(s.plans));
   expect(s.panel.includes('head and shoulders above the rest') && s.panel.includes('He lives in Dalmore and knows the buyers who look here'), 'Liberton: the head-and-shoulders line and the Dalmore line: ' + s.panel);
@@ -184,7 +185,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(!banned(out.editText), 'no "as is", fee or commission on the page');
   expect(!!(await p.$('#apsNotes')) && (await p.$eval('#apsNotes', e => e.textContent.includes('Weak point') && !e.closest('#apvDoc'))), 'private notes in Tim\'s own box on his page');
   expect(!(await p.evaluate(() => document.querySelector('#apvDoc').innerText.includes('Weak point'))), 'private notes are not in the appraisal itself');
-  expect(!!(await p.$('#apvTools a[data-plink="appraisals/' + fromProp.id + '/setup"]')) && !(await p.$('#apvEdit')), 'Tim\'s tools: change the set-up, no hand-loaded editor');
+  expect(!!(await p.$('#apvTools a[data-plink="appraisals/' + fromProp.id + '/steps"]')) && !(await p.$('#apvEdit')), 'Tim\'s tools: change the set-up, no hand-loaded editor');
   expect(!(await side(p)), 'appraisal: no sideways scroll at 390 light'); await shot(p, 'written_390_light');
   // the plans swipe inside their own strip; the page never scrolls sideways
   out.strip = await p.evaluate(() => { const s = document.querySelector('.apv-plans'); return { scrolls: s.scrollWidth > s.clientWidth, inside: s.getBoundingClientRect().right <= innerWidth + 0.5 }; });
@@ -194,14 +195,14 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   const viaSetup = async o => { await p.goto(PB + 'appraisals/' + fromProp.id + '/setup'); await wait(p, 700); const n = await fillGood(p, o); await p.goto(PB + 'appraisals/' + fromProp.id); await wait(p, 700); return [n, await docInfo(p)]; };
   let n;
   [n, s] = await viaSetup({ camp: 'larger', method: 'tender' }); out.larger = [n, s.bars, s.pcts, s.mark, s.steps];
-  expect(s.bars.length === 9 && s.bars[7] === 'Week 8' && s.pcts.reduce((a, x) => a + x, 0) === 80 && s.on === 6 && s.mark === 'Tenders close in week 6' && s.steps.some(x => /^Tenders close in week 6/.test(x)), 'larger home with a tender: 8 weeks, marker at week 6: ' + JSON.stringify(out.larger));
+  expect(s.bars.length === 9 && s.bars[7] === 'Week 8' && s.pcts.reduce((a, x) => a + x, 0) === 80 && s.on === 6 && s.mark === 'Tenders close in week 6' && s.steps.some(x => /^In week 6 ?Tenders close/.test(x)), 'larger home with a tender: 8 weeks, marker at week 6: ' + JSON.stringify(out.larger));
   expect(JSON.stringify(s.mcs.find(x => x[0] === 'tender')) === '["tender",true,true]' && s.mcs.filter(x => x[2]).length === 1, 'the recommended method follows the pick');
   [n, s] = await viaSetup({ camp: 'land', method: 'auction' }); out.land = [s.bars, s.pcts, s.mark, s.sub];
-  expect(s.bars[0] === 'Month 1' && s.bars.length === 7 && s.pcts.join() === '25,18,13,10,8,6' && s.mark === 'Auction day in month 5' && /by month 5/.test(s.sub) && s.steps.some(x => /^Auction day in month 5/.test(x)) && s.steps.some(x => /finance and reports before the day/.test(x)), 'sections and bare land, by month, with an auction: ' + JSON.stringify(out.land));
+  expect(s.bars[0] === 'Month 1' && s.bars.length === 7 && s.pcts.join() === '25,18,13,10,8,6' && s.mark === 'Auction day in month 5' && /by month 5/.test(s.sub) && s.steps.some(x => /^By month 5 ?Auction day|^In month 5 ?Auction day/.test(x)) && s.steps.some(x => /^Before auction day ?Buyers arrange their finance and reports/.test(x)), 'sections and bare land, by month, with an auction: ' + JSON.stringify(out.land));
   [n, s] = await viaSetup({ camp: 'weeks', weeks: 5, method: 'eoi' }); out.weeks = [s.bars, s.pcts, s.mark];
   expect(s.bars.length === 6 && s.bars[4] === 'Week 5' && s.pcts.reduce((a, x) => a + x, 0) === 80 && s.pcts[0] >= s.pcts[4] && s.mark === 'Expressions of interest close in week 4', 'five weeks with expressions of interest: ' + JSON.stringify(out.weeks));
   [n, s] = await viaSetup({ camp: 'standard', method: 'negotiation', plan: 'custom' }); out.nego = [s.mark, s.on, s.steps, s.sub, s.plans[0]];
-  expect(s.mark === '' && s.on === 0 && s.steps.some(x => /^Offers any time/.test(x)) && /About 80% of interested buyers visit in the first 4 weeks/.test(s.sub), 'negotiation: no closing marker, offers any time: ' + JSON.stringify(out.nego));
+  expect(s.mark === '' && s.on === 0 && s.steps.some(x => /^Any time ?Every offer is brought to you/.test(x)) && /About 80% of interested buyers visit in the first 4 weeks/.test(s.sub), 'negotiation: no closing marker, offers any time: ' + JSON.stringify(out.nego));
   expect(s.plans[0][0] === 'custom' && s.plans[0][1], 'Build your own picked: it shows first, marked');
   // one week by negotiation reads "the first week", never "the first 1 weeks"
   [n, s] = await viaSetup({ camp: 'weeks', weeks: 1, method: 'negotiation' }); out.oneWeek = s.sub;
@@ -259,7 +260,8 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   await p.fill('#apsAddr', '44 Invented Crescent, Mornington, Dunedin'); await wait(p, 200);
   await p.click('#apsNewAddr'); await wait(p, 900);
   d = await db(p); const np = d.properties.find(x => x.address === '44 Invented Crescent, Mornington, Dunedin'); const na = np && d.appraisal_views.find(x => x.property_id === np.id);
-  expect(np && na && (await at(p)) === '/portal/appraisals/' + na.id + '/setup' && d.properties.length === 3, 'from an address: a new property file and the set-up: ' + (await at(p)));
+  expect(np && na && (await at(p)) === '/portal/appraisals/' + na.id + '/step/1' && d.properties.length === 3, 'from an address: a new property file and step 1: ' + (await at(p)));
+  await p.goto(PB + 'appraisals/' + na.id + '/setup'); await wait(p, 900);
   expect((await p.inputValue('#apsSuburb')) === 'Mornington' && (await p.inputValue('#apsFor')) === '' && !(await p.$eval('#apsLinkWrap', e => e.hidden)), 'suburb from the address; nobody to prefill; the suburb link offered');
   // the council lookup: start the appraisal and use the ticked values, in one go
   await p.goto(PB + 'appraisals/new'); await wait(p);
@@ -271,7 +273,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
     for (const k of ['title_ref', 'land_area']) { const t = await p.$(`#crAps [data-cr-tick="${k}"]`); if (t) await t.check(); }
     await p.click(useBtn); await wait(p, 1000);
     d = await db(p); const cp = d.properties.find(x => x.address === '20 Thames Street, Oamaru'); const ca = cp && d.appraisal_views.find(x => x.property_id === cp.id);
-    expect(cp && ca && cp.title_ref && (await at(p)) === '/portal/appraisals/' + ca.id + '/setup' && d.appraisal_views.filter(x => x.property_id === cp.id).length === 1, 'lookup: one appraisal, the values on its new file, the set-up open: ' + (await at(p)));
+    expect(cp && ca && cp.title_ref && (await at(p)) === '/portal/appraisals/' + ca.id + '/step/1' && d.appraisal_views.filter(x => x.property_id === cp.id).length === 1, 'lookup: one appraisal, the values on its new file, step 1 open: ' + (await at(p)));
   }
   await A.ctx.close();
 

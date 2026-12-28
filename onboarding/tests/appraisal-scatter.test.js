@@ -202,6 +202,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Scatter Road, Rbvale
     const c = (id, n, st, price, on) => ({ id, position: n, status: st, address: 'RB core ' + n, price, sold_on: st === 'listed' ? null : on, listed_on: st === 'listed' ? on : null });
     const comps = [c('a', 1, 'sold', 500000, '2026-06-01'), c('b', 2, 'listed', 520000, null), c('h', 3, 'sold', 900000, '2026-07-01')]; comps[2].shown = false;
     const rec = l => ({ address: 'RB', setup: { v: 1 }, look: l, prepared_on: '2026-11-20', fields: { ranges: [{ key: 'A', low: 505000, high: 515000 }] }, sections: [{ type: 'para', text: 'RB.' }] });
+    // 118 (look 16): live is two pages, so the evidence itself is what is compared
+    const evid = h => (/<svg[\s\S]*?<\/svg>/.exec(h) || [''])[0] + (h.match(/<article class="apv-comp[\s\S]*?<\/article>/g) || []).join('');
     const h4 = A.render(rec(4), { comps, photos: {} }), h3 = A.render(rec(3), { comps, photos: {} }), hLive = A.render(rec(undefined), { comps, photos: {} });
     // an on-the-market home with no listing date sits at the appraisal's own (sealed) date
     const listedAt = (/data-n="2"[^>]*data-date="([^"]*)"/.exec(h4) || [])[1];
@@ -211,7 +213,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Scatter Road, Rbvale
     // 049 (look 7): live also draws Key documents, so live is compared with a look 7 copy sealed with the standard list
     // 065 (look 11): live groups sales then homes for sale now, so live is compared with a look 11 copy
     const r7 = rec(11); r7.sections = r7.sections.concat([{ type: 'docs', items: A.docsDefault().map(d => Object.assign({}, d, d.std === 'packages' ? { url: A.DOC_STD.packages.url } : { file: A.DOC_STD[d.std].file }, A.DOC_STD[d.std].version ? { version: A.DOC_STD[d.std].version } : {})) }, { type: 'closer', button: A.CLOSER.button }]);   // 098 (look 13): the closing button's new standard words
-    return { live4: hLive === A.render(r7, { comps, photos: {} }) && /mk-scatter/.test(hLive), scatter4: /mk-scatter/.test(h4), hidden: /900,000|RB core 3/.test(h4), listedAt, old3: h3.includes(oldExpected) && !/mk-scatter/.test(h3),
+    return { live4: evid(hLive) === evid(A.render(r7, { comps, photos: {} })) && evid(hLive).length > 200 && /mk-scatter/.test(hLive), scatter4: /mk-scatter/.test(h4), hidden: /900,000|RB core 3/.test(h4), listedAt, old3: h3.includes(oldExpected) && !/mk-scatter/.test(h3),
       empty: M.scatter([], [{ low: 1, high: 2 }]), noDate: M.scatter([{ n: 1, price: 5, status: 'sold' }], []), bad: M.scatter([{ n: 1, price: 500000, date: '2026-01-01' }], [{ low: 600000, high: 590000 }]).includes('mk-range'), sealed: A.sealedLook({ look: 4 }) };
   });
   expect(out.core.live4 && out.core.scatter4 && !out.core.hidden && out.core.listedAt === '2026-11-20' && out.core.old3 && out.core.empty === '' && out.core.noDate === '' && !out.core.bad && out.core.sealed === 4,

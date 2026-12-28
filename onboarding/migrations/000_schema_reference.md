@@ -2796,3 +2796,15 @@ Four new tables, each with row security on, read by the agent only and written o
   `tenure_source`; look 15). It stops if any of the three isn't the text it was written against.
 - The look-up: `property-lookup` with `{mode: 'tenure', address}`. It saves nothing and answers `found` only when every title there says the same and the address is matched exactly.
 - Tests: tests/tenure-rollback.sql and .js (builds tenure-practice.sql, which undoes itself), tenure-core.test.js, tenure.test.js.
+
+## 118: the sellers' marketing plan on their appraisal (look 16)
+
+No new table. `site_profile.example_pictures` (jsonb, `{kind: {path, at}}`) is Tim's one set of example pictures, files in `site-public/about/example-<kind>-<random>`; `agent_example_picture(kind, path)` adds one or takes it off (path null). At Send the page makes a copy in the appraisal's own `site/` folder and `appraisal_snapshot_build` seals `examples: {kind: path}` beside `look: 16`.
+
+`appraisal_vendor_plans.plan` may now also hold `base` (the plan it started from), `prep` (work from "Before you sell" in that copy) and, on Tim's only, `quoted`. Tim's settled plan is a row with the email `from-tim`. `appraisal_plan_clean` rebuilds every plan from the keys it may hold.
+
+- `vendor_appraisal_plan_save(snapshot, plan)`: a seller's own list. `plan.was` is the id of the list the page had read: a newer one gives `{stale: true}` and nothing is saved. The same list again gives the one that is there. Refused once an agreement for this round of owners has gone to be signed (`appraisal_plan_closed`).
+- `vendor_appraisal_plan(snapshot)`: a seller's own list, the settled one, their ids and times, and `closed`. Owners only; never another owner's list.
+- `agent_appraisal_plan_settle(snapshot, plan, seen, package, package_was, checked)`: keeps the settled plan and writes the same thing to the home's marketing package (`agent_campaign_package`). `{ok: false, stale: 'plans' | 'package'}` when something is newer than he saw. Refused for an appraisal sent before this round of owners.
+
+Undo: `118_seller_plans_undo.sql`, before 117's. Practice run: `tests/seller-plans-practice.sql`.
