@@ -4988,7 +4988,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // what he typed before choosing the file is kept under it straight away, and wins over what he left on this page before
       if (carry) T.put = ['c', 'an'].flatMap(s => Object.keys(carry[s] || {}).map(k => s[0] + ':' + k)).concat((carry.people || []).some(x => String(x.legal_name || x.email || '').trim()) ? ['people'] : []);
       const had = KEEP.peek('agl', tLocalId()) || {}; tPut(Object.fromEntries(Object.keys(had).filter(k => !carry || !(T.put.includes(k) || (preset && k === 'campaign'))).map(k => [k, had[k]]))); }
-    { const seq = PORTAL ? NAV_SEQ : 0; await tOffers(); if ((carry && carry.here && !carry.here()) || (PORTAL && seq !== NAV_SEQ)) return; }
+    if (id) { const seq = PORTAL ? NAV_SEQ : 0; await tOffers(); if (PORTAL && seq !== NAV_SEQ) return; }   // a new agreement has nothing on offer: it is drawn at once, with no wait
     tShow(page || 0);
   }
 
@@ -5065,7 +5065,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the fee on the agreement now, put into each of these in place of the one there
   const tFeeAs = (fee, L) => L.forEach(o => { if (o) window.FEE.KEYS.forEach(k => { if ((fee || {})[k] === undefined) delete o[k]; else o[k] = fee[k]; }); });
   const tFeeIn = async L => tFeeAs((await must(sb.from('agreements').select('id,config').eq('id', T.id).single())).config, L);
-  async function tSave() {
+  // the same terms or answers: whatever order the database keeps them in, and an empty box the same as none
+  const tSame = (a, b) => { const K = window.KEEPC; a = a || {}; b = b || {}; return Object.keys(Object.assign({}, a, b)).every(k => K.same(a[k], b[k]) || (K.blank(a[k]) && K.blank(b[k]))); };
+  async function tSave(seal) {
     if (!T.ag.address) return tErr('Add the property address first.');
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
     if (!T.id && !T.ag.property_id && T.pick) { const blk = addrPickerBlock(T.pick.state()); if (blk) return tErr(blk); }
@@ -5076,12 +5078,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (T.id && tAuto() && KEEP.has('agr', T.id)) { await KEEP.flushAll(); if (KEEP.clash('agr', T.id)) return tErr('You changed something here on two devices. Choose which to keep first.'); 
         let mine = true; if (KEEP.peek('agr', T.id)) {   // refused: a lawyer was given it, or it was sent, while it was open here. Then his Save sends the terms, as it does for any agreement someone else can see
           const g = await must(sb.from('agreements').select('id,status').eq('id', T.id).single()), ll = await must(sb.from('lawyer_links').select('id').eq('agreement_id', T.id)); T.ag.status = g.status; T.lawyer = (ll || []).length > 0; mine = tAuto(); if (mine) throw new Error('kept'); KEEP.hand('agr', 'agl', T.id); }
-        if (mine) row = { address: T.ag.address }; }
+        // about to be signed here: what the page filled in by itself (the usual answers) was never typed, so never saved. The agreement gets all that is on the page now, as that is what they sign
+        if (mine) { const g = seal && await must(sb.from('agreements').select('id,config,answers').eq('id', T.id).single()), L = seal && await must(sb.from('agreement_people').select('id,signed_at').eq('agreement_id', T.id));
+          if (seal && !L.some(p => p.signed_at) && !(tSame(g.config, row.config) && tSame(g.answers, row.answers))) { if ((g.config || {}).agent_notes === undefined) delete row.config.agent_notes; else row.config.agent_notes = g.config.agent_notes; }
+          else row = { address: T.ag.address }; } }
       const was = tLocalId();
       { const had = T.offered; await tOffers(); if ((had || T.offered) && row.config) tFeeAs(T.c, [row.config]); }
       // someone has signed, so the terms are fixed: the next person signing here changes nothing in them, so they aren't written again. A box empty here and not there at all in the database is no change
-      if (T.id && row.config && T.people.some(p => p.signed_at)) { const g = await must(sb.from('agreements').select('id,config,answers').eq('id', T.id).single()), K = window.KEEPC;
-        ['config', 'answers'].forEach(f => { const a = g[f] || {}, b = row[f] || {}; if (Object.keys(Object.assign({}, a, b)).every(k => K.same(a[k], b[k]) || (K.blank(a[k]) && K.blank(b[k])))) delete row[f]; }); }
+      if (T.id && row.config && T.people.some(p => p.signed_at)) { const g = await must(sb.from('agreements').select('id,config,answers').eq('id', T.id).single()); ['config', 'answers'].forEach(f => { if (tSame(g[f], row[f])) delete row[f]; }); }
       if (T.id) await must(sb.from('agreements').update(row).eq('id', T.id));
       else {
         const r = await must(sb.from('agreements').insert(row).select('*').single());
@@ -5106,7 +5110,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // can never open a blank and make a second draft
       if (PORTAL && okId(T.ag.property_id) && isCreation(CUR) && portalPath() === CUR) setAddr(`properties/${T.ag.property_id}/agreement/${T.id}/edit${T.page ? '/' + (T.page + 1) : ''}`, 'replace');
       return true;
-    } catch (e) { if (PORTAL) tErr('Not saved yet. Everything you typed is still here. Check you have signal, then tap Save and close again.'); return false; }
+    } catch (e) { if (PORTAL) tErr(/has been signed/.test((e || {}).message || '') ? 'Not saved. Someone has signed, so the terms can\'t change now.' : 'Not saved yet. Everything you typed is still here. Check you have signal, then tap Save and close again.'); return false; }
   }
 
   function tValidate(p, t) {
@@ -5681,7 +5685,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       b.disabled = true;
       try {
         const blob = await new Promise(res => $('#pad_' + pid).toBlob(res, 'image/png'));
-        if (!(await tSave())) return;
+        if (!(await tSave(true))) return;
         if (JSON.stringify(window.FEE.pick(T.c)) !== feeSeen) { tShow(2); return tErr('The fee has changed since this page was opened. Go through it again before anyone signs.'); }
         await tRecordLegal();
         const path = `agreements/${T.id}/signatures/${pid}-${Date.now()}.png`;
