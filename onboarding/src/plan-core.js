@@ -49,12 +49,14 @@
   function toPackage(plan) { const { I } = cat(), base = whole(plan) ? planItems(plan.base, plan.band) : null, items = {}; Object.entries(plan.sel).forEach(([k, n]) => { if (k !== 'lim' && I[k]) items[k] = n; });
     return { pkg: base ? plan.base : null, band: Object.keys(items).find(k => /^tm_/.test(k)) || plan.band, items, quoted: Object.fromEntries(Object.entries(plan.quoted || {}).filter(([k, v]) => I[k] && I[k].poa && items[k] && +v > 0).map(([k, v]) => [k, String(v)])),
       extras: (plan.prep || []).map(w => ({ name: w.slice(0, 120), price: +(plan.quoted || {})[w] > 0 ? String((plan.quoted || {})[w]) : '' })), override: '' }; }
+  // an amount as Your campaign reads one: "1,250" and "$450" are amounts
+  const amount = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.]/g, '')) || 0;
   // the other way: a package from Your campaign as a plan, or null when the plan can't hold all of it (a price he set for the whole, or an extra that isn't
   // work in this appraisal), so nothing of his is ever dropped without a word
   function fromPackage(k, prep) {
     if (!k || String(k.override || '').trim()) return null; const { I, P } = cat(), X = (k.extras || []).filter(x => x && String(x.name || '').trim()), names = X.map(x => (prep || []).find(w => w.slice(0, 120).trim() === String(x.name).trim()));
     const items = Object.entries(k.items || {}).filter(([, n]) => +n > 0); if (names.some(n => !n) || items.some(([id]) => !I[id]) || !(items.length + X.length)) return null;
-    const quoted = {}; Object.entries(k.quoted || {}).forEach(([id, v]) => { if (+v > 0) quoted[id] = +v; }); X.forEach((x, i) => { if (+x.price > 0) quoted[names[i]] = +x.price; });
+    const quoted = {}; Object.entries(k.quoted || {}).forEach(([id, v]) => { if (amount(v) > 0) quoted[id] = amount(v); }); X.forEach((x, i) => { if (amount(x.price) > 0) quoted[names[i]] = amount(x.price); });
     return clean({ base: has(P, k.pkg) ? k.pkg : null, band: k.band, sel: Object.assign({ lim: 1 }, Object.fromEntries(items)), prep: names, quoted });
   }
   // the example picture for each item, one set of 17 (several items can share one); none for a report or a search

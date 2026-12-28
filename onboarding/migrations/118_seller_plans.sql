@@ -98,8 +98,10 @@ begin
   perform pg_advisory_xact_lock(hashtext('appraisal plan ' || s.chain_id::text));
   if public.appraisal_plan_closed(s.property_id) then raise exception 'Your agreement has been sent to be signed, so this list can''t be changed here. %', coalesce(nullif(public.appraisal_tim_reach(public.site_profile_public()), ''), 'Get in touch with Tim') || ' to change it'; end if;
   select id, plan, created_at into cur from public.appraisal_vendor_plans where chain_id = s.chain_id and email = em and superseded_at is null;
-  -- the same list again, because the answer to the first one was lost on its way back: the one that is there, and its email if that never went
-  if cur.plan = clean and exists (select 1 from public.appraisal_vendor_plans where id = cur.id and snapshot_id = s.id) then
+  -- the same list again, because the answer to the first one was lost on its way back: the one that is there, and its email if that never went.
+  -- Not once Tim has settled a plan since: sending the same list then asks for it back, and he has to hear of it
+  if cur.plan = clean and exists (select 1 from public.appraisal_vendor_plans where id = cur.id and snapshot_id = s.id)
+     and not exists (select 1 from public.appraisal_vendor_plans t where t.chain_id = s.chain_id and t.email = 'from-tim' and t.superseded_at is null and t.created_at >= cur.created_at) then
     select e.id into ev from public.appraisal_events e where e.snapshot_id = s.id and e.kind = 'plan_built' and e.actor = em and e.notified_at is null;
     return jsonb_build_object('plan_id', cur.id, 'event_id', ev, 'at', cur.created_at);
   end if;

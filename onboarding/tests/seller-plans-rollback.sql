@@ -91,6 +91,10 @@ __MIGRATION__
   CHECK('the package changed since he looked: nothing saved', j->>'stale' = 'package' and j->'package' = pkg and (select campaign_package = pkg from public.property_timelines where id = tid) and (select count(*) = 1 from public.appraisal_vendor_plans where snapshot_id = sid and email = 'from-tim' and superseded_at is null));
   perform set_config('request.jwt.claims', owner2, true); j := public.vendor_appraisal_plan(sid); CHECK('each seller sees what he settled, and only their own list', (j->'settled'->'quoted'->>'Repaint the lounge')::numeric = 1250 and j->>'settled_at' is not null and j->'mine'->'sel' = '{"lim":1,"photosign":1}' and position('rb-' in j::text) = 0);
 
+  -- a seller asks again for what he took out, with a list just like their earlier one: a new list, never the old one's "sent"
+  perform set_config('request.jwt.claims', owner1, true); j := public.vendor_appraisal_plan_save(sid, jsonb_build_object('sel', jsonb_build_object('lim', 1), 'total', 425, 'was', p1));
+  CHECK('the same list again after he settled: a new one, for him to see', j->>'plan_id' is not null and (j->>'plan_id')::uuid <> p1 and (select superseded_at is not null from public.appraisal_vendor_plans where id = p1)); p1 := (j->>'plan_id')::uuid;
+
   -- ── closed once the agreement is out ──
   perform set_config('request.jwt.claims', agent, true);
   insert into public.agreements (property_id, status) values (pid, 'draft') returning id into ag; CHECK('a draft agreement closes nothing', not public.appraisal_plan_closed(pid));

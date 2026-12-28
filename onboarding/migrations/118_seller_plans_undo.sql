@@ -3,6 +3,7 @@
 -- Once an appraisal has been SENT with 118 live (look 16), the old page draws that copy at look 1, so the sellers would see it change. This then stops.
 -- Instead of the old page: keep src/appraisal-core.js, which draws look 16, and take the three plan screens (src/plan-ui.js and what calls it) out of the page.
 -- Publish that, then run this with, in the same call and before the block:  set local app.plans_undo = 'the page still draws look 16';
+-- One thing stays as 118 left it, on purpose: vendor_appraisal_plan_save can't be called by someone not signed in (it refused them anyway).
 -- What Tim settled and what sellers sent are records, and stay: the old page shows a row from 'from-tim' in "Plans they built" as one more plan. The example
 -- pictures' list goes with its column; the files stay in site-public/about, and every sent copy keeps its own.
 do $undo$   -- one statement, so all of it happens or none of it

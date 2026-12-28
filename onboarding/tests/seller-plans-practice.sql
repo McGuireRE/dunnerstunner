@@ -108,7 +108,8 @@ begin
   perform pg_advisory_xact_lock(hashtext('appraisal plan ' || s.chain_id::text));
   if public.appraisal_plan_closed(s.property_id) then raise exception 'Your agreement has been sent to be signed, so this list can''t be changed here. %', coalesce(nullif(public.appraisal_tim_reach(public.site_profile_public()), ''), 'Get in touch with Tim') || ' to change it'; end if;
   select id, plan, created_at into cur from public.appraisal_vendor_plans where chain_id = s.chain_id and email = em and superseded_at is null;
-  if cur.plan = clean and exists (select 1 from public.appraisal_vendor_plans where id = cur.id and snapshot_id = s.id) then
+  if cur.plan = clean and exists (select 1 from public.appraisal_vendor_plans where id = cur.id and snapshot_id = s.id)
+     and not exists (select 1 from public.appraisal_vendor_plans t where t.chain_id = s.chain_id and t.email = 'from-tim' and t.superseded_at is null and t.created_at >= cur.created_at) then
     select e.id into ev from public.appraisal_events e where e.snapshot_id = s.id and e.kind = 'plan_built' and e.actor = em and e.notified_at is null;
     return jsonb_build_object('plan_id', cur.id, 'event_id', ev, 'at', cur.created_at);
   end if;
@@ -237,6 +238,10 @@ grant execute on function public.agent_example_picture(text, text), public.vendo
   j := public.agent_appraisal_plan_settle(sid, '{"sel":{"lim":1},"total":425}', (select array_agg(id) from public.appraisal_vendor_plans where snapshot_id = sid and superseded_at is null), '{"pkg":null,"band":"tm_lo","items":{},"quoted":{},"extras":[],"override":""}', '{"pkg":"elite"}');
   if coalesce(( j->>'stale' = 'package' and j->'package' = pkg and (select campaign_package = pkg from public.property_timelines where id = tid) and (select count(*) = 1 from public.appraisal_vendor_plans where snapshot_id = sid and email = 'from-tim' and superseded_at is null)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the package changed since he looked: nothing saved'); end if;
   perform set_config('request.jwt.claims', owner2, true); j := public.vendor_appraisal_plan(sid); if coalesce(( (j->'settled'->'quoted'->>'Repaint the lounge')::numeric = 1250 and j->>'settled_at' is not null and j->'mine'->'sel' = '{"lim":1,"photosign":1}' and position('rb-' in j::text) = 0), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('each seller sees what he settled, and only their own list'); end if;
+
+  -- a seller asks again for what he took out, with a list just like their earlier one: a new list, never the old one's "sent"
+  perform set_config('request.jwt.claims', owner1, true); j := public.vendor_appraisal_plan_save(sid, jsonb_build_object('sel', jsonb_build_object('lim', 1), 'total', 425, 'was', p1));
+  if coalesce(( j->>'plan_id' is not null and (j->>'plan_id')::uuid <> p1 and (select superseded_at is not null from public.appraisal_vendor_plans where id = p1)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same list again after he settled: a new one, for him to see'); end if; p1 := (j->>'plan_id')::uuid;
 
   -- ── closed once the agreement is out ──
   perform set_config('request.jwt.claims', agent, true);
