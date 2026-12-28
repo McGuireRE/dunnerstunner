@@ -3702,7 +3702,7 @@ body:has([data-pf-head]) { overflow-x: clip; }
 }
 @media print { .pf-head { height: auto; min-height: 0; background: none; color: inherit; margin: 0 0 10px; } .pf-hbg, .pf-circle, .pf-head::after { display: none !important; } .pf-ht h1, .pf-hs { color: #000; text-shadow: none; } }
 /* 113: a page that saves as Tim types: the line at the top right, two versions of one box, and work he was cut off from */
-.p-up-row:has(.kp-line:not([hidden])) { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: 0; z-index: 5; background: var(--bg); padding-bottom: 6px; }
+.p-up-row:has(.kp-line:not([hidden])) { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: calc(var(--kp-top, 0px) + env(safe-area-inset-top, 0px)); z-index: 4; background: var(--bg); padding-bottom: 6px; }
 .kp-line { font-size: 14px; font-weight: 600; text-align: right; color: var(--muted); }
 .kp-line[data-kind="ok"] { color: var(--ok-text, var(--ok)); }
 .kp-line[data-kind="warn"] { color: var(--warn-text, var(--warn)); }

@@ -3710,7 +3710,7 @@ body:has([data-pf-head]) { overflow-x: clip; }
 }
 @media print { .pf-head { height: auto; min-height: 0; background: none; color: inherit; margin: 0 0 10px; } .pf-hbg, .pf-circle, .pf-head::after { display: none !important; } .pf-ht h1, .pf-hs { color: #000; text-shadow: none; } }
 /* 113: a page that saves as Tim types: the line at the top right, two versions of one box, and work he was cut off from */
-.p-up-row:has(.kp-line:not([hidden])) { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: 0; z-index: 5; background: var(--bg); padding-bottom: 6px; }
+.p-up-row:has(.kp-line:not([hidden])) { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: calc(var(--kp-top, 0px) + env(safe-area-inset-top, 0px)); z-index: 4; background: var(--bg); padding-bottom: 6px; }
 .kp-line { font-size: 14px; font-weight: 600; text-align: right; color: var(--muted); }
 .kp-line[data-kind="ok"] { color: var(--ok-text, var(--ok)); }
 .kp-line[data-kind="warn"] { color: var(--warn-text, var(--warn)); }
@@ -29136,7 +29136,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const up = document.createElement('div'); up.className = 'p-up-row no-print'; up.id = 'pUpRow'; up.hidden = true;
     up.innerHTML = '<a class="p-up" id="pUp" href="' + esc(PORTAL_BASE) + '" data-plink=""><b aria-hidden="true">‹</b><span></span></a><span class="kp-line" id="pKeepLine" role="status" hidden></span>';   // the arrow, then the words. 113: "Saved 10:52am", on a page that saves as he types
     main().parentNode.insertBefore(up, main());
-    const pb = document.createElement('div'); pb.className = 'p-up-row p-bar-row no-print'; pb.id = 'pBar'; pb.hidden = true; main().parentNode.insertBefore(pb, main());
+    const hd = $('header.top'); if (hd && window.ResizeObserver) new ResizeObserver(() => up.style.setProperty('--kp-top', hd.offsetHeight + 'px')).observe(hd);   // the line stays just under the header as he scrolls
+    const pb= document.createElement('div'); pb.className = 'p-up-row p-bar-row no-print'; pb.id = 'pBar'; pb.hidden = true; main().parentNode.insertBefore(pb, main());
     const pr = document.createElement('div'); pr.className = 'p-up-row pr-top no-print'; pr.id = 'prTop'; pr.hidden = true; main().parentNode.insertBefore(pr, main());
     const ex = document.createElement('div'); ex.className = 'p-up-row no-print'; ex.id = 'pExitRow'; ex.hidden = true;
     ex.innerHTML = '<button class="btn ghost" type="button" id="pExit">Stop signing here</button>';

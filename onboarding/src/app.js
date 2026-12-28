@@ -12806,7 +12806,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const up = document.createElement('div'); up.className = 'p-up-row no-print'; up.id = 'pUpRow'; up.hidden = true;
     up.innerHTML = '<a class="p-up" id="pUp" href="' + esc(PORTAL_BASE) + '" data-plink=""><b aria-hidden="true">‹</b><span></span></a><span class="kp-line" id="pKeepLine" role="status" hidden></span>';   // the arrow, then the words. 113: "Saved 10:52am", on a page that saves as he types
     main().parentNode.insertBefore(up, main());
-    const pb = document.createElement('div'); pb.className = 'p-up-row p-bar-row no-print'; pb.id = 'pBar'; pb.hidden = true; main().parentNode.insertBefore(pb, main());
+    const hd = $('header.top'); if (hd && window.ResizeObserver) new ResizeObserver(() => up.style.setProperty('--kp-top', hd.offsetHeight + 'px')).observe(hd);   // the line stays just under the header as he scrolls
+    const pb= document.createElement('div'); pb.className = 'p-up-row p-bar-row no-print'; pb.id = 'pBar'; pb.hidden = true; main().parentNode.insertBefore(pb, main());
     const pr = document.createElement('div'); pr.className = 'p-up-row pr-top no-print'; pr.id = 'prTop'; pr.hidden = true; main().parentNode.insertBefore(pr, main());
     const ex = document.createElement('div'); ex.className = 'p-up-row no-print'; ex.id = 'pExitRow'; ex.hidden = true;
     ex.innerHTML = '<button class="btn ghost" type="button" id="pExit">Stop signing here</button>';
