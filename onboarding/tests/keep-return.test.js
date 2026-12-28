@@ -164,6 +164,19 @@ const errs = [];
       const at = P + '/timeline'; await k.signIn(K.seed()); await k.go(at, 3000); const q = await k.ctx.newPage(); listen(q); await q.goto(await p.evaluate(() => location.href)); await q.waitForSelector('[data-tlstage="4"]'); await q.waitForTimeout(2000); const sheet = async x => { await x.evaluate(() => document.querySelector('[data-tlstage="4"]').click()); await x.waitForTimeout(700); };
       await p.bringToFront(); await sheet(p); await p.locator('#tsNote').click(); await p.keyboard.type('First tab'); await k.wait(700); await q.bringToFront(); await sheet(q); await q.locator('#tsNote').click(); await q.keyboard.type('Second tab'); await q.waitForTimeout(600); await q.close({ runBeforeUnload: true }); await p.bringToFront(); await p.click('#tsSave'); await k.wait(2500);
       expect(Object.values((await kept())[at] || {}).join() === 'Second tab', 'only the other tab\'s words wait: ' + JSON.stringify(await kept()));
+    }],
+    // the very same words for two records, in two tabs, are two things: saving one leaves the other
+    ['the same words twice', async ({ k, p, expect, kept, listen }) => {
+      const at = P + '/timeline'; await k.signIn(K.seed()); await k.go(at, 3000); const q = await k.ctx.newPage(); listen(q); await q.goto(await p.evaluate(() => location.href)); await q.waitForSelector('[data-tlstage="4"]'); await q.waitForTimeout(2000); const sheet = async (x, n) => { await x.evaluate(n => document.querySelector(`[data-tlstage="${n}"]`).click(), n); await x.waitForTimeout(700); const b = x.locator('#tcStage'); if (await b.count()) { await b.click(); await x.waitForTimeout(400); } };
+      await p.bringToFront(); await sheet(p, 4); await p.fill('#tsNote', 'Rang them'); await k.wait(700); await q.bringToFront(); await sheet(q, 3); await q.fill('#tsNote', 'Rang them'); await q.waitForTimeout(600); await q.close({ runBeforeUnload: true }); await p.bringToFront(); await p.click('#tsSave'); await k.wait(2500);
+      expect(Object.values((await kept())[at] || {}).join() === 'Rang them' && /3\. Appraise/.test(await k.text('.kp-cut')), 'stage 3 still waits: ' + JSON.stringify(await kept()) + await k.text('.kp-cut'));
+    }],
+    // a save answered after he has left and come back lets go of what it saved; and a box named by its own record's id is filled again
+    ['a slow save', async ({ k, p, expect, kept, menu, open }) => {
+      const s = K.seed(), t = new Date().toISOString(), at = 'people/' + ID.JO; s.crm_contact_methods = [{ id: 'M1', contact_id: ID.JO, kind: 'mobile', value: '021 111 1111', is_primary: true, got: 'given', created_at: t }];
+      await k.signIn(s); await k.go(at, 2500); await p.click('[data-pen="m:M1"]'); await p.fill('#ppMEVal', '021 111 2222'); await k.wait(700); await k.set({ mockSlowRpc: { agent_contact_method: 6000 } }); await p.click('#ppMESave'); await k.wait(400); await menu('people'); await p.evaluate(() => history.back()); await k.wait(2500); expect(!!(await kept())[at], 'kept while it is still out'); await k.wait(5000);
+      expect((await k.db()).crm_contact_methods[0].value === '021 111 2222' && !(await kept())[at] && !(await p.locator('.kp-cut').count()), 'saved, and nothing is said to be waiting: ' + JSON.stringify(await kept())); await k.set({ mockSlowRpc: null });
+      await k.go('appraisals/templates', 2500); await open(); const id = await p.locator('[id^="tplName_"]').last().getAttribute('id'); await p.locator('#' + id).fill('Half a name'); await k.wait(700); await menu('people'); await k.go('appraisals/templates', 3500); expect(await p.locator('#' + id).inputValue() === 'Half a name', 'its own box again: ' + await p.locator('#' + id).inputValue());
     }]];
   for (const l of [parts.slice(0, 4), parts.slice(4, 9), parts.slice(9, 14), parts.slice(14, 18), parts.slice(18)]) await Promise.all(l.map(x => part(x[0], x[1])));
   await b.close(); console.log(JSON.stringify({ errs }, null, 1)); if (errs.length) process.exit(1);

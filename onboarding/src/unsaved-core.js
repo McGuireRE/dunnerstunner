@@ -72,7 +72,10 @@
     // a form that serves several records is drawn again for each: a box by the same name is another record's when it says so (who), or holds other
     // words. What happens to that record (saved, closed, typed over) says nothing about what he typed for this one
     const other = (r, el) => el !== r.el && !r.radio && (valueOf(el) !== r.value || whoOf(el) !== r.who);
-    const here = r => { const x = now(r); return x && x !== LOST && !other(r, x) ? x : null; }, taken = r => { const x = now(r); return !!x && x !== LOST && other(r, x); };
+    // whether that box is another record's by now, or his own that the page has tidied as it drew it again (650 for "650 "): who it says it is for
+    // settles it, and where neither says, the words do
+    const alike = (a, b) => a === b || (!!flat(a) && flat(a) === flat(b)), foreign = (r, x) => x !== r.el && !r.radio && (whoOf(x) !== r.who || (!r.who && !alike(valueOf(x), r.value)));
+    const here = r => { const x = now(r); return x && x !== LOST && !foreign(r, x) ? x : null; }, taken = r => { const x = now(r); return !!x && x !== LOST && foreign(r, x); };
     function before(e) { const el = e.target, r = recs.get(keyOf(el)); if ((!r || other(r, el)) && !isChoice(el)) pre.set(el, valueOf(el)); }
     function changed(e) { const r = recs.get(keyOf(e.target)); if (r) r.left = Date.now(); }
     function pressed(b) {
@@ -102,7 +105,7 @@
     function saved(list, p) {
       list.forEach(({ r, v }) => {
         if (recs.get(r.key) !== r) { const newer = recs.get(r.key); if (newer && (newer.el === r.el || newer.who === r.who)) { newer.hasBase = true; newer.base = v; } else told(r); return; }   // changed again while it saved: only that is unsaved
-        const el = here(r); if (el && valueOf(el) !== v) { r.hasBase = true; r.base = v; return; }
+        const el = here(r); if (el && !other(r, el) && valueOf(el) !== v) { r.hasBase = true; r.base = v; return; }
         recs.delete(r.key); told(r); if (p) p.gone.push(r);
       });
     }
