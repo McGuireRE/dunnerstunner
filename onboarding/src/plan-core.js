@@ -50,15 +50,15 @@
     return { pkg: base ? plan.base : null, band: Object.keys(items).find(k => /^tm_/.test(k)) || plan.band, items, quoted: Object.fromEntries(Object.entries(plan.quoted || {}).filter(([k, v]) => I[k] && I[k].poa && items[k] && +v > 0).map(([k, v]) => [k, String(v)])),
       extras: (plan.prep || []).map(w => ({ name: w.slice(0, 120), price: +(plan.quoted || {})[w] > 0 ? String((plan.quoted || {})[w]) : '' })), override: '' }; }
   // an amount as he types one: "1,250" and "$450" are amounts, and "450 to 500" isn't one yet
-  const amount = v => { const t = String(v == null ? '' : v).replace(/[$,]/g, '').trim().replace(/^(\d{1,3})((?: \d{3})+)(?=\.|$)/, (m, a, b) => a + b.replace(/ /g, '')); return /^\d+\.?\d*$/.test(t) ? +t : 0; };
+  const amount = v => { const t = String(v == null ? '' : v).trim().replace(/^\$\s*/, ''); return /^(\d+|\d{1,3}(,\d{3})+)(\.\d*)?$/.test(t) ? +t.replace(/,/g, '') : 0; }, unclear = v => !!String(v == null ? '' : v).trim() && !amount(v) && !/^[$0.\s]+$/.test(String(v));
   // the prices in a package, by item, or by work in this appraisal
   function packageQuotes(k, prep) { const q = {}; Object.entries((k && k.quoted) || {}).forEach(([id, v]) => { if (amount(v) > 0) q[id] = amount(v); });
     ((k && k.extras) || []).forEach(x => { const w = x && (prep || []).find(y => y.slice(0, 120).trim() === String(x.name || '').trim()); if (w && amount(x.price) > 0) q[w] = amount(x.price); }); return q; }
-  // the other way: a package from Your campaign as a plan, or null when the plan can't hold all of it (a price he set for the whole, or an extra that isn't
-  // work in this appraisal), so nothing of his is ever dropped without a word
+  // the other way: a package from Your campaign as a plan, or null when the plan can't hold all of it (a price he set for the whole, an extra that isn't
+  // work in this appraisal, or a price such as "450 to 500"), so nothing of his is ever dropped without a word
   function fromPackage(k, prep) {
     if (!k || String(k.override || '').trim()) return null; const { I, P } = cat(), X = (k.extras || []).filter(x => x && String(x.name || '').trim()), names = X.map(x => (prep || []).find(w => w.slice(0, 120).trim() === String(x.name).trim()));
-    const items = Object.entries(k.items || {}).filter(([, n]) => +n > 0); if (names.some(n => !n) || items.some(([id]) => !I[id]) || !(items.length + X.length)) return null;
+    const items = Object.entries(k.items || {}).filter(([, n]) => +n > 0); if (names.some(n => !n) || items.some(([id]) => !I[id]) || !(items.length + X.length) || X.some(x => unclear(x.price)) || Object.values(k.quoted || {}).some(unclear)) return null;
     return clean({ base: has(P, k.pkg) ? k.pkg : null, band: k.band, sel: Object.assign({ lim: 1 }, Object.fromEntries(items)), prep: names, quoted: packageQuotes(k, prep) });
   }
   // the example picture for each item, one set of 17 (several items can share one); none for a report or a search
