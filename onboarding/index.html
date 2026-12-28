@@ -23547,6 +23547,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (mine) row = { address: T.ag.address }; }
       const was = tLocalId();
       { const had = T.offered; await tOffers(); if ((had || T.offered) && row.config) tFeeAs(T.c, [row.config]); }
+      // someone has signed, so the terms are fixed: the next person signing here changes nothing in them, so they aren't written again. A box empty here and not there at all in the database is no change
+      if (T.id && row.config && T.people.some(p => p.signed_at)) { const g = await must(sb.from('agreements').select('id,config,answers').eq('id', T.id).single()), K = window.KEEPC;
+        ['config', 'answers'].forEach(f => { const a = g[f] || {}, b = row[f] || {}; if (Object.keys(Object.assign({}, a, b)).every(k => K.same(a[k], b[k]) || (K.blank(a[k]) && K.blank(b[k])))) delete row[f]; }); }
       if (T.id) await must(sb.from('agreements').update(row).eq('id', T.id));
       else {
         const r = await must(sb.from('agreements').insert(row).select('*').single());
@@ -24247,7 +24250,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const mktText = an.mkt === 'later' || pkgOf(cfg).name === 'Later' ? 'To be agreed' : esc(pkgOf(cfg).label) + ' ' + money(pkgOf(cfg).amt);
     const legalText = esc((ag.legal || {}).choice === 'have' ? 'Received' : (ag.legal || {}).choice === 'waive' ? 'Went ahead without' : (ag.legal || {}).status === 'sent' ? 'With lawyer' : 'Not answered yet');
     const cameText = cfg.approach === 'unsolicited' ? 'You approached them (unsolicited)' : 'They contacted you';
-    const frontRows = `<tr><td>Commission</td><td style="white-space:normal">${esc(commText(cfg))}</td></tr>
+    const frontRows = `<tr><td>Commission</td><td style="white-space:normal">${esc(ag.status === 'draft' && window.FEE.missing(cfg) ? 'Not filled in yet' : commText(cfg))}</td></tr>
         <tr><td>Appraisal</td><td style="white-space:normal">${apprText}</td></tr>
         <tr><td>Costs on signing</td><td style="white-space:normal">${costsText}</td></tr>
         <tr><td>Marketing</td><td style="white-space:normal">${mktText}${an.pay ? ' · Paying: ' + esc(an.pay) : ''}</td></tr>
