@@ -16,7 +16,7 @@ const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB,
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 2200);
   expect(!(await has(p, '.qa-box')) && await has(p, '#apTimRead'), 'his own page: no boxes, and his read under the closing panel');
   expect(/Only you see this/.test(await text(p, '#apTimRead')) && await p.evaluate(() => !!(document.querySelector('#apvDoc').compareDocumentPosition(document.querySelector('#apTimRead')) & 4)), 'the read comes after the appraisal');
-  expect(await text(p, '.apv-cp .apv-cp-btn') === 'Let\'s talk about next steps', 'the button\'s new words');
+  expect(await text(p, '.apv-cp .apv-cp-btn') === 'Request a fee discussion' && await text(p, '[data-plan-open]') === 'Let\'s plan your campaign', 'the button\'s new words (119), and the way into Your campaign under it');
 
   // ── A. presenting ──
   await p.goto(PB + 'appraisals/' + AV + '/present'); await wait(p, 2200);

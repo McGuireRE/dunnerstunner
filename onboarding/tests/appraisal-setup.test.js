@@ -70,7 +70,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   const shot = (p, n) => p.screenshot({ path: path.join(__dirname, 'out', `appraisal_setup_${n}.png`), fullPage: true });
   // 050: the closing panel's blurb talks about the fee in words (Tim, 1 December 2026), never a figure; everything else never names it
   let BLURB = '';
-  const banned = t => { t = BLURB ? String(t).split(BLURB).join('') : String(t); t = t.replace(/Ways to pay[\s\S]*?recommends them on merit\./, ''); return /\bas[\s-]+is\b/i.test(t) || /\bfees?\b/i.test(t) || /\bcommissions?\b/i.test(t); };
+  const banned = t => { t = BLURB ? String(t).split(BLURB).join('') : String(t); t = t.replace(/Ways to pay[\s\S]*?recommends them on merit\./, '').replace('Request a fee discussion', ''); return /\bas[\s-]+is\b/i.test(t) || /\bfees?\b/i.test(t) || /\bcommissions?\b/i.test(t); };
   // the choice inputs are hidden behind their labels (as across the app): set one as a tap would, with the events the page listens for
   const tick = (p, sel) => p.evaluate(q => { const i = document.querySelector(q); if (!i) throw new Error('no ' + q); if (!i.checked) { i.click(); } }, sel);
   const pick = (p, name, v) => tick(p, `input[name="${name}"][value="${v}"]`);
@@ -170,7 +170,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   let s = await docInfo(p); out.written = s;
   // in the sample's look the letter has no heading and ends with the signature line, the methods and plans sit under smaller headings inside the
   // campaign, the panel has its own heading, and the closing line ends the page: the agreed order holds across all of them
-  expect(s.order.join('|') === 'Tim McGuire · 027 562 7207 · tim@mcguire.co.nz|The price opinion|What it takes to get it seen|Recommended marketing method|The weeks ahead|Every way to sell, explained|Marketing plans|Ways to pay|Tim is not like other agents|When you\'re ready, so is Tim|Key documents' && !s.noteK && s.h2.join('|') === 'The price opinion|What it takes to get it seen|Recommended marketing method|When you\'re ready, so is Tim|Key documents', 'the standard sections in the agreed order, the letter ending with the sample\'s signature line and no heading over it: ' + s.order.join('|'));
+  expect(s.order.join('|').replace('|Tim will open this with you', '') === 'Tim McGuire · 027 562 7207 · tim@mcguire.co.nz|The price opinion|What it takes to get it seen|Recommended marketing method|The weeks ahead|Every way to sell, explained|Marketing plans|Ways to pay|Tim is not like other agents|When you\'re ready, so is Tim|The finer details|Key documents' && !s.noteK && s.h2.join('|') === 'The price opinion|What it takes to get it seen|Recommended marketing method|When you\'re ready, so is Tim|The finer details|Key documents', 'the standard sections in the agreed order, the letter ending with the sample\'s signature line and no heading over it: ' + s.order.join('|'));
   expect(/^Prepared for Robin and Sam by Tim McGuire, McGuire Real Estate, \d{1,2} [A-Z][a-z]+ 20\d\d$/.test(s.by), 'byline: ' + s.by);
   expect(s.lede === 'Thank you for having me through.', 'Tim\'s note, first paragraph as the lede: ' + s.lede);
   expect(s.fig.join('|') === '$520,000 to $575,000|$150,000 to $180,000', 'the opinion shows each part\'s range: ' + s.fig);

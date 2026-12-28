@@ -115,7 +115,7 @@ const dialogs = []; let dlgNo = false;
   out.to = await p.$$eval('#apTo .choice', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim() + (x.querySelector('input').checked ? ' [x]' : '')));
   expect(out.to.length === 2 && /rb-owner@example\.com.*Owner.*\[x\]/.test(out.to[0]) && /rb-contact@example\.com.*Contact/.test(out.to[1]) && !/\[x\]/.test(out.to[1]), 'the owner (ticked) and the contact (not ticked); never another property\'s people: ' + out.to.join(' | '));
   const sub = await p.inputValue('#apSub'), body = await p.inputValue('#apBody'); out.email = { sub, body };
-  expect(sub === 'Your appraisal: RB 9 Send Street, Rbvale' && /^Hello Robin,/.test(body) && body.includes('[the appraisal link]') && /I'd like to proceed/.test(body) && !/fee|commission|—/i.test(body), 'the draft in Tim\'s voice: ' + sub);
+  expect(sub === 'Your appraisal: RB 9 Send Street, Rbvale' && /^Hello Robin,/.test(body) && body.includes('[the appraisal link]') && /press the button at the end of page two and answer four quick questions/.test(body) && !/fee|commission|—/i.test(body), 'the draft in Tim\'s voice: ' + sub);
   await p.click('#apSendBtn'); await wait(p, 400);
   expect(/Tick that you've read/.test(await note(p, 'apSendBtn') || ''), 'nothing goes until Tim ticks that he has read it');
   await p.fill('#apBody', body + '\n\nMy fee is the lowest.'); await tickRead(p); await p.click('#apSendBtn'); await wait(p, 400);

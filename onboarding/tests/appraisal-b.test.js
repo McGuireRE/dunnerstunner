@@ -253,7 +253,7 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   await p.click('[data-abr="1"]'); await wait(p, 300); await p.fill('#absL0', 'You are moving north for a new job, and want to be settled by March.'); await tick(p, '[data-abt="0"]');
   expect(/Saved/.test(await saveSections(p) || ''), 'saved with one line ticked');
   await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p);
-  expect(/What I heard from you/.test(h) && /want to be settled by March/.test(h) && !/my fee/.test(h), 'presenting: only the ticked, edited line');
+  expect(/What I heard from you/.test(h) && /want to be settled by March/.test(h) && !/my fee/.test(h.replace('ask about my fee', '')), 'presenting: only the ticked, edited line');
   const txt = await p.textContent('#main');
   expect(!/RB-AI-PRIVATE|TIM-PRIVATE|RB-HEART-SECRET/.test(txt), 'private notes and the client heart are never on the presentation');
 

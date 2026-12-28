@@ -117,7 +117,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   await Y.ctx.close();
   // the shared drawing: a copy (any look) draws its stored words as they are; only a live set-up appraisal maps them
   out.core = await p.evaluate(() => { const A = window.APPR, secs = [{ type: 'heading', text: 'How I would sell it' }, { type: 'para', text: 'RB.' }, { type: 'heading', text: 'My opinion of price' }, { type: 'para', text: 'RB.' }];
-    const h = r => [...A.render(r, {}).matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(m => m[1]).filter(t => !['What it takes to get it seen', 'Key documents'].includes(t)).sort((a, b) => r.look ? 0 : a < b ? -1 : 1).slice(0, 2).join('|');   // 118: a live page puts the price first
+    const h = r => [...A.render(r, {}).matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(m => m[1]).filter(t => !['What it takes to get it seen', 'The finer details', 'Key documents'].includes(t)).sort((a, b) => r.look ? 0 : a < b ? -1 : 1).slice(0, 2).join('|');   // 118: a live page puts the price first
     return { live: h({ address: 'RB', setup: { v: 1 }, fields: {}, sections: secs }), copy5: h({ address: 'RB', setup: { v: 1 }, look: 5, fields: {}, sections: secs }), copy2: h({ address: 'RB', setup: { v: 1 }, look: 2, fields: {}, sections: secs }) }; });
   expect(out.core.live === 'Recommended marketing method|The price opinion' && out.core.copy5 === 'How I would sell it|My opinion of price' && out.core.copy2 === 'How I would sell it|My opinion of price',
     'live set-up words are mapped; a sealed copy at look 2 or 5 draws its stored words as sealed: ' + JSON.stringify(out.core));

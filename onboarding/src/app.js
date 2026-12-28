@@ -16989,7 +16989,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const doc = $('#apvDoc');   // only ever this page's own: he may be on another appraisal by the time it is drawn, or drawn again
     if (sd && sd.snaps.length) { ev.docOpens = await apDocOpens(sd.chain, sd.snaps); if (!doc.isConnected) return; }
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    const paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); planBox(); };
+    const paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); planBox(); lastPage(); };
+    // 119: presenting, the last page itself and its questions; on his own page, only the way into Your campaign, under the drawing and never in it
+    function lastPage() {
+      if (!present) { if (okId(rec.property_id) && !$('#apOwnPlan')) { doc.insertAdjacentHTML('afterend', '<p class="no-print"><button type="button" class="btn ghost" id="apOwnPlan">Open Your campaign</button></p>'); $('#apOwnPlan').addEventListener('click', () => cpGo(rec.property_id)); } return; }
+      const names = String((rec.setup || {}).preparedFor || rec.prepared_for || '').split(/\s*(?:,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean).slice(0, 6), pg = SGU.present(rec, { doc });
+      SGU.ask({ doc, tim: true, names: async () => { const ns = okId(rec.property_id) ? ((await must(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, send: async p => ({ yes: p.everyone && p.choice && p.ready }), open: () => { if (pg) pg.open(); } });
+    }
     // 118: the marketing plan, chosen here with them: kept for the campaign, and on a sent appraisal settled for its sellers to see
     const planBox = () => PLU.attach(Object.assign(apPlanParts(rec), { doc, mode: 'tim', key: 'own:' + rec.id, pics: PLU.examplesNow }, PLU.own(rec)));
     // 050: the closing panel's button, and 098 the question boxes. Presenting, he says once who is answering and every box saves for them, as
@@ -17000,10 +17006,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
     if (!present) { apPriCard(rec, sd); apRead($('#apTimRead'), rec, sd); }
-    // 119: who asked about the fee, and opening the last page for one owner; and presenting, the last page itself and its questions
+    // 119: who asked about the fee, and opening the last page for one owner
     if (!present) { const h = $('#apSignup'); if (h) SGU.card(h, rec, sd); }
-    else { const names = String((rec.setup || {}).preparedFor || rec.prepared_for || '').split(/\s*(?:,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean).slice(0, 6), pg = SGU.present(rec, { doc });
-      SGU.ask({ doc, tim: true, names: async () => { const ns = okId(rec.property_id) ? ((await must(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, send: async p => ({ yes: p.everyone && p.choice && p.ready }), open: () => { if (pg) pg.open(); } }); }
     top();
   }
   // in print every sale method is open (a vendor must see them all, whatever Tim recommends)
@@ -17932,6 +17936,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
      seller's own link it does once he has shared it, and until then they get his thank-you (a copy he looks at says which) */
   async function apPlan(btn, c) {
     if (btn._busy) return; btn._busy = true; try {
+      if ('feeAsk' in btn.dataset && ['own', 'preview'].includes(c.mode)) return atBtn(btn, 'They answer four quick questions here. Present it to go through them together.', 'ok');   // 119
       if (c.mode === 'own') return okId(c.pid) ? cpGo(c.pid) : apPriOpen(btn, c);
       const X = AP_BOX, set = QA.priSet((X && X.set) || c.set);
       if (c.mode === 'preview') return atBtn(btn, `They see "${set.thanks}" here, or Your campaign once you've shared it with them.`, 'ok');

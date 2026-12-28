@@ -177,13 +177,16 @@
       look().then(tick, tick); return { names, look };
     }
 
+    // the way into Your campaign, under the fee button: what the closing panel's button did before 119
+    function campaign(doc) { const b = doc.querySelector('[data-fee-ask]'), act = b && (b.closest('.apv-cp-act') || b); if (act && act.isConnected && !doc.querySelector('[data-plan-open]')) act.insertAdjacentHTML('afterend', '<p class="no-print"><button type="button" class="btn link" data-apv-nav data-pri-open data-plan-open>Let\'s plan your campaign</button></p>'); }
+
     /* ── "Request a fee discussion", at the foot of page two ── */
     function ask(o) {
       const b = o.doc.querySelector('[data-fee-ask]'); if (!b) return; const A = { here: [], more: [] }; let host = null, step = 0, names = [];
       const again = () => { step = 0; host.remove(); host = null; b.hidden = false; b.focus(); };
       const act = b.closest('.apv-cp-act') || b; act.insertAdjacentHTML('beforebegin', `<p class="apv-cp-blurb no-print" data-fee-line>Four quick questions first, to work out the right next step.</p>`);
       // the way into Your campaign that this button used to be: always while he presents, and on a seller's link once he has shared it
-      const plan = async () => { if (o.plan && !(await o.plan())) return; if (act.isConnected && !o.doc.querySelector('[data-plan-open]')) act.insertAdjacentHTML('afterend', '<p class="no-print"><button type="button" class="btn link" data-apv-nav data-pri-open data-plan-open>Let\'s plan your campaign</button></p>'); };
+      const plan = async () => { if (!o.plan || await o.plan()) campaign(o.doc); };
       plan().catch(() => null);
       b.addEventListener('click', async e => { e.stopImmediatePropagation(); if (host) return; b.disabled = true; try { names = await o.names(); } catch (_) { names = []; } b.disabled = false; b.hidden = true; host = document.createElement('div'); host.className = 'sg-ask no-print'; host.dataset.nodirty = '1'; act.insertAdjacentElement('afterend', host); step = 1; draw(); });
       const opts = (k, L) => `<div class="apl-from">${L.map(([v, t]) => `<button type="button" class="apl-chip" data-a="${esc(k)}" data-v="${esc(v)}" aria-pressed="${String(A[k]) === String(v)}">${esc(t)}</button>`).join('')}</div>`, yn = no => [['true', 'Yes'], ['false', no]];
@@ -296,6 +299,6 @@
       return { open: () => { H.openPage(doc, 3, true); if (!drawn) { drawn = true; load(); } } };
     }
 
-    return { feeBox, settings, usual, card, present, vendor, ask, usualNow: () => USUAL };
+    return { feeBox, settings, usual, card, present, vendor, ask, campaign, usualNow: () => USUAL };
   };
 })();

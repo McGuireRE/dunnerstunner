@@ -33,7 +33,7 @@ const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB,
   // ── presenting: the same, for whoever is answering ──
   const P = PB + 'appraisals/' + AV + '/present', who = async () => { await p.click('[data-qa-box="heard"] [data-qb-who="together"]'); await wait(p, 900); }; await go(p, P); await who(); await type(p, 'CM said together'); await off(p); await type(p, 'CM said later'); await on(p);
   const em = (await db(p)).appraisal_priorities.find(r => r.together).email; await newer(p, em, 'CM from his laptop'); await go(p, P); await who(); expect(await saved(p, em) === 'CM from his laptop' && /CM said later/.test(await text(p, '.qb-clash')), 'presenting: the newer one stays, with the choice');
-  await p.evaluate(() => document.querySelector('.apv-next button').click()); await p.click('.apv-cp-btn:not([data-apv-page])'); await wait(p, 1500); expect(await has(p, '#cpOver'), 'and it never stops the closing button');
+  await p.evaluate(() => document.querySelector('.apv-next button').click()); await p.click('[data-plan-open]'); await wait(p, 1500); expect(await has(p, '#cpOver'), 'and it never stops the closing button');
 
   const D = (await X.mk(390, 'dark')).p; await put(D, OWNER, await db(v)); await go(D, LINK); await D.evaluate(() => localStorage.setItem('mockOffline', '1')); await type(D, 'CM dark kept'); await D.evaluate(() => localStorage.removeItem('mockOffline')); await newer(D, OWNER, 'CM dark newer'); await go(D, LINK); expect(await has(D, '.qb-clash') && !(await side(D)), 'dark'); await shot(D, '[data-qa-box="heard"]', 'kept_390_dark');
   await X.b.close(); console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

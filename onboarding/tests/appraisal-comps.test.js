@@ -306,7 +306,7 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
     charts: Array.from(d.querySelectorAll('[data-chart]')).map(x => x.dataset.chart), bandOn: Array.from(d.querySelectorAll('.mk-band.on .mk-band-lab')).map(x => x.textContent),
     script: !!d.querySelector('script') }; });
   let s = await docInfo(); out.doc = { h2: s.h2, dots: s.dots, range: s.range, cards: s.cards, charts: s.charts, bandOn: s.bandOn };
-  expect(s.h2.join('|') === 'The price evidence at a glance|Recent sales|For sale now|The Dunedin market|The price opinion|What it takes to get it seen|Recommended marketing method|When you\'re ready, so is Tim|Key documents', 'the evidence in the agreed place, before the opinion: ' + s.h2.join('|'));
+  expect(s.h2.join('|') === 'The price evidence at a glance|Recent sales|For sale now|The Dunedin market|The price opinion|What it takes to get it seen|Recommended marketing method|When you\'re ready, so is Tim|The finer details|Key documents', 'the evidence in the agreed place, before the opinion: ' + s.h2.join('|'));
   expect(s.dots.length === 6 && s.dots.map(x => x[0]).sort().join() === '1,2,3,4,5,6' && s.dots.find(x => x[0] === '4')[1] === 'context' && s.dots.find(x => x[0] === '6')[1] === 'listed' && s.dots.find(x => x[0] === '2')[2] === 545000, 'a numbered dot for every shown comparable: ' + JSON.stringify(s.dots));
   // the price evidence (Tim, 30 November 2026, superseding the 28th): a scatter with the range shaded across it, "The range", never
   // "my range"; the range is also the opinion's pyramid. The market charts still never show it (below).

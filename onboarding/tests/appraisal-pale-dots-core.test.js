@@ -46,7 +46,7 @@ for (const look of [0, 13]) {
 }
 const none = [['off', undefined], ['empty', Object.assign({}, SS, { rows: [] })], ['no suburb', Object.assign({}, SS, { suburb: ' ' })], ['only the comparable', Object.assign({}, SS, { rows: rows.slice(0, 1) })]];
 for (const [k, ss] of none) { const g = evPart(A.render(rec(0), ev(ss))); expect(/mk-scatter/.test(g) && !/mk-other|key other|mk-tip|pale/.test(g) && /Tap a dot to see the home/.test(g), 'no pale dots, no key, no tip (' + k + ')'); }
-expect(A.render(rec(0), ev(SS)) === A.render(rec(0), ev(SS)) && !/apv-card/.test(A.render(rec(0), ev(SS, []))), 'no comparable to plot: no graph, as before');
+expect(A.render(rec(0), ev(SS)) === A.render(rec(0), ev(SS)) && !/apv-card/.test(A.render(rec(0), ev(SS, [])).replace(/<div class="apv-page[^>]*data-page="3"[\s\S]*$/, '')), 'no comparable to plot: no graph, as before');
 
 // ── 3. never more than 37 days from its true date ──
 const DAY = 864e5, days = d => Date.parse(d) / DAY;
