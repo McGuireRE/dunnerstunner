@@ -163,7 +163,7 @@
     function put(x) { SAVED++; const D = V.d; if (!D) return; const cid = x.contact_id || (x.row || {}).contact_id, i = D.rows.findIndex(r => (x.row && r.key === x.row.key) || (cid && r.contact_id === cid)); if (x.row) { if (i < 0) D.rows.push(x.row); else D.rows[i] = x.row; } else if (i >= 0) D.rows.splice(i, 1); }
     // the whole list, read again if something was saved while it was on its way. take: an older reading never replaces a newer one
     let SAVED = 0, READS = 0, TOOK = 0;
-    async function fresh() { let d, s, me, n = 0; do { s = SAVED; me = ++READS; d = await read(); } while (!d.err && s !== SAVED && ++n < 4); d.seq = me; (d.rows || []).forEach(r => { r._s = s; }); return d; }
+    async function fresh() { let d, s, me, n = 0; do { s = SAVED; me = ++READS; d = await read(); } while (!d.err && s !== SAVED && ++n < 4); d.seq = me; d.saw = s; (d.rows || []).forEach(r => { r._s = s; }); return d; }
     // an order still on its way is laid over it again
     const lay = (kind, L) => V.d && L.forEach((k, i) => { const r = V.d.rows.find(x => x.key === k); if (r) r.position = i + 1; });
     const take = d => { if (d.err || d.seq < TOOK) return; TOOK = d.seq; V.d = d; Object.keys(ORD).forEach(k => { if (ORD[k].busy) lay(k, ORD[k].want); }); };
@@ -193,9 +193,11 @@
       <div class="toolbar"><button class="btn primary" type="button" id="paSave">Add</button></div></details>`;
     // the form's own chips, drawn again with what he has ticked kept. more: ticked as well
     const fillPick = more => { const box = $('#prosAdd'); if (box) $('#paTrades').innerHTML = pickHTML(tradeList(), $$('[data-pt]:checked', box).map(x => x.dataset.pt).concat(more || []), 'data-pt'); };
+    let CATFOR = '';   // the one ticked for him by a tap under No one yet: the next tap there is instead of it, never as well. One he ticks himself stays
+    const pickFor = t => { const was = CATFOR && $$('#prosAdd [data-pt]:checked').find(x => P.fold(x.dataset.pt) === P.fold(CATFOR)); if (was) was.checked = false; fillPick([t]); CATFOR = t; };
     function wireAdd() {
       const box = $('#prosAdd'), b = $('#paSave'); if (!box) return; const fill = () => fillPick();
-      fill(); box.addEventListener('toggle', () => { if (box.open) fill(); });
+      CATFOR = ''; $('#paTrades').addEventListener('change', () => { CATFOR = ''; }); fill(); box.addEventListener('toggle', () => { if (box.open) fill(); });
       b.addEventListener('click', async () => {
         const v = id => $('#' + id).value.replace(/\s+/g, ' ').trim(), trades = $$('[data-pt]:checked', box).map(x => x.dataset.pt).concat(v('paOther') || []);
         if (!v('paName') && !v('paBiz')) { atBtn(b, 'Add their name, or their business.', 'err'); return $('#paName').focus(); }
@@ -206,7 +208,7 @@
         if (!more) H.gone(box); await again();   // the list, with a trade of his own on it
         const note = `${nm(who)} is ${x.state !== 'there' ? 'added' : had ? 'here already, and updated' : 'on your list'}. ${plink('people/' + x.contact_id, 'Open their page')}`, undo = had ? undoOf(x.contact_id, x.before, again) : null;
         if (!here() || !box.isConnected) return said(note, undo); if (more) { atBtn(b, 'Added as it was when you tapped. What you have typed since is still here, not saved.', 'ok'); return said(note, undo); }
-        $$('input[type="text"], input[type="tel"], input[type="email"], textarea', box).forEach(i => { i.value = ''; }); $$('[data-pt]', box).forEach(i => { i.checked = false; }); $('#paStar').checked = true; atBtn(b, ''); box.open = false;
+        $$('input[type="text"], input[type="tel"], input[type="email"], textarea', box).forEach(i => { i.value = ''; }); $$('[data-pt]', box).forEach(i => { i.checked = false; }); $('#paStar').checked = true; CATFOR = ''; atBtn(b, ''); box.open = false;
         V.only.trade = ''; if (V.side !== 'trades' && !(p.starred && V.side === 'starred')) await H.go('people/professionals/trades');
         said(note, undo);
       });
@@ -214,9 +216,11 @@
     // ── his categories: ready-made ones a tap puts on his list or takes off, and his own words. Kept in tap_list_extras, list 'trades' (031 and 101's chips) ──
     async function catSet(b, t, on) {
       const f = P.fold(t), std = P.TRADES.find(x => P.fold(x) === f), had = V.d.trades.find(x => P.fold(x.item) === f), hid = !!(had && had.hidden);
-      const x = std && (!on || hid) ? await call(b, 'agent_tap_hide', { p_list: 'trades', p_item: std, p_on: !on }, t) : await call(b, 'agent_tap_extra', { p_list: 'trades', p_item: had ? had.item : t, p_on: on }, t); if (!x) return false;
-      SAVED++; V.d.trades = V.d.trades.filter(e => P.fold(e.item) !== f).concat(on ? (std ? [] : { item: x.item || t, hidden: false }) : std ? { item: std, hidden: true } : []);
-      atBtn(b, ''); fillPick(); if (here()) draw(); return true;
+      const p = std && (!on || hid) ? call(b, 'agent_tap_hide', { p_list: 'trades', p_item: std, p_on: !on }, t) : call(b, 'agent_tap_extra', { p_list: 'trades', p_item: had ? had.item : t, p_on: on }, t);
+      const lay_ = x => { SAVED++; V.d.trades = V.d.trades.filter(e => P.fold(e.item) !== f).concat(on ? (std ? [] : { item: x.item || t, hidden: false }) : std ? { item: std, hidden: true } : []); atBtn(b, ''); fillPick(); if (here()) draw(); };
+      const x = await soon(p);
+      if (x === LATE) { b.disabled = false; if (b.isConnected) atBtn(b, NOANS, 'err'); else said(NOANS); p.then(y => { if (!y) return; lay_(y); if (b.dataset.cat) b.setAttribute('aria-pressed', String(on)); }); return false; }   // it may still land
+      if (!x) return false; lay_(x); return true;
     }
     function categories() {
       if (!V.d) return said('Still loading. Try again in a moment.');
@@ -238,7 +242,9 @@
       return sheet('Rename a trade', `<div data-kpid="rename:${esc(P.fold(head))}" data-kpfor="${esc(head)}: its new name"><label class="f" for="prNew">New name for ${esc(head)}</label><input type="text" id="prNew" maxlength="80" value="${esc(head)}" autocomplete="off"></div><p class="small">Changes it for everyone under it.</p><div class="toolbar"><button class="btn primary" type="button" id="prSave">Save</button></div>`, (d, shut) => {
         const b = $('#prSave', d), i = $('#prNew', d); i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); b.click(); } });
         b.addEventListener('click', async () => { const to = i.value.replace(/\s+/g, ' ').trim(); if (!to) return atBtn(b, 'Type its new name.', 'err'); if (to === head) return shut(null);
-          const x = await call(b, 'agent_trade_rename', { p_from: head, p_to: to }); if (!x) return; shut(x); V.only.trade = ''; await again();
+          const x = await call(b, 'agent_trade_rename', { p_from: head, p_to: to });
+          if (!x) { const o = P.cats(V.d.trades, V.d.rows).flatMap(g => g.items).find(q => P.fold(q.t) === P.fold(to)); if (/^You already have/.test((H.lastErr() || {}).message || '') && !(o && o.on)) atBtn(b, `Someone you archived is still under ${to}. Choose another name.`, 'err'); return; }
+          shut(x); V.only.trade = ''; await again();
           said(`${esc(head)} is ${esc(to)} now.`, async () => { const ok = await quietly('agent_trade_rename', { p_from: to, p_to: head }); if (ok === true) await again(); return ok; }); }); });
     }
     // ── chips, tapped as fast as he likes. One run at a time for each person's list, kept here and not on the page, because the page is drawn again
@@ -305,9 +311,10 @@
         if ((b = t('[data-mv]'))) { const li = b.closest('[data-ord]'), ids = $$('[data-ord]', li.parentNode).map(x => x.dataset.ord), i = ids.indexOf(li.dataset.ord), j = i + +b.dataset.mv; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; return place(li.parentNode.dataset.kind, ids, { key: li.dataset.ord, by: b.dataset.mv }); }
         if ((b = t('[data-rename]'))) return rename(b.dataset.rename);
         if (t('#prosCat')) return categories();
-        if ((b = t('[data-catfor]'))) { const a = $('#prosAdd'); a.open = true; fillPick([b.dataset.catfor]); a.scrollIntoView({ block: 'start' }); return $('#paName').focus({ preventScroll: true }); }
+        if ((b = t('[data-catfor]'))) { const a = $('#prosAdd'); a.open = true; pickFor(b.dataset.catfor); a.scrollIntoView({ block: 'start' }); return $('#paName').focus({ preventScroll: true }); }
         if ((b = t('[data-ideayes], [data-ideano]'))) { const id = b.dataset.ideayes || b.dataset.ideano, r = V.d.rows.find(x => (x.ideas || []).some(i => i.id === id)); return r && idea(b, r, areas(r, { draw: () => {}, still: here, redraw: again })); } });
-      const at = H.at(), [d] = await Promise.all([fresh(), H.dncLoad()]); if (H.at() !== at || !here()) return;
+      const at = H.at(); let [d] = await Promise.all([fresh(), H.dncLoad()]); if (!d.err && d.saw !== SAVED) d = await fresh();   // something was saved while the other list was on its way
+      if (H.at() !== at || !here()) return;
       if (d.err) { if (!V.d) $('#prosOut').innerHTML = `<div class="card warnc tight" id="prosErr"><p class="small" style="margin:0">${H.netErr(d.err) ? 'The list didn\'t load. Check you have signal, then open this page again.' : 'The list didn\'t load. Try again in a moment.'}</p></div>`; return; }
       take(d); const add = $('#prosAdd'); if (!add.open) add.dispatchEvent(new Event('toggle')); fillPick(); draw(); pics();
     }
@@ -384,7 +391,7 @@
       H.main().innerHTML = `<div class="view-pad ld-page" id="prosEntry">${H.headHTML({ kind: 'person', id: 'new-' + id, name: r.name, sub: `<span class="pill">${TITLE[kind]}</span>` })}
         ${reachHTML(r)}${cardsHTML(r, null)}
         <section class="card tight" id="prosMake"><h2>Photos, notes and history</h2><p class="small">${r.archived ? 'You archived their page. Bring it back to use it again.' : 'They are on the register list only. Give them a page here to add a photo, a header, notes and a diary.'}</p><div class="toolbar"><button class="btn ghost" type="button" id="prosMakeGo">${r.archived ? 'Bring their page back' : 'Give them a page'}</button></div></section></div>`;
-      kept.forEach(([i, v]) => { const e = $('#' + i), t = e && e.closest('details'); if (e) { e.value = v; if (t) t.open = true; } });
+      kept.forEach(([i, v]) => { const e = $('#' + i), t = e && e.closest('details'); if (e) { e.dispatchEvent(new InputEvent('beforeinput', { bubbles: true })); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); if (t) t.open = true; } });   // put back as typed, so it still counts as not saved and stays kept (113)
       if (first) H.top(); wire(r, null, o => H.at() === at ? entry(kind, id, o) : Promise.resolve());
       const half = () => ['poPhone', 'poEmail'].some(i => { const e = $('#' + i); return e && e.value.trim() !== e.defaultValue; }), why = () => { const e = $('#pwT'), v = e && e.value.trim(); return v && v !== e.defaultValue ? { why: v } : {}; };
       const go = async b => { if (half()) return atBtn(b, 'Save the phone or email you typed first.', 'err'); const x = await make(b, kind, id, why()); if (x) { V.d = null; if (H.at() === at) H.go('people/' + x.contact_id, true); } }, m = $('#prosMakeGo'), c = $('[data-pf-circle]'); m.addEventListener('click', () => go(m));

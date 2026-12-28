@@ -13450,7 +13450,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 106: the circle and the header at the top of a person's and a property's page (profile-ui.js)
   const PFU = window.PROFILE({ $, $$, esc, sb, atBtn, toast, netErr, links: l => repoLinks(l), clipList: () => hlList(), play: root => abWireVideos(root), still: f => hlStillOf(f), add: (f, ctx) => rqAdd(f, ctx), settled: items => rqSettled(items), upload: (p, b, m, k) => rqUpload(p, b, m, k) });
   // 115: Professionals: lawyers, agents and recommended trades (pros-core.js, pros-ui.js)
-  const PRU = window.PROSUI({ $, $$, esc, sb, okId, atBtn, netErr, main, top, header, actions, qm, at: () => CUR, plink: (p, t, c) => plink(p, t, c), leadCall: (b, n, a, w) => leadCall(b, n, a, w), lastErr: () => leadCall.last, gone: el => TYPED.gone(el), missing: m => viewPortalMissing(m),
+  const PRU = window.PROSUI({ $, $$, esc, sb, okId, atBtn, netErr, main, top, header, actions, qm, at: () => CUR, plink: (p, t, c) => plink(p, t, c), lastErr: () => leadCall.last,
+    // a star, a chip or a category saves by itself, beside boxes he may be part way through: what is still typed there still counts, so it is kept (113)
+    leadCall: async (b, n, a, w) => { const was = JDIRTY, r = await leadCall(b, n, a, w); if (TYPED.any()) JDIRTY = was || 'typed'; return r; }, gone: el => TYPED.gone(el), missing: m => viewPortalMissing(m),
     go: (p, instead) => { if (!instead) return portalNav(p); setAddr(p, 'replace'); return portalOpen(p); }, day: d => slShort(d), dncTag: id => dncTag(id), dncLoad: () => dncLoad(), dncMiss: () => dncMiss(), initials: t => TL.initials(t),
     picsLoad: (ids, col) => leadPicsLoad(ids, col), cardPic: l => leadCardPic(l), circles: () => PFU.circles(), picHTML: (d, own) => picHTML(d, own), thumbs: () => tileThumbs(), headHTML: o => PFU.headHTML(o),
     dial: t => dirDial(t), telHTML: t => dirTel(t), mailto: t => dirMailto(t), register: (list, id) => { DIR_AT = { list, id }; portalNav(list === 'agents' ? 'directory/agents' : 'directory'); } });
