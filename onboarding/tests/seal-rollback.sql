@@ -4,7 +4,7 @@
 -- ("Rb Mary Sample", "12 Rb Seal Road"); nothing is emailed, texted or sent to an AI.
 -- On live: send `set local statement_timeout = '20s';` first in the same call.
 do $t$
-declare n_ok int := 0; bad text := ''; r jsonb; r2 jsonb; x text; fnn text; f0 jsonb; f1 jsonb; c0 text; p0 text; b0 text; t0 int; mig text;
+declare n_ok int := 0; n int; b jsonb; bad text := ''; r jsonb; r2 jsonb; x text; fnn text; f0 jsonb; f1 jsonb; c0 text; p0 text; b0 text; t0 int; mig text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated', 'aal', 'aal2')::text;
   stranger text := '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","aal":"aal2"}';
   mary uuid; ned uuid; p1 uuid; p2 uuid; l1 uuid; e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; e6 uuid; c1 uuid; m1 uuid; a1 uuid; old1 uuid; v1 uuid := gen_random_uuid(); v2 uuid := gen_random_uuid(); k uuid := gen_random_uuid();
@@ -147,6 +147,25 @@ __MIGRATION__
   s1 := (public.agent_diary_get(e1))->>'words'; perform public.agent_diary_edit(e1, jsonb_build_object('words', s1 || 'x', 'time', '08:00'), jsonb_build_object('words', s1, 'time', ''), v1);
   CHECK(((public.agent_diary_get(e1))->>'approved_stale')::boolean, 'changed: the approved account says so');
   r := public.agent_diary_edit(e1, jsonb_build_object('words', s1, 'time', ''), jsonb_build_object('words', s1 || 'x', 'time', '08:00'), v1); CHECK(not (r->'entry'->>'approved_stale')::boolean, 'put back as it was: the approved account stands');
+
+  -- one visit, with an account approved part way through it: the words it was approved on are kept, once
+  s1 := (public.agent_diary_get(e1))->>'words'; r := public.agent_diary_edit(e1, '{"words":"Rb B"}', jsonb_build_object('words', s1), v1); n := jsonb_array_length(r->'entry'->'earlier');
+  r := public.agent_diary_account_edit(e1, (r->'entry'->'versions'->0->>'id')::uuid, 'Rb account three.', r->'entry'->>'basis'); r := public.agent_diary_account_approve((r->'versions'->0->>'id')::uuid);
+  r := public.agent_diary_edit(e1, '{"words":"Rb C"}', '{"words":"Rb B"}', v1); r := public.agent_diary_edit(e1, '{"words":"Rb CD"}', '{"words":"Rb C"}', v1);
+  CHECK(jsonb_array_length(r->'entry'->'earlier') = n + 1 and r->'entry'->'earlier'->0->>'words' = 'Rb B' and (r->'entry'->>'approved_stale')::boolean, 'the words an account was approved on are kept, in the same visit too');
+  r := public.agent_diary_edit(e1, jsonb_build_object('words', s1), '{"words":"Rb CD"}', v1);
+  -- a clock time: changed and put back, to the very second; and an incoming call, a note to self for a moment, comes back as it was
+  insert into public.crm_communications (channel, direction, occurred_at, summary, source) values ('call', 'in', date_trunc('minute', now() - interval '26 hours') + interval '25.8487 seconds', 'Rb they rang', 'lead') returning id into e5;
+  r := public.agent_diary_get(e5); s1 := r->>'basis'; x := r->>'happened_at'; b := public.diary_boxes((select m from public.crm_communications m where m.id = e5));
+  r := public.agent_diary_edit(e5, jsonb_build_object('day', d3, 'how', 'note'), jsonb_build_object('day', b->>'day', 'how', 'call'), v1); CHECK(r->'entry'->>'direction' = 'internal' and r->'entry'->>'basis' <> s1, 'an incoming call, made a note on another day');
+  r := public.agent_diary_edit(e5, jsonb_build_object('day', b->>'day', 'how', 'call'), jsonb_build_object('day', d3, 'how', 'note'), v1);
+  CHECK(r->'entry'->>'direction' = 'in' and (r->'entry'->>'happened_at')::timestamptz = x::timestamptz and r->'entry'->>'basis' = s1, 'put back: incoming, to the second, and the same print');
+  -- something someone told him, moved: "last in touch" isn't touched
+  update public.crm_contacts set last_contacted_at = (select occurred_at from public.crm_communications where id = e3) where id = ned;
+  x := (select last_contacted_at::text from public.crm_contacts where id = ned);
+  r := public.agent_diary_edit(e3, jsonb_build_object('day', to_char(nz - 12, 'YYYY-MM-DD')), jsonb_build_object('day', (public.diary_boxes((select m from public.crm_communications m where m.id = e3)))->>'day'), v1);
+  CHECK((r->>'ok')::boolean and (select last_contacted_at::text from public.crm_contacts where id = ned) = x, 'a line that was never a contact doesn''t move it');
+  update public.crm_contacts set last_contacted_at = (select occurred_at from public.crm_communications where id = e4) where id = ned;
 
   -- 6. a correction is open too, and is sealed with its entry
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'note', 'words', 'Rb it was 660', 'corrects', e1)); c1 := (r->>'id')::uuid;

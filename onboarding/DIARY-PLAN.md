@@ -102,7 +102,7 @@ pages, and nothing written is lost.
 Tim, 2:31pm: "immediately sealing diary notes automatically is a problem. please remove the automatic sealing, and make sealing a manual feature at any
 stage. sealing should be offered once a property is transacted." By card, 2:45pm: "Yes, open them all" (the 10 entries already on live).
 - Saving never seals. An open entry has Edit (`/diary/<id>/edit`): words, how, day and time, saved as he types by the shared keeper (113), with the
-  earlier wording kept each time one visit takes over from another (`diary_earlier`), shown folded under the entry. A meeting and a correction: words only. A line the portal filed: none.
+  earlier wording kept each time one visit takes over from another, and any wording an account was written on (`diary_earlier`), shown folded under the entry. A meeting and a correction: words only. A line the portal filed: none.
 - "Seal this entry" is on every open entry and asks first. It takes the entry's open corrections with it, only if nothing has changed since he saw it
   (`seen`). A sealed entry takes corrections and tag fixes, never new words. It can't be unsealed.
 - Offered, never done: when a home's file is sold (unconditional) or settled and has open entries, Home's Needs you and the home's own Diary say so.

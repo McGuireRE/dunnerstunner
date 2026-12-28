@@ -5,7 +5,8 @@
 -- own functions are then simply not called, and entries stay open).
 --
 -- An entry is open when sealed_at is null. While it is open its words, how it happened and when can change (agent_diary_edit), and each wording it had
---   before is kept: one row in diary_earlier for a visit in which he changed it, because the page saves as he types. Nothing else about it changes.
+--   before is kept in diary_earlier: a row as each visit takes over from another, not each letter, because the page saves as he types; and a row for any
+--   wording an account was written on. Nothing else about it changes.
 -- Sealing (agent_diary_seal) is only ever Tim's tap. A sealed entry is what every entry was under 109: never changed or deleted, by anyone. It is never
 --   unsealed. A correction can still be added, and is open until he seals that too. The guard on the table holds all of this, whoever writes.
 -- Entries already there: open, as no entry was ever sealed by his choice. No stored row is changed by this file.
@@ -44,7 +45,7 @@ comment on column public.crm_communications.summary is '109, 116: his words, exa
 create table public.diary_earlier (
   id uuid primary key default gen_random_uuid(),
   communication_id uuid not null references public.crm_communications(id),
-  visit uuid not null,                     -- the page's key for one visit: a row is written as a visit takes over from another, so a visit can have several when two devices take turns
+  visit uuid not null,                     -- the page's key for one visit: a visit can have several rows, when two devices take turns or an account was written part way through it
   at timestamptz not null default clock_timestamp(),   -- when it stopped being the wording
   by text not null check (length(by) <= 254),
   words text not null,
@@ -227,7 +228,8 @@ begin
   if p ? 'words' then n.summary := nullif(public.diary_words(p->>'words', 20000), ''); end if;
   if p ? 'how' and p->>'how' is distinct from m.channel then
     if coalesce(p->>'how', '') not in ('call', 'meeting', 'sms', 'email', 'open_home', 'door_knock', 'letter', 'note', 'direct_message', 'sighting', 'other') then raise exception 'Choose how'; end if;
-    n.channel := p->>'how'; n.direction := case when n.channel in ('note', 'sighting') then 'internal' when m.channel in ('note', 'sighting') then 'out' else m.direction end;
+    n.channel := p->>'how'; n.direction := case when n.channel in ('note', 'sighting') then 'internal' when m.channel not in ('note', 'sighting') then m.direction
+      else coalesce((select e.direction from public.diary_earlier e where e.communication_id = p_id and e.channel not in ('note', 'sighting') order by e.at desc, e.id limit 1), 'out') end;   -- back from a note to self: the way it went before
   end if;
   if n.summary is null and (n.channel in ('note', 'other') or m.corrects is not null) then raise exception 'Write a few words first'; end if;
   if (p ? 'day' and p->>'day' is distinct from b->>'day') or (p ? 'time' and coalesce(p->>'time', '') <> b->>'time') then
@@ -245,11 +247,15 @@ begin
       if n.occurred_at > m.created_at + interval '2 minutes' then raise exception 'That is after you wrote this down. Write a new entry for it'; end if;
       n.occurred_at := least(n.occurred_at, m.created_at);
     end if;
+    -- a day and time it has held before: that very moment again, seconds and all, so what he puts back is put back exactly
+    n.occurred_at := coalesce((select e.occurred_at from public.diary_earlier e where e.communication_id = p_id and e.day_only = n.day_only
+      and date_trunc('minute', e.occurred_at) = date_trunc('minute', n.occurred_at) order by e.at, e.id limit 1), n.occurred_at);
   end if;
   if (n.summary, n.channel, n.direction, n.occurred_at, n.day_only) is not distinct from (m.summary, m.channel, m.direction, m.occurred_at, m.day_only) then
     return jsonb_build_object('ok', true, 'now', b, 'entry', public.diary_json(p_id, true)); end if;
 
-  if m.edited_visit is distinct from p_visit then   -- this visit takes over: how it stands goes to its history first, whoever left it so
+  -- this visit takes over, or an account rests on the words there now (its own, or the entry's it corrects): how it stands goes to its history first
+  if m.edited_visit is distinct from p_visit or exists (select 1 from public.diary_accounts a where a.communication_id = coalesce(m.corrects, m.id) and a.basis = public.diary_basis(a.communication_id)) then
     insert into public.diary_earlier (communication_id, visit, by, words, channel, direction, occurred_at, day_only) values (p_id, p_visit, who, coalesce(m.summary, ''), m.channel, m.direction, m.occurred_at, m.day_only);
   end if;
   update public.crm_communications set summary = n.summary, channel = n.channel, direction = n.direction, occurred_at = n.occurred_at, day_only = n.day_only, edited_at = now(), edited_visit = p_visit where id = p_id returning * into n;
@@ -258,10 +264,10 @@ begin
   -- correction and a report not sent after all never were a contact, as in 109
   if n.corrects is null and (n.occurred_at, n.channel) is distinct from (m.occurred_at, m.channel) then
     update public.crm_contacts c set last_contacted_at = case
-        when c.last_contacted_at is not distinct from m.occurred_at and m.channel not in ('note', 'sighting') then (select max(y.occurred_at) from public.crm_communications y
+        when c.last_contacted_at is not distinct from m.occurred_at and m.channel not in ('note', 'sighting') and m.direction is distinct from 'internal' then (select max(y.occurred_at) from public.crm_communications y
           where y.corrects is null and y.channel not in ('note', 'sighting') and y.direction is distinct from 'internal' and not exists (select 1 from public.crm_communications z where z.corrects = y.id and z.source = 'area_report')
             and exists (select 1 from public.crm_communication_links l where l.communication_id = y.id and l.contact_id = c.id))
-        when n.channel not in ('note', 'sighting') then greatest(coalesce(c.last_contacted_at, n.occurred_at), n.occurred_at) else c.last_contacted_at end
+        when n.channel not in ('note', 'sighting') and n.direction is distinct from 'internal' then greatest(coalesce(c.last_contacted_at, n.occurred_at), n.occurred_at) else c.last_contacted_at end
      where c.id in (select (x->>'id')::uuid from jsonb_array_elements(tags) x);
   end if;
   return jsonb_build_object('ok', true, 'now', public.diary_boxes(n), 'entry', public.diary_json(p_id, true));

@@ -4,7 +4,7 @@
 -- ("Rb Mary Sample", "12 Rb Seal Road"); nothing is emailed, texted or sent to an AI.
 -- On live: send `set local statement_timeout = '20s';` first in the same call.
 do $t$
-declare n_ok int := 0; bad text := ''; r jsonb; r2 jsonb; x text; fnn text; f0 jsonb; f1 jsonb; c0 text; p0 text; b0 text; t0 int; mig text;
+declare n_ok int := 0; n int; b jsonb; bad text := ''; r jsonb; r2 jsonb; x text; fnn text; f0 jsonb; f1 jsonb; c0 text; p0 text; b0 text; t0 int; mig text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated', 'aal', 'aal2')::text;
   stranger text := '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","aal":"aal2"}';
   mary uuid; ned uuid; p1 uuid; p2 uuid; l1 uuid; e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; e6 uuid; c1 uuid; m1 uuid; a1 uuid; old1 uuid; v1 uuid := gen_random_uuid(); v2 uuid := gen_random_uuid(); k uuid := gen_random_uuid();
@@ -40,7 +40,7 @@ comment on column public.crm_communications.summary is '109, 116: his words, exa
 create table public.diary_earlier (
   id uuid primary key default gen_random_uuid(),
   communication_id uuid not null references public.crm_communications(id),
-  visit uuid not null,                     -- the page's key for one visit: a row is written as a visit takes over from another, so a visit can have several when two devices take turns
+  visit uuid not null,                     -- the page's key for one visit: a visit can have several rows, when two devices take turns or an account was written part way through it
   at timestamptz not null default clock_timestamp(),   -- when it stopped being the wording
   by text not null check (length(by) <= 254),
   words text not null,
@@ -206,7 +206,8 @@ begin
   if p ? 'words' then n.summary := nullif(public.diary_words(p->>'words', 20000), ''); end if;
   if p ? 'how' and p->>'how' is distinct from m.channel then
     if coalesce(p->>'how', '') not in ('call', 'meeting', 'sms', 'email', 'open_home', 'door_knock', 'letter', 'note', 'direct_message', 'sighting', 'other') then raise exception 'Choose how'; end if;
-    n.channel := p->>'how'; n.direction := case when n.channel in ('note', 'sighting') then 'internal' when m.channel in ('note', 'sighting') then 'out' else m.direction end;
+    n.channel := p->>'how'; n.direction := case when n.channel in ('note', 'sighting') then 'internal' when m.channel not in ('note', 'sighting') then m.direction
+      else coalesce((select e.direction from public.diary_earlier e where e.communication_id = p_id and e.channel not in ('note', 'sighting') order by e.at desc, e.id limit 1), 'out') end;   -- back from a note to self: the way it went before
   end if;
   if n.summary is null and (n.channel in ('note', 'other') or m.corrects is not null) then raise exception 'Write a few words first'; end if;
   if (p ? 'day' and p->>'day' is distinct from b->>'day') or (p ? 'time' and coalesce(p->>'time', '') <> b->>'time') then
@@ -223,21 +224,23 @@ begin
       if n.occurred_at > m.created_at + interval '2 minutes' then raise exception 'That is after you wrote this down. Write a new entry for it'; end if;
       n.occurred_at := least(n.occurred_at, m.created_at);
     end if;
+    n.occurred_at := coalesce((select e.occurred_at from public.diary_earlier e where e.communication_id = p_id and e.day_only = n.day_only
+      and date_trunc('minute', e.occurred_at) = date_trunc('minute', n.occurred_at) order by e.at, e.id limit 1), n.occurred_at);
   end if;
   if (n.summary, n.channel, n.direction, n.occurred_at, n.day_only) is not distinct from (m.summary, m.channel, m.direction, m.occurred_at, m.day_only) then
     return jsonb_build_object('ok', true, 'now', b, 'entry', public.diary_json(p_id, true)); end if;
 
-  if m.edited_visit is distinct from p_visit then   -- this visit takes over: how it stands goes to its history first, whoever left it so
+  if m.edited_visit is distinct from p_visit or exists (select 1 from public.diary_accounts a where a.communication_id = coalesce(m.corrects, m.id) and a.basis = public.diary_basis(a.communication_id)) then
     insert into public.diary_earlier (communication_id, visit, by, words, channel, direction, occurred_at, day_only) values (p_id, p_visit, who, coalesce(m.summary, ''), m.channel, m.direction, m.occurred_at, m.day_only);
   end if;
   update public.crm_communications set summary = n.summary, channel = n.channel, direction = n.direction, occurred_at = n.occurred_at, day_only = n.day_only, edited_at = now(), edited_visit = p_visit where id = p_id returning * into n;
 
   if n.corrects is null and (n.occurred_at, n.channel) is distinct from (m.occurred_at, m.channel) then
     update public.crm_contacts c set last_contacted_at = case
-        when c.last_contacted_at is not distinct from m.occurred_at and m.channel not in ('note', 'sighting') then (select max(y.occurred_at) from public.crm_communications y
+        when c.last_contacted_at is not distinct from m.occurred_at and m.channel not in ('note', 'sighting') and m.direction is distinct from 'internal' then (select max(y.occurred_at) from public.crm_communications y
           where y.corrects is null and y.channel not in ('note', 'sighting') and y.direction is distinct from 'internal' and not exists (select 1 from public.crm_communications z where z.corrects = y.id and z.source = 'area_report')
             and exists (select 1 from public.crm_communication_links l where l.communication_id = y.id and l.contact_id = c.id))
-        when n.channel not in ('note', 'sighting') then greatest(coalesce(c.last_contacted_at, n.occurred_at), n.occurred_at) else c.last_contacted_at end
+        when n.channel not in ('note', 'sighting') and n.direction is distinct from 'internal' then greatest(coalesce(c.last_contacted_at, n.occurred_at), n.occurred_at) else c.last_contacted_at end
      where c.id in (select (x->>'id')::uuid from jsonb_array_elements(tags) x);
   end if;
   return jsonb_build_object('ok', true, 'now', public.diary_boxes(n), 'entry', public.diary_json(p_id, true));
@@ -425,6 +428,25 @@ end $x$;
   s1 := (public.agent_diary_get(e1))->>'words'; perform public.agent_diary_edit(e1, jsonb_build_object('words', s1 || 'x', 'time', '08:00'), jsonb_build_object('words', s1, 'time', ''), v1);
   if coalesce((((public.agent_diary_get(e1))->>'approved_stale')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('changed: the approved account says so'); end if;
   r := public.agent_diary_edit(e1, jsonb_build_object('words', s1, 'time', ''), jsonb_build_object('words', s1 || 'x', 'time', '08:00'), v1); if coalesce((not (r->'entry'->>'approved_stale')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('put back as it was: the approved account stands'); end if;
+
+  -- one visit, with an account approved part way through it: the words it was approved on are kept, once
+  s1 := (public.agent_diary_get(e1))->>'words'; r := public.agent_diary_edit(e1, '{"words":"Rb B"}', jsonb_build_object('words', s1), v1); n := jsonb_array_length(r->'entry'->'earlier');
+  r := public.agent_diary_account_edit(e1, (r->'entry'->'versions'->0->>'id')::uuid, 'Rb account three.', r->'entry'->>'basis'); r := public.agent_diary_account_approve((r->'versions'->0->>'id')::uuid);
+  r := public.agent_diary_edit(e1, '{"words":"Rb C"}', '{"words":"Rb B"}', v1); r := public.agent_diary_edit(e1, '{"words":"Rb CD"}', '{"words":"Rb C"}', v1);
+  if coalesce((jsonb_array_length(r->'entry'->'earlier') = n + 1 and r->'entry'->'earlier'->0->>'words' = 'Rb B' and (r->'entry'->>'approved_stale')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the words an account was approved on are kept, in the same visit too'); end if;
+  r := public.agent_diary_edit(e1, jsonb_build_object('words', s1), '{"words":"Rb CD"}', v1);
+  -- a clock time: changed and put back, to the very second; and an incoming call, a note to self for a moment, comes back as it was
+  insert into public.crm_communications (channel, direction, occurred_at, summary, source) values ('call', 'in', date_trunc('minute', now() - interval '26 hours') + interval '25.8487 seconds', 'Rb they rang', 'lead') returning id into e5;
+  r := public.agent_diary_get(e5); s1 := r->>'basis'; x := r->>'happened_at'; b := public.diary_boxes((select m from public.crm_communications m where m.id = e5));
+  r := public.agent_diary_edit(e5, jsonb_build_object('day', d3, 'how', 'note'), jsonb_build_object('day', b->>'day', 'how', 'call'), v1); if coalesce((r->'entry'->>'direction' = 'internal' and r->'entry'->>'basis' <> s1), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an incoming call, made a note on another day'); end if;
+  r := public.agent_diary_edit(e5, jsonb_build_object('day', b->>'day', 'how', 'call'), jsonb_build_object('day', d3, 'how', 'note'), v1);
+  if coalesce((r->'entry'->>'direction' = 'in' and (r->'entry'->>'happened_at')::timestamptz = x::timestamptz and r->'entry'->>'basis' = s1), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('put back: incoming, to the second, and the same print'); end if;
+  -- something someone told him, moved: "last in touch" isn't touched
+  update public.crm_contacts set last_contacted_at = (select occurred_at from public.crm_communications where id = e3) where id = ned;
+  x := (select last_contacted_at::text from public.crm_contacts where id = ned);
+  r := public.agent_diary_edit(e3, jsonb_build_object('day', to_char(nz - 12, 'YYYY-MM-DD')), jsonb_build_object('day', (public.diary_boxes((select m from public.crm_communications m where m.id = e3)))->>'day'), v1);
+  if coalesce(((r->>'ok')::boolean and (select last_contacted_at::text from public.crm_contacts where id = ned) = x), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a line that was never a contact doesn''t move it'); end if;
+  update public.crm_contacts set last_contacted_at = (select occurred_at from public.crm_communications where id = e4) where id = ned;
 
   -- 6. a correction is open too, and is sealed with its entry
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'note', 'words', 'Rb it was 660', 'corrects', e1)); c1 := (r->>'id')::uuid;

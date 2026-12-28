@@ -2744,7 +2744,7 @@ Additive and read only: five `stable` or `immutable` functions, no table, index,
 
 ## 116 (holding number, built 28 December 2026, NOT applied): Diary entries stay open until Tim seals them (DIARY-PLAN.md, "Sealing by hand")
 - `crm_communications` gains `sealed_at`, `sealed_by` (both or neither), `edited_at`, `edited_visit`. Null `sealed_at` is open. Rows already there stay open.
-- `diary_earlier`: what an entry said before, one row each time a visit takes over from another (a visit has several when two devices take turns). RLS on, Tim reads, only `agent_diary_edit` writes, never changed or deleted.
+- `diary_earlier`: what an entry said before, one row each time a visit takes over from another (a visit has several when two devices take turns), and before a wording an account was written on is changed. RLS on, Tim reads, only `agent_diary_edit` writes, never changed or deleted.
 - `guard_diary_entry` (109's trigger, replaced) lets through: 101's two meeting notes; sealing, once; and while open, new words, how or when, only from the visit
   that changed it last, or with an exact copy of the wording being replaced already in `diary_earlier`. Never unsealed, never deleted, whoever writes.
 - `agent_diary_edit(p_id, p, p_was, p_visit)`: boxes `words`, `how`, `day`, `time`, each with what it held: `{ok: true, now, entry}`, or `{ok: false, stale}` and nothing
