@@ -199,10 +199,11 @@ create function public.signup_agreed(p_snapshot uuid) returns jsonb language sql
    order by o.agreed_at desc limit 1 $$;
 
 -- ═══════════════ 5. the page, and what the seller ticks on it ═══════════════
+-- agreed: they have tapped already (a page open for a newer agreement than that one comes first).
 -- { open, id, code, ends_at, names, agreed }: is there a page open for them, does it still want their code, and (a seller only) the names it was addressed to, for
 -- "who can be there". Names alone, never another owner's email. Anyone else is told only that it is locked
 create function public.vendor_signup_state(p_snapshot uuid) returns jsonb language sql stable security definer set search_path = public as $$
-  select jsonb_build_object('open', o.id is not null, 'id', o.id, 'code', o.id is not null and (public.signup_live(p_snapshot, true)).id is null, 'ends_at', o.ends_at, 'agreed', public.signup_agreed(p_snapshot),
+  select jsonb_build_object('open', o.id is not null, 'id', o.id, 'code', o.id is not null and (public.signup_live(p_snapshot, true)).id is null, 'ends_at', o.ends_at, 'agreed', case when o.id is null or o.agreement_id::text = public.signup_agreed(p_snapshot)->>'agreement_id' then public.signup_agreed(p_snapshot) end,
     'names', case when coalesce(public.appraisal_vendor_ok(p_snapshot), false) then (select jsonb_agg(btrim(coalesce(r->>'name', '')) order by i) from public.appraisal_snapshots s, jsonb_array_elements(s.recipients) with ordinality as x(r, i) where s.id = p_snapshot) end)
     from (select (public.signup_live(p_snapshot, false)).*) o $$;
 -- the terms as they stand, in one short mark: the page gives back the mark it was shown, so nobody agrees to terms or summaries changed since. Not the ticks

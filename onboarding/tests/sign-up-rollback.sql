@@ -2,7 +2,7 @@
 -- runs the checks and then raises, which undoes it all. A line in CAPITALS means something was wrong. Invented homes, people and figures only; no email.
 do $t$
 declare bad text := ''; n_ok int := 0; j jsonb; td date := (now() at time zone 'Pacific/Auckland')::date; pid uuid; pid2 uuid; aid uuid; aid2 uuid; k text;  sid uuid; sid2 uuid; ag uuid; ag2 uuid; p1 uuid; p2 uuid; px uuid; oid1 uuid; snap jsonb; ts bigint; u uuid[];
-  agent text; owner1 text; owner2 text; seen text; stale text; stranger text; b_agr text; b_sig text; b_ev text; b_snaps text; b_funcs text; b_trg text; b_pol text; b_views text;
+  ag3 uuid; p3 uuid; agent text; owner1 text; owner2 text; seen text; stale text; stranger text; b_agr text; b_sig text; b_ev text; b_snaps text; b_funcs text; b_trg text; b_pol text; b_views text;
   fee jsonb := '{"flat":"10,000","thr":"400000","aboveType":"pct","pct":"2","thr2":"600000","pct2":"1.5","min":"9000"}'; shown jsonb := '{"button":"I agree and sign","front_page":{"rb":"words"},"signing_method":"forged","config":{"flat":"1"},"tap":{"x":1},"rea_guides":[{"guide":"agency","version":"RB1","file":"a.pdf"},{"guide":"sale_purchase","version":"RB1","file":"b.pdf"}]}';
 begin
   ts := extract(epoch from now())::bigint;
@@ -148,6 +148,12 @@ __MIGRATION__
   select snapshot into snap from public.signatures where agreement_id = ag;
   CHECK('sealed from the database, never from the page', snap->>'signing_method' = 'Agreed by tapping' and snap->'config'->>'flat' = '10,000' and not (snap->'config' ? 'agent_notes') and snap->'tap'->>'button' = 'I agree and sign' and not (snap->'tap' ? 'x') and snap->'tap'->>'code_sent_by' = 'email' and (snap->'tap'->>'code_used_at') is not null and snap->'front_page'->>'rb' = 'words' and jsonb_array_length(snap->'tap'->'summaries') = 1);
   CHECK('no drawing, and the seal matches', (select image_path is null and signer_name = 'Robin Rbowner' and snapshot_sha256 = encode(extensions.digest(snapshot::text, 'sha256'), 'hex') from public.signatures where agreement_id = ag));
+  CHECK('their page, still open, says they have agreed', (public.vendor_signup_state(sid)->'agreed'->>'remaining')::int = 1 and public.vendor_signup_state(sid)->'open' = 'true');
+  insert into public.agreements (property_id, address, config, status) values (pid, '9 Rbhome Street, Rbvale', fee, 'draft') returning id into ag3; insert into public.agreement_people (agreement_id, legal_name, email, position) values (ag3, 'Robin Rbowner', 'rb-owner@example.com', 1) returning id into p3;
+  select id into oid1 from public.signup_opens where agreement_id = ag and email = 'rb-owner@example.com' and ended_at is null; update public.signup_opens set ended_at = now() where id = oid1;
+  insert into public.signup_opens (chain_id, snapshot_id, property_id, agreement_id, person_id, email, mode, fee, opened_by, ends_at) select chain_id, snapshot_id, property_id, ag3, p3, x.email, x.mode, x.fee, x.opened_by, now() + interval '30 minutes' from public.signup_opens x where id = oid1;
+  CHECK('a page opened for a newer agreement comes before the one they agreed to', public.vendor_signup_state(sid)->'agreed' = 'null' and public.vendor_signup_state(sid)->'open' = 'true');
+  delete from public.agreements where id = ag3; CHECK('with it shut, agreed again', public.vendor_signup_state(sid)->'open' = 'false' and public.vendor_signup_state(sid)->'agreed'->>'agreement_id' = ag::text); update public.signup_opens set ended_at = null where id = oid1;
   CHECK('tapped twice counts once, and says what is left', public.vendor_signup_agree(sid, fee, shown, 'RB') = jsonb_build_object('agreement_id', ag, 'remaining', 1, 'cooling_off_until', null, 'already', true) and (select count(*) = 1 from public.signatures where agreement_id = ag));
   execute 'set local role authenticated'; CHECK('a draft isn''t tied to the first owner''s sign-in, so nothing else of it opens', not exists (select 1 from public.agreements where id = ag)); execute 'reset role';
   REFUSED('the fee changed after someone agreed', format('update public.agreements set config = config || %L where id = %L', '{"pct":"9"}', ag), 'can no longer be changed');
