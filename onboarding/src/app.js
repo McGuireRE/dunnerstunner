@@ -5044,8 +5044,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     for (let n = 0; n < 4; n++) {
       const row = await must(sb.from('agreements').select('*').eq('id', id).single()); if (row.status !== 'draft') return { error: { message: 'This agreement has been sent, so it changes only when you save it.' } };
       const raw = agRaw(row), stale = keepStale(raw, s); if (stale) return { data: { ok: false, stale } };
-      // 119: a fee goes up as one, as it stands on his screen: the owners may have settled on another one since, and one box laid over that is neither fee
-      const m = Object.assign({}, raw, s.p), c = {}, an = {}, K = window.FEE.KEYS; if (T && T.id === id && K.some(k => 'c:' + k in s.p)) K.forEach(k => { if (!('c:' + k in s.p)) m['c:' + k] = T.c[k] === undefined ? null : T.c[k]; }); Object.keys(m).forEach(k => { if (m[k] != null) { if (k.startsWith('c:')) c[k.slice(2)] = m[k]; else if (k.startsWith('a:')) an[k.slice(2)] = m[k]; } });
+      const m = Object.assign({}, raw, s.p), c = {}, an = {}; Object.keys(m).forEach(k => { if (m[k] != null) { if (k.startsWith('c:')) c[k.slice(2)] = m[k]; else if (k.startsWith('a:')) an[k.slice(2)] = m[k]; } });
       const r = await sb.rpc('agent_agreement_keep', { p_id: id, p_seen: row.updated_at, p_config: agConfig(c, m.campaign || { items: {}, extras: [] }, m.schedule), p_answers: an });
       if (r.error) return r; if (!r.data) return { error: { message: 'try again.' } }; if (r.data.moved) continue;
       const now = agRaw(r.data.row); return { data: { ok: true, now: Object.fromEntries(Object.keys(s.p).map(k => [k, now[k] === undefined ? null : now[k]])), row: r.data.row } };
@@ -5055,6 +5054,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the parts another device has changed since he began on them here
   const keepStale = (raw, s) => { const same = window.KEEPC.same, none = window.KEEPC.blank, st = {}; Object.keys(s.p).forEach(k => { const a = raw[k] === undefined ? null : raw[k], b = s.was[k]; if (!same(a, b) && !same(a, s.p[k]) && !(none(a) && none(b))) st[k] = a; }); return Object.keys(st).length ? st : null; };
 
+  // the fee on the agreement now, put into each of these in place of the one there (119: T.offered, a few fees are with the owners to choose from)
+  const tFeeAs = (fee, L) => L.forEach(o => { if (o) window.FEE.KEYS.forEach(k => { if ((fee || {})[k] === undefined) delete o[k]; else o[k] = fee[k]; }); });
+  const tFeeIn = async L => tFeeAs((await must(sb.from('agreements').select('id,config').eq('id', T.id).single())).config, L);
   async function tSave() {
     if (!T.ag.address) return tErr('Add the property address first.');
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
@@ -5068,6 +5070,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           const g = await must(sb.from('agreements').select('id,status').eq('id', T.id).single()), ll = await must(sb.from('lawyer_links').select('id').eq('agreement_id', T.id)); T.ag.status = g.status; T.lawyer = (ll || []).length > 0; mine = tAuto(); if (mine) throw new Error('kept'); KEEP.hand('agr', 'agl', T.id); }
         if (mine) row = { address: T.ag.address }; }
       const was = tLocalId();
+      if (T.offered && row.config) await tFeeIn([row.config]);   // while the owners are choosing, this page never writes the fee
       if (T.id) await must(sb.from('agreements').update(row).eq('id', T.id));
       else {
         const r = await must(sb.from('agreements').insert(row).select('*').single());
@@ -5086,8 +5089,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const fresh = await must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position'));
       T.people = fresh.length ? fresh : [{ legal_name: '', pref_name: '', email: '', phone: '' }];
       T.ag = Object.assign(T.ag, await must(sb.from('agreements').select('id,ref,status,legal,sent_at,property_id').eq('id', T.id).single()));
-      // 119: an owner added, changed or taken off can put the fee they chose on the agreement, or take it off
-      { const g = await must(sb.from('agreements').select('id,config').eq('id', T.id).single()), F = window.FEE; if (!F.same(T.c, g.config)) { F.KEYS.forEach(k => { [T.c, (T.db || {}).config, row.config].forEach(o => { if (!o) return; if ((g.config || {})[k] === undefined) delete o[k]; else o[k] = g.config[k]; }); }); } }
+      if (T.offered) await tFeeIn([T.c, (T.db || {}).config, row.config]);   // 119: an owner added, changed or taken off can put the fee they chose on the agreement, or take it off
       if (PORTAL) { if (was !== T.id) KEEP.drop('agl', was); T.db = JSON.parse(JSON.stringify(Object.assign({}, T.db, row))); T.dbPeople = T.people.filter(p => p.id).map(p => Object.assign({}, p)); KEEP.put('agl', T.id, JSON.parse(JSON.stringify(tHere()))); KEEP.put('agr', T.id, {}); }
       // the portal: once the agreement has an id its address stops being a "new" one at once, so Back, Forward or a reload
       // can never open a blank and make a second draft
@@ -5542,8 +5544,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const calc = () => { const cfg = Object.assign({}, T.c); $$('[data-c]').forEach(el => { if (el.type === 'radio') { if (el.checked) cfg[el.dataset.c] = el.value; } else if (el.type !== 'checkbox') cfg[el.dataset.c] = el.value; }); const p = num($('#tCalc').value); if (!p || window.FEE.missing(cfg)) { $('#tCalcOut').textContent = '–'; $('#tCalcGst').textContent = p ? 'Enter the fee' : 'Enter a price'; return; } const cm = commission(cfg, p); $('#tCalcOut').textContent = money(r2(cm)); $('#tCalcGst').textContent = 'plus GST, ' + money(window.FEE.shown(cfg, p).total) + ' in total'; };
     ['#tCalc', '#tFeeBoxes'].forEach(s => { $(s).addEventListener('input', calc); $(s).addEventListener('change', calc); }); calc();
     $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; $$('#tFeeBoxes [data-c]').forEach(i => { T.c[i.dataset.c] = i.value.trim(); }); feeReshape(T.c, to); $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); });
-    // 119: while the owners are choosing between fees the boxes here are empty on purpose, and filling them in is his own answer instead
-    if (T.id && T.ag && okId(T.ag.property_id)) SGU.onIt(T.ag.property_id).then(x => { const b = $('#tFeeBoxes'); if (x && b && x.id === T.id && x.fee.offers && window.FEE.missing(T.c)) b.insertAdjacentHTML('beforebegin', `<p class="small" id="tFeeOffered">You've offered ${esc(window.FEE.full(x.fee).replace(/^A/, 'a'))}. The fee goes in here once they've all chosen the same one. Fill in a different one yourself and that's the fee instead.</p>`); }).catch(() => null);
+    if (T.id && T.ag && okId(T.ag.property_id)) SGU.onIt(T.ag.property_id).then(x => { const b = $('#tFeeBoxes'); if (!x || !b || !T || x.id !== T.id || !x.fee.offers) return;
+      // the fee is only shown here while they choose, so nothing typed or saved here can be laid over it: he changes it on the appraisal
+      T.offered = true; const how = $('#tFeeHow'); if (how) how.remove(); tFeeAs((T.db || {}).config, [T.c]);
+      b.innerHTML = `<p id="tFeeOffered">You've offered ${esc(window.FEE.full(x.fee).replace(/^A/, 'a'))}. The fee goes on the agreement once they've all chosen the same one. To change it, use "Your fee for them" on the appraisal.</p>`; calc(); }).catch(() => null);
     wirePrior($('#tPrior'), $('#tAddPA'), T.an.priorAgencies);
     let buyers = (T.an.interested || []).slice();
     const readB = () => $$('#tBuyers .buyer').map(cd => ({ name: $('[data-b=name]', cd).value.trim(), phone: $('[data-b=phone]', cd).value.trim(), email: $('[data-b=email]', cd).value.trim(), exclude: $('[data-b=exclude]', cd).checked }));

@@ -172,19 +172,19 @@ end $$;
 create trigger agreements_offers before update of status on public.agreements for each row execute function public.signup_offers_hold();
 -- Tim is part way through a fee of his own: some figure of it is there. The shape alone, or the 250000 his page fills in by itself, is not one
 create function public.fee_begun(f jsonb) returns boolean language sql immutable set search_path = public as $$
-  select public.fee_missing(f) is not null and public.fee_pick(f) - array['aboveType', 'min'] - case when public.fee_num(f->'thr') = 250000 then 'thr' else '' end <> '{}' $$;
+  select public.fee_missing(f) is not null and public.fee_pick(f) - array['aboveType'] - case when public.fee_num(f->'thr') = 250000 then 'thr' else '' end <> '{}' $$;
 -- someone has chosen, or an owner was added, changed or taken off: the one they have now all chosen goes on the agreement, or one they haven't comes off. Never
 -- over a fee Tim has begun typing, unless he says so himself (p_over)
 create function public.signup_settle(p_agreement uuid, p_over boolean) returns void language plpgsql security definer set search_path = public as $$
 declare f jsonb := public.signup_chosen(p_agreement);
 begin
-  update public.agreements a set config = public.fee_put(a.config, f) where a.id = p_agreement and public.signup_choices(a) is not null and (p_over or not public.fee_begun(a.config)) and a.config is distinct from public.fee_put(a.config, f);
+  update public.agreements a set config = public.fee_put(a.config, f) where a.id = p_agreement and public.signup_choices(a) is not null and (f is not null or public.fee_missing(a.config) is null) and (p_over or not public.fee_begun(a.config)) and a.config is distinct from public.fee_put(a.config, f);
 end $$;
 create function public.signup_people_moved() returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  -- a different name or email is a different person, whatever row they are in: the choice made before is not theirs. Kept once anyone has agreed
-  if tg_op <> 'INSERT' and (tg_op = 'DELETE' or lower(btrim(old.email)) is distinct from lower(btrim(new.email)) or lower(btrim(old.legal_name)) is distinct from lower(btrim(new.legal_name)) or old.agreement_id <> new.agreement_id) then
-    update public.signup_offers f set picks = f.picks - old.id::text where f.agreement_id = old.agreement_id and f.picks ? old.id::text and not exists (select 1 from public.agreement_people p where p.agreement_id = old.agreement_id and p.signed_at is not null);
+  -- a different name or email is a different person, whatever row they are in: the choice made before is not theirs. Someone who has agreed keeps theirs
+  if tg_op <> 'INSERT' and old.signed_at is null and (tg_op = 'DELETE' or lower(btrim(old.email)) is distinct from lower(btrim(new.email)) or lower(btrim(old.legal_name)) is distinct from lower(btrim(new.legal_name)) or old.agreement_id <> new.agreement_id) then
+    update public.signup_offers f set picks = f.picks - old.id::text where f.agreement_id = old.agreement_id and f.picks ? old.id::text;
   end if;
   if tg_op <> 'INSERT' and exists (select 1 from public.signup_offers where agreement_id = old.agreement_id) then perform public.signup_settle(old.agreement_id, false); end if;
   if tg_op <> 'DELETE' and exists (select 1 from public.signup_offers where agreement_id = new.agreement_id) then perform public.signup_settle(new.agreement_id, false); end if;
