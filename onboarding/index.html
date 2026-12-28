@@ -31141,11 +31141,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         // words still on their way go first, so what he reads here is what he deletes. Any that can't go (he emptied the box, say) don't stop it
         if (dyWaits(e)) { await KEEP.flushAll(); if (!box.isConnected) return; if (!dyWaits(e)) return redo('What you had just changed is saved. Delete it now if you still want to.'); }
         const n = c ? 0 : (e.corrections || []).length, step = !c && e.step && e.step.id && !e.step.done_at && !e.step.changed, k = [x].concat(c ? [] : e.corrections || []).some(y => KEEP.peek('diary', y.id));
-        const also = [n ? n === 1 ? 'the correction under it' : `the ${n} corrections under it` : '', step ? 'its next step' : ''].filter(Boolean), stays = c ? '' : e.met ? ' The person you met, and what you saved about them, stay.' : (e.files || []).length ? ' Its photos stay with their files.' : '';
+        const also = [n ? n === 1 ? 'the correction under it' : `the ${n} corrections under it` : '', step ? 'its next step' : ''].filter(Boolean), stays = c ? '' : e.met ? ' The person you met stays, with their tags, home and lead. Your note about the meeting goes with it.' : (e.files || []).length ? ' Its photos stay with their files.' : '';
         box.innerHTML = `<section class="card warnc tight" aria-label="Delete this ${what}"><p style="margin:0" tabindex="-1" data-dydelask><strong>Delete this ${what}?</strong></p><p class="small">It comes off the Diary and every page it shows on${also.length ? `, with ${also.join(' and ')}` : ''}. You can put it back later from Deleted entries, at the foot of the Diary.${k ? ' What you typed here that hasn\'t saved goes for good.' : ''}${stays}</p><div class="toolbar"><button class="btn primary" type="button" data-dydelyes>Delete it</button><button class="btn ghost" type="button" data-dydelno>Keep it</button></div></section>`;
         $('[data-dydelask]', box).focus();   // not "Delete it": a key held down would press it
-        $('[data-dydelno]', box).addEventListener('click', () => { box.innerHTML = was; wire(); dyPaint(); $('[data-dydelgo]', box).focus(); });
-        const g = $('[data-dydelyes]', box); g.addEventListener('click', async () => { g.disabled = true; atBtn(g, 'Deleting...', 'busy'); const r = await dyDelete(x); if (!g.isConnected) return; g.disabled = false;
+        // a try whose answer never came may have gone through: "Keep it" then reads the entry again, never just closes
+        let tried = false; const no = $('[data-dydelno]', box); no.addEventListener('click', () => { if (tried) return viewDiaryEntry(e.id, true); box.innerHTML = was; wire(); dyPaint(); $('[data-dydelgo]', box).focus(); });
+        const g = $('[data-dydelyes]', box); g.addEventListener('click', async () => { g.disabled = no.disabled = tried = true; atBtn(g, 'Deleting...', 'busy'); const r = await dyDelete(x); if (!g.isConnected) return CUR === 'diary/' + e.id && r.gone ? viewDiaryEntry(e.id, true) : undefined; g.disabled = no.disabled = false;
           if (r.err) return atBtn(g, r.err, 'err'); if (r.changed) return redo('This changed while you had it open, so it wasn\'t deleted. Read it again, then delete it.');
           if (c) { await viewDiaryEntry(e.id, true); return toastOnly('Correction deleted.'); } dyGoneShow(r.gone, 'diary/' + e.id); });
       }
@@ -31159,8 +31160,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${dySaidHTML('Your words', e.words)}${dyMetHTML(e)}<dl class="dy-facts"><dt>Happened</dt><dd>${esc(DY.happened(e))}</dd><dt>Recorded</dt><dd>${esc(DY.when(e.recorded_at))}</dd><dt>Deleted</dt><dd>${esc(DY.when(e.deleted_at))}</dd></dl></section>
       ${(e.corrections || []).map(c => `<section class="card tight dy-corr"><strong>Correction added ${esc(DY.when(c.recorded_at))}</strong><div class="dy-full" translate="no">${esc(c.words)}</div></section>`).join('')}${dyLateHTML(e)}
       <div class="dy-two"><button class="btn primary" type="button" id="dyBack">Put it back</button>${plink('diary', 'Go to the Diary', 'btn ghost')}</div></div>`;
-    dyLateWire(); dyPaint(); top();
-    const b = $('#dyBack'); b.addEventListener('click', async () => { b.disabled = true; atBtn(b, 'Putting it back...', 'busy'); const r = await dyAsk('agent_diary_put_back', { p_id: e.id }); if (!b.isConnected || CUR !== here) return; b.disabled = false; if (r.error) return atBtn(b, dySaid(r.error), 'err');
+    $$('#dyGone .dy-two a').forEach(a => a.addEventListener('click', () => { if (DYL.filter === 'deleted') DYL.filter = ''; })); dyLateWire(); dyPaint(); top();
+    const b = $('#dyBack'); b.addEventListener('click', async () => { b.disabled = true; atBtn(b, 'Putting it back...', 'busy'); const r = await dyAsk('agent_diary_put_back', { p_id: e.id }); if (!b.isConnected || CUR !== here) return; b.disabled = false; if (r.error) return atBtn(b, dySaid(r.error), 'err'); if (DYL.filter === 'deleted') DYL.filter = '';   // he looks for it in the Diary next
       if (here !== 'diary/' + e.id) await portalNav('diary/' + e.id); else await viewDiaryEntry(e.id); toastOnly('Put back.'); });
   }
   // ── 116: changing an entry, and sealing it. Nothing is ever sealed but by his own tap
@@ -31182,10 +31183,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     b.addEventListener('click', async () => {
       const w = await dyStill([e]); if (!b.isConnected) return; if (w.length) return atBtn(b, DY_STILL, 'err');
       box.innerHTML = `<section class="card warnc tight" aria-label="Seal this entry"><p style="margin:0" tabindex="-1" id="dySealAsk"><strong>Seal this entry?</strong></p><p class="small">${e.sealed_at ? 'It seals the correction you added.' : ''} ${DY_SEALED}</p><div class="toolbar"><button class="btn primary" type="button" id="dySealGo">Seal it</button><button class="btn ghost" type="button" id="dySealNo">Not yet</button></div></section>`;
-      $('#dySealNo').addEventListener('click', () => { box.innerHTML = '<div class="toolbar"><button class="btn ghost" type="button" id="dySeal">Seal this entry</button></div>'; dySealWire(e); $('#dySeal').focus(); });
+      let tried = false; const no = $('#dySealNo'); no.addEventListener('click', () => { if (tried) return viewDiaryEntry(e.id, true); box.innerHTML = '<div class="toolbar"><button class="btn ghost" type="button" id="dySeal">Seal this entry</button></div>'; dySealWire(e); $('#dySeal').focus(); });
       $('#dySealAsk').focus();   // not "Seal it": a key held down on the first button would press it
-      const g = $('#dySealGo'); g.addEventListener('click', async () => { g.disabled = true; atBtn(g, 'Sealing...', 'busy'); const w = await dyStill([e]); if (!g.isConnected) return; if (w.length) { g.disabled = false; return atBtn(g, DY_STILL, 'err'); }
-        const r = await dyAsk('agent_diary_seal', { p_items: dySealItems([e]) }); g.disabled = false;
+      const g = $('#dySealGo'); g.addEventListener('click', async () => { g.disabled = no.disabled = true; atBtn(g, 'Sealing...', 'busy'); const w = await dyStill([e]); if (!g.isConnected) return; if (w.length) { g.disabled = no.disabled = false; return atBtn(g, DY_STILL, 'err'); }
+        tried = true; const r = await dyAsk('agent_diary_seal', { p_items: dySealItems([e]) }); g.disabled = no.disabled = false;
         if (r.error) return atBtn(g, dySaid(r.error), 'err'); if (CUR !== 'diary/' + e.id) return;
         if ((r.data.changed || []).length) { DY_SAY[e.id] = 'This changed while you had it open, so it wasn\'t sealed. Read it again, then seal it.'; return viewDiaryEntry(e.id); }
         await viewDiaryEntry(e.id, true); toastOnly(+r.data.sealed ? 'Sealed.' : 'It was sealed already.'); });
@@ -31402,12 +31403,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const dyTapsHTML = () => `<div class="chip-row ld-touch dy-taps">${DY_TAPS.map(([k, t]) => `<button class="chip" type="button" data-dytap="${k}">${t}</button>`).join('')}<button class="chip dy-write" type="button" data-dynote>Write a note</button></div>`;
   const DY_TAPPED = new Map();
   // tapped by mistake (Tim, 28 December 2026): Undo under the chips themselves, for as long as that page stays as it was drawn. After that, Delete on the entry
-  function dyJust(e, nm, sent, chips) {
+  function dyJust(e, nm, sent, chips, again) {
     $$('[data-dyjust]').forEach(x => x.remove()); const row = $(chips), on = CUR; if (!row || !e || !e.deletable) return;
     row.insertAdjacentHTML('afterend', `<div class="toolbar" data-dyjust><span class="small">${esc(nm)} logged.</span><button class="btn link" type="button" data-dyundo>Undo</button></div>`);
     const b = $('[data-dyundo]'); b.addEventListener('click', async () => { b.disabled = true; atBtn(b, 'Taking it off...', 'busy'); const r = await dyDelete(e); if (!b.isConnected || CUR !== on) return; b.disabled = false;
       if (r.err) return atBtn(b, r.err, 'err'); if (r.changed) return portalNav('diary/' + e.id);   // changed since, on another device: he reads it first
-      $$('[data-dyjust]').forEach(x => x.remove()); sent(nm + ' taken off.'); });
+      $$('[data-dyjust]').forEach(x => x.remove()); again(); await sent(nm + ' taken off.');
+      const t = $('#ldPage #ldTouchSum'); if (e.words && t && !t.value && CUR === on) { t.value = e.words; t.dispatchEvent(new Event('input', { bubbles: true })); } });   // a line he had typed for it is back in its box
   }
   // ctx { source, tags, words, clear(), sent(name) }
   async function dyTap(b, ch, ctx) {
@@ -31418,7 +31420,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!c.memOnly && ctx.clear) ctx.clear();
     const r = await dySendNow(c); if (c.memOnly && !r.id) CAP.mem.delete(c.key); else if (c.memOnly && ctx.clear) ctx.clear();
     DY_TAPPED.set(k, Date.now()); if (CUR !== here) return; b.disabled = false;
-    if (r.id) { atBtn(b, nm + ' logged.', 'ok'); await ctx.sent(nm + ' logged.'); if (CUR === here) dyJust(r.entry, nm, ctx.sent, chips); return; }
+    if (r.id) { atBtn(b, nm + ' logged.', 'ok'); await ctx.sent(nm + ' logged.'); if (CUR === here) dyJust(r.entry, nm, ctx.sent, chips, () => DY_TAPPED.delete(k)); return; }
     if (c.memOnly) return atBtn(b, (r.refused || 'Not logged. This browser can\'t keep it without signal.') + ' Try again when you have signal.', 'err');
     atBtn(b, r.refused ? 'It didn\'t save. The reason is with it below.' : 'Kept on this phone. It sends by itself when you have signal.', r.refused ? 'err' : 'ok');
   }

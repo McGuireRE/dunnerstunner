@@ -115,7 +115,9 @@ stage. sealing should be offered once a property is transacted." By card, 2:45pm
   lists them, each with "Put it back", which puts everything back as it was. Not for a sealed entry, one with a sealed correction, or a line the portal
   filed. A meeting's person, tags, home and lead stay, and photos stay with their files. While deleted, nothing can be added to it.
   The row is never dropped (`removed_at`): its links come off into `removed_kept`, and nearly every reader finds an entry by its links. ANY NEW FUNCTION
-  THAT READS crm_communications WITHOUT ITS LINKS MUST LEAVE OUT ROWS WITH removed_at SET (corrections: use `diary_under`).
-- Left as it is: move a call made before an area report, then tap "Not sent after all" on the report, and "last in touch" goes back to the call's old day.
+  THAT READS crm_communications WITHOUT ITS LINKS MUST LEAVE OUT ROWS WITH removed_at SET (corrections: use `diary_under`). The one
+  left alone: "Same person?" (101) still says which meeting the question came from, deleted or not.
+  Left as it is: a lead moved to another home's record while its entry is deleted, with someone else still at the old one: put back, the entry is on the old home.
+- "Not sent after all" on an area report works "last in touch" out from the entries that stand (116), not from what it remembered when it was sent.
 - Tests: tests/seal-build.sh (the local copy, sl_tpl), seal-rollback.js and .sql (builds seal-practice.sql, which undoes itself), seal-race.js, seal.test.js, diary-edit.test.js, diary-delete.test.js.
 - Go-live: 112 to 115 first, then 116, the page, then tell-claude (its wording only). Undo: the page back; the database can stay.

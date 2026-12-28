@@ -2763,7 +2763,7 @@ Additive and read only: five `stable` or `immutable` functions, no table, index,
   `diary_seal_later` (no from or to, so the stage history leaves it out).
 - Replaced as well: `diary_basis` (the same print unless changed since), `diary_json` (sealed_at, edited_at, editable, homes, to_seal, seen, earlier), `agent_diary_list`
   (filter `open`), `agent_diary_account_approve` (its sentence), `diary_ai_inputs` (no deleted corrections). It stops if any of the six isn't 109's. `search_rows` (114, 115) gets one
-  condition put into it as it stands. Nobody may call `diary_seen`, `diary_boxes`, `diary_open_count`, `diary_under`, `diary_last_touch`, `diary_link_back`.
+  condition put into it as it stands, `agent_area_report_sent` (109) one sum changed the same way (undoing a send works out "last in touch" from the entries). Nobody may call `diary_seen`, `diary_boxes`, `diary_open_count`, `diary_under`, `diary_last_touch`, `diary_link_back`, `diary_touches`.
 - Deleting: `removed_at`, `removed_by`, `removed_kept` ({links, names, tags, step}) on `crm_communications`, all or none, never with `sealed_at`.
   `agent_diary_delete(p_id, p_seen)`: `{deleted, changed, entry}`; `changed` when it isn't as he saw it, and nothing is done. Takes its open corrections with it (the
   same `removed_at`), its links, and its `crm_tasks` row while still to do and as written. `agent_diary_put_back(p_id)`: `{back, entry}`; follows a person, home or lead

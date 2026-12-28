@@ -24,7 +24,8 @@
 -- The offer: a property file that is sold (unconditional) or settled, with entries not sealed yet. "Not now" is a line in the property's own history
 --   (property_events, 009) and holds until the file next changes stage, so it is asked once more at settlement.
 -- New: 7 columns, 1 table, 6 functions Tim calls. Replaced from their live text, checked first: guard_diary_entry, diary_basis, diary_json, agent_diary_list,
---   agent_diary_account_approve, diary_ai_inputs. Changed lines say 116. search_rows (114, and 115 after it) has one condition put into it as it stands.
+--   agent_diary_account_approve, diary_ai_inputs. Changed lines say 116. search_rows (114, and 115 after it) has one condition put into it as it stands, and
+--   agent_area_report_sent (109) one sum changed, the same way.
 
 set local lock_timeout = '5s';
 do $x$ begin
@@ -241,7 +242,7 @@ end $$;
 
 -- the search over everything (114) reads entries directly: the one line more it needs goes into it as it stands, whoever changed it last
 do $x$ declare d text; a text := 'from public.crm_communications m),'; begin
-  if to_regprocedure('public.search_rows()') is null then return; end if;
+  if to_regprocedure('public.search_rows()') is null then raise exception 'The search (114) goes live before this one: put on afterwards, it would find deleted entries'; end if;
   d := pg_get_functiondef('public.search_rows()'::regprocedure);
   if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'A function this migration changes has changed since it was written. Bring its new lines in first'; end if;
   execute replace(d, a, 'from public.crm_communications m where m.removed_at is null),   -- 116');
@@ -260,6 +261,14 @@ create function public.diary_last_touch(p_contact uuid) returns timestamptz lang
     and not exists (select 1 from public.crm_communications z where z.corrects = y.id and z.source = 'area_report')
     and exists (select 1 from public.crm_communication_links l where l.communication_id = y.id and l.contact_id = p_contact)
 $$;
+-- "Not sent after all" on an area report put back the "last in touch" it remembered from when it was sent. That call can have been moved or deleted since, or
+-- put back, so now it is worked out from the entries that stand (its own is corrected by then, so it doesn't count)
+do $x$ declare d text; a text := 'set last_contacted_at = greatest(r.sent_prev, (select max(y.sent_at) from public.area_reports y where y.id <> r.id and public.person_kept(y.contact_id) = cid))'; begin
+  d := pg_get_functiondef('public.agent_area_report_sent(uuid,text,boolean)'::regprocedure);
+  if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'A function this migration changes has changed since it was written. Bring its new lines in first'; end if;
+  execute replace(d, a, 'set last_contacted_at = public.diary_last_touch(cid)');
+end $x$;
+
 -- p: the boxes that changed ({words, how, day, time}; time '' = no time noted). p_was: what each held when he began on it: one that another device has
 -- changed since comes back in stale, and nothing is kept until he chooses. p_visit: the page's key for this visit. As the shared keeper asks (113):
 -- {ok: true, now, entry} or {ok: false, stale}
@@ -392,6 +401,14 @@ begin
 end $$;
 
 -- ── 5. Deleting an open entry, and putting it back ─────────────────────────────────────────────────
+-- every record these entries touch: what they are tagged with, who each person is kept as now, and anyone tagged before a tag fix (109 leaves the date of
+-- the entry on them as "last in touch")
+create function public.diary_touches(p_ids uuid[]) returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(distinct jsonb_build_object('kind', k.kind, 'id', k.id)), '[]'::jsonb) from (
+    select v.kind, v.id from public.crm_communication_links x, lateral (values ('person', x.contact_id), ('person', public.person_kept(x.contact_id)), ('property', x.property_id), ('lead', x.lead_id), ('offer', x.offer_id)) v(kind, id)
+      where x.communication_id = any (p_ids)
+    union select 'person', public.person_kept(public.diary_uuid(b->>'id')) from public.diary_tag_changes c, jsonb_array_elements(c.before) b where c.communication_id = any (p_ids) and b->>'kind' = 'person') k where k.id is not null
+$$;
 -- p_seen: the fingerprint it was shown with (diary_seen): one that has changed since isn't deleted until he has read it. A correction can go on its own.
 -- {deleted, changed, entry}
 create function public.agent_diary_delete(p_id uuid, p_seen text) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -411,16 +428,14 @@ begin
   ids := array(select p_id union all select c.id from public.diary_under(p_id) c);
   -- everything it is about, its tags and its reminder, never waited for: a join may hold the tags and want one of the records (portal-db-locking)
   for i in 1 .. 8 loop
-    tags := (select coalesce(jsonb_agg(distinct jsonb_build_object('kind', k.kind, 'id', k.id)), '[]'::jsonb) from public.crm_communication_links x,
-      lateral (values ('person', x.contact_id), ('person', public.person_kept(x.contact_id)), ('property', x.property_id), ('lead', x.lead_id), ('offer', x.offer_id)) k(kind, id) where x.communication_id = any (ids) and k.id is not null);
+    tags := public.diary_touches(ids);
     ld := (select y.lead_id from public.crm_tasks y where y.communication_id = p_id and y.done_at is null order by y.created_at, y.id limit 1);
     begin
       perform public.diary_take(tags, ld);
       perform 1 from public.crm_communication_links where communication_id = any (ids) order by id for update nowait;
       perform 1 from public.crm_tasks where communication_id = p_id order by id for update nowait;
       perform 1 from public.crm_communications where id = any (ids) order by id for no key update nowait;
-      select coalesce(jsonb_agg(distinct jsonb_build_object('kind', k.kind, 'id', k.id)), '[]'::jsonb) into now_ from public.crm_communication_links x,
-        lateral (values ('person', x.contact_id), ('person', public.person_kept(x.contact_id)), ('property', x.property_id), ('lead', x.lead_id), ('offer', x.offer_id)) k(kind, id) where x.communication_id = any (ids) and k.id is not null;
+      now_ := public.diary_touches(ids);
       ld2 := (select y.lead_id from public.crm_tasks y where y.communication_id = p_id and y.done_at is null order by y.created_at, y.id limit 1);
       exit when now_ = tags and ld2 is not distinct from ld;
     exception when lock_not_available then null;   -- all let go, and tried again
@@ -493,7 +508,8 @@ begin
     order by l.communication_id, l.contact_id, l.property_id, l.lead_id, l.offer_id, l.gone, l.created_at, l.id;
   if st is not null then   -- a lead has one next step at a time: if another waits there now, this one goes beside its entry, as 109 does
     if ld is not null and exists (select 1 from public.crm_tasks y where y.lead_id = ld and y.done_at is null) then st := st || '{"lead_id": null}'; end if;
-    insert into public.crm_tasks select * from jsonb_populate_record(null::public.crm_tasks, st);
+    begin insert into public.crm_tasks select * from jsonb_populate_record(null::public.crm_tasks, st);
+    exception when unique_violation then insert into public.crm_tasks select * from jsonb_populate_record(null::public.crm_tasks, st || '{"lead_id": null}'); end;   -- one put there at this very moment
   end if;
   if m.corrects is null and m.channel not in ('note', 'sighting') and m.direction is distinct from 'internal' then
     update public.crm_contacts set last_contacted_at = greatest(coalesce(last_contacted_at, m.occurred_at), m.occurred_at) where id in (select contact_id from public.crm_communication_links where communication_id = p_id and contact_id is not null);
@@ -504,7 +520,7 @@ end $$;
 -- ── 6. Who may call what ──────────────────────────────────────────────────────────────────────────
 do $x$ declare f record; begin
   for f in select p.oid::regprocedure::text sig, p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace
-      and p.proname in ('diary_seen', 'diary_boxes', 'diary_open_count', 'diary_under', 'diary_last_touch', 'diary_not_removed', 'diary_link_back', 'agent_diary_delete', 'agent_diary_put_back', 'agent_diary_edit', 'agent_diary_seal', 'agent_diary_seal_offers', 'agent_diary_seal_later') loop
+      and p.proname in ('diary_seen', 'diary_boxes', 'diary_open_count', 'diary_under', 'diary_last_touch', 'diary_not_removed', 'diary_link_back', 'diary_touches', 'agent_diary_delete', 'agent_diary_put_back', 'agent_diary_edit', 'agent_diary_seal', 'agent_diary_seal_offers', 'agent_diary_seal_later') loop
     execute format('revoke all on function public.%s from public, anon, authenticated, service_role', f.sig);
     if f.proname like 'agent\_%' then execute format('grant execute on function public.%s to authenticated', f.sig); end if;
   end loop;

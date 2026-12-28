@@ -67,5 +67,16 @@ function seeded() {
     expect(/Changed here, but deleted before this was saved/.test(await text('#dyGone')) && /Second call, and more/.test(await text('#dyGone')), '4: his words aren\'t lost: ' + (await text('#dyGone')).slice(0, 300)); await p.click('#dyBack'); await wait(1200); await go(`diary/${E2}/edit`, 2500); expect(await p.inputValue('#dyWords') === 'Second call, and more', '4: back, with them in the box'); await wait(1500);
     out.after = (await row(k, E2)).summary; await k.ctx.close();
   });
+  await part('5', async () => {   // a slow or lost answer; Undo, then the chip again; the words typed for it; where the Diary opens after putting one back
+    const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(seeded()); await go('diary/' + E2); await k.set({ mockSlowRpc: { agent_diary_delete: 1500 } }); await p.click(del(E2)); await p.click(yes); await wait(200);
+    expect(await p.isDisabled('[data-dydelno]'), '5: "Keep it" can\'t say otherwise while it goes'); await wait(2000); expect(await text('#dyState') === 'Deleted', '5: and then it says so'); await k.set({ mockSlowRpc: null }); await p.click('#dyBack'); await wait(700);
+    await k.set({ mockLoseReply: 'agent_diary_delete' }); await p.click(del(E2)); await p.click(yes); await wait(700); expect(await gone(k) === E2 && /signal/i.test(await text(`[data-dydel="${E2}"]`)), '5: deleted, but the answer was lost'); await k.set({ mockLoseReply: null });
+    await p.click('[data-dydelno]'); await wait(800); expect(await text('#dyState') === 'Deleted', '5: "Keep it" then reads it again, and says it is deleted'); await p.click('#dyBack'); await wait(700);
+    await k.set({ mockSlowRpc: { agent_diary_seal: 1500 } }); await p.click('#dySeal'); await p.click('#dySealGo'); await wait(300); expect(await p.isDisabled('#dySealNo'), '5: nor "Not yet" while it seals'); await wait(2000); expect(await text('#dyState') === 'Sealed', '5: sealed'); await k.set({ mockSlowRpc: null });
+    await go('diary/' + E1); await p.click(del(E1)); await p.click(yes); await wait(700); await go('diary'); await p.click('#dyGoneGo'); await wait(600); await p.click(`[data-dy="${E1}"] .dy-row`); await wait(800); await p.click('#dyBack'); await wait(800); await p.goBack(); await wait(1200);
+    expect(!(await p.$('#dyGoneSay')) && /600/.test(await text('#dyList')) && await p.getAttribute('[data-dyf=""]', 'aria-pressed') === 'true', '5: the Diary after putting one back shows it, not the deleted ones');
+    await go('leads/' + ID.LEAD, 1800); await p.fill('#ldTouchSum', 'Left a card'); await p.click('[data-touch="call"]'); await wait(1300); await p.click('[data-dyundo]'); await wait(700); expect(await p.inputValue('#ldTouchSum') === 'Left a card', '5: Undo gives him the line he typed back');
+    const n = (await k.db()).crm_communications.length; await p.click('[data-touch="letter"]'); await wait(1300); await p.click('[data-dyundo]'); await wait(300); await p.click('[data-touch="letter"]'); await wait(1300); expect((await k.db()).crm_communications.length === n + 2, '5: the same chip straight after Undo is a new one'); await k.ctx.close();
+  });
   await b.close(); console.log(JSON.stringify({ out, errs }, null, 1));
 })();
