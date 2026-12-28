@@ -32,10 +32,11 @@ comment on column public.market_sales.tenure is '117: how the land is owned. Fro
 comment on column public.for_sale_homes.tenure is '117: how the land is owned. From the LINZ land records or Tim (tenure_source)';
 comment on column public.appraisal_comps.tenure is '117: how the land is owned, shown beside the sellers'' own. From the LINZ land records or Tim (tenure_source, his alone: never sealed)';
 
--- are these the same home, for a tenure read from the land records? By the address key, else word for word
+-- are these the same home? By the address key; a key that doesn't start with a number ("Villa 5, 14 ..." is read as "villa 5") is matched word for word
 create function public.tenure_same_home(p_addr1 text, p_sub1 text, p_addr2 text, p_sub2 text) returns boolean language sql immutable set search_path = public as $$
-  select coalesce(public.sales_addr_key(p_addr1, p_sub1), lower(btrim(coalesce(p_addr1, '') || ', ' || coalesce(p_sub1, ''))))
-       = coalesce(public.sales_addr_key(p_addr2, p_sub2), lower(btrim(coalesce(p_addr2, '') || ', ' || coalesce(p_sub2, '')))) $$;
+  select coalesce(case when k1 ~ '^(lot *)?[0-9]' and k2 ~ '^(lot *)?[0-9]' then k1 = k2 end, w1 = w2 and w1 <> ',')
+    from (select public.sales_addr_key(p_addr1, p_sub1) k1, public.sales_addr_key(p_addr2, p_sub2) k2,
+      lower(regexp_replace(btrim(coalesce(p_addr1, '')) || ',' || btrim(coalesce(p_sub1, '')), '\s+', ' ', 'g')) w1, lower(regexp_replace(btrim(coalesce(p_addr2, '')) || ',' || btrim(coalesce(p_sub2, '')), '\s+', ' ', 'g')) w2) q $$;
 
 -- a sale or a home for sale whose address changed: a tenure read for the old address is let go
 create function public.tenure_address_moved() returns trigger language plpgsql security definer set search_path = public as $$
@@ -49,41 +50,65 @@ end $$;
 create trigger market_sales_tenure before update of address, suburb on public.market_sales for each row execute function public.tenure_address_moved();
 create trigger for_sale_homes_s_tenure before update of address, suburb on public.for_sale_homes for each row execute function public.tenure_address_moved();
 
--- a comparable: after its library (a_) and for-sale (b_) links are settled, before the guard
+-- what is already known of a home: from the sale or home for sale it is linked to (or that one was sold as), else any with the same address. Tim's
+-- word first, then the linked one's
+create function public.tenure_known(p_address text, p_suburb text, p_sale uuid, p_home uuid) returns table (tenure text, source text)
+language sql stable security definer set search_path = public as $$
+  with k as (select public.sales_addr_key(p_address, p_suburb) as key, (select h.sale_id from public.for_sale_homes h where h.id = p_home) as sold)
+  select q.t, q.src from (
+    select s.tenure t, s.tenure_source src, coalesce(s.id = p_sale or s.id = k.sold, false) linked, s.address, s.suburb, s.updated_at from k, public.market_sales s
+      where s.id = p_sale or s.id = k.sold or s.addr_key = k.key
+    union all
+    select h.tenure, h.tenure_source, coalesce(h.id = p_home or h.sale_id = p_sale, false), h.address, h.suburb, h.updated_at from k, public.for_sale_homes h
+      where h.id = p_home or h.sale_id = p_sale or h.addr_key = k.key) q
+  where q.t is not null and ((q.linked and q.src = 'tim') or public.tenure_same_home(p_address, p_suburb, q.address, q.suburb))
+  order by (q.src = 'tim') desc, q.linked desc, q.updated_at desc limit 1 $$;
+
+-- kept with the home: on the sale and home for sale it is linked to, and any other with the same address. Tim's word replaces the land records', never
+-- the other way round. p_new: just tapped or just read, so it replaces an earlier one of the same kind; otherwise it only fills in or outranks
+create function public.tenure_give(p_address text, p_suburb text, p_sale uuid, p_home uuid, p_tenure text, p_source text, p_new boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare k text := public.sales_addr_key(p_address, p_suburb); sold uuid := (select h.sale_id from public.for_sale_homes h where h.id = p_home);
+begin
+  update public.market_sales s set tenure = p_tenure, tenure_source = p_source
+    where (s.id = p_sale or s.id = sold or s.addr_key = k) and (s.tenure, s.tenure_source) is distinct from (p_tenure, p_source)
+      and (((s.id = p_sale or s.id = sold) and p_source = 'tim') or public.tenure_same_home(p_address, p_suburb, s.address, s.suburb))
+      and (s.tenure is null or (s.tenure_source = 'linz' and (p_source = 'tim' or p_new)) or (p_source = 'tim' and p_new));
+  update public.for_sale_homes h set tenure = p_tenure, tenure_source = p_source
+    where (h.id = p_home or h.sale_id = p_sale or h.addr_key = k) and (h.tenure, h.tenure_source) is distinct from (p_tenure, p_source)
+      and (((h.id = p_home or h.sale_id = p_sale) and p_source = 'tim') or public.tenure_same_home(p_address, p_suburb, h.address, h.suburb))
+      and (h.tenure is null or (h.tenure_source = 'linz' and (p_source = 'tim' or p_new)) or (p_source = 'tim' and p_new));
+end $$;
+
+-- a comparable: after its library (a_) and for-sale (b_) links are settled, before the guard. A new one, or one whose address or link changed, takes what
+-- is known of the home and gives what it has. Ticked wording that mentions how a home is owned is unticked when this home's tenure changes under it
 create function public.appraisal_comp_tenure() returns trigger language plpgsql security definer set search_path = public as $$
-declare joined_sale boolean; joined_home boolean; t record;
+declare was text; k record;
 begin
   -- a sent appraisal's comparables never change: left to 034's guard, which refuses it
   if exists (select 1 from public.appraisal_views v where v.id = new.appraisal_id and v.status = 'sent') then return new; end if;
-  if tg_op = 'UPDATE' and new.tenure_source = 'linz' and new.tenure is not distinct from old.tenure and (new.address, new.suburb) is distinct from (old.address, old.suburb)
-     and not public.tenure_same_home(new.address, new.suburb, old.address, old.suburb) then
-    new.tenure := null; new.tenure_source := null;
-  end if;
-  joined_sale := new.sale_id is not null and (tg_op = 'INSERT' or new.sale_id is distinct from old.sale_id);
-  joined_home := new.for_sale_id is not null and (tg_op = 'INSERT' or new.for_sale_id is distinct from old.for_sale_id);
-  if joined_sale then
-    select s.tenure, s.tenure_source, s.address, s.suburb into t from public.market_sales s where s.id = new.sale_id;
-    if t.tenure is not null and new.tenure is null and (t.tenure_source = 'tim' or public.tenure_same_home(new.address, new.suburb, t.address, t.suburb)) then
-      new.tenure := t.tenure; new.tenure_source := t.tenure_source;
-    elsif t.tenure is null and new.tenure is not null and (new.tenure_source = 'tim' or public.tenure_same_home(new.address, new.suburb, t.address, t.suburb)) then
-      update public.market_sales set tenure = new.tenure, tenure_source = new.tenure_source where id = new.sale_id and tenure is null;
+  if tg_op = 'UPDATE' then
+    was := old.tenure;
+    if new.tenure_source = 'linz' and new.tenure is not distinct from old.tenure and (new.address, new.suburb) is distinct from (old.address, old.suburb)
+       and not public.tenure_same_home(new.address, new.suburb, old.address, old.suburb) then
+      new.tenure := null; new.tenure_source := null;
     end if;
-  end if;
-  if joined_home then
-    select h.tenure, h.tenure_source, h.address, h.suburb into t from public.for_sale_homes h where h.id = new.for_sale_id;
-    if t.tenure is not null and new.tenure is null and (t.tenure_source = 'tim' or public.tenure_same_home(new.address, new.suburb, t.address, t.suburb)) then
-      new.tenure := t.tenure; new.tenure_source := t.tenure_source;
-    elsif t.tenure is null and new.tenure is not null and (new.tenure_source = 'tim' or public.tenure_same_home(new.address, new.suburb, t.address, t.suburb)) then
-      update public.for_sale_homes set tenure = new.tenure, tenure_source = new.tenure_source where id = new.for_sale_id and tenure is null;
+  else was := new.tenure; end if;
+  if tg_op = 'INSERT' or (new.sale_id, new.for_sale_id, new.address, new.suburb) is distinct from (old.sale_id, old.for_sale_id, old.address, old.suburb) then
+    if new.tenure_source is distinct from 'tim' then
+      select * into k from public.tenure_known(new.address, new.suburb, new.sale_id, new.for_sale_id);
+      if k.tenure is not null and (new.tenure is null or k.source = 'tim') then new.tenure := k.tenure; new.tenure_source := k.source; end if;
     end if;
+    if new.tenure is not null then perform public.tenure_give(new.address, new.suburb, new.sale_id, new.for_sale_id, new.tenure, new.tenure_source, false); end if;
   end if;
+  if new.compare_ticked and new.tenure is distinct from was and new.compare_text ~* '(free ?hold|cross[- ]?lease|lease ?hold|unit title|company share|body corporate|tenure)' then new.compare_ticked := false; end if;
   return new;
 end $$;
 create trigger appraisal_comps_c_tenure before insert or update on public.appraisal_comps for each row execute function public.appraisal_comp_tenure();
 
--- Tim taps a tenure ('tim'), or the page files what the land records said for the address it asked about ('linz'). Kept on the comparable and on
--- the sale or home for sale it is linked to. His tap also puts right the same home on his other appraisals not sent yet, unless he tapped one there.
--- Answers what the comparable holds now: { id, tenure, tenure_source, kept }, kept false when nothing was changed.
+-- Tim taps a tenure ('tim'), or the page files what the land records said for the address it asked about ('linz'). Kept on the comparable and with the
+-- home (tenure_give). His tap also puts right the same home on his other appraisals not sent yet, unless he tapped one there.
+-- Answers what the comparable holds now: { id, tenure, tenure_source, compare_ticked, kept }, kept false when nothing was changed.
 create function public.agent_comp_tenure(p_comp uuid, p_tenure text, p_source text default 'tim', p_address text default null, p_suburb text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare c public.appraisal_comps; kept boolean := false;
@@ -98,16 +123,14 @@ begin
   if p_source = 'tim' or (c.tenure_source is distinct from 'tim' and public.tenure_same_home(c.address, c.suburb, p_address, p_suburb)) then
     kept := true;
     update public.appraisal_comps set tenure = p_tenure, tenure_source = p_source where id = c.id;
-    update public.market_sales s set tenure = p_tenure, tenure_source = p_source where s.id = c.sale_id and (s.tenure, s.tenure_source) is distinct from (p_tenure, p_source)
-       and (p_source = 'tim' or (s.tenure_source is distinct from 'tim' and public.tenure_same_home(c.address, c.suburb, s.address, s.suburb)));
-    update public.for_sale_homes h set tenure = p_tenure, tenure_source = p_source where h.id = c.for_sale_id and (h.tenure, h.tenure_source) is distinct from (p_tenure, p_source)
-       and (p_source = 'tim' or (h.tenure_source is distinct from 'tim' and public.tenure_same_home(c.address, c.suburb, h.address, h.suburb)));
+    perform public.tenure_give(c.address, c.suburb, c.sale_id, c.for_sale_id, p_tenure, p_source, true);
     if p_source = 'tim' then
-      update public.appraisal_comps o set tenure = p_tenure, tenure_source = 'tim' where o.id <> c.id and (o.sale_id = c.sale_id or o.for_sale_id = c.for_sale_id) and o.tenure_source is distinct from 'tim'
+      update public.appraisal_comps o set tenure = p_tenure, tenure_source = 'tim' where o.id <> c.id and o.tenure_source is distinct from 'tim'
+         and (o.sale_id = c.sale_id or o.for_sale_id = c.for_sale_id or public.tenure_same_home(c.address, c.suburb, o.address, o.suburb))
          and not exists (select 1 from public.appraisal_views v where v.id = o.appraisal_id and v.status = 'sent');
     end if;
   end if;
-  return (select jsonb_build_object('id', x.id, 'tenure', x.tenure, 'tenure_source', x.tenure_source, 'kept', kept) from public.appraisal_comps x where x.id = c.id);
+  return (select jsonb_build_object('id', x.id, 'tenure', x.tenure, 'tenure_source', x.tenure_source, 'compare_ticked', x.compare_ticked, 'kept', kept) from public.appraisal_comps x where x.id = c.id);
 end $$;
 
 -- the three replaced functions: their live text with only these lines changed
@@ -133,6 +156,7 @@ begin
   end if;
 end $x$;
 
-revoke all on function public.tenure_same_home(text, text, text, text), public.tenure_address_moved(), public.appraisal_comp_tenure() from public, anon, authenticated;
+revoke all on function public.tenure_same_home(text, text, text, text), public.tenure_address_moved(), public.appraisal_comp_tenure(),
+  public.tenure_known(text, text, uuid, uuid), public.tenure_give(text, text, uuid, uuid, text, text, boolean) from public, anon, authenticated;
 revoke all on function public.agent_comp_tenure(uuid, text, text, text, text) from public, anon;
 grant execute on function public.agent_comp_tenure(uuid, text, text, text, text) to authenticated;

@@ -982,6 +982,7 @@ const spelledPrice = (t: string) => SPELLED_AMOUNT.test(String(t || "").replace(
 const sig2 = (n: number) => { if (!(n > 0)) return n; const p = Math.pow(10, Math.floor(Math.log10(n)) - 1); return Math.round(n / p) * p; };
 const figureOk = (n: number, ok: number[]) => ok.some((o) => n === o || (o > 0 && (Math.abs(n - o) <= o * 0.01 || n === sig2(o))));
 const OWNED_OTHER = /\b(cross[- ]?leases?d?|unit titles?d?|leasehold|body corporate|company share|ground rent|flats plan|tenure)\b/i;
+const THIS_NOT_FREEHOLD = /\b(not|isn['\u2019]?t|wasn['\u2019]?t|without|lacks?)\b[^.,;]{0,20}\bfreehold\b|\bthis (home|one) (is|was) (also )?(a )?freehold\b/i;
 const ALIKE = /\b(much|very|so|closely|broadly) (alike|similar)\b|\bon (a )?par\b|\bevenly matched\b|\blittle to choose\b/i;
 export function compareFlags(text: string, ctx?: { step?: number | null; listed?: boolean; figures?: number[]; freehold?: boolean }): string[] {
   const t = String(text || ""), out: string[] = [], step = ctx && Number.isInteger(ctx.step) ? Number(ctx.step) : null;
@@ -993,7 +994,7 @@ export function compareFlags(text: string, ctx?: { step?: number | null; listed?
   if (step !== null && Math.abs(step) >= 2 && ALIKE.test(t) && !(step < 0 ? THIS_AHEAD : YOURS_AHEAD).test(t)) out.push("It says the two are much alike, but you set one clearly ahead. Read it again, or move the scale.");
   if (step === 0 && !ALIKE.test(t) && YOURS_AHEAD.test(t) !== THIS_AHEAD.test(t)) out.push("It gives one home the edge, but you set the two as comparable. Read it again, or move the scale.");
   // 117: how a home is owned is said only where it favours the sellers, and only that theirs is freehold
-  if (OWNED_OTHER.test(t) || (/\bfreehold\b/i.test(t) && !(ctx && ctx.freehold))) out.push("It mentions how a home is owned. The table shows that already: take it out of the wording.");
+  if (OWNED_OTHER.test(t) || THIS_NOT_FREEHOLD.test(t) || (/\bfreehold\b/i.test(t) && !(ctx && ctx.freehold))) out.push("It mentions how a home is owned. The table shows that already: take it out of the wording.");
   // a price for their home: any dollar figure that is not one the draft was given (this home's own price or rating valuation, or their
   // rating valuation where Tim shows it), or a price hinted at in words. This home's own price beside "yours" is the normal comparison.
   if (ctx && Array.isArray(ctx.figures)) { const ok = ctx.figures.map((n) => Math.round(Number(n)));

@@ -29,8 +29,10 @@ const { makeFetch } = require('./files/council-fixtures.js');
   ok(await why(make('dunedin', {}, ['Freehold', 'Cross Lease']), G) === '?mixed', 'more than one kind'); ok(await why(make('dunedin', {}, []), G) === '?none', 'no title there');
   ok(await why(make('dunedin', {}, ['Life Estate']), G) === '?other', 'a life estate'); ok(await why(make('dunedin', {}, ['Unit'], { exceededTransferLimit: true }), G) === '?mixed', 'a cut-off list is not trusted');
   ok(await why(make('dunedin'), '102 Gladstone Road, Dunedin') === '?address', 'another house number is never used'); ok(await why(make('weak'), '15 Clyde Street, Balclutha') === '?address', 'a weak match'); ok(await why(make('twoTowns'), '12 High Street') === '?address', 'the same street in two towns');
-  ok(await why(make('units'), F2) === 'Cross-lease', 'a flat in a block that is all cross-lease'); 
-  ok(await why(make('dunedin'), 'Flat 2, 100 Gladstone Road, Dunedin') === '?unit' && await why(make('dunedin', {}, ['Unit', 'Unit']), 'Flat 2, 100 Gladstone Road, Dunedin') === 'Unit title', 'a flat matched only to its block: freehold is his to say, one kind for all of it is certain');
+  { const m = make('units'); ok(await why(m, F2) === 'Cross-lease', 'the flat itself matched, in a block that is all cross-lease');
+    const u = new URL(m.asked.find(x => /Property_Boundaries/.test(x))); ok(u.searchParams.get('outFields') === 'title_type' && u.searchParams.get('returnGeometry') === 'false', 'the land records are asked for the kind of title and nothing else: ' + u.search); }
+  for (const t of [['Freehold'], ['Unit', 'Unit'], ['Cross Lease']]) ok(await why(make('dunedin', {}, t), 'Flat 2, 100 Gladstone Road, Dunedin') === '?unit', 'a flat matched only to its block is his to say: ' + t);
+  for (const p of ['Villa 5, 100', 'Unit 2 of 100', 'Lot 3, 100', 'Rbhome, 100']) ok(/^\?/.test(await why(make('dunedin'), p + ' Gladstone Road, Dunedin')), 'something before the house number that was not matched is never guessed: ' + p);
   ok(await why(make('units', {}, ['Freehold']), F2) === 'Freehold', 'the flat itself matched');
   ok(await why(make('dunedin', { fail: ['Property_Boundaries'] }), G) === '!unavailable', 'LINZ down is not an answer: ' + await why(make('dunedin', { fail: ['Property_Boundaries'] }), G)); ok((await post(make('dunedin'), 'x')).s === 400, 'no address: refused');
 
@@ -76,6 +78,10 @@ const { makeFetch } = require('./files/council-fixtures.js');
   ok(S.draftInputs('compare', { appraisal: { setup: {} }, answers: [], visitNotes: [], facts: [fact('Freehold')], rooms: [], comps: [c('Cross-lease')] }, null, 'c1').empty, 'a tenure alone is not enough to draft from');
   const fl = (t, x) => S.compareFlags(t, x).some(y => /how a home is owned/.test(y));
   ok(fl('Yours is a cross-lease.', {}) && fl('This home is unit title.', { freehold: true }) && fl('Yours is freehold.', {}) && !fl('Yours is also freehold, which buyers often prefer.', { freehold: true }) && !fl('This home is much like yours.', {}), 'a draft that names it is flagged');
+  for (const t of ['This home isn\u2019t freehold, while yours is.', "This home isn't freehold, while yours is.", 'This home is not freehold.', 'This home is freehold.']) ok(fl(t, { freehold: true }), 'nor how this one is owned, said the other way: ' + t);
+  ok(!fl('Yours is freehold too, and not far from the beach.', { freehold: true }) && !fl('This home has less land, while yours is freehold.', { freehold: true }), 'theirs alone is fine');
+  const cw = (tenure, compare_text) => ({ tenure, compare_text }), ST = 'Yours is also freehold, which buyers often prefer.';
+  ok(A.tenureStale(cw('Freehold', ST), Y('Freehold')) && A.tenureStale(cw('Cross-lease', ST), Y('Unit title')) && !A.tenureStale(cw('Cross-lease', ST), Y('Freehold')) && !A.tenureStale(cw(null, ST), Y('Freehold')) && !A.tenureStale(cw('Freehold', 'Much alike.'), Y('Freehold')), 'wording that stopped being right is pointed out');
   ok(/yours_is_freehold/.test(S.DRAFT_SYSTEM.compare) && !/[\u2014\u2013]/.test(Object.values(A.TENURE_WORDS).join('') + A.tenureNote('Unit title', 'Leasehold').lines.join('')), 'the rule is in the instructions, and no dashes');
   console.log(JSON.stringify({ out, errs }, null, 1));
 })();

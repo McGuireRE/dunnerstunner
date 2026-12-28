@@ -118,6 +118,19 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   await p.evaluate(() => { localStorage.removeItem('mockTenureDelay'); localStorage.setItem('mockOffline', '1'); }); await pick(p, S3, 'Freehold', 700); let b3 = await block(p, S3);
   await p.evaluate(() => localStorage.removeItem('mockOffline'));
   expect(b3.chips.endsWith('Leasehold*') && b3.kind === 'err' && b3.src === 'Not saved. Check you have signal, then try again.' && (await cmpOf(p, S3)).tenure === 'Leasehold', 'no signal: ' + JSON.stringify(b3));
+  // (e2) ticked wording that mentions freehold is unticked when he corrects this home's tenure, and he is told; other wording keeps its tick
+  await edit(p, `const c = d.appraisal_comps.find(c => c.id === '${S1}'); c.compare_text = 'This home is much like yours. Yours is also freehold, which buyers often prefer.'; c.compare_ticked = true;`);
+  await openComps(p); await pick(p, S1, 'Freehold', 600);
+  const un = await p.evaluate(id => ({ tick: document.getElementById('cmpTick-' + id).checked, note: document.querySelector('#cmpScale-' + id + ' .cmp-scale-note').textContent, pill: !!document.querySelector('#cmpPills-' + id + ' .okp') }), S1); c1 = await cmpOf(p, S1); out.untick = un;
+  expect(c1.compare_ticked === false && c1.tenure === 'Freehold' && !un.tick && !un.pill && un.note === 'The tenure changed and the wording mentions it, so it is unticked. Read it again or draft it again, then tick it.', 'the wording is unticked and he is told: ' + JSON.stringify([c1.compare_ticked, un]));
+  expect((await block(p, S1)).priv[0] === 'The wording mentions freehold. Check it still fits both homes.', 'and his note points to it: ' + (await block(p, S1)).priv[0]);
+  await edit(p, `const c = d.appraisal_comps.find(c => c.id === '${S1}'); c.compare_text = 'This home is much like yours, with a little less room.'; c.compare_ticked = true;`);
+  await openComps(p); await pick(p, S1, 'Cross-lease', 600); expect((await cmpOf(p, S1)).compare_ticked === true, 'other wording keeps its tick');
+  // (e3) a tap saved while the screen is being drawn again shows as saved, not as it was read
+  await p.evaluate(id => { localStorage.setItem('mockReadDelay', 'suburb_groups:1200'); document.getElementById('cmpEdit-' + id).click(); }, S1); await wait(p, 300);
+  await pick(p, S1, 'Unit title', 2200); await p.evaluate(() => localStorage.removeItem('mockReadDelay')); expect(!!(await p.$('#cmpEditor')), 'drawn again with the form open');
+  expect((await cmpOf(p, S1)).tenure === 'Unit title' && /Unit title\*/.test((await block(p, S1)).chips), 'Edit, then a tap before it is drawn: shown as saved: ' + (await block(p, S1)).chips);
+  await openComps(p); await pick(p, S1, 'Cross-lease');
   // (f) a hidden one isn't asked about; the one with no tenure on their file says where to add it
   await edit(p, `const c = d.appraisal_comps.find(c => c.id === '${S3}'); c.tenure = c.tenure_source = null; c.shown = false; d.property_profile = [];`);
   await openComps(p); expect((await asked(p)) === '', 'a hidden one isn\'t asked about: ' + await asked(p));

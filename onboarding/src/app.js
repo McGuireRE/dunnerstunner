@@ -18752,7 +18752,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       main().innerHTML = `<div class="view-pad" id="cmpHand"><span class="agent-flag af-plain">Only you see this</span><h1>Comparables</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so its comparables are part of its own wording. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
       top(); return;
     }
-    let comps = [], groups = [], photos = {}, failed = false;
+    let comps = [], groups = [], photos = {}, failed = false; const readAt = Date.now();
     // 065: listed as the vendor sees them: sold and for-context homes first, then the homes for sale now, each in Tim's order
     try { comps = APPR.grouped(APPR.compsInOrder((await must(sb.from('appraisal_comps').select('*').eq('appraisal_id', id).order('position'))) || [])).filter(c => okId(c.id)); groups = (await must(sb.from('suburb_groups').select('*').order('name'))) || []; } catch (_) { failed = true; }
     if (!failed) photos = await cmpPhotoUrls(id, comps.map(c => c.id), { thumbs: true });
@@ -18790,6 +18790,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (keep && !$('#cmpPage')) return;
     if (gen !== CMP_GEN) return;   // a newer redraw has been asked for since this one read the database: that one draws
     const sent = rec.status === 'sent', ro = sent || failed;
+    // 117: a tenure saved while this redraw was reading: as it was saved, not as it was read
+    if (!ro) comps.forEach(c => { const g = (CMP_TEN[c.id] || {}).got; if (g && g.at >= readAt) { c.tenure = g.d.tenure; c.tenure_source = g.d.tenure_source; if (g.d.compare_ticked === false) c.compare_ticked = false; } });
     // 066: each comparable's scale and chips as the database holds them, unless a save of them is still to answer (then as tapped)
     comps.forEach(c => { const s = CMP_SC[c.id];
       if (s && s.busy) Object.assign(c, cmpScCopy(s.want));
@@ -18957,7 +18959,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (t && T.note && T.note[1] === 'ok') T.note = null;   // the question has its answer
       const from = T.note ? T.note[0] : T.busy === 'look' ? 'Looking in the land records...' : t ? (c.tenure_source === 'linz' ? 'From LINZ land records. Tap another to change it.' : 'You picked this. Tap another to change it.') : '';
       // their own figures not read (no signal, say): nothing is claimed about theirs
-      const n = subj ? APPR.tenureNote(t, subj.tenure) : { say: '', lines: APPR.tenureNote(t, t).lines }, said = [n.say].concat(n.lines).filter(Boolean);
+      const n = subj ? APPR.tenureNote(t, subj.tenure) : { say: '', lines: APPR.tenureNote(t, t).lines }, said = [subj && APPR.tenureStale(c, subj) ? 'The wording mentions freehold. Check it still fits both homes.' : '', n.say].concat(n.lines).filter(Boolean);
       return `<div class="cmp-ten" id="cmpTen-${cid}" data-cmp-ten="${cid}"><h4 id="cmpTenH-${cid}">Tenure of this home</h4>
         <div class="cmp-chips" role="group" aria-labelledby="cmpTenH-${cid}">${list.map(x => `<button type="button" class="cmp-chip" data-ten-pick="${esc(x)}" aria-pressed="${x === t}"${T.busy === 'save' ? ' disabled' : ''}>${esc(x)}</button>`).join('')}</div>
         <p class="small cmp-src" role="status"${T.note ? ` data-kind="${T.note[1]}"` : ''}>${esc(from)}</p>
@@ -19164,7 +19166,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       old.outerHTML = CMP_SC_UI.ten(c); if (f) { const b = $('[data-ten-pick="' + CSS.escape(f) + '"]', document.getElementById('cmpTen-' + cid)); if (b) b.focus({ preventScroll: true }); } };
     const tenSave = async (c, tenure, source) => { const { data, error } = await sb.rpc('agent_comp_tenure', { p_comp: c.id, p_tenure: tenure, p_source: source, p_address: c.address, p_suburb: c.suburb || '' });
       if (error || !data) throw error || new Error('try again.'); return data; };
-    const tenPut = (cid, d) => { const n = scComp(cid); if (n) { n.tenure = d.tenure; n.tenure_source = d.tenure_source; } };
+    // what was saved, on the screen as it stands now, and kept for one being drawn again from an earlier reading. Ticked wording that mentions how a
+    // home is owned was unticked by the database (117): the tick comes off here too, and he is told
+    const tenPut = (cid, d) => { const n = scComp(cid), S = CMP_SC[cid]; if (CMP_TEN[cid]) CMP_TEN[cid].got = { at: Date.now(), d };
+      if (n) { n.tenure = d.tenure; n.tenure_source = d.tenure_source; }
+      if (n && S && d.compare_ticked === false && S.saved.compare_ticked) { S.saved = Object.assign(cmpScCopy(S.saved), { compare_ticked: false }); S.want = Object.assign(cmpScCopy(S.want), { compare_ticked: false });
+        if (CMP_EDIT === cid && $('#cfTick')) $('#cfTick').checked = false;
+        scSay(cid, 'The tenure changed and the wording mentions it, so it is unticked. Read it again or draft it again, then tick it.', 'ok'); scDraw(cid); } };
     $('#cmpList') && $('#cmpList').addEventListener('click', async e => { const b = e.target.closest('[data-ten-pick]'); if (!b) return; const cid = b.closest('[data-cmp-ten]').dataset.cmpTen, c = scComp(cid), T = CMP_TEN[cid] = CMP_TEN[cid] || {};
       if (!c || T.busy === 'save' || (c.tenure === b.dataset.tenPick && c.tenure_source === 'tim')) return;
       T.busy = 'save'; T.note = ['Saving...', 'busy']; tenDraw(cid);

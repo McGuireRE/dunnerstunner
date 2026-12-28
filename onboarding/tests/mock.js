@@ -2912,16 +2912,21 @@ function slCompHook(n,old){ slCompHook0(n,old); fsCompHook(n,old); tenHook(n,old
 // 117 appraisal_comps_c_tenure: a tenure from the land records is let go when the address changes; one is taken from, or given to, the sale or
 // home for sale a comparable joins (the address key here is the words alone)
 const tenKey=x=>String([x.address,x.suburb].join(' ')).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-function tenHook(n,old){ if(avSent(n.appraisal_id)) return; if(old&&n.tenure&&n.tenure_source==='linz'&&n.tenure===old.tenure&&tenKey(n)!==tenKey(old)) n.tenure=n.tenure_source=null;
-  [['sale_id','market_sales'],['for_sale_id','for_sale_homes']].forEach(([k,t])=>{ if(!n[k]||(old&&old[k]===n[k])) return; const x=(DB[t]||[]).find(y=>y.id===n[k]); if(!x) return; const same_=tenKey(n)===tenKey(x);
-    if(x.tenure&&!n.tenure&&(x.tenure_source==='tim'||same_)){ n.tenure=x.tenure; n.tenure_source=x.tenure_source; } else if(!x.tenure&&n.tenure&&(n.tenure_source==='tim'||same_)){ x.tenure=n.tenure; x.tenure_source=n.tenure_source; } }); }
+const tenRows=c=>{ const h=(DB.for_sale_homes||[]).find(x=>c.for_sale_id&&x.id===c.for_sale_id), S=(DB.market_sales||[]).map(x=>[x,(c.sale_id&&x.id===c.sale_id)||(h&&h.sale_id&&x.id===h.sale_id)]), H=(DB.for_sale_homes||[]).map(x=>[x,x===h||(c.sale_id&&x.sale_id===c.sale_id)]);
+  return S.concat(H).map(([x,l])=>({x,linked:!!l,same:tenKey(x)===tenKey(c)})).filter(r=>r.linked||r.same); };
+const tenGive=(c,t,src,isNew)=>tenRows(c).forEach(({x,linked,same})=>{ if(((linked&&src==='tim')||same)&&(!x.tenure||(x.tenure_source==='linz'&&(src==='tim'||isNew))||(src==='tim'&&isNew))){ x.tenure=t; x.tenure_source=src; } });
+function tenHook(n,old){ if(avSent(n.appraisal_id)) return; const was=old?old.tenure:n.tenure; if(old&&n.tenure&&n.tenure_source==='linz'&&n.tenure===old.tenure&&tenKey(n)!==tenKey(old)) n.tenure=n.tenure_source=null;
+  if(!old||['sale_id','for_sale_id','address','suburb'].some(k=>(n[k]||null)!==(old[k]||null))){ if(n.tenure_source!=='tim'){ const k=tenRows(n).filter(r=>r.x.tenure&&((r.linked&&r.x.tenure_source==='tim')||r.same)).sort((a,b)=>(b.x.tenure_source==='tim')-(a.x.tenure_source==='tim')||b.linked-a.linked)[0];
+      if(k&&(!n.tenure||k.x.tenure_source==='tim')){ n.tenure=k.x.tenure; n.tenure_source=k.x.tenure_source; } } if(n.tenure) tenGive(n,n.tenure,n.tenure_source,false); }
+  tenUntick(n,was); }
+const tenUntick=(n,was)=>{ if(n.compare_ticked&&(n.tenure||null)!==(was||null)&&/free ?hold|cross[- ]?lease|lease ?hold|unit title|company share|body corporate|tenure/i.test(n.compare_text||'')) n.compare_ticked=false; };
 // 117 agent_comp_tenure
 function tenRpc(a){ const c=SLCP().find(x=>x.id===a.p_comp), src=a.p_source||'tim'; if(!['tim','linz'].includes(src)) return bad('Unknown source');
   if(!['Freehold','Leasehold','Cross-lease','Unit title','Company share'].includes(a.p_tenure)) return bad('Pick a tenure from the list'); if(!c) return bad("That comparable isn't there any more"); if(avSent(c.appraisal_id)) return bad(SENT_MSG);
-  const kept=src==='tim'||(c.tenure_source!=='tim'&&tenKey(c)===tenKey({address:a.p_address,suburb:a.p_suburb})), put=x=>{ x.tenure=a.p_tenure; x.tenure_source=src; };
-  if(kept){ put(c); [['sale_id','market_sales'],['for_sale_id','for_sale_homes']].forEach(([k,t])=>{ const x=c[k]&&(DB[t]||[]).find(y=>y.id===c[k]); if(x&&(src==='tim'||(x.tenure_source!=='tim'&&tenKey(x)===tenKey(c)))) put(x);
-      if(src==='tim'&&c[k]) SLCP().filter(o=>o.id!==c.id&&o[k]===c[k]&&o.tenure_source!=='tim'&&!avSent(o.appraisal_id)).forEach(put); }); save(); }
-  return ok({id:c.id,tenure:c.tenure||null,tenure_source:c.tenure_source||null,kept}); }
+  const kept=src==='tim'||(c.tenure_source!=='tim'&&tenKey(c)===tenKey({address:a.p_address,suburb:a.p_suburb})), put=x=>{ const was=x.tenure; x.tenure=a.p_tenure; x.tenure_source=src; tenUntick(x,was); };
+  if(kept){ put(c); tenGive(c,a.p_tenure,src,true);
+    if(src==='tim') SLCP().filter(o=>o.id!==c.id&&((c.sale_id&&o.sale_id===c.sale_id)||(c.for_sale_id&&o.for_sale_id===c.for_sale_id)||tenKey(o)===tenKey(c))&&o.tenure_source!=='tim'&&!avSent(o.appraisal_id)).forEach(put); save(); }
+  return ok({id:c.id,tenure:c.tenure||null,tenure_source:c.tenure_source||null,compare_ticked:!!c.compare_ticked,kept}); }
 // the lookup's tenure mode: what a test put in mockTenure ({ "<part of the address>": "Freehold" | "?mixed" }); otherwise it doesn't answer
 function tenFind(o){ (window.__tenAsked||=[]).push(o.body.address); if(offline()) return netFail(); const m=JSON.parse(localStorage.getItem('mockTenure')||'null'); if(!m) return {data:{ok:false,status:'unavailable'},error:null};
   const k=Object.keys(m).find(x=>o.body.address.includes(x)), v=k?m[k]:'?none'; const r={data:v[0]==='?'?{ok:true,status:'check',why:v.slice(1)}:{ok:true,status:'found',tenure:v},error:null};

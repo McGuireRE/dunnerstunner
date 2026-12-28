@@ -180,8 +180,8 @@ async function getDirect(url: string, deps: Deps): Promise<GetResult> {
   } finally { clearTimeout(timer); }
 }
 
-export function pointQuery(base: string, layer: string, x: number, y: number, wkid: number) {
-  const p = new URLSearchParams({ geometry: `${x},${y}`, geometryType: "esriGeometryPoint", inSR: String(wkid), spatialRel: "esriSpatialRelIntersects", outFields: "*", returnGeometry: "false", f: "json" });
+export function pointQuery(base: string, layer: string, x: number, y: number, wkid: number, fields = "*") {
+  const p = new URLSearchParams({ geometry: `${x},${y}`, geometryType: "esriGeometryPoint", inSR: String(wkid), spatialRel: "esriSpatialRelIntersects", outFields: fields, returnGeometry: "false", f: "json" });
   return `${base}/${layer}/query?${p.toString()}`;
 }
 export const suggestUrl = (text: string) => `${ORC}/OtagoAddress_Locator/GeocodeServer/suggest?${new URLSearchParams({ text, maxSuggestions: "5", f: "json" })}`;
@@ -507,16 +507,15 @@ export async function lookup(input: LookupInput, deps: Deps) {
     }));
   }
 
-  // 117: only how the land at this point is owned, from LINZ. A flat or unit typed must be the flat or unit matched, and the other way round
+  // 117: only how the land at this point is owned, from LINZ: that one field is all it asks for. A flat or unit typed must be the flat or unit
+  // matched, and the other way round; anything else written before the house number ("Villa 5, 14 ...") was not matched, so it is his to say
   if (input.tenureOnly) {
-    const a = parseUnit(asked), b = parseUnit(matched), url = pointQuery(LINZ, "LINZ_NZ_Property_Boundaries/FeatureServer/0", x, y, wkid), r = await get(url);
+    const a = parseUnit(asked), b = parseUnit(matched), url = pointQuery(LINZ, "LINZ_NZ_Property_Boundaries/FeatureServer/0", x, y, wkid, "title_type"), r = await get(url);
     const cut = r.ok && r.data?.exceededTransferLimit === true, t = r.ok && !cut ? tenureFrom(attrs(r.data)) : null;
     track("linz_boundaries", "LINZ property boundaries", url, r, r.ok ? !!(t && t.tenure) : null);
     if (!r.ok) return { status: r.error === "timeout" ? "slow" : "unavailable", ...base, sources, values, links, info };
-    const sameUnit = (a ? a.unit : "") === (b ? b.unit : "");
-    // every title here being the same kind is certain whichever flat it is, except freehold: a flat in a freehold block is not freehold itself
-    const sure = !!t && !!t.tenure && (sameUnit || t.tenure !== "Freehold");
-    return { status: "ok", ...base, matched_address: matched, tenure: sure ? t!.tenure : null, why: sure ? "" : cut ? "mixed" : !t!.tenure ? t!.why : "unit", sources, values, links, info };
+    const same = (a ? a.unit : "") === (b ? b.unit : "") && (!!a || /^\d/.test(asked)), sure = same && !!t && !!t.tenure;
+    return { status: "ok", ...base, matched_address: matched, tenure: sure ? t!.tenure : null, why: sure ? "" : !same ? "unit" : cut ? "mixed" : t!.why, sources, values, links, info };
   }
   if (input.pointOnly) return { status: "ok", ...base, matched_address: matched, score, point: { x, y, wkid }, sources, values, links, info };
 
