@@ -1961,6 +1961,25 @@ html.qa-on { overflow: hidden; }
 .apv-doc .apv-mc dd { margin: 0; }
 .apv-doc .apv-h3 { margin: 28px 0 4px; }
 .apv-doc .apv-plans-h + .apv-note { margin: 0 0 6px; }
+/* look 16: the sellers' two pages */
+.apv-doc .apv-pages { display: flex; gap: 6px; margin: 14px 0 4px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); scroll-margin-top: 130px; }
+.apv-doc .apv-pagetab { flex: 1 1 0; min-width: 0; min-height: 48px; padding: 8px 10px; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; font-size: 15px; line-height: 1.25; cursor: pointer; }
+.apv-doc .apv-pagetab[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
+.apv-doc .apv-page-h { margin-top: 18px; }
+.apv-doc .apv-next { margin: 28px 0 8px; padding: 20px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.apv-doc .apv-next h3 { margin: 0 0 4px; }
+.apv-doc .apv-weeks ol { list-style: none; margin: 8px 0; padding: 0; }
+.apv-doc .apv-weeks li { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.apv-doc .apv-weeks li > span:only-child { grid-column: 1 / -1; }
+.apv-doc .apv-plan-act { margin: 12px 0 0; }
+.apv-doc .apv-plan-btn { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.apv-doc .apv-pay { margin: 22px 0; }
+.apv-doc .apv-pay-two { display: grid; gap: 12px; }
+.apv-doc .apv-pay-two .apv-card { margin: 0; }
+.apv-doc .apv-pay h4 { margin: 0 0 4px; font-size: 17px; }
+@media (min-width: 700px) { .apv-doc .apv-pay-two { grid-template-columns: 1fr 1fr; } }
+@media screen { .apv-doc[data-on="1"] .apv-page[data-page="2"], .apv-doc[data-on="2"] .apv-page[data-page="1"], .apv-doc[data-on="1"] .apv-chip[data-page="2"], .apv-doc[data-on="2"] .apv-chip[data-page="1"] { display: none; } }
+
 .apv-doc .apv-plans { align-items: flex-start; gap: 14px; padding: 4px 2px 8px; margin: 0; scrollbar-width: none; }
 .apv-doc .apv-plans::-webkit-scrollbar { display: none; }
 .apv-doc .apv-plan { flex: 0 0 min(86%, 520px); border-radius: 12px; padding: 18px; }

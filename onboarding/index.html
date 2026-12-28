@@ -1969,6 +1969,25 @@ html.qa-on { overflow: hidden; }
 .apv-doc .apv-mc dd { margin: 0; }
 .apv-doc .apv-h3 { margin: 28px 0 4px; }
 .apv-doc .apv-plans-h + .apv-note { margin: 0 0 6px; }
+/* look 16: the sellers' two pages */
+.apv-doc .apv-pages { display: flex; gap: 6px; margin: 14px 0 4px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); scroll-margin-top: 130px; }
+.apv-doc .apv-pagetab { flex: 1 1 0; min-width: 0; min-height: 48px; padding: 8px 10px; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; font-size: 15px; line-height: 1.25; cursor: pointer; }
+.apv-doc .apv-pagetab[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
+.apv-doc .apv-page-h { margin-top: 18px; }
+.apv-doc .apv-next { margin: 28px 0 8px; padding: 20px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.apv-doc .apv-next h3 { margin: 0 0 4px; }
+.apv-doc .apv-weeks ol { list-style: none; margin: 8px 0; padding: 0; }
+.apv-doc .apv-weeks li { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.apv-doc .apv-weeks li > span:only-child { grid-column: 1 / -1; }
+.apv-doc .apv-plan-act { margin: 12px 0 0; }
+.apv-doc .apv-plan-btn { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.apv-doc .apv-pay { margin: 22px 0; }
+.apv-doc .apv-pay-two { display: grid; gap: 12px; }
+.apv-doc .apv-pay-two .apv-card { margin: 0; }
+.apv-doc .apv-pay h4 { margin: 0 0 4px; font-size: 17px; }
+@media (min-width: 700px) { .apv-doc .apv-pay-two { grid-template-columns: 1fr 1fr; } }
+@media screen { .apv-doc[data-on="1"] .apv-page[data-page="2"], .apv-doc[data-on="2"] .apv-page[data-page="1"], .apv-doc[data-on="1"] .apv-chip[data-page="2"], .apv-doc[data-on="2"] .apv-chip[data-page="1"] { display: none; } }
+
 .apv-doc .apv-plans { align-items: flex-start; gap: 14px; padding: 4px 2px 8px; margin: 0; scrollbar-width: none; }
 .apv-doc .apv-plans::-webkit-scrollbar { display: none; }
 .apv-doc .apv-plan { flex: 0 0 min(86%, 520px); border-radius: 12px; padding: 18px; }
@@ -11517,7 +11536,8 @@ window.JOURNEY_MEDIA_HINTS = {
     if (!items.length) return '';   // no plan, no strip, no note (Tim, 28 November 2026)
     const cards = items.map(p => '<div class="apv-plan' + (p.rec ? ' apv-rec' : '') + '" data-plan="' + esc(p.key) + '" role="listitem">' + (p.rec ? '<span class="apv-tag">Recommended for your home</span>' : '<span class="apv-pill">Also available</span>')
       + '<h3>' + esc(p.name) + '</h3>' + (p.price ? '<p class="apv-plan-price">' + esc(dollars(p.price)) + '</p><p class="apv-plan-gst">Including GST.' + (p.tagline ? ' ' + inline(p.tagline) : '') + '</p>' : (p.tagline ? '<p class="apv-plan-gst">' + inline(p.tagline) + '</p>' : ''))
-      + ((p.items || []).length ? '<ul class="apv-tick">' + p.items.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>').join('');
+      + ((p.items || []).length ? '<ul class="apv-tick">' + p.items.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '')
+      + (OLD_LOOK >= 16 ? '<p class="apv-plan-act no-print"><button type="button" class="apv-plan-btn" data-apv-nav data-plan-build="' + esc(p.key) + '">' + (p.key === 'custom' ? 'Build your own here' : 'See or change what\'s in it') + '</button></p>' : '') + '</div>').join('');
     const nav = items.length > 1 ? '<div class="apv-pnav no-print"><button type="button" class="apv-pbtn" data-apv-nav data-apv-plan="-1" aria-label="Previous plan">‹</button>'
       + items.map((p, i) => '<button type="button" class="apv-pdot' + (i ? '' : ' on') + '" data-apv-nav data-apv-plan-i="' + i + '" aria-label="' + esc(p.name + ' plan') + '"' + (i ? '' : ' aria-current="true"') + '></button>').join('')
       + '<button type="button" class="apv-pbtn" data-apv-nav data-apv-plan="1" aria-label="Next plan">›</button></div>' : '';
@@ -11569,16 +11589,18 @@ window.JOURNEY_MEDIA_HINTS = {
       bars: cp.bars.map((p, i) => ({ label: cp.unit + ' ' + (i + 1), pct: p })), marker: mk, markerLabel: mk ? m.mark + ' ' + closeWords(cp) : '',
       trickle: 'then a trickle', tail: cp.unit + ' ' + (cp.bars.length + 1) + ' on', caption: cp.caption };
   }
-  // the steps of the campaign, ending the way the method ends
+  // the weeks ahead (look 16): no dates, each line starting with when it happens; "Week 1" is the first week on the market, as on the chart above it
+  const WEEKS_HEADING = 'The weeks ahead', WEEKS_NOTE = 'Tim will add dates once you\'ve talked them through.';
+  const capital = t => t.charAt(0).toUpperCase() + t.slice(1);
   function stepsFor(c, methodKey) {
-    const cp = campaignOf(c), m = methodOf(methodKey), when = closeWords(cp);
-    const first = ['Your home goes to market with its photos, advertising and signs ready on day one', 'Open homes through the first ' + (cp.unit === 'Month' ? 'months' : 'weeks') + ', when most buyers come'];
+    const cp = campaignOf(c), m = methodOf(methodKey), when = closeWords(cp), u = cp.unit, last = Math.max(1, m.mark ? cp.mark : cp.bars.length), at = capital(when);
+    const first = ['Before it goes live: prepare the home, then photos', u + ' 1: your listing goes live, then the first open home'].concat(last > 1 ? [(last === 2 ? u + ' 2' : u + 's 2 to ' + last) + ': open homes, and offers welcomed'] : []);
     const end = {
-      deadline: ['Offers due ' + when, 'You choose the offer that suits you best, or none'],
-      tender: ['Tenders close ' + when, 'You choose the tender that suits you best, or none'],
-      auction: ['Buyers arrange their finance and reports before the day', 'Auction day ' + when + ': once bidding passes your reserve, the highest bid buys'],
-      eoi: ['Expressions of interest close ' + when, 'We firm up the price and terms with the buyer, or buyers, who suit you best'],
-      negotiation: ['Offers any time: every one is brought to you', 'You accept, counter or decline each offer'],
+      deadline: [at + ': offers are due, and you choose the one that suits you best, or none'],
+      tender: [at + ': tenders close, and you choose the one that suits you best, or none'],
+      auction: ['Before auction day: buyers arrange their finance and reports', at + ': auction day. Once bidding passes your reserve, the highest bid buys'],
+      eoi: [at + ': expressions of interest close, then we firm up the price and terms with the buyers who suit you best'],
+      negotiation: ['Any time: every offer is brought to you, and you accept, counter or decline it'],
     }[m.key];
     return { type: 'list', ordered: true, items: first.concat(end) };
   }
@@ -11632,7 +11654,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // questions beside the part each is about. A copy sealed at 13 or below keeps its button, which opens the questions one at a time
   // 15 (117, tenure, December 2026): the comparison table's last row says how each home is owned, each a tap for one line about it, with "Yours is
   // freehold" where theirs is and this one isn't. A copy sealed at 14 or below has no such row
-  const LOOK = 15;
+  const LOOK = 16;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -11723,13 +11745,16 @@ window.JOURNEY_MEDIA_HINTS = {
   const CLOSER = {
     heading: 'When you\'re ready, so is Tim',
     feeBlurb: 'Until you\'ve decided who you\'d like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you\'re ready to list, we\'ll sit down together and talk it through properly. It\'s an important decision, so it\'s made with all owners present and confirmed in writing.',
-    button: 'Let\'s plan your campaign',
+    button: 'Let\'s talk about next steps',
     signoff: 'Looking forward to working with you',
   };
   // 053 (Tim, 2 December 2026): the softer standard blurb above is look 10. A copy sealed at look 8 or 9 draws the earlier standard blurb
   // where it holds none, and keeps whatever words it holds. A live set-up holding the earlier standard blurb word for word draws (and
   // seals, 053 appraisal_snapshot_build) the new one; Tim's own words are always kept. The database's ap_blurb_old/ap_blurb_new match.
   const CLOSER_BLURB_OLD = 'Until you\'ve decided who you want representing you, the fee can wait. The right agent is the one you feel confident will get you the best result, and that matters far more than who quotes the lowest number. The way an agent negotiates their own fee says a lot about how they\'ll negotiate your price. When you\'ve made your choice, we\'ll sit down together and agree on a fee that suits your situation. Because this is an important decision, it\'s made with all owners present and confirmed in writing.';
+  // look 16: "Let's plan your campaign" is now the button from page one to page two, so the closing panel's own standard button says what it opens.
+  // The database's ap_closer_button_new and ap_closer_button_16 match
+  const CLOSER_BUTTON_14 = 'Let\'s plan your campaign';
   const CLOSER_BUTTON_OLD = 'You\'re my preferred agent, let\'s talk';   // 098: the standard button to look 13 (the database's ap_closer_button_old)
   const oneSp = t => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
   const CLOSER_LEN = { heading: 120, feeBlurb: 1500, button: 60, signoff: 120 };
@@ -11741,9 +11766,11 @@ window.JOURNEY_MEDIA_HINTS = {
     // softer one in place of the earlier standard words
     if (OLD_LOOK < 10) { if (!(typeof c.feeBlurb === 'string' && c.feeBlurb.trim() && c.feeBlurb.trim().length <= CLOSER_LEN.feeBlurb)) o.feeBlurb = CLOSER_BLURB_OLD; }
     else if (oneSp(o.feeBlurb) === CLOSER_BLURB_OLD) o.feeBlurb = CLOSER.feeBlurb;
-    // 098: the same for the button
+    // 098 and look 16: the same for the button
+    const t0 = oneSp(typeof c.button === 'string' ? c.button : '');
     if (OLD_LOOK < 14) { const t = oneSp(typeof c.button === 'string' ? c.button : ''); if (!t || t.length > CLOSER_LEN.button) o.button = CLOSER_BUTTON_OLD; }
-    else if (o.button === CLOSER_BUTTON_OLD) o.button = CLOSER.button;
+    else if (OLD_LOOK < 16) { if (!t0 || t0.length > CLOSER_LEN.button || o.button === CLOSER_BUTTON_OLD) o.button = CLOSER_BUTTON_14; }
+    else if (o.button === CLOSER_BUTTON_OLD || o.button === CLOSER_BUTTON_14) o.button = CLOSER.button;
     return o;
   }
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -12432,6 +12459,39 @@ window.JOURNEY_MEDIA_HINTS = {
     [/^every home sold in .+ in the past year$/i, 'The past year\'s sales'], [/^before you sell$/i, 'Before you sell'], [/^key documents$/i, 'Documents'], [/^when you're ready, so is tim$/i, 'Next step']];
   const navLabel = t => { for (const [re, l] of NAV) { const m = re.exec(t); if (m) return typeof l === 'function' ? l(m) : l; } return t; };
   const NOTE_HEADING = 'A note from Tim';
+  /* ───────── look 16 (Tim, 28 December 2026): the sellers' pages. "each next page should logically be attractive to them" ───────── */
+  const PAGE_NAMES = ['Where it sits in the market', 'What it takes to get it seen'];
+  const PAGE_OF = { byline: 1, intro: 1, pvideo: 1, heard: 1, prep: 1, opinion: 1, ranges: 1, home: 2, buyers: 2, method: 2, wave: 2, campaign: 2, methods: 2, methodcards: 2, plans: 2, panel: 2, reviews: 2, closer: 2, docs: 0 };
+  // the page a section goes on: its own; a heading's (and any line under it) is that of the part it introduces; the note is page one, and words
+  // with nothing after them follow what came before, or close page two
+  function pageOf(secs, i, before) {
+    const t = secs[i].type; if (PAGE_OF[t] != null) return PAGE_OF[t];
+    if (t === 'heading' || (t === 'para' && i && secs[i - 1].type === 'heading')) {
+      if (String((t === 'heading' ? secs[i] : secs[i - 1]).text || '').trim() === NOTE_HEADING) return 1;
+      for (let j = i + 1; j < secs.length && secs[j].type !== 'heading'; j++) if (PAGE_OF[secs[j].type] != null) return PAGE_OF[secs[j].type];
+    }
+    if (t === 'para' && before === 1 && !secs.slice(0, i).some(x => PAGE_OF[x.type] === 2 || x.type === 'opinion')) return 1;
+    return t === 'para' ? 2 : before || 2;
+  }
+  const NEXT_PAGE = '<section class="apv-next no-print"><h3>See your home the way buyers would</h3><p>Your listing, who\'s likely to buy, and the weeks ahead.</p><button type="button" class="apv-cp-btn" data-apv-nav data-apv-page="2">' + 'Let\'s plan your campaign' + '</button></section>';
+  // paying for the marketing: what List Now's own site says (listnow.co.nz, read 28 December 2026), and never how Tim's agreement is worded
+  const LIST_NOW_URL = 'https://www.listnow.co.nz/faq';
+  const WAYS_TO_PAY = '<section class="apv-pay"><h3 class="apv-h3">Ways to pay</h3><p>Marketing, and any work to get your home ready, can go on one invoice through List Now. You don\'t need to decide how to pay now. You choose when the invoice arrives.</p>'
+    + '<div class="apv-pay-two"><div class="apv-card"><h4>Pay the invoice</h4><p>At no extra cost, on standard invoice terms.</p><p class="apv-note">Paying by card can add a card fee.</p></div>'
+    + '<div class="apv-card"><h4>Or take a loan</h4><p>Usually repaid from your sale.</p><p class="apv-note">This is a loan from List Now, not from Tim. You pay interest and fees, it\'s secured against your home, and it can fall due before you sell. List Now decides if you qualify.</p></div></div>'
+    + '<p class="no-print"><a href="' + LIST_NOW_URL + '" target="_blank" rel="noopener">Read List Now\'s rates and terms</a></p><p>Property Credit, another lender, is available too. It has its own rates and terms. Ask Tim if you\'d like to know more.</p>'
+    + '<p class="apv-pay-none">Tim takes no commission or payment from List Now, Property Credit or anyone else he recommends to you. He recommends them on merit.</p></section>';
+  // the weeks: "When: what", the when in bold; a line written before look 16 has no when
+  const weeks = s => '<section class="apv-weeks"><h3 class="apv-h3">' + esc(WEEKS_HEADING) + '</h3><ol>' + (s.items || []).map(x => { const m = /^((?:Before|Week|Month|After|In|Any)[^:]{0,40}): ([\s\S]+)$/.exec(String(x)); return '<li>' + (m ? '<strong>' + esc(m[1]) + '</strong><span>' + esc(capital(m[2])) + '</span>' : '<span>' + esc(x) + '</span>') + '</li>'; }).join('') + '</ol><p class="apv-note">' + esc(WEEKS_NOTE) + '</p></section>';
+  // which page is open, on whatever drew it (the sellers' link, presenting, his own look). Opens at its top
+  function openPage(doc, n, go) {
+    if (!doc || !doc.dataset.on) return; doc.dataset.on = String(n);
+    doc.querySelectorAll('.apv-pagetab').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.apvPage === String(n))));
+    if (!go) return; const t = doc.querySelector('.apv-pages'); if (t) { t.scrollIntoView({ block: 'start' }); const b = t.querySelector('[data-apv-page="' + n + '"]'); if (b) b.focus({ preventScroll: true }); }
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('click', e => {
+    const b = e.target && e.target.closest ? e.target.closest('[data-apv-page]') : null; if (b) return openPage(b.closest('.apv-doc'), b.dataset.apvPage, true);
+  });
   const METHODS_NOTE = 'A general summary. The Real Estate Authority\'s guides at settled.govt.nz explain each method in full.';
   function render(rec, ev) {
     const was = OLD_LOOK; OLD_LOOK = rec && rec.look >= 1 && rec.look < LOOK ? Math.floor(rec.look) : LOOK;
@@ -12460,7 +12520,10 @@ window.JOURNEY_MEDIA_HINTS = {
     // the letter's signature, as in the sample: name, phone and email (the email when the page has given it)
     const S = site(), CF = contactFor(S), sigLine = [S.name, CF.phone, CF.email].filter(x => String(x || '').trim());
     const sig = sigLine.length ? '<p class="apv-sig">' + esc(sigLine.join(' · ')) + '</p>' : '';
+    const paged = written && OLD_LOOK >= 16, on2 = []; let pg = 1;   // look 16: which page each part belongs to
     for (let i = 0; i < secs.length; i++) {
+      while (on2.length < parts.length) on2.push(pg);
+      if (paged) pg = pageOf(secs, i, pg);
       const s0 = secs[i], nx = secs[i + 1] || {}, nx2 = secs[i + 2] || {};
       const s = written && live && OLD_LOOK >= 2 && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
       if (s.type === 'header') continue;
@@ -12477,9 +12540,13 @@ window.JOURNEY_MEDIA_HINTS = {
       if (s.type === 'heading' && nx.type === 'plans' && !(nx.items || []).length) { i++; continue; }
       if (s.type === 'heading' && mAt) { parts.push('<div class="apv-card apv-mcard"><h3 class="apv-h3">' + inline(s.text, f) + '</h3>' + (mAt === 2 ? '<p class="apv-note">' + inline(nx.text, f) + '</p>' : '') + section(mAt === 2 ? nx2 : nx, f, ev) + '<p class="apv-note">' + esc(METHODS_NOTE) + '</p></div>'); i += mAt; continue; }
       // the marketing plans sit inside the campaign under a smaller heading, as in the sample's "Choose your marketing"
-      if (s.type === 'heading' && nx.type === 'plans') { parts.push('<h3 class="apv-h3 apv-plans-h">' + inline(s.text, f) + '</h3><p class="apv-note no-print"><span class="apv-narrow">Swipe to compare the plans.</span><span class="apv-wide">Use the arrows to compare the plans.</span> ' + (OLD_LOOK < 5 ? 'The one I recommend for your home is shown first.' : 'The recommended plan is shown first.') + '</p>' + section(nx, f, ev)); i++; continue; }
+      if (s.type === 'heading' && nx.type === 'plans') { parts.push('<h3 class="apv-h3 apv-plans-h">' + inline(s.text, f) + '</h3><p class="apv-note no-print"><span class="apv-narrow">Swipe to compare the plans.</span><span class="apv-wide">Use the arrows to compare the plans.</span> ' + (OLD_LOOK < 5 ? 'The one I recommend for your home is shown first.' : 'The recommended plan is shown first.') + '</p>' + section(nx, f, ev) + (paged ? WAYS_TO_PAY : '')); i++; continue; }
+      // look 16: the steps of the campaign are "The weeks ahead", with no dates
+      if (paged && s.type === 'list' && (secs[i - 1] || {}).type === 'campaign') { parts.push(weeks(s)); continue; }
       parts.push(section(s, f, ev));
+      if (paged && s.type === 'plans') parts.push(WAYS_TO_PAY);
     }
+    while (on2.length < parts.length) on2.push(pg);
     const extra = written && ev ? evidence(ev, f, rec) : '';
     if (extra) {
       // the evidence goes in before the opinion of price: find where that heading landed among the parts
@@ -12488,26 +12555,31 @@ window.JOURNEY_MEDIA_HINTS = {
       if (at > 0 && /^<section class="apv-prep">/.test(parts[at - 1])) at--;
       // 048: a price heading a template renamed: the heading just above the opinion (the evidence goes above it, as above the standard one)
       if (at < 0) { const o = parts.findIndex(p => p.indexOf('class="apv-opinion"') >= 0); at = o > 0 && /^<h2>[\s\S]*<\/h2>$/.test(parts[o - 1]) ? o - 1 : o; if (at > 0 && /^<section class="apv-prep">/.test(parts[at - 1])) at--; }
-      if (at < 0) at = parts.findIndex(p => p.indexOf('class="apv-opinion"') >= 0); if (at < 0) at = parts.length; parts.splice(at, 0, extra);
+      if (at < 0) at = parts.findIndex(p => p.indexOf('class="apv-opinion"') >= 0); if (at < 0) at = paged ? on2.filter(p => p === 1).length : parts.length; parts.splice(at, 0, extra); on2.splice(at, 0, 1);
     }
     // the closing line, on an appraisal written from its set-up (the sample's "When you're ready, I'm ready"; from look 5, "so is Tim")
     if (written && CF.phone && OLD_LOOK < 8) parts.push('<section class="apv-close"><h2 class="apv-close-h">' + (OLD_LOOK < 5 ? 'When you\'re ready, I\'m ready' : 'When you\'re ready, so is Tim') + '</h2><p>Questions at any stage? ' + esc(reachVerb(CF)) + ' ' + esc(String(S.name || '').split(' ')[0] || 'me') + ' on <strong>' + esc(CF.phone) + '</strong>.</p></section>');
     // a heading with nothing under it is not drawn, so it gets no chip either (Tim, 28 November 2026: no empty headings)
     // (a section that draws its own heading, such as Key documents, leaves the heading before it with nothing under it too)
     const bare = p => /^<h2>[\s\S]*<\/h2>$/.test(p) || /^<section class="apv-(close|docs|cp)">/.test(p);
-    const kept = parts.filter(p => p).filter((p, j, a) => !(/^<h2>[\s\S]*<\/h2>$/.test(p) && (j === a.length - 1 || bare(a[j + 1]))));
+    const keep = list => list.filter(p => p).filter((p, j, a) => !(/^<h2>[\s\S]*<\/h2>$/.test(p) && (j === a.length - 1 || bare(a[j + 1]))));
     // each section heading gets an anchor, and a chip in the jump bar
     const nav = []; let k = 0;
-    const body = (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + kept.join('');
-    const anchored = body.replace(/<h2>([\s\S]*?)<\/h2>/g, (m, inner) => { const id = 'apv-s' + (++k), label = navLabel(inner.replace(/<[^>]+>/g, '').trim()); nav.push([id, label]); return '<h2 id="' + id + '">' + inner + '</h2>'; });
+    // look 16: page one is where the home sits in the market and ends at the price; page two is what it takes to get it seen. Both are in the
+    // one document (print has both), and the key documents sit under whichever is open
+    const pick = n => keep(parts.filter((p, j) => on2[j] === n)).join(''), two = paged ? pick(2) : '';
+    const inside = !two ? keep(parts).join('') : '<div class="apv-page" data-page="1">' + pick(1) + NEXT_PAGE + '</div><div class="apv-page" data-page="2"><h2 class="apv-page-h">' + esc(PAGE_NAMES[1]) + '</h2>' + two + '</div>' + pick(0);
+    const body = (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + inside, cut2 = two ? body.indexOf('data-page="2"') : -1, cut0 = two ? body.length - pick(0).length : -1;
+    const anchored = body.replace(/<h2>([\s\S]*?)<\/h2>/g, (m, inner, off) => { const id = 'apv-s' + (++k), label = navLabel(inner.replace(/<[^>]+>/g, '').trim()); nav.push([id, label, !two || off >= cut0 ? 0 : off > cut2 ? 2 : 1]); return '<h2 id="' + id + '">' + inner + '</h2>'; });
     const logo = brand.light ? '<span class="apv-logo"><img class="logo-light" src="' + esc(brand.light) + '" alt="McGuire Real Estate">' + (brand.dark ? '<img class="logo-dark" src="' + esc(brand.dark) + '" alt="McGuire Real Estate">' : '') + '</span>' : '';
-    const jump = nav.length > 1 ? '<nav class="apv-jump no-print" aria-label="Sections">' + nav.map(([id, l]) => '<a class="apv-chip" href="#' + id + '" data-apv-go="' + id + '">' + l + '</a>').join('') + '</nav>' : '';
+    const jump = nav.length > 1 ? '<nav class="apv-jump no-print" aria-label="Sections">' + nav.map(([id, l, n]) => '<a class="apv-chip" href="#' + id + '" data-apv-go="' + id + '"' + (n ? ' data-page="' + n + '"' : '') + '>' + l + '</a>').join('') + '</nav>' : '';
     // the profile picture in a circle, opposite the logo (it opens the About overlay); no picture, no circle
     const av = /^(https:\/\/|blob:|data:image\/)/.test(String(S.photo_url || '')) ? '<button type="button" class="apv-avatar" data-apv-nav data-about-open aria-label="' + esc('About and contact' + (S.name ? ': ' + S.name : '')) + '"><img src="' + esc(S.photo_url) + '" alt=""></button>' : '';
     const top = logo || jump || av ? '<div class="apv-top"><div class="apv-top-in">' + (logo || av ? '<div class="apv-top-row">' + logo + av + '</div>' : '') + jump + '</div></div>' : '';
     // the last word on {{reach}}: anywhere it was not drawn as words above (a heading, a label, a caption), it becomes how to reach Tim
     // as the switches allow, or nothing; it never shows as typed, and the phone never shows with Call and Text off
-    return ('<article class="apv-doc">' + top + heroHtml + anchored + '</article>').replace(/\{\{reach\}\}/g, () => esc(reachText()));
+    const tabs = two ? '<div class="apv-pages no-print" role="group" aria-label="Pages">' + PAGE_NAMES.map((t, n) => '<button type="button" class="apv-pagetab" data-apv-nav data-apv-page="' + (n + 1) + '" aria-pressed="' + (n ? 'false' : 'true') + '">' + esc(t) + '</button>').join('') + '</div>' : '';
+    return ('<article class="apv-doc"' + (two ? ' data-on="1"' : '') + '>' + top + heroHtml + tabs + anchored + '</article>').replace(/\{\{reach\}\}/g, () => esc(reachText()));
   }
 
   /* ───────── LW3 phase C (034): comparables, the price dots and the Dunedin market report ───────── */
@@ -13012,7 +13084,7 @@ window.JOURNEY_MEDIA_HINTS = {
   }
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
-  window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, TENURES, TENURE_WORDS, tenureName, tenureUp, tenureStale, tenureNote, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  window.APPR = { openPage, WAYS_TO_PAY, LIST_NOW_URL, PAGE_NAMES, sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, TENURES, TENURE_WORDS, tenureName, tenureUp, tenureStale, tenureNote, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     oneSuburb, vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence, evidenceFull, adHidden, adFlag,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_BUTTON_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
