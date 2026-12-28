@@ -23456,6 +23456,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // what he typed before choosing the file is kept under it straight away, and wins over what he left on this page before
       if (carry) T.put = ['c', 'an'].flatMap(s => Object.keys(carry[s] || {}).map(k => s[0] + ':' + k)).concat((carry.people || []).some(x => String(x.legal_name || x.email || '').trim()) ? ['people'] : []);
       const had = KEEP.peek('agl', tLocalId()) || {}; tPut(Object.fromEntries(Object.keys(had).filter(k => !carry || !(T.put.includes(k) || (preset && k === 'campaign'))).map(k => [k, had[k]]))); }
+    await tOffers(); if (carry && carry.here && !carry.here()) return;
     tShow(page || 0);
   }
 
@@ -23522,7 +23523,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the parts another device has changed since he began on them here
   const keepStale = (raw, s) => { const same = window.KEEPC.same, none = window.KEEPC.blank, st = {}; Object.keys(s.p).forEach(k => { const a = raw[k] === undefined ? null : raw[k], b = s.was[k]; if (!same(a, b) && !same(a, s.p[k]) && !(none(a) && none(b))) st[k] = a; }); return Object.keys(st).length ? st : null; };
 
-  // the fee on the agreement now, put into each of these in place of the one there (119: T.offered, a few fees are with the owners to choose from)
+  // 119: T.offered is the fees the owners are choosing from, or null. While they choose, these pages only show the fee on the agreement: they have no boxes for
+  // it and never write it, so nothing here can be laid over what the owners settle. He changes it on the appraisal. Asked when the agreement opens and at each save
+  async function tOffers() {
+    const was = T.offered, t = T; if (!PORTAL || !T.id || !okId(T.ag.property_id)) return;
+    try { const L = await must(sb.from('signup_offers').select('agreement_id').eq('agreement_id', T.id)), x = (L || []).length ? await SGU.onIt(T.ag.property_id) : null; if (t !== T) return; T.offered = x && x.id === T.id && x.fee.offers ? x.fee : null; if (was || T.offered) await tFeeIn([T.c, (T.db || {}).config]); } catch (_) { }
+  }
+  // the fee on the agreement now, put into each of these in place of the one there
   const tFeeAs = (fee, L) => L.forEach(o => { if (o) window.FEE.KEYS.forEach(k => { if ((fee || {})[k] === undefined) delete o[k]; else o[k] = fee[k]; }); });
   const tFeeIn = async L => tFeeAs((await must(sb.from('agreements').select('id,config').eq('id', T.id).single())).config, L);
   async function tSave() {
@@ -23538,7 +23545,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           const g = await must(sb.from('agreements').select('id,status').eq('id', T.id).single()), ll = await must(sb.from('lawyer_links').select('id').eq('agreement_id', T.id)); T.ag.status = g.status; T.lawyer = (ll || []).length > 0; mine = tAuto(); if (mine) throw new Error('kept'); KEEP.hand('agr', 'agl', T.id); }
         if (mine) row = { address: T.ag.address }; }
       const was = tLocalId();
-      if (T.offered && row.config) await tFeeIn([row.config]);   // while the owners are choosing, this page never writes the fee
+      { const had = T.offered; await tOffers(); if ((had || T.offered) && row.config) tFeeAs(T.c, [row.config]); }
       if (T.id) await must(sb.from('agreements').update(row).eq('id', T.id));
       else {
         const r = await must(sb.from('agreements').insert(row).select('*').single());
@@ -23576,7 +23583,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (c.appr !== 'pending' && !num(c.ask)) return 'Add the asking price or appraised value, or choose "Not yet" for the appraisal.';
     }
     if (p === 1) {
-      { const m = window.FEE.missing(c); if (m) return `Fill in the commission you agreed: ${m}.`; }   // 119: every shape of fee, and a second rate needs both its price and its percentage
+      { const m = !t.offered && window.FEE.missing(c); if (m) return `Fill in the commission you agreed: ${m}.`; }   // 119: every shape of fee, and a second rate needs both its price and its percentage
       if ((an.interested || []).some(b => !b.name)) return 'Add a name for each interested buyer, or remove the empty one.';
       if (an.prior === 'yes') { const pe = priorCheck(an.priorAgencies); if (pe) return pe; }
     }
@@ -23594,6 +23601,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   function tReadyToSign() {
     const an = T.an, gap = tFilled(T); if (gap) return gap;
+    if (window.FEE.missing(T.c)) return 'The owners haven\'t all chosen the same fee yet.';
     if ((an.guide || []).length < GUIDE.length) return 'Tick each section of the plain-English guide once you\'ve been through it together.';
     if ((an.acks || []).length < acksList(T.c).length) return 'Tick each item under "Before signing", or stop and fix anything that didn\'t happen.';
     if (!['have', 'waive'].includes(T.legalPick || (T.ag.legal || {}).choice)) return 'Record the legal advice choice.';
@@ -23956,8 +23964,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return `<h1>Discussion</h1>${impFlagsHTML()}
       <p class="lede">The fee, the extras and the marketing. Agree these together, then fill them in.</p>
       <h2>Commission</h2><p class="small"><span class="clause">Page 1, section D and clause 5</span></p>
-      <div id="tFeeBoxes">${tFeeBoxes()}</div>
-      <details class="sg-fold" id="tFeeHow"><summary>Change how the fee works</summary>${TF.select('c', 'aboveType', 'The fee is', [['whole', 'A percentage of the sale price'], ['none', 'One set amount, at any price'], ['split', 'One percentage up to a price, and another above it'], ['pct', 'A set fee up to a price, plus a percentage above it'], ['amount', 'A set fee up to a price, plus a set amount above it']], 'pct')}</details>
+      <div id="tFeeBoxes">${T.offered ? `<p id="tFeeOffered">You've offered ${esc(window.FEE.full(T.offered).replace(/^A/, 'a'))}. ${window.FEE.missing(T.c) ? 'The fee goes on the agreement once they\'ve all chosen the same one.' : `They've all chosen ${esc(window.FEE.words(T.c))}.`} To change it, use "Your fee for them" on the appraisal.</p>` : tFeeBoxes()}</div>
+      ${T.offered ? '' : `<details class="sg-fold" id="tFeeHow"><summary>Change how the fee works</summary>${TF.select('c', 'aboveType', 'The fee is', [['whole', 'A percentage of the sale price'], ['none', 'One set amount, at any price'], ['split', 'One percentage up to a price, and another above it'], ['pct', 'A set fee up to a price, plus a percentage above it'], ['amount', 'A set fee up to a price, plus a set amount above it']], 'pct')}</details>`}
       <div class="card tight" style="margin-top:14px"><div class="row2"><div><label class="f" for="tCalc" style="margin-top:0">Try a sale price</label><input type="text" id="tCalc" inputmode="numeric" value="${pend ? '' : num(T.c.ask).toLocaleString('en-NZ')}"></div>
         <div><div class="small" style="margin-bottom:6px;font-weight:500;color:var(--ink)">Commission</div><div class="big money" id="tCalcOut">–</div><div class="small" id="tCalcGst"></div></div></div>
         <p class="small" style="margin:10px 0 0">Only payable once a sale is unconditional.</p></div>
@@ -24011,11 +24019,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tBind2() {
     const calc = () => { const cfg = Object.assign({}, T.c); $$('[data-c]').forEach(el => { if (el.type === 'radio') { if (el.checked) cfg[el.dataset.c] = el.value; } else if (el.type !== 'checkbox') cfg[el.dataset.c] = el.value; }); const p = num($('#tCalc').value); if (!p || window.FEE.missing(cfg)) { $('#tCalcOut').textContent = '–'; $('#tCalcGst').textContent = p ? 'Enter the fee' : 'Enter a price'; return; } const cm = commission(cfg, p); $('#tCalcOut').textContent = money(r2(cm)); $('#tCalcGst').textContent = 'plus GST, ' + money(window.FEE.shown(cfg, p).total) + ' in total'; };
     ['#tCalc', '#tFeeBoxes'].forEach(s => { $(s).addEventListener('input', calc); $(s).addEventListener('change', calc); }); calc();
-    $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; $$('#tFeeBoxes [data-c]').forEach(i => { T.c[i.dataset.c] = i.value.trim(); }); feeReshape(T.c, to); $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); });
-    if (T.id && T.ag && okId(T.ag.property_id)) SGU.onIt(T.ag.property_id).then(x => { const b = $('#tFeeBoxes'); if (!x || !b || !T || x.id !== T.id || !x.fee.offers) return;
-      // the fee is only shown here while they choose, so nothing typed or saved here can be laid over it: he changes it on the appraisal
-      T.offered = true; const how = $('#tFeeHow'); if (how) how.remove(); tFeeAs((T.db || {}).config, [T.c]);
-      b.innerHTML = `<p id="tFeeOffered">You've offered ${esc(window.FEE.full(x.fee).replace(/^A/, 'a'))}. The fee goes on the agreement once they've all chosen the same one. To change it, use "Your fee for them" on the appraisal.</p>`; calc(); }).catch(() => null);
+    if ($('#t_aboveType')) $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; $$('#tFeeBoxes [data-c]').forEach(i => { T.c[i.dataset.c] = i.value.trim(); }); feeReshape(T.c, to); $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); });
     wirePrior($('#tPrior'), $('#tAddPA'), T.an.priorAgencies);
     let buyers = (T.an.interested || []).slice();
     const readB = () => $$('#tBuyers .buyer').map(cd => ({ name: $('[data-b=name]', cd).value.trim(), phone: $('[data-b=phone]', cd).value.trim(), email: $('[data-b=email]', cd).value.trim(), exclude: $('[data-b=exclude]', cd).checked }));

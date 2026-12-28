@@ -48,7 +48,7 @@ Sits on ed8bf2c7 (parts 1 and 2, migration 118). Takes migration 119. Full revie
   seals what was offered, and who chose it and how. `signup_unsettled` is the one test of all this: it holds the tap, signing by hand and sending to sign. What Tim is
   part way through typing on the Discussion page is left alone (that page saves box by box) and never shown to them.
   A different name or email on an owner's row is a different person: that choice goes. Once the agreement has gone out the fee is fixed, for an owner added since too.
-  While they are choosing, the Discussion page shows the fee and has no boxes for it, and never writes it (`T.offered`): one place to change it, the appraisal's card.
+  While they are choosing, the Discussion page shows the fee and has no boxes for it, and never writes it (`T.offered`, asked by `tOffers` when the agreement opens and at each save): one place to change it, the appraisal's card.
 - Choosing together over an owner's own different choice is refused once, naming them; a second tap (`p_sure`) does it.
 - **"Show the fee"**: in person the fee is hidden until he taps, then comes up filled in and goes on the agreement if it wasn't. With several, they choose together
   (`agent_fee_together`), and each still agrees with their own code. "Change it" is the typed space. With nothing worked out beforehand, the tap gives that space.
@@ -56,7 +56,7 @@ Sits on ed8bf2c7 (parts 1 and 2, migration 118). Takes migration 119. Full revie
 - No warning beside the kicker (Tim, 8:58am: "Remove the box and dont replace it with anything"), and five explaining lines cut (9:08am, "Yes, cut them").
 - Your priorities: the question about other agents is reworded (`QA.newer` for drafts and templates; 119's section 8 for the standard set). Sent copies keep theirs: 119
   stops if one has no question list of its own, or if an agreement is already signed with one set amount (its guide page would read differently). Both were none on 29 December.
-- Checked: `tests/sign-up-rollback.sql` (180), `sign-up.test.js`, `signup-core.test.js`, `fee-core.test.js`, undone exactly. Reviewed independently eight times.
+- Checked: `tests/sign-up-rollback.sql` (180), `sign-up.test.js`, `signup-core.test.js`, `fee-core.test.js`, undone exactly. Reviewed independently nine times.
 - Go-live: practice run `tests/sign-up-practice.sql`; 119 after 118; main straight after; then notify, the functions that make agreement PDFs, and
   lawyer-view, pinned to the commit, each with the sign-in setting it had. Prove a real emailed code first: the check reads the sign-in's own time (`amr`).
 
