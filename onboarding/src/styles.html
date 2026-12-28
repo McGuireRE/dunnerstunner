@@ -2014,7 +2014,10 @@ circle.fg-fee { fill: var(--fg-fee); stroke: var(--surface); stroke-width: 2; } 
 .fg-t { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
 .fg-t th, .fg-t td { padding: 9px 6px; text-align: right; border-bottom: 1px solid var(--line); font-weight: 400; vertical-align: top; }
 .fg-t th:first-child { text-align: left; } .fg-t td { font-weight: 600; } .fg-t th span { display: block; font-size: 13px; color: var(--muted); }
-.fg-in { background: var(--accent-soft); } .fg-sw { display: inline-block; width: 16px; height: 12px; margin-right: 6px; border-radius: 3px; border: 1px solid var(--line); }
+td > .fg-o { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.sg-offer { border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px 10px; margin: 10px 0; } .sg-offer.on { border: 2px solid var(--accent); padding: 3px 13px 9px; }
+.sg-offer > .aps-show { display: flex; min-height: 44px; margin: 0; align-items: center; } .sg-offer > .aps-show .small { display: block; font-weight: 400; } .sg-offer .apv-cp-btn { margin-top: 10px; }
+.fg-in { background: var(--accent-soft); }
 .sg-facts { margin: 0 0 8px; }
 .sg-facts > div { display: grid; grid-template-columns: minmax(96px, 30%) 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .sg-facts dt { color: var(--muted); }

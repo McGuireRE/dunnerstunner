@@ -39,13 +39,19 @@ Sits on ed8bf2c7 (parts 1 and 2, migration 118). Takes migration 119. Full revie
   `split` (the kicker: one percentage up to a price, another above it), beside the two older ones. `FEE.words` says the fee, `FEE.least` the minimum as
   its own term, `FEE.full` both; anywhere with one line uses `full`, so the minimum is never dropped. His figures come from `signup_settings`
   (`usual`: pct, min; `kicker`: low, high, from). `src/fee-graph.js` draws the kicker: what they keep, and the whole fee with its first part in it.
-- `feeBox` with `usual` is his own (all three shapes, filled in, the warning under his minimum). Without it, it is the space in front of the sellers: the one
-  shape set beforehand, empty, no word of the others, and the minimum set beforehand goes on with it, shown as its own card.
-- The PDF's guide ("not part of the agreement") says how the fee works for the shapes that aren't tiered. Waits on Tim's yes to its words.
-- Not built, waiting on Tim: offering more than one, the sellers choosing, and "Show the fee" in place of typing it.
+- `feeBox` with `usual` is his own: he ticks one or more shapes, each filled in, one minimum for all of them. Without it, it is the space in front of the
+  sellers when he types it there: one shape, empty, no word of the others.
+- **More than one fee** ("Yes to all", 8:53am, 29 December): a list of fees is `{ offers: [...] }` (`FEE.list`, `FEE.join`), in `setup.fee` and on screen, never in
+  an agreement's `config`. `signup_offers` holds the fees offered and each owner's choice. While they choose, the agreement has no fee, so nothing can sign it. Once every
+  named owner has chosen the same one, `signup_settle` puts it on; a change of mind takes it off; after the first tap it is fixed. A whole fee Tim types on the
+  agreement himself ends the choice. The tap seals what was offered, and who chose it and how.
+- **"Show the fee"**: in person the fee is hidden until he taps, then comes up filled in and goes on the agreement if it wasn't. With several, they choose together
+  (`agent_fee_together`), and each still agrees with their own code. "Change it" is the typed space. With nothing worked out beforehand, the tap gives that space.
+- The PDF's guide ("not part of the agreement") says how the fee works for the shapes that aren't tiered, in the words Tim said yes to.
+- No warning beside the kicker (Tim, 8:58am: "Remove the box and dont replace it with anything"), and five explaining lines cut (9:08am, "Yes, cut them").
 - Your priorities: the question about other agents is reworded (`QA.newer` for drafts and templates; 119's section 8 for the standard set). Sent copies keep theirs: 119
   stops if one has no question list of its own, or if an agreement is already signed with one set amount (its guide page would read differently). Both were none on 29 December.
-- Checked: `tests/sign-up-rollback.sql` (109), `sign-up.test.js`, `signup-core.test.js`, `fee-core.test.js`, undone exactly. Reviewed independently five times.
+- Checked: `tests/sign-up-rollback.sql` (152), `sign-up.test.js`, `signup-core.test.js`, `fee-core.test.js`, undone exactly. Reviewed independently five times.
 - Go-live: practice run `tests/sign-up-practice.sql`; 119 after 118; main straight after; then notify, the functions that make agreement PDFs, and
   lawyer-view, pinned to the commit, each with the sign-in setting it had. Prove a real emailed code first: the check reads the sign-in's own time (`amr`).
 
@@ -54,7 +60,6 @@ Sits on ed8bf2c7 (parts 1 and 2, migration 118). Takes migration 119. Full revie
 5. Tap, seal and print. 6. Kicker. 7. Whole practice run, reviews, pictures.
 
 ## Open
-- Kicker: is the part below the changeover a set amount or a percentage? Tim wants an example. Nothing of it is built until he answers.
 - The words a second rate and a minimum add to the agreement are new wording: show them to him before go-live.
 - The agreement says List Now can be paid in instalments, and page two follows List Now's website (one repayment). Page three puts both in front
   of the same seller. Agreement wording never changes without his yes: ask, with suggested words.

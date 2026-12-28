@@ -2,7 +2,7 @@
 -- runs the checks and then raises, which undoes it all. A line in CAPITALS means something was wrong. Invented homes, people and figures only; no email.
 do $t$
 declare bad text := ''; n_ok int := 0; j jsonb; td date := (now() at time zone 'Pacific/Auckland')::date; pid uuid; pid2 uuid; aid uuid; aid2 uuid; k text;  sid uuid; sid2 uuid; ag uuid; ag2 uuid; p1 uuid; p2 uuid; px uuid; oid1 uuid; snap jsonb; ts bigint; u uuid[];
-  ag3 uuid; p3 uuid; agent text; owner1 text; owner2 text; seen text; stale text; stranger text; b_agr text; b_sig text; b_ev text; b_snaps text; b_funcs text; b_trg text; b_pol text; b_views text;
+  ag3 uuid; p3 uuid; p4 uuid; two jsonb; fa jsonb; fb jsonb; at0 timestamptz; agent text; owner1 text; owner2 text; seen text; stale text; stranger text; b_agr text; b_sig text; b_ev text; b_snaps text; b_funcs text; b_trg text; b_pol text; b_views text; b_pri text;
   fee jsonb := '{"flat":"10,000","thr":"400000","aboveType":"pct","pct":"2","thr2":"600000","pct2":"1.5","min":"9000"}'; shown jsonb := '{"button":"I agree and sign","front_page":{"rb":"words"},"signing_method":"forged","config":{"flat":"1"},"tap":{"x":1},"rea_guides":[{"guide":"agency","version":"RB1","file":"a.pdf"},{"guide":"sale_purchase","version":"RB1","file":"b.pdf"}]}';
 begin
   ts := extract(epoch from now())::bigint;
@@ -28,7 +28,8 @@ begin
   select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_agr from public.agreements q; select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_sig from public.signatures q;
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_ev from public.appraisal_events q; select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_snaps from public.appraisal_snapshots q;
   select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_views from public.appraisal_views q;
-  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> 'appraisal_snapshot_build';
+  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('appraisal_snapshot_build', 'ap_pri_set');
+  select md5(pg_get_functiondef(oid)) || coalesce(proacl::text, '') into b_pri from pg_proc where oid = 'public.ap_pri_set(jsonb)'::regprocedure;
   select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) into b_trg from pg_trigger where not tgisinternal; select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) into b_pol from pg_policies q where schemaname = 'public';
 
 set local lock_timeout = '5s';
@@ -45,19 +46,25 @@ create table public.signup_opens (
   id uuid primary key default gen_random_uuid(), chain_id uuid not null references public.appraisal_views(id), snapshot_id uuid not null references public.appraisal_snapshots(id),
   property_id uuid not null references public.properties(id), agreement_id uuid not null references public.agreements(id) on delete cascade,
   person_id uuid not null references public.agreement_people(id) on delete cascade, email text not null check (email = lower(btrim(email)) and length(email) between 3 and 254),
-  mode text not null check (mode in ('distance', 'in_person')), fee jsonb not null check (jsonb_typeof(fee) = 'object'),
+  mode text not null check (mode in ('distance', 'in_person')), fee jsonb not null check (jsonb_typeof(fee) = 'object'), offers jsonb check (jsonb_typeof(offers) = 'array'),   -- one fee, or the fees to choose from
   opened_by text not null, opened_at timestamptz not null default now(), ends_at timestamptz not null, ended_at timestamptz, ended_why text,
   first_read_at timestamptz, agreed_at timestamptz, codes int not null default 0, code_at timestamptz, check (ends_at > opened_at and ends_at <= opened_at + interval '1 hour'));
 create unique index signup_opens_one on public.signup_opens (chain_id, email) where ended_at is null;
 create index signup_opens_agreement on public.signup_opens (agreement_id);
+create table public.signup_offers (
+  agreement_id uuid primary key references public.agreements(id) on delete cascade, offers jsonb not null check (jsonb_typeof(offers) = 'array' and jsonb_array_length(offers) between 2 and 4 and length(offers::text) <= 2000),
+  picks jsonb not null default '{}'::jsonb check (jsonb_typeof(picks) = 'object'),   -- each owner's own: { person id: { fee, at, how: 'own' | 'together' } }
+  set_by text not null, set_at timestamptz not null default now());
 alter table public.signup_settings enable row level security;
 alter table public.agreement_summaries enable row level security;
 alter table public.signup_opens enable row level security;
+alter table public.signup_offers enable row level security;
 create policy signup_settings_agent_read on public.signup_settings for select to authenticated using (public.is_agent());
 create policy agreement_summaries_agent_read on public.agreement_summaries for select to authenticated using (public.is_agent());
 create policy signup_opens_agent_read on public.signup_opens for select to authenticated using (public.is_agent());
-revoke all on public.signup_settings, public.agreement_summaries, public.signup_opens from anon, authenticated;
-grant select on public.signup_settings, public.agreement_summaries, public.signup_opens to authenticated;
+create policy signup_offers_agent_read on public.signup_offers for select to authenticated using (public.is_agent());
+revoke all on public.signup_settings, public.agreement_summaries, public.signup_opens, public.signup_offers from anon, authenticated;
+grant select on public.signup_settings, public.agreement_summaries, public.signup_opens, public.signup_offers to authenticated;
 
 alter table public.appraisal_events drop constraint appraisal_events_kind_check;
 alter table public.appraisal_events add constraint appraisal_events_kind_check check (kind in ('sent', 'opened', 'proceeded', 'plan_built', 'update_asked', 'expiry_done', 'shared', 'share_stopped', 'change_asked', 'withdrawn', 'answer_changed',
@@ -82,6 +89,9 @@ create function public.fee_missing(f jsonb) returns text language sql immutable 
 create function public.fee_pick(f jsonb) returns jsonb language sql immutable set search_path = public as $$
   select coalesce(jsonb_object_agg(k, btrim(f->>k)), '{}'::jsonb) from unnest(array['flat', 'thr', 'aboveType', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min']) k
    where jsonb_typeof(f) = 'object' and btrim(coalesce(f->>k, '')) <> '' $$;
+
+create function public.fee_put(f jsonb, p_fee jsonb) returns jsonb language sql immutable set search_path = public as $$
+  select (f - array['flat', 'thr', 'aboveType', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min']) || public.fee_pick(p_fee) $$;
 
 create function public.agent_signup_settings_save(p_usual jsonb, p_kicker jsonb) returns timestamptz language plpgsql security definer set search_path = public as $$
 declare k text; at timestamptz;
@@ -139,8 +149,61 @@ begin
   return ev;
 end $$;
 
+create function public.signup_chosen(p_agreement uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  select case when bool_and(f.picks->(p.id::text)->'fee' is not null) and count(distinct f.picks->(p.id::text)->'fee') = 1 then (array_agg(f.picks->(p.id::text)->'fee'))[1] end
+    from public.signup_offers f join public.agreement_people p on p.agreement_id = f.agreement_id and p.legal_name <> '' where f.agreement_id = p_agreement $$;
+create function public.signup_choices(ag public.agreements) returns jsonb language sql stable security definer set search_path = public as $$
+  select f.offers from public.signup_offers f where f.agreement_id = ag.id and (public.fee_missing(ag.config) is not null or public.fee_pick(ag.config) = public.signup_chosen(ag.id)) $$;
+create function public.signup_settle(p_agreement uuid) returns void language plpgsql security definer set search_path = public as $$
+declare f jsonb := public.signup_chosen(p_agreement);
+begin
+  update public.agreements set config = public.fee_put(config, f) where id = p_agreement and config is distinct from public.fee_put(config, f);
+end $$;
+create function public.agent_fee_set(p_agreement uuid, p_seen timestamptz, p_fee jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare ag public.agreements; L jsonb; x jsonb; k text; miss text;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into ag from public.agreements where id = p_agreement for no key update;
+  if ag.id is null or ag.status not in ('draft', 'sent', 'parked') then raise exception 'This agreement can no longer be changed'; end if;
+  if exists (select 1 from public.agreement_people where agreement_id = ag.id and signed_at is not null) then raise exception 'Someone has agreed, so the fee is fixed'; end if;
+  if ag.updated_at is distinct from p_seen then raise exception 'The agreement was changed somewhere else while this was open. Open this page again to see it'; end if;
+  if jsonb_typeof(p_fee) is distinct from 'object' or (p_fee ? 'offers' and jsonb_typeof(p_fee->'offers') <> 'array') then raise exception 'That fee couldn''t be read'; end if;
+  L := case when p_fee ? 'offers' then p_fee->'offers' else jsonb_build_array(p_fee) end;
+  if jsonb_array_length(L) not between 1 and 4 then raise exception 'That fee couldn''t be read'; end if;
+  for x in select * from jsonb_array_elements(L) loop
+    if jsonb_typeof(x) <> 'object' or coalesce(x->>'aboveType', 'pct') not in ('pct', 'amount', 'none', 'whole', 'split') then raise exception 'That fee couldn''t be read'; end if;
+    for k in select jsonb_object_keys(x) loop if k not in ('flat', 'thr', 'aboveType', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min') or length(x->>k) > 20 then raise exception 'That fee couldn''t be read'; end if; end loop;
+    miss := public.fee_missing(x); if miss is not null then raise exception 'Fill in % first', miss; end if;
+  end loop;
+  select jsonb_agg(public.fee_pick(v) order by i) into L from jsonb_array_elements(L) with ordinality as q(v, i);
+  if jsonb_array_length(L) = 1 then
+    delete from public.signup_offers where agreement_id = ag.id;
+    update public.agreements set config = public.fee_put(config, L->0) where id = ag.id;
+  else
+    if ag.status <> 'draft' then raise exception 'This agreement has gone out to be signed, so it needs one fee'; end if;
+    if (select count(distinct v) <> count(*) or count(distinct coalesce(v->>'min', '')) <> 1 from jsonb_array_elements(L) v) then raise exception 'That fee couldn''t be read'; end if;   -- each a different fee, with the one minimum
+    insert into public.signup_offers as f (agreement_id, offers, set_by) values (ag.id, L, auth.jwt()->>'email')
+      on conflict (agreement_id) do update set offers = excluded.offers, picks = '{}', set_by = excluded.set_by, set_at = now();
+    update public.agreements set config = public.fee_put(config, '{}') where id = ag.id;
+  end if;
+  update public.signup_opens set ended_at = now(), ended_why = 'the fee was changed' where agreement_id = ag.id and ended_at is null;
+  select * into ag from public.agreements where id = ag.id; return to_jsonb(ag);
+end $$;
+create function public.agent_fee_together(p_agreement uuid, p_seen timestamptz, p_fee jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare ag public.agreements; f jsonb := public.fee_pick(p_fee);
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into ag from public.agreements where id = p_agreement for no key update;
+  if ag.id is null or ag.status <> 'draft' or exists (select 1 from public.agreement_people where agreement_id = ag.id and signed_at is not null) then raise exception 'The fee on this agreement is fixed'; end if;
+  if ag.updated_at is distinct from p_seen then raise exception 'The agreement was changed somewhere else while this was open. Open this page again to see it'; end if;
+  if not coalesce(public.signup_choices(ag) @> jsonb_build_array(f) and exists (select 1 from jsonb_array_elements(public.signup_choices(ag)) v where v = f), false) then raise exception 'That fee isn''t one of those offered'; end if;
+  update public.signup_offers o set picks = (select coalesce(jsonb_object_agg(p.id, case when o.picks->(p.id::text)->'fee' = f then o.picks->(p.id::text) else jsonb_build_object('fee', f, 'at', now(), 'how', 'together') end), '{}'::jsonb)
+    from public.agreement_people p where p.agreement_id = ag.id and p.legal_name <> '') where o.agreement_id = ag.id;
+  perform public.signup_settle(ag.id); perform public.log_event(ag.id, auth.jwt()->>'email', 'fee_chosen', jsonb_build_object('fee', f, 'how', 'together'));
+  select * into ag from public.agreements where id = ag.id; return to_jsonb(ag);
+end $$;
 create function public.agent_signup_open(p_snapshot uuid, p_agreement uuid, p_person uuid, p_mode text, p_fee jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare s public.appraisal_snapshots; ag public.agreements; pr public.agreement_people; em text; miss text; r public.signup_opens;
+declare s public.appraisal_snapshots; ag public.agreements; pr public.agreement_people; em text; miss text; r public.signup_opens; offs jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if coalesce(p_mode, '') not in ('distance', 'in_person') then raise exception 'Choose in person or at a distance'; end if;
@@ -156,11 +219,12 @@ begin
   if (select count(*) from public.agreement_people x where x.agreement_id = ag.id and lower(btrim(x.email)) = em) > 1 then raise exception 'Two people on this agreement share that email. Each owner agrees from their own'; end if;
   if not public.appraisal_owner_ok(s.id, em) or public.appraisal_withdrawn(s.id) then raise exception 'That appraisal isn''t with that person any more'; end if;
   if exists (select 1 from public.appraisal_snapshots n where n.chain_id = s.chain_id and n.version > s.version and public.appraisal_owner_ok(n.id, em) and not public.appraisal_withdrawn(n.id)) then raise exception 'There''s a newer version of this appraisal. Open that one'; end if;
-  miss := public.fee_missing(ag.config); if miss is not null then raise exception 'Fill in % first', miss; end if;
-  if public.fee_pick(ag.config) is distinct from public.fee_pick(p_fee) then raise exception 'The fee on this agreement has changed. Check it, then open the page again'; end if;
+  offs := public.signup_choices(ag);
+  miss := public.fee_missing(ag.config); if miss is not null and offs is null then raise exception 'Fill in % first', miss; end if;
+  if offs is distinct from (p_fee->'offers') or (offs is null and public.fee_pick(ag.config) is distinct from public.fee_pick(p_fee)) then raise exception 'The fee on this agreement has changed. Check it, then open the page again'; end if;
   update public.signup_opens set ended_at = now(), ended_why = 'opened again' where chain_id = s.chain_id and email = em and ended_at is null;
-  insert into public.signup_opens (chain_id, snapshot_id, property_id, agreement_id, person_id, email, mode, fee, opened_by, opened_at, ends_at)
-    values (s.chain_id, s.id, s.property_id, ag.id, pr.id, em, p_mode, public.fee_pick(ag.config), auth.jwt()->>'email', now(), now() + interval '1 hour') returning * into r;
+  insert into public.signup_opens (chain_id, snapshot_id, property_id, agreement_id, person_id, email, mode, fee, offers, opened_by, opened_at, ends_at)
+    values (s.chain_id, s.id, s.property_id, ag.id, pr.id, em, p_mode, case when offs is null then public.fee_pick(ag.config) else '{}'::jsonb end, offs, auth.jwt()->>'email', now(), now() + interval '1 hour') returning * into r;
   return to_jsonb(r);
 end $$;
 create function public.agent_signup_close(p_id uuid) returns void language plpgsql security definer set search_path = public as $$
@@ -190,7 +254,7 @@ create function public.signup_live(p_snapshot uuid, p_code boolean) returns publ
    where auth.uid() is not null and o.snapshot_id = p_snapshot and o.email = lower(coalesce(auth.jwt()->>'email', '')) and lower(btrim(pr.email)) = o.email
      and o.ended_at is null and o.ends_at > now() and o.snapshot_id = public.appraisal_vendor_newest(o.chain_id)
      and ag.status in ('draft', 'sent', 'parked') and ag.property_id = o.property_id
-     and public.fee_missing(ag.config) is null and public.fee_pick(ag.config) = o.fee     -- the fee he confirmed, and nothing else
+     and case when o.offers is null then public.fee_missing(ag.config) is null and public.fee_pick(ag.config) = o.fee else o.offers = public.signup_choices(ag) end     -- the fee, or fees, he confirmed, and nothing else
      and (not p_code or public.signin_code_at() >= date_trunc('second', o.opened_at))
    limit 1 $$;
 
@@ -204,6 +268,7 @@ create function public.signup_agreed(p_snapshot uuid) returns jsonb language sql
 create function public.vendor_signup_state(p_snapshot uuid) returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object('open', o.id is not null, 'id', o.id, 'code', o.id is not null and (public.signup_live(p_snapshot, true)).id is null, 'ends_at', o.ends_at, 'agreed', case when o.id is null or o.agreement_id::text = public.signup_agreed(p_snapshot)->>'agreement_id' then public.signup_agreed(p_snapshot) end,
     'names', case when coalesce(public.appraisal_vendor_ok(p_snapshot), false) then (select jsonb_agg(btrim(coalesce(r->>'name', '')) order by i) from public.appraisal_snapshots s, jsonb_array_elements(s.recipients) with ordinality as x(r, i) where s.id = p_snapshot) end)
+      || coalesce((select jsonb_build_object('mark', md5(a.config::text || f.picks::text)) from public.signup_offers f join public.agreements a on a.id = f.agreement_id where f.agreement_id = (public.signup_live(p_snapshot, true)).agreement_id and o.offers is not null), '{}'::jsonb)
     from (select (public.signup_live(p_snapshot, false)).*) o $$;
 create function public.signup_seen(ag public.agreements) returns text language sql stable security definer set search_path = public as $$
   select md5(jsonb_build_object('address', ag.address, 'version', ag.agreement_version, 'config', ag.config - 'agent_notes', 'answers', ag.answers - array['guide', 'acks'],
@@ -215,10 +280,25 @@ begin
   if o.id is null then raise exception 'This page is locked'; end if;
   update public.signup_opens set first_read_at = now() where id = o.id and first_read_at is null;
   select * into ag from public.agreements where id = o.agreement_id;
-  return jsonb_build_object('ends_at', o.ends_at, 'mode', o.mode, 'fee', o.fee, 'seen', public.signup_seen(ag), 'person_id', o.person_id, 'agreed', exists (select 1 from public.agreement_people where id = o.person_id and signed_at is not null),
+  return jsonb_build_object('ends_at', o.ends_at, 'mode', o.mode, 'fee', case when o.offers is null then o.fee when public.fee_missing(ag.config) is null then public.fee_pick(ag.config) end, 'seen', public.signup_seen(ag), 'person_id', o.person_id, 'agreed', exists (select 1 from public.agreement_people where id = o.person_id and signed_at is not null),
     'agreement', jsonb_build_object('id', ag.id, 'ref', ag.ref, 'address', ag.address, 'agreement_version', ag.agreement_version, 'config', ag.config - 'agent_notes', 'answers', ag.answers, 'legal', ag.legal),
     'people', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'legal_name', p.legal_name, 'pref_name', p.pref_name, 'agreed', p.signed_at is not null) order by p.position), '[]'::jsonb) from public.agreement_people p where p.agreement_id = ag.id and p.legal_name <> ''),
-    'summaries', (select coalesce(jsonb_agg(jsonb_build_object('part', x.part, 'gist', x.gist, 'more', x.more) order by x.part), '[]'::jsonb) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null));
+    'summaries', (select coalesce(jsonb_agg(jsonb_build_object('part', x.part, 'gist', x.gist, 'more', x.more) order by x.part), '[]'::jsonb) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null))
+    || case when o.offers is null then '{}'::jsonb else (select jsonb_build_object('offers', o.offers, 'mine', f.picks->(o.person_id::text)->'fee',
+         'others', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'chosen', f.picks ? p.id::text, 'same', coalesce(f.picks->(p.id::text)->'fee' = f.picks->(o.person_id::text)->'fee', false)) order by p.position), '[]'::jsonb) from public.agreement_people p where p.agreement_id = ag.id and p.legal_name <> '' and p.id <> o.person_id))
+         from public.signup_offers f where f.agreement_id = ag.id) end;
+end $$;
+create function public.vendor_fee_choose(p_snapshot uuid, p_fee jsonb) returns void language plpgsql security definer set search_path = public as $$
+declare o public.signup_opens := public.signup_live(p_snapshot, true); f jsonb := public.fee_pick(p_fee);
+begin
+  if o.id is null then raise exception 'This page is locked'; end if;
+  perform 1 from public.agreements where id = o.agreement_id for no key update;   -- one owner's choice waits for another's, or for a tap
+  o := public.signup_live(p_snapshot, true); if o.id is null then raise exception 'This page is locked'; end if;
+  if exists (select 1 from public.agreement_people where agreement_id = o.agreement_id and signed_at is not null) or exists (select 1 from public.agreements where id = o.agreement_id and status <> 'draft') then raise exception 'The fee is fixed now. Please look at the page again'; end if;
+  if o.offers is null or not exists (select 1 from jsonb_array_elements(o.offers) v where v = f) then raise exception 'That fee isn''t one of those offered'; end if;
+  if (select picks->(o.person_id::text)->'fee' = f from public.signup_offers where agreement_id = o.agreement_id) then perform public.signup_settle(o.agreement_id); return; end if;   -- the same again, its answer lost
+  update public.signup_offers set picks = picks || jsonb_build_object(o.person_id, jsonb_build_object('fee', f, 'at', now(), 'how', 'own')) where agreement_id = o.agreement_id;
+  perform public.signup_settle(o.agreement_id); perform public.log_event(o.agreement_id, o.email, 'fee_chosen', jsonb_build_object('fee', f, 'how', 'own'));
 end $$;
 create function public.vendor_signup_tick(p_snapshot uuid, p_what text, p_value jsonb) returns void language plpgsql security definer set search_path = public as $$
 declare o public.signup_opens := public.signup_live(p_snapshot, true); top int;
@@ -238,7 +318,7 @@ begin
 end $$;
 
 create function public.vendor_signup_agree(p_snapshot uuid, p_fee jsonb, p_shown jsonb, p_user_agent text) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
-declare o public.signup_opens; ag public.agreements; me public.agreement_people; chain uuid; k text; snap jsonb; remaining int; dl timestamptz; tapped timestamptz := now();
+declare o public.signup_opens; ag public.agreements; me public.agreement_people; chain uuid; k text; snap jsonb; remaining int; dl timestamptz; tapped timestamptz := now(); agreed_fee jsonb;
 begin
   select chain_id into chain from public.appraisal_snapshots where id = p_snapshot; if chain is null then raise exception 'This page is locked'; end if;
   perform public.share_hold(chain);
@@ -248,7 +328,9 @@ begin
   o := public.signup_live(p_snapshot, true); if o.id is null then raise exception 'This page is locked'; end if;   -- looked at again after any wait
   select * into me from public.agreement_people where id = o.person_id;
   if me.signed_at is not null then if public.signup_agreed(p_snapshot) is not null then return public.signup_agreed(p_snapshot); end if; raise exception 'You''ve already signed'; end if;
-  if public.fee_pick(p_fee) is distinct from o.fee then raise exception 'The fee has changed since this page was opened. Please look at it again'; end if;
+  agreed_fee := case when o.offers is null then o.fee else public.signup_chosen(ag.id) end;
+  if o.offers is not null and (agreed_fee is null or public.fee_pick(ag.config) is distinct from agreed_fee) then raise exception 'Everyone needs to choose the same fee first'; end if;
+  if public.fee_pick(p_fee) is distinct from agreed_fee then raise exception 'The fee has changed since this page was opened. Please look at it again'; end if;
   if (p_shown->>'seen') is distinct from public.signup_seen(ag) then raise exception 'The agreement has changed since this page was opened. Please look at it again'; end if;
   if coalesce(ag.legal->>'choice', '') not in ('have', 'waive') then raise exception 'Please answer the legal advice question first'; end if;
   if (p_shown->>'legal_choice') is distinct from (ag.legal->>'choice') then raise exception 'The legal advice answer has changed since this page was opened. Please look at it again'; end if;
@@ -267,8 +349,10 @@ begin
     'people', (select jsonb_agg(jsonb_build_object('legal_name', p.legal_name, 'email', p.email) order by p.position) from public.agreement_people p where p.agreement_id = ag.id),
     'signer', jsonb_build_object('name', me.legal_name, 'email', me.email), 'signing_method', 'Agreed by tapping',
     'tap', jsonb_build_object('button', left(p_shown->>'button', 200), 'tapped_at', tapped, 'code_sent_by', 'email', 'code_used_at', public.signin_code_at(), 'opened_at', o.opened_at,
-      'where', case o.mode when 'in_person' then 'With Tim, on his device' else 'From their own link' end, 'fee', o.fee,
-      'summaries', (select coalesce(jsonb_agg(jsonb_build_object('part', x.part, 'gist', x.gist, 'more', x.more) order by x.part), '[]'::jsonb) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null)));
+      'where', case o.mode when 'in_person' then 'With Tim, on his device' else 'From their own link' end, 'fee', agreed_fee,
+      'summaries', (select coalesce(jsonb_agg(jsonb_build_object('part', x.part, 'gist', x.gist, 'more', x.more) order by x.part), '[]'::jsonb) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null))
+      || case when o.offers is null then '{}'::jsonb else (select jsonb_build_object('offered', f.offers, 'chosen', (select jsonb_agg(jsonb_build_object('name', p.legal_name, 'at', f.picks->(p.id::text)->'at', 'how', f.picks->(p.id::text)->'how') order by p.position) from public.agreement_people p where p.agreement_id = ag.id and p.legal_name <> ''))
+           from public.signup_offers f where f.agreement_id = ag.id) end);
   update public.signup_opens set agreed_at = tapped where id = o.id;   -- first: the signature below is refused without it
   insert into public.signatures (agreement_id, person_id, signer_role, signer_name, image_path, snapshot, snapshot_sha256, user_agent)
     values (ag.id, me.id, 'client', me.legal_name, null, snap, encode(digest(snap::text, 'sha256'), 'hex'), left(p_user_agent, 1000));
@@ -316,7 +400,7 @@ do $x$ declare d text; begin
 end $x$;
 
 do $x$ declare f regprocedure; begin
-  for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer',
+  for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fee_num', 'fee_missing', 'fee_pick', 'fee_put', 'signup_chosen', 'signup_choices', 'signup_settle', 'agent_fee_set', 'agent_fee_together', 'vendor_fee_choose', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer',
       'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'signup_seen', 'signup_agreed', 'guard_tapped_signature', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'ap_blurb_17') loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     if f::text ~ '^(public\.)?(agent_|vendor_|signup_code_claim)' then execute format('grant execute on function %s to authenticated', f); end if;
@@ -330,13 +414,15 @@ end $x$;
   if coalesce(( b_snaps = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_snapshots q)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no sent copy changed'); end if;
   if coalesce(( b_views = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_views q)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no appraisal changed'); end if;
   if coalesce(( b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer', 'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'signup_seen', 'signup_agreed', 'guard_tapped_signature', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'appraisal_snapshot_build', 'ap_blurb_17'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no function that was there changed'); end if;
+    and p.proname not in ('fee_num', 'fee_missing', 'fee_pick', 'fee_put', 'signup_chosen', 'signup_choices', 'signup_settle', 'agent_fee_set', 'agent_fee_together', 'vendor_fee_choose', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer', 'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'signup_seen', 'signup_agreed', 'guard_tapped_signature', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'appraisal_snapshot_build', 'ap_pri_set', 'ap_blurb_17'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no function that was there changed'); end if;
+  -- ap_pri_set changes in two phrases only: put them back, and it is the one that was there
+  if coalesce(( b_pri = md5(replace(replace(pg_get_functiondef('public.ap_pri_set(jsonb)'::regprocedure), 'Have you spoken to all the agents you plan to?', 'Have you met with everyone you planned to?'), 'Still one or two to go', 'Still one or two to see')) || coalesce((select proacl::text from pg_proc where oid = 'public.ap_pri_set(jsonb)'::regprocedure), '')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the standard question set changed in its two phrases and nothing else'); end if;
   if coalesce(( b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal and tgname <> 'signatures_tapped')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no trigger changed'); end if;
-  if coalesce(( b_pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public' and tablename not in ('signup_settings', 'agreement_summaries', 'signup_opens'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no policy changed'); end if;
-  if coalesce(( not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like '%signup%' or p.proname like 'fee\_%' or p.proname in ('vendor_fee_ask', 'agent_fee_offer', 'signin_code_at', 'agent_agreement_summary')) and has_function_privilege('anon', p.oid, 'execute'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nobody signed out can call any of it'); end if;
-  if coalesce(( not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('signup_live', 'signup_agreed', 'guard_tapped_signature', 'signup_seen', 'signin_code_at', 'fee_num', 'fee_missing', 'fee_pick') and has_function_privilege('authenticated', p.oid, 'execute'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the inner ones are for the database only'); end if;
-  if coalesce(( not exists (select 1 from unnest(array['signup_settings', 'agreement_summaries', 'signup_opens']) t, unnest(array['insert', 'update', 'delete', 'truncate']) v, unnest(array['anon', 'authenticated']) r where has_table_privilege(r, 'public.' || t, v)) and not exists (select 1 from unnest(array['signup_settings', 'agreement_summaries', 'signup_opens']) t where has_table_privilege('anon', 'public.' || t, 'select'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nobody writes the new tables by hand'); end if;
-  if coalesce(( (select bool_and(relrowsecurity) and count(*) = 3 from pg_class where oid in ('public.signup_settings'::regclass, 'public.agreement_summaries'::regclass, 'public.signup_opens'::regclass))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('row security is on for each'); end if;
+  if coalesce(( b_pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public' and tablename not in ('signup_settings', 'agreement_summaries', 'signup_opens', 'signup_offers'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no policy changed'); end if;
+  if coalesce(( not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like '%signup%' or p.proname like 'fee\_%' or p.proname in ('vendor_fee_ask', 'vendor_fee_choose', 'agent_fee_offer', 'agent_fee_set', 'agent_fee_together', 'signin_code_at', 'agent_agreement_summary')) and has_function_privilege('anon', p.oid, 'execute'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nobody signed out can call any of it'); end if;
+  if coalesce(( not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('signup_live', 'signup_chosen', 'signup_choices', 'signup_settle', 'fee_put', 'signup_agreed', 'guard_tapped_signature', 'signup_seen', 'signin_code_at', 'fee_num', 'fee_missing', 'fee_pick') and has_function_privilege('authenticated', p.oid, 'execute'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the inner ones are for the database only'); end if;
+  if coalesce(( not exists (select 1 from unnest(array['signup_settings', 'agreement_summaries', 'signup_opens', 'signup_offers']) t, unnest(array['insert', 'update', 'delete', 'truncate']) v, unnest(array['anon', 'authenticated']) r where has_table_privilege(r, 'public.' || t, v)) and not exists (select 1 from unnest(array['signup_settings', 'agreement_summaries', 'signup_opens', 'signup_offers']) t where has_table_privilege('anon', 'public.' || t, 'select'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nobody writes the new tables by hand'); end if;
+  if coalesce(( (select bool_and(relrowsecurity) and count(*) = 4 from pg_class where oid in ('public.signup_offers'::regclass, 'public.signup_settings'::regclass, 'public.agreement_summaries'::regclass, 'public.signup_opens'::regclass))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('row security is on for each'); end if;
 
   -- ── the fee's rules, the same as fee-core.js ──
   if coalesce(( public.fee_missing(fee) is null and public.fee_missing('{"flat":"9000","aboveType":"none"}') is null), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a whole fee'); end if;
@@ -358,7 +444,7 @@ end $x$;
   begin execute  format('select public.agent_signup_open(%L, %L, %L, %L, %L)', sid, ag, p1, 'distance', fee); bad := bad || E'\n' || upper('a seller opens the page') || ' WAS ALLOWED'; exception when others then if position('Agent only' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a seller opens the page') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   begin execute  format('select public.agent_fee_offer(%L, %L)', sid, 'rb-owner@example.com'); bad := bad || E'\n' || upper('a seller offers a fee chat') || ' WAS ALLOWED'; exception when others then if position('Agent only' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a seller offers a fee chat') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   execute 'set local role authenticated';
-  if coalesce(( (select count(*) from public.signup_settings) = 0 and (select count(*) from public.agreement_summaries) = 0 and (select count(*) from public.signup_opens) = 0), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a seller reads no figure, summary or unlock'); end if;
+  if coalesce(( (select count(*) from public.signup_settings) = 0 and (select count(*) from public.agreement_summaries) = 0 and (select count(*) from public.signup_opens) = 0 and (select count(*) from public.signup_offers) = 0), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a seller reads no figure, summary or unlock'); end if;
   execute 'reset role';
   perform set_config('request.jwt.claims', agent, true);
   perform public.agent_signup_settings_save(fee || '{"thr2":" "}', '{"low":"1","high":"9","from":"80"}');
@@ -469,7 +555,63 @@ end $x$;
   begin execute  format('insert into public.signatures (agreement_id, person_id, signer_role, signer_name, snapshot, snapshot_sha256) values (%L, %L, %L, %L, %L, %L)', ag2, px, 'client', 'RB', '{"signing_method":"Agreed by tapping","tap":{"code_used_at":"x"}}', 'x'); bad := bad || E'\n' || upper('a signature saying it was tapped when it wasn''t') || ' WAS ALLOWED'; exception when others then if position('couldn''t be read' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a signature saying it was tapped when it wasn''t') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   if coalesce(( exists (select 1 from public.signatures where person_id = p2 and snapshot->'tap'->>'where' = 'With Tim, on his device')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('in person is said so'); end if;
   perform set_config('request.jwt.claims', owner1, true); begin execute  format('select public.vendor_signup_read(%L)', sid); bad := bad || E'\n' || upper('locked once it is signed') || ' WAS ALLOWED'; exception when others then if position('locked' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('locked once it is signed') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  -- ── more than one fee to choose from (a second agreement for the same home) ──
+  perform set_config('request.jwt.claims', agent, true);
+  insert into public.agreements (property_id, address, config, status) values (pid, '9 Rbhome Street, Rbvale', '{"agent_notes":"RB private","ask":"1"}'::jsonb || fee, 'draft') returning id into ag3;
+  insert into public.agreement_people (agreement_id, legal_name, email, position) values (ag3, 'Robin Rbowner', 'rb-owner@example.com', 1) returning id into p3; insert into public.agreement_people (agreement_id, legal_name, email, position) values (ag3, 'Casey Rbother', 'rb-other@example.com', 2) returning id into p4;
+  two := '{"offers":[{"aboveType":"whole","pct":"3","min":"9000"},{"aboveType":"split","pct":"1","thr":"400,000","pct2":"9","min":"9000"}]}'; fa := two->'offers'->0; fb := two->'offers'->1;
+  j := public.agent_signup_open(sid, ag3, p3, 'distance', fee); at0 := (select updated_at from public.agreements where id = ag3);
+  begin execute  format('select public.agent_fee_set(%L, %L, %L)', ag3, at0 - interval '1 second', two); bad := bad || E'\n' || upper('fees set on an old look at the agreement') || ' WAS ALLOWED'; exception when others then if position('changed somewhere else' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('fees set on an old look at the agreement') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  begin execute  format('select public.agent_fee_set(%L, %L, %L)', ag3, at0, jsonb_set(two, '{offers,1,pct2}', '" "')); bad := bad || E'\n' || upper('one of them not finished') || ' WAS ALLOWED'; exception when others then if position('Fill in the second percentage first' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('one of them not finished') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  begin execute  format('select public.agent_fee_set(%L, %L, %L)', ag3, at0, jsonb_build_object('offers', jsonb_build_array(fa, fa))); bad := bad || E'\n' || upper('the same fee twice') || ' WAS ALLOWED'; exception when others then if position('couldn''t be read' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same fee twice') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  begin execute  format('select public.agent_fee_set(%L, %L, %L)', ag3, at0, jsonb_set(two, '{offers,1,min}', '"1"')); bad := bad || E'\n' || upper('two different minimums') || ' WAS ALLOWED'; exception when others then if position('couldn''t be read' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('two different minimums') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  begin execute  format('select public.agent_fee_set(%L, %L, %L)', ag3, at0, fa || '{"note":"x"}'); bad := bad || E'\n' || upper('a word that isn''t a figure of the fee') || ' WAS ALLOWED'; exception when others then if position('couldn''t be read' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a word that isn''t a figure of the fee') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  begin execute  format('select public.agent_fee_set(%L, %L, %L)', ag3, at0, '{"offers":[]}'); bad := bad || E'\n' || upper('none at all') || ' WAS ALLOWED'; exception when others then if position('couldn''t be read' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('none at all') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  begin execute  format('select public.agent_fee_set(%L, %L, %L)', ag, (select updated_at from public.agreements where id = ag), two); bad := bad || E'\n' || upper('offered on one everyone has signed') || ' WAS ALLOWED'; exception when others then if position('can no longer be changed' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('offered on one everyone has signed') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  perform set_config('request.jwt.claims', owner1, true); begin execute  format('select public.agent_fee_set(%L, %L, %L)', ag3, at0, two); bad := bad || E'\n' || upper('a seller sets the fees') || ' WAS ALLOWED'; exception when others then if position('Agent only' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a seller sets the fees') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; begin execute  format('select public.agent_fee_together(%L, %L, %L)', ag3, at0, fa); bad := bad || E'\n' || upper('a seller chooses for everyone') || ' WAS ALLOWED'; exception when others then if position('Agent only' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a seller chooses for everyone') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  begin execute  format('select public.vendor_fee_choose(%L, %L)', sid, fee); bad := bad || E'\n' || upper('a choice where there''s one fee') || ' WAS ALLOWED'; exception when others then if position('isn''t one of those offered' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a choice where there''s one fee') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  perform set_config('request.jwt.claims', agent, true); j := public.agent_fee_set(ag3, at0, two); at0 := (j->>'updated_at')::timestamptz;
+  if coalesce(( j->'config' = '{"agent_notes":"RB private","ask":"1"}' and (select offers = two->'offers' and picks = '{}' from public.signup_offers where agreement_id = ag3)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('offering a few takes the one fee off, and nothing else'); end if;
+  if coalesce(( not exists (select 1 from public.signup_opens where agreement_id = ag3 and ended_at is null)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and any page open on the old one is shut'); end if;
+  begin execute  format('select public.agent_signup_open(%L, %L, %L, %L, %L)', sid, ag3, p3, 'distance', fa); bad := bad || E'\n' || upper('opened as if there were one') || ' WAS ALLOWED'; exception when others then if position('has changed' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('opened as if there were one') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  perform public.agent_signup_open(sid, ag3, p3, 'distance', two); perform public.agent_signup_open(sid, ag3, p4, 'distance', two);
+  perform set_config('request.jwt.claims', stale, true); if coalesce(( not (public.vendor_signup_state(sid) ? 'mark') and public.vendor_signup_state(sid)->'code' = 'true'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no fee, and no mark, before their code'); end if; begin execute  format('select public.vendor_fee_choose(%L, %L)', sid, fa); bad := bad || E'\n' || upper('an old sign-in chooses') || ' WAS ALLOWED'; exception when others then if position('locked' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an old sign-in chooses') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  perform set_config('request.jwt.claims', owner1, true); j := public.vendor_signup_read(sid); k := public.vendor_signup_state(sid)->>'mark';
+  if coalesce(( j->'offers' = two->'offers' and j->'fee' = 'null' and j->'mine' = 'null' and j->'others' = jsonb_build_array(jsonb_build_object('id', p4, 'chosen', false, 'same', false)) and position('RB private' in j::text) = 0 and k is not null), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('they see each fee, and that nobody has chosen'); end if;
+  perform public.vendor_signup_tick(sid, 'legal', '"have"'); perform public.vendor_signup_tick(sid, 'guide', '["0","1","2","3","4","5","6","7"]'); perform public.vendor_signup_tick(sid, 'acks', '["0","1","2","3","4","5","6","7","8","9","10"]');
+  shown := shown || jsonb_build_object('seen', j->>'seen', 'legal_choice', 'have');
+  begin execute  format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fa, shown, 'RB'); bad := bad || E'\n' || upper('agreed before anyone chose') || ' WAS ALLOWED'; exception when others then if position('choose the same fee first' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('agreed before anyone chose') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  begin execute  format('select public.vendor_fee_choose(%L, %L)', sid, fa || '{"pct":"1"}'); bad := bad || E'\n' || upper('a fee that wasn''t offered') || ' WAS ALLOWED'; exception when others then if position('isn''t one of those offered' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a fee that wasn''t offered') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  perform public.vendor_fee_choose(sid, fa); j := public.vendor_signup_read(sid);
+  if coalesce(( j->'mine' = fa and j->'fee' = 'null' and (select public.fee_pick(config) = '{}' from public.agreements where id = ag3) and public.vendor_signup_state(sid)->>'mark' <> k), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('one has chosen: the agreement still has no fee'); end if;
+  begin execute  format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fa, shown || jsonb_build_object('seen', j->>'seen'), 'RB'); bad := bad || E'\n' || upper('agreed before the other owner chose') || ' WAS ALLOWED'; exception when others then if position('choose the same fee first' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('agreed before the other owner chose') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  perform set_config('request.jwt.claims', owner2, true); perform public.vendor_fee_choose(sid, fb); j := public.vendor_signup_read(sid);
+  if coalesce(( j->'others' = jsonb_build_array(jsonb_build_object('id', p3, 'chosen', true, 'same', false)) and j->'fee' = 'null'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a different one: told so, never which'); end if; begin execute  format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fb, shown || jsonb_build_object('seen', j->>'seen'), 'RB'); bad := bad || E'\n' || upper('agreed on different ones') || ' WAS ALLOWED'; exception when others then if position('choose the same fee first' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('agreed on different ones') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  perform set_config('request.jwt.claims', owner1, true); perform public.vendor_fee_choose(sid, fb); j := public.vendor_signup_read(sid);
+  if coalesce(( j->'fee' = fb and (select public.fee_pick(config) = fb and config->>'ask' = '1' and status = 'draft' from public.agreements where id = ag3) and j->'others'->0->'same' = 'true'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('all the same: it goes on the agreement'); end if;
+  update public.agreements set config = public.fee_put(config, '{}') where id = ag3; if coalesce(( public.vendor_signup_read(sid)->'fee' = 'null'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('taken off again by an old page: nobody can agree to it'); end if; begin execute  format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fb, shown || jsonb_build_object('seen', public.vendor_signup_read(sid)->>'seen'), 'RB'); bad := bad || E'\n' || upper('agreed with no fee on it') || ' WAS ALLOWED'; exception when others then if position('choose the same fee first' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('agreed with no fee on it') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  perform public.vendor_fee_choose(sid, fb); if coalesce(( public.vendor_signup_read(sid)->'fee' = fb), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('chosen once more, it is back'); end if;
+  perform public.vendor_fee_choose(sid, fa); if coalesce(( (select public.fee_pick(config) = '{}' from public.agreements where id = ag3)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a change of mind takes it off again'); end if; perform public.vendor_fee_choose(sid, fb); perform public.vendor_fee_choose(sid, fb);
+  insert into public.agreement_people (agreement_id, legal_name, email, position) values (ag3, 'Rb Third', 'rb-third@example.com', 3) returning id into px; if coalesce(( public.vendor_signup_state(sid)->'open' = 'false'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an owner added since hasn''t chosen, so the page shuts'); end if; delete from public.agreement_people where id = px;
+  update public.agreements set config = config || '{"pct2":"8"}' where id = ag3; if coalesce(( public.vendor_signup_state(sid)->'open' = 'false'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a fee Tim types himself is the fee: the choice shuts'); end if; update public.agreements set config = public.fee_put(config, fb) where id = ag3;
+  -- together, on his device: an owner who chose it for themselves keeps their own
+  perform set_config('request.jwt.claims', agent, true); at0 := (select updated_at from public.agreements where id = ag3);
+  begin execute  format('select public.agent_fee_together(%L, %L, %L)', ag3, at0, fee); bad := bad || E'\n' || upper('together, on one that isn''t offered') || ' WAS ALLOWED'; exception when others then if position('isn''t one of those offered' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('together, on one that isn''t offered') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; begin execute  format('select public.agent_fee_together(%L, %L, %L)', ag3, at0 - interval '1 second', fb); bad := bad || E'\n' || upper('together, on an old look at it') || ' WAS ALLOWED'; exception when others then if position('changed somewhere else' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('together, on an old look at it') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  update public.signup_offers set picks = picks - p4::text where agreement_id = ag3; update public.agreements set config = public.fee_put(config, '{}') where id = ag3; j := public.agent_fee_together(ag3, (select updated_at from public.agreements where id = ag3), fb);
+  if coalesce(( public.fee_pick(j->'config') = fb and (select picks->(p3::text)->>'how' = 'own' and picks->(p4::text)->>'how' = 'together' from public.signup_offers where agreement_id = ag3) and not exists (select 1 from public.signatures where agreement_id = ag3)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('together: on the agreement for them all'); end if;
+  perform set_config('request.jwt.claims', owner1, true); shown := shown || jsonb_build_object('seen', public.vendor_signup_read(sid)->>'seen'); begin execute  format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fa, shown, 'RB'); bad := bad || E'\n' || upper('agreed to the one not chosen') || ' WAS ALLOWED'; exception when others then if position('fee has changed' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('agreed to the one not chosen') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  j := public.vendor_signup_agree(sid, fb, shown, 'RB'); if coalesce(( (j->>'remaining')::int = 1 and (select public.fee_pick(snapshot->'config') = fb and snapshot->'tap'->'fee' = fb and snapshot->'tap'->'offered' = two->'offers' and jsonb_array_length(snapshot->'tap'->'chosen') = 2 and snapshot->'tap'->'chosen'->1->>'how' = 'together' from public.signatures where agreement_id = ag3)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('agreed, with what was offered and who chose it sealed beside the fee'); end if;
+  perform set_config('request.jwt.claims', owner2, true); begin execute  format('select public.vendor_fee_choose(%L, %L)', sid, fa); bad := bad || E'\n' || upper('changed after someone agreed') || ' WAS ALLOWED'; exception when others then if position('fee is fixed' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('changed after someone agreed') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; perform set_config('request.jwt.claims', agent, true);
+  begin execute  format('select public.agent_fee_set(%L, %L, %L)', ag3, (select updated_at from public.agreements where id = ag3), fa); bad := bad || E'\n' || upper('Tim changes it after someone agreed') || ' WAS ALLOWED'; exception when others then if position('fee is fixed' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('Tim changes it after someone agreed') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; begin execute  format('select public.agent_fee_together(%L, %L, %L)', ag3, (select updated_at from public.agreements where id = ag3), fa); bad := bad || E'\n' || upper('or chooses for them') || ' WAS ALLOWED'; exception when others then if position('is fixed' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('or chooses for them') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  perform set_config('request.jwt.claims', owner2, true); perform public.vendor_signup_agree(sid, fb, shown || jsonb_build_object('confirmed', true, 'seen', public.vendor_signup_read(sid)->>'seen'), 'RB'); if coalesce(( (select status = 'signed' and public.fee_pick(config) = fb from public.agreements where id = ag3)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and the last owner agrees to the same'); end if;
+  if coalesce(( not exists (select 1 from public.signatures where agreement_id = ag and (snapshot->'tap' ? 'offered' or snapshot->'tap' ? 'chosen'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an agreement with one fee is sealed as it always was'); end if;
+  -- one fee again: the choice is gone
+  perform set_config('request.jwt.claims', agent, true); insert into public.agreements (property_id, address, config, status) values (pid, '9 Rbhome Street, Rbvale', '{}', 'draft') returning id into ag3; perform public.agent_fee_set(ag3, (select updated_at from public.agreements where id = ag3), two); j := public.agent_fee_set(ag3, (select updated_at from public.agreements where id = ag3), fa);
+  if coalesce(( j->'config' = fa and not exists (select 1 from public.signup_offers where agreement_id = ag3)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('back to one fee: nothing is left of the others'); end if;
+  update public.agreements set status = 'sent' where id = ag3; begin execute  format('select public.agent_fee_set(%L, %L, %L)', ag3, (select updated_at from public.agreements where id = ag3), two); bad := bad || E'\n' || upper('a few fees on one that has gone out') || ' WAS ALLOWED'; exception when others then if position('needs one fee' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a few fees on one that has gone out') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+
   -- ── the fee never travels ──
+  perform set_config('request.jwt.claims', owner1, true);
   if coalesce(( not exists (select 1 from public.appraisal_snapshots where content::text like '%77,777%') and position('77,777' in public.vendor_appraisal_read(sid, null)::text) = 0), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('his private figure is in no sent copy'); end if;
 
   -- ── the closing words, look 17 ──

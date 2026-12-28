@@ -8,8 +8,10 @@
 --   signup_settings       one row, Tim's alone: his usual fee and the kicker's starting figures. No figure is in this file: he types them in the portal
 --   agreement_summaries   the short summary of each part of one agreement version. A seller sees one only once Tim has ticked it
 --   signup_opens          each time Tim opens the page for one owner: which agreement, for how long, and what was agreed to be shown
+--   signup_offers         only where Tim offers an agreement's owners more than one fee: those fees, and which each owner has chosen ("Yes to all", 8:53am, 29 December)
 --   appraisal_events      two more kinds: fee_asked (a seller asked for a fee discussion) and fee_offered (Tim offered one)
--- The page shows a home's ordinary agreement while it is still a draft. The fee is that agreement's own config, so it is kept in one place.
+-- The page shows a home's ordinary agreement while it is still a draft. The fee is that agreement's own config, so it is kept in one place. While owners are
+-- choosing between fees it has none, so it can't be agreed to or signed any other way; once they have all chosen the same one, that goes on it.
 -- The database decides at every read and at the tap: signup_live() is the one check. It needs the seller's own sign-in, on the newest version, not taken
 -- back, unlocked by Tim within the hour, and a code from their own email used AFTER he unlocked it (the sign-in time in their session, amr).
 
@@ -28,20 +30,26 @@ create table public.signup_opens (
   id uuid primary key default gen_random_uuid(), chain_id uuid not null references public.appraisal_views(id), snapshot_id uuid not null references public.appraisal_snapshots(id),
   property_id uuid not null references public.properties(id), agreement_id uuid not null references public.agreements(id) on delete cascade,
   person_id uuid not null references public.agreement_people(id) on delete cascade, email text not null check (email = lower(btrim(email)) and length(email) between 3 and 254),
-  mode text not null check (mode in ('distance', 'in_person')), fee jsonb not null check (jsonb_typeof(fee) = 'object'),
+  mode text not null check (mode in ('distance', 'in_person')), fee jsonb not null check (jsonb_typeof(fee) = 'object'), offers jsonb check (jsonb_typeof(offers) = 'array'),   -- one fee, or the fees to choose from
   opened_by text not null, opened_at timestamptz not null default now(), ends_at timestamptz not null, ended_at timestamptz, ended_why text,
   first_read_at timestamptz, agreed_at timestamptz, codes int not null default 0, code_at timestamptz, check (ends_at > opened_at and ends_at <= opened_at + interval '1 hour'));
 create unique index signup_opens_one on public.signup_opens (chain_id, email) where ended_at is null;
 create index signup_opens_agreement on public.signup_opens (agreement_id);
+create table public.signup_offers (
+  agreement_id uuid primary key references public.agreements(id) on delete cascade, offers jsonb not null check (jsonb_typeof(offers) = 'array' and jsonb_array_length(offers) between 2 and 4 and length(offers::text) <= 2000),
+  picks jsonb not null default '{}'::jsonb check (jsonb_typeof(picks) = 'object'),   -- each owner's own: { person id: { fee, at, how: 'own' | 'together' } }
+  set_by text not null, set_at timestamptz not null default now());
 alter table public.signup_settings enable row level security;
 alter table public.agreement_summaries enable row level security;
 alter table public.signup_opens enable row level security;
+alter table public.signup_offers enable row level security;
 -- read by Tim alone; written only by the functions below
 create policy signup_settings_agent_read on public.signup_settings for select to authenticated using (public.is_agent());
 create policy agreement_summaries_agent_read on public.agreement_summaries for select to authenticated using (public.is_agent());
 create policy signup_opens_agent_read on public.signup_opens for select to authenticated using (public.is_agent());
-revoke all on public.signup_settings, public.agreement_summaries, public.signup_opens from anon, authenticated;
-grant select on public.signup_settings, public.agreement_summaries, public.signup_opens to authenticated;
+create policy signup_offers_agent_read on public.signup_offers for select to authenticated using (public.is_agent());
+revoke all on public.signup_settings, public.agreement_summaries, public.signup_opens, public.signup_offers from anon, authenticated;
+grant select on public.signup_settings, public.agreement_summaries, public.signup_opens, public.signup_offers to authenticated;
 
 alter table public.appraisal_events drop constraint appraisal_events_kind_check;
 alter table public.appraisal_events add constraint appraisal_events_kind_check check (kind in ('sent', 'opened', 'proceeded', 'plan_built', 'update_asked', 'expiry_done', 'shared', 'share_stopped', 'change_asked', 'withdrawn', 'answer_changed',
@@ -69,6 +77,10 @@ create function public.fee_missing(f jsonb) returns text language sql immutable 
 create function public.fee_pick(f jsonb) returns jsonb language sql immutable set search_path = public as $$
   select coalesce(jsonb_object_agg(k, btrim(f->>k)), '{}'::jsonb) from unnest(array['flat', 'thr', 'aboveType', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min']) k
    where jsonb_typeof(f) = 'object' and btrim(coalesce(f->>k, '')) <> '' $$;
+
+-- a config with this fee in place of whatever fee it had; an empty one takes the fee off
+create function public.fee_put(f jsonb, p_fee jsonb) returns jsonb language sql immutable set search_path = public as $$
+  select (f - array['flat', 'thr', 'aboveType', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min']) || public.fee_pick(p_fee) $$;
 
 -- Tim's usual figures. Only the fields below are kept, each a figure he typed
 create function public.agent_signup_settings_save(p_usual jsonb, p_kicker jsonb) returns timestamptz language plpgsql security definer set search_path = public as $$
@@ -133,10 +145,69 @@ begin
   return ev;
 end $$;
 
--- ═══════════════ 4. the lock ═══════════════
--- Tim opens the page for one owner. p_fee: the fee as he sees it on his screen, so what he confirms is what is there
+-- ═══════════════ 4. the fee, or the fees to choose from, and the lock ═══════════════
+-- the one fee every named owner on it has chosen, or null until they all have
+create function public.signup_chosen(p_agreement uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  select case when bool_and(f.picks->(p.id::text)->'fee' is not null) and count(distinct f.picks->(p.id::text)->'fee') = 1 then (array_agg(f.picks->(p.id::text)->'fee'))[1] end
+    from public.signup_offers f join public.agreement_people p on p.agreement_id = f.agreement_id and p.legal_name <> '' where f.agreement_id = p_agreement $$;
+-- the fees being chosen from, or null when there is just the one. A whole fee on the agreement that they didn't all choose is Tim's own, typed there since: that is the fee
+create function public.signup_choices(ag public.agreements) returns jsonb language sql stable security definer set search_path = public as $$
+  select f.offers from public.signup_offers f where f.agreement_id = ag.id and (public.fee_missing(ag.config) is not null or public.fee_pick(ag.config) = public.signup_chosen(ag.id)) $$;
+-- once they have all chosen the same one it goes on the agreement; until then, and if one of them changes their mind, it has no fee
+create function public.signup_settle(p_agreement uuid) returns void language plpgsql security definer set search_path = public as $$
+declare f jsonb := public.signup_chosen(p_agreement);
+begin
+  update public.agreements set config = public.fee_put(config, f) where id = p_agreement and config is distinct from public.fee_put(config, f);
+end $$;
+-- Tim puts a fee on the agreement, or offers a few: p_fee is a fee, or { offers: [two or more] }. p_seen: the agreement's updated_at as his page read it
+create function public.agent_fee_set(p_agreement uuid, p_seen timestamptz, p_fee jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare ag public.agreements; L jsonb; x jsonb; k text; miss text;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into ag from public.agreements where id = p_agreement for no key update;
+  if ag.id is null or ag.status not in ('draft', 'sent', 'parked') then raise exception 'This agreement can no longer be changed'; end if;
+  if exists (select 1 from public.agreement_people where agreement_id = ag.id and signed_at is not null) then raise exception 'Someone has agreed, so the fee is fixed'; end if;
+  if ag.updated_at is distinct from p_seen then raise exception 'The agreement was changed somewhere else while this was open. Open this page again to see it'; end if;
+  if jsonb_typeof(p_fee) is distinct from 'object' or (p_fee ? 'offers' and jsonb_typeof(p_fee->'offers') <> 'array') then raise exception 'That fee couldn''t be read'; end if;
+  L := case when p_fee ? 'offers' then p_fee->'offers' else jsonb_build_array(p_fee) end;
+  if jsonb_array_length(L) not between 1 and 4 then raise exception 'That fee couldn''t be read'; end if;
+  for x in select * from jsonb_array_elements(L) loop
+    if jsonb_typeof(x) <> 'object' or coalesce(x->>'aboveType', 'pct') not in ('pct', 'amount', 'none', 'whole', 'split') then raise exception 'That fee couldn''t be read'; end if;
+    for k in select jsonb_object_keys(x) loop if k not in ('flat', 'thr', 'aboveType', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min') or length(x->>k) > 20 then raise exception 'That fee couldn''t be read'; end if; end loop;
+    miss := public.fee_missing(x); if miss is not null then raise exception 'Fill in % first', miss; end if;
+  end loop;
+  select jsonb_agg(public.fee_pick(v) order by i) into L from jsonb_array_elements(L) with ordinality as q(v, i);
+  if jsonb_array_length(L) = 1 then
+    delete from public.signup_offers where agreement_id = ag.id;
+    update public.agreements set config = public.fee_put(config, L->0) where id = ag.id;
+  else
+    if ag.status <> 'draft' then raise exception 'This agreement has gone out to be signed, so it needs one fee'; end if;
+    if (select count(distinct v) <> count(*) or count(distinct coalesce(v->>'min', '')) <> 1 from jsonb_array_elements(L) v) then raise exception 'That fee couldn''t be read'; end if;   -- each a different fee, with the one minimum
+    insert into public.signup_offers as f (agreement_id, offers, set_by) values (ag.id, L, auth.jwt()->>'email')
+      on conflict (agreement_id) do update set offers = excluded.offers, picks = '{}', set_by = excluded.set_by, set_at = now();
+    update public.agreements set config = public.fee_put(config, '{}') where id = ag.id;
+  end if;
+  update public.signup_opens set ended_at = now(), ended_why = 'the fee was changed' where agreement_id = ag.id and ended_at is null;
+  select * into ag from public.agreements where id = ag.id; return to_jsonb(ag);
+end $$;
+-- chosen together, on Tim's device with the owners beside him. Nobody has agreed to anything by it: each still taps for themselves, on a code from their own email
+create function public.agent_fee_together(p_agreement uuid, p_seen timestamptz, p_fee jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare ag public.agreements; f jsonb := public.fee_pick(p_fee);
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into ag from public.agreements where id = p_agreement for no key update;
+  if ag.id is null or ag.status <> 'draft' or exists (select 1 from public.agreement_people where agreement_id = ag.id and signed_at is not null) then raise exception 'The fee on this agreement is fixed'; end if;
+  if ag.updated_at is distinct from p_seen then raise exception 'The agreement was changed somewhere else while this was open. Open this page again to see it'; end if;
+  if not coalesce(public.signup_choices(ag) @> jsonb_build_array(f) and exists (select 1 from jsonb_array_elements(public.signup_choices(ag)) v where v = f), false) then raise exception 'That fee isn''t one of those offered'; end if;
+  -- an owner who had chosen this one for themselves keeps their own
+  update public.signup_offers o set picks = (select coalesce(jsonb_object_agg(p.id, case when o.picks->(p.id::text)->'fee' = f then o.picks->(p.id::text) else jsonb_build_object('fee', f, 'at', now(), 'how', 'together') end), '{}'::jsonb)
+    from public.agreement_people p where p.agreement_id = ag.id and p.legal_name <> '') where o.agreement_id = ag.id;
+  perform public.signup_settle(ag.id); perform public.log_event(ag.id, auth.jwt()->>'email', 'fee_chosen', jsonb_build_object('fee', f, 'how', 'together'));
+  select * into ag from public.agreements where id = ag.id; return to_jsonb(ag);
+end $$;
+-- Tim opens the page for one owner. p_fee: the fee, or { offers }, as he sees it on his screen, so what he confirms is what is there
 create function public.agent_signup_open(p_snapshot uuid, p_agreement uuid, p_person uuid, p_mode text, p_fee jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare s public.appraisal_snapshots; ag public.agreements; pr public.agreement_people; em text; miss text; r public.signup_opens;
+declare s public.appraisal_snapshots; ag public.agreements; pr public.agreement_people; em text; miss text; r public.signup_opens; offs jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if coalesce(p_mode, '') not in ('distance', 'in_person') then raise exception 'Choose in person or at a distance'; end if;
@@ -152,11 +223,12 @@ begin
   if (select count(*) from public.agreement_people x where x.agreement_id = ag.id and lower(btrim(x.email)) = em) > 1 then raise exception 'Two people on this agreement share that email. Each owner agrees from their own'; end if;
   if not public.appraisal_owner_ok(s.id, em) or public.appraisal_withdrawn(s.id) then raise exception 'That appraisal isn''t with that person any more'; end if;
   if exists (select 1 from public.appraisal_snapshots n where n.chain_id = s.chain_id and n.version > s.version and public.appraisal_owner_ok(n.id, em) and not public.appraisal_withdrawn(n.id)) then raise exception 'There''s a newer version of this appraisal. Open that one'; end if;
-  miss := public.fee_missing(ag.config); if miss is not null then raise exception 'Fill in % first', miss; end if;
-  if public.fee_pick(ag.config) is distinct from public.fee_pick(p_fee) then raise exception 'The fee on this agreement has changed. Check it, then open the page again'; end if;
+  offs := public.signup_choices(ag);
+  miss := public.fee_missing(ag.config); if miss is not null and offs is null then raise exception 'Fill in % first', miss; end if;
+  if offs is distinct from (p_fee->'offers') or (offs is null and public.fee_pick(ag.config) is distinct from public.fee_pick(p_fee)) then raise exception 'The fee on this agreement has changed. Check it, then open the page again'; end if;
   update public.signup_opens set ended_at = now(), ended_why = 'opened again' where chain_id = s.chain_id and email = em and ended_at is null;
-  insert into public.signup_opens (chain_id, snapshot_id, property_id, agreement_id, person_id, email, mode, fee, opened_by, opened_at, ends_at)
-    values (s.chain_id, s.id, s.property_id, ag.id, pr.id, em, p_mode, public.fee_pick(ag.config), auth.jwt()->>'email', now(), now() + interval '1 hour') returning * into r;
+  insert into public.signup_opens (chain_id, snapshot_id, property_id, agreement_id, person_id, email, mode, fee, offers, opened_by, opened_at, ends_at)
+    values (s.chain_id, s.id, s.property_id, ag.id, pr.id, em, p_mode, case when offs is null then public.fee_pick(ag.config) else '{}'::jsonb end, offs, auth.jwt()->>'email', now(), now() + interval '1 hour') returning * into r;
   return to_jsonb(r);
 end $$;
 create function public.agent_signup_close(p_id uuid) returns void language plpgsql security definer set search_path = public as $$
@@ -190,7 +262,7 @@ create function public.signup_live(p_snapshot uuid, p_code boolean) returns publ
    where auth.uid() is not null and o.snapshot_id = p_snapshot and o.email = lower(coalesce(auth.jwt()->>'email', '')) and lower(btrim(pr.email)) = o.email
      and o.ended_at is null and o.ends_at > now() and o.snapshot_id = public.appraisal_vendor_newest(o.chain_id)
      and ag.status in ('draft', 'sent', 'parked') and ag.property_id = o.property_id
-     and public.fee_missing(ag.config) is null and public.fee_pick(ag.config) = o.fee     -- the fee he confirmed, and nothing else
+     and case when o.offers is null then public.fee_missing(ag.config) is null and public.fee_pick(ag.config) = o.fee else o.offers = public.signup_choices(ag) end     -- the fee, or fees, he confirmed, and nothing else
      and (not p_code or public.signin_code_at() >= date_trunc('second', o.opened_at))
    limit 1 $$;
 
@@ -206,10 +278,12 @@ create function public.signup_agreed(p_snapshot uuid) returns jsonb language sql
 -- ═══════════════ 5. the page, and what the seller ticks on it ═══════════════
 -- agreed: they have tapped already (a page open for a newer agreement than that one comes first).
 -- { open, id, code, ends_at, names, agreed }: is there a page open for them, does it still want their code, and (a seller only) the names it was addressed to, for
--- "who can be there". Names alone, never another owner's email. Anyone else is told only that it is locked
+-- "who can be there". Names alone, never another owner's email. Anyone else is told only that it is locked. mark, only while they are choosing between fees
+-- on a page already open to them: changes when another owner has chosen, so the page is drawn again
 create function public.vendor_signup_state(p_snapshot uuid) returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object('open', o.id is not null, 'id', o.id, 'code', o.id is not null and (public.signup_live(p_snapshot, true)).id is null, 'ends_at', o.ends_at, 'agreed', case when o.id is null or o.agreement_id::text = public.signup_agreed(p_snapshot)->>'agreement_id' then public.signup_agreed(p_snapshot) end,
     'names', case when coalesce(public.appraisal_vendor_ok(p_snapshot), false) then (select jsonb_agg(btrim(coalesce(r->>'name', '')) order by i) from public.appraisal_snapshots s, jsonb_array_elements(s.recipients) with ordinality as x(r, i) where s.id = p_snapshot) end)
+      || coalesce((select jsonb_build_object('mark', md5(a.config::text || f.picks::text)) from public.signup_offers f join public.agreements a on a.id = f.agreement_id where f.agreement_id = (public.signup_live(p_snapshot, true)).agreement_id and o.offers is not null), '{}'::jsonb)
     from (select (public.signup_live(p_snapshot, false)).*) o $$;
 -- the terms as they stand, in one short mark: the page gives back the mark it was shown, so nobody agrees to terms or summaries changed since. Not the ticks
 create function public.signup_seen(ag public.agreements) returns text language sql stable security definer set search_path = public as $$
@@ -222,10 +296,27 @@ begin
   if o.id is null then raise exception 'This page is locked'; end if;
   update public.signup_opens set first_read_at = now() where id = o.id and first_read_at is null;
   select * into ag from public.agreements where id = o.agreement_id;
-  return jsonb_build_object('ends_at', o.ends_at, 'mode', o.mode, 'fee', o.fee, 'seen', public.signup_seen(ag), 'person_id', o.person_id, 'agreed', exists (select 1 from public.agreement_people where id = o.person_id and signed_at is not null),
+  -- choosing between fees: fee is null until they have all chosen the same one. Of another owner, only whether they have chosen, and whether it is the same
+  return jsonb_build_object('ends_at', o.ends_at, 'mode', o.mode, 'fee', case when o.offers is null then o.fee when public.fee_missing(ag.config) is null then public.fee_pick(ag.config) end, 'seen', public.signup_seen(ag), 'person_id', o.person_id, 'agreed', exists (select 1 from public.agreement_people where id = o.person_id and signed_at is not null),
     'agreement', jsonb_build_object('id', ag.id, 'ref', ag.ref, 'address', ag.address, 'agreement_version', ag.agreement_version, 'config', ag.config - 'agent_notes', 'answers', ag.answers, 'legal', ag.legal),
     'people', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'legal_name', p.legal_name, 'pref_name', p.pref_name, 'agreed', p.signed_at is not null) order by p.position), '[]'::jsonb) from public.agreement_people p where p.agreement_id = ag.id and p.legal_name <> ''),
-    'summaries', (select coalesce(jsonb_agg(jsonb_build_object('part', x.part, 'gist', x.gist, 'more', x.more) order by x.part), '[]'::jsonb) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null));
+    'summaries', (select coalesce(jsonb_agg(jsonb_build_object('part', x.part, 'gist', x.gist, 'more', x.more) order by x.part), '[]'::jsonb) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null))
+    || case when o.offers is null then '{}'::jsonb else (select jsonb_build_object('offers', o.offers, 'mine', f.picks->(o.person_id::text)->'fee',
+         'others', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'chosen', f.picks ? p.id::text, 'same', coalesce(f.picks->(p.id::text)->'fee' = f.picks->(o.person_id::text)->'fee', false)) order by p.position), '[]'::jsonb) from public.agreement_people p where p.agreement_id = ag.id and p.legal_name <> '' and p.id <> o.person_id))
+         from public.signup_offers f where f.agreement_id = ag.id) end;
+end $$;
+-- this owner chooses one of the fees offered. It agrees to nothing, and can be changed until someone has agreed
+create function public.vendor_fee_choose(p_snapshot uuid, p_fee jsonb) returns void language plpgsql security definer set search_path = public as $$
+declare o public.signup_opens := public.signup_live(p_snapshot, true); f jsonb := public.fee_pick(p_fee);
+begin
+  if o.id is null then raise exception 'This page is locked'; end if;
+  perform 1 from public.agreements where id = o.agreement_id for no key update;   -- one owner's choice waits for another's, or for a tap
+  o := public.signup_live(p_snapshot, true); if o.id is null then raise exception 'This page is locked'; end if;
+  if exists (select 1 from public.agreement_people where agreement_id = o.agreement_id and signed_at is not null) or exists (select 1 from public.agreements where id = o.agreement_id and status <> 'draft') then raise exception 'The fee is fixed now. Please look at the page again'; end if;
+  if o.offers is null or not exists (select 1 from jsonb_array_elements(o.offers) v where v = f) then raise exception 'That fee isn''t one of those offered'; end if;
+  if (select picks->(o.person_id::text)->'fee' = f from public.signup_offers where agreement_id = o.agreement_id) then perform public.signup_settle(o.agreement_id); return; end if;   -- the same again, its answer lost
+  update public.signup_offers set picks = picks || jsonb_build_object(o.person_id, jsonb_build_object('fee', f, 'at', now(), 'how', 'own')) where agreement_id = o.agreement_id;
+  perform public.signup_settle(o.agreement_id); perform public.log_event(o.agreement_id, o.email, 'fee_chosen', jsonb_build_object('fee', f, 'how', 'own'));
 end $$;
 -- the same three things the agreement's own pages keep: the parts gone through, the ticks before signing, and the legal advice choice
 create function public.vendor_signup_tick(p_snapshot uuid, p_what text, p_value jsonb) returns void language plpgsql security definer set search_path = public as $$
@@ -249,7 +340,7 @@ end $$;
 -- Beside vendor_sign, with the same checks. What is sealed is taken from the database, not from the page: the terms, the fee, the ticks and who tapped. The
 -- page adds only what it showed (p_shown: the front page's words, the disclosures it draws, the button's words and the text of the summaries).
 create function public.vendor_signup_agree(p_snapshot uuid, p_fee jsonb, p_shown jsonb, p_user_agent text) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
-declare o public.signup_opens; ag public.agreements; me public.agreement_people; chain uuid; k text; snap jsonb; remaining int; dl timestamptz; tapped timestamptz := now();
+declare o public.signup_opens; ag public.agreements; me public.agreement_people; chain uuid; k text; snap jsonb; remaining int; dl timestamptz; tapped timestamptz := now(); agreed_fee jsonb;
 begin
   select chain_id into chain from public.appraisal_snapshots where id = p_snapshot; if chain is null then raise exception 'This page is locked'; end if;
   perform public.share_hold(chain);
@@ -259,7 +350,9 @@ begin
   o := public.signup_live(p_snapshot, true); if o.id is null then raise exception 'This page is locked'; end if;   -- looked at again after any wait
   select * into me from public.agreement_people where id = o.person_id;
   if me.signed_at is not null then if public.signup_agreed(p_snapshot) is not null then return public.signup_agreed(p_snapshot); end if; raise exception 'You''ve already signed'; end if;
-  if public.fee_pick(p_fee) is distinct from o.fee then raise exception 'The fee has changed since this page was opened. Please look at it again'; end if;
+  agreed_fee := case when o.offers is null then o.fee else public.signup_chosen(ag.id) end;
+  if o.offers is not null and (agreed_fee is null or public.fee_pick(ag.config) is distinct from agreed_fee) then raise exception 'Everyone needs to choose the same fee first'; end if;
+  if public.fee_pick(p_fee) is distinct from agreed_fee then raise exception 'The fee has changed since this page was opened. Please look at it again'; end if;
   if (p_shown->>'seen') is distinct from public.signup_seen(ag) then raise exception 'The agreement has changed since this page was opened. Please look at it again'; end if;
   if coalesce(ag.legal->>'choice', '') not in ('have', 'waive') then raise exception 'Please answer the legal advice question first'; end if;
   if (p_shown->>'legal_choice') is distinct from (ag.legal->>'choice') then raise exception 'The legal advice answer has changed since this page was opened. Please look at it again'; end if;
@@ -280,8 +373,11 @@ begin
     'people', (select jsonb_agg(jsonb_build_object('legal_name', p.legal_name, 'email', p.email) order by p.position) from public.agreement_people p where p.agreement_id = ag.id),
     'signer', jsonb_build_object('name', me.legal_name, 'email', me.email), 'signing_method', 'Agreed by tapping',
     'tap', jsonb_build_object('button', left(p_shown->>'button', 200), 'tapped_at', tapped, 'code_sent_by', 'email', 'code_used_at', public.signin_code_at(), 'opened_at', o.opened_at,
-      'where', case o.mode when 'in_person' then 'With Tim, on his device' else 'From their own link' end, 'fee', o.fee,
-      'summaries', (select coalesce(jsonb_agg(jsonb_build_object('part', x.part, 'gist', x.gist, 'more', x.more) order by x.part), '[]'::jsonb) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null)));
+      'where', case o.mode when 'in_person' then 'With Tim, on his device' else 'From their own link' end, 'fee', agreed_fee,
+      'summaries', (select coalesce(jsonb_agg(jsonb_build_object('part', x.part, 'gist', x.gist, 'more', x.more) order by x.part), '[]'::jsonb) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null))
+      -- the fees they chose from, and who chose it when
+      || case when o.offers is null then '{}'::jsonb else (select jsonb_build_object('offered', f.offers, 'chosen', (select jsonb_agg(jsonb_build_object('name', p.legal_name, 'at', f.picks->(p.id::text)->'at', 'how', f.picks->(p.id::text)->'how') order by p.position) from public.agreement_people p where p.agreement_id = ag.id and p.legal_name <> ''))
+           from public.signup_offers f where f.agreement_id = ag.id) end);
   -- the agreement stays a draft until the last of them agrees: once it is 'sent', everyone on it can read it all, the fee too, from their own sign-in
   update public.signup_opens set agreed_at = tapped where id = o.id;   -- first: the signature below is refused without it
   insert into public.signatures (agreement_id, person_id, signer_role, signer_name, image_path, snapshot, snapshot_sha256, user_agent)
@@ -341,7 +437,7 @@ end $x$;
 
 -- ═══════════════ 9. who may call what ═══════════════
 do $x$ declare f regprocedure; begin
-  for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer',
+  for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fee_num', 'fee_missing', 'fee_pick', 'fee_put', 'signup_chosen', 'signup_choices', 'signup_settle', 'agent_fee_set', 'agent_fee_together', 'vendor_fee_choose', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer',
       'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'signup_seen', 'signup_agreed', 'guard_tapped_signature', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'ap_blurb_17') loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     if f::text ~ '^(public\.)?(agent_|vendor_|signup_code_claim)' then execute format('grant execute on function %s to authenticated', f); end if;

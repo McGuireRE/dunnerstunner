@@ -8,6 +8,8 @@
 //   'split'   pct up to thr, and pct2 of the part above it: the kicker, in two rows
 // The minimum is its own term (Tim, 7:40am: "stated as a terms and condition and not part of the statement of the fee"): words() leaves it out and
 // least() says it, so a page that shows one shows both. full() is the two together, for anywhere with room for only one line
+// More than one can be offered for the sellers to choose from (Tim, 7:34am, "make them selectable"): { offers: [a fee, a fee] }, never in an agreement's own config,
+// which holds the one they settle on. pick, same, missing and full take either; list() gives the fees in it and join() is the way back
 (function (root) {
   'use strict';
   const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.]/g, '')) || 0, cents = n => Math.round(n * 100) / 100, GST = 0.15;
@@ -25,6 +27,7 @@
   const shown = (f, price) => { const p = num(price), fee = at(f, p), gst = cents(fee * GST); return { price: p, fee, gst, total: cents(fee + gst), keep: cents(p - fee - gst) }; };
   // what is still missing before anyone can be shown it, or agree to it, in words; '' when it is whole
   function missing(f) {
+    if (f && Array.isArray(f.offers)) return f.offers.map(missing).find(Boolean) || (f.offers.length ? '' : 'the fee');
     const t = type(f || {}); if (t === 'whole') return num(f.pct) ? '' : 'the percentage';
     if (t === 'split') return !num(f.pct) ? 'the first percentage' : !num(f.thr) ? 'the price it goes up to' : num(f.pct2) ? '' : 'the second percentage';
     if (!f || !num(f.flat)) return 'the fee'; if (t === 'none') return ''; if (!num(f.thr)) return 'the price it covers'; if (t === 'amount') return num(f.aboveAmt) ? '' : 'the amount above that price'; if (!num(f.pct)) return 'the rate above that price';
@@ -37,9 +40,11 @@
     const base = `${money(num(f.flat))} for a sale price up to ${money(num(f.thr))}`; if (t === 'amount') return `${base}, plus a further ${money(num(f.aboveAmt))} if the sale price is above that, plus GST`;
     return second(f) ? `${base}, plus ${num(f.pct)}% of the portion from there to ${money(num(f.thr2))}, plus ${num(f.pct2)}% of the portion above ${money(num(f.thr2))}, plus GST` : `${base}, plus ${f.pct}% of the portion above, plus GST`;
   }
-  const least = f => num(f && f.min) ? `The fee is never less than ${money(num(f.min))}, plus GST, whatever the sale price` : '', full = f => words(f) + (least(f) ? `. ${least(f)}` : '');
+  const least = f => num(f && f.min) ? `The fee is never less than ${money(num(f.min))}, plus GST, whatever the sale price` : '', one = f => words(f) + (least(f) ? `. ${least(f)}` : '');
+  const full = f => { const L = list(f); return L.length < 2 ? one(L[0] || f) : `A choice of ${L.map(words).join('; or ')}${least(L[0]) ? `. ${least(L[0])}` : ''}`; };
   const KEYS = ['flat', 'thr', 'aboveType', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min'];
   // only the fee's own figures, in a fixed order: two fees are the same when these are
-  const pick = f => Object.fromEntries(KEYS.filter(k => f && f[k] != null && String(f[k]).trim() !== '').map(k => [k, String(f[k]).trim()])), same = (a, b) => JSON.stringify(pick(a)) === JSON.stringify(pick(b));
-  const API = { at, shown, missing, words, least, full, type, pick, same, KEYS }; root.FEE = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  const pick = f => f && Array.isArray(f.offers) ? { offers: f.offers.map(pick) } : Object.fromEntries(KEYS.filter(k => f && f[k] != null && String(f[k]).trim() !== '').map(k => [k, String(f[k]).trim()])), same = (a, b) => JSON.stringify(pick(a)) === JSON.stringify(pick(b));
+  const list = f => f && Array.isArray(f.offers) ? f.offers.map(pick) : [pick(f)], join = L => L.length === 1 ? L[0] : { offers: L };
+  const API = { at, shown, missing, words, least, full, type, pick, same, list, join, KEYS }; root.FEE = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

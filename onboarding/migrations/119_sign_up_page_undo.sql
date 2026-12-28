@@ -1,5 +1,6 @@
 -- Undoes 119. Put the old page back first. It stops if anyone has agreed by tapping: that is a signed record and stays, and so does what made it.
 -- Requests for a fee discussion are history too: it stops if there are any. Take a copy and ask Tim before going further.
+-- An agreement whose owners were still choosing between fees is left with no fee on it: Tim fills one in, as he does for any other draft.
 -- Once an appraisal has been SENT with 119 live (look 17), the old page draws that copy at look 1, so the sellers would see it change. This then stops, as
 -- 118's undo does. Instead of the old page: keep src/appraisal-core.js, which draws look 17, and take the sign-up screens (src/signup-ui.js and what calls
 -- it) out of the page. Publish that, then run this with, in the same call and first:  set local app.signup_undo = 'the page still draws look 17';
@@ -27,9 +28,9 @@ do $x$ declare d text; begin
 end $x$;
 drop function public.ap_blurb_17();
 drop trigger signatures_tapped on public.signatures; drop function public.guard_tapped_signature();
-drop function public.vendor_signup_agree(uuid, jsonb, jsonb, text), public.vendor_signup_tick(uuid, text, jsonb), public.vendor_signup_read(uuid), public.vendor_signup_state(uuid), public.signup_live(uuid, boolean), public.signup_seen(public.agreements), public.signup_agreed(uuid), public.signin_code_at(), public.signup_code_claim(uuid),
+drop function public.vendor_fee_choose(uuid, jsonb), public.agent_fee_together(uuid, timestamptz, jsonb), public.agent_fee_set(uuid, timestamptz, jsonb), public.signup_settle(uuid), public.vendor_signup_agree(uuid, jsonb, jsonb, text), public.vendor_signup_tick(uuid, text, jsonb), public.vendor_signup_read(uuid), public.vendor_signup_state(uuid), public.signup_live(uuid, boolean), public.signup_seen(public.agreements), public.signup_agreed(uuid), public.signup_choices(public.agreements), public.signup_chosen(uuid), public.signin_code_at(), public.signup_code_claim(uuid),
   public.agent_signup_close(uuid), public.agent_signup_open(uuid, uuid, uuid, text, jsonb), public.agent_fee_offer(uuid, text), public.vendor_fee_ask(uuid, jsonb), public.agent_agreement_summary(text, int, text, text, boolean),
-  public.agent_signup_settings_save(jsonb, jsonb), public.fee_pick(jsonb), public.fee_missing(jsonb), public.fee_num(jsonb);
-drop table public.signup_opens, public.agreement_summaries, public.signup_settings;
+  public.agent_signup_settings_save(jsonb, jsonb), public.fee_put(jsonb, jsonb), public.fee_pick(jsonb), public.fee_missing(jsonb), public.fee_num(jsonb);
+drop table public.signup_offers, public.signup_opens, public.agreement_summaries, public.signup_settings;
 alter table public.appraisal_events drop constraint appraisal_events_kind_check;
 alter table public.appraisal_events add constraint appraisal_events_kind_check check (kind in ('sent', 'opened', 'proceeded', 'plan_built', 'update_asked', 'expiry_done', 'shared', 'share_stopped', 'change_asked', 'withdrawn', 'answer_changed'));

@@ -2,6 +2,7 @@
 // as part of the graph", and the table's rows "in the appraisal range" highlighted). Two plots over the same sale prices, each on its own dollars, because
 // a fee is too small to see beside a price: what the sellers keep, and the whole fee, its first part in a lighter shade than the climb above it.
 //   FEEG.html(fee, { lo, hi }, own)   the graph, what it says at one price, and the table. own: Tim's own page ("they"), otherwise the sellers' ("you")
+//                                     beside: { fee, name }, another fee offered with it, shown small under each amount in the table
 //   FEEG.wire(host)                   sliding along the graph, or the left and right keys, moves the price
 // Every figure comes from fee-core.js. No figure of Tim's is here
 (function (root) {
@@ -34,12 +35,12 @@
       s += `<circle class="${c}" cx="${x(q)}" cy="${y(g(q))}" r="5"/>` + (q === p ? t(x(q) + (e ? -8 : 8), Math.max(y(g(q)) - (e ? 9 : 16), top + 15), e ? 'end' : 'start', cash(g(q)), 'fg-k') : t(x(q), y(g(q)) + 21, 'middle', cash(g(q)), 'fg-k')); }));
     return s;
   }
-  function html(f, r, own) {
+  function html(f, r, own, beside) {
     if (F.type(f) !== 'split' || F.missing(f)) return ''; const X = frame(f, r), at = X.hi, mid = Math.round((X.lo + X.hi) / 2), rows = [...new Map([[mid, X.range && X.hi > X.lo ? 'middle' : ''], [X.cut, 'your amount'], [X.lo, X.range ? 'low' : 'your amount'], [X.hi, X.range ? 'high' : 'your amount'], [X.to, 'above']])].sort((a, b) => a[0] - b[0]);
     if (!own) rows.forEach(w => { if (w[1] === 'your amount') w[1] = 'changes here'; });
     return `<div class="fg" data-fg='${JSON.stringify({ f: F.pick(f), r: X.range ? { lo: X.lo, hi: X.hi } : null, own: !!own }).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/'/g, '&#39;')}'>${draws(f, X) ? `<svg viewBox="0 0 ${W} ${H}" role="slider" tabindex="0" aria-label="The sale price on the graph" aria-valuemin="${X.from}" aria-valuemax="${X.to}" aria-valuenow="${at}" aria-valuetext="${say(f, X, at, own).replace(/<[^>]+>/g, '')}">${svg(f, X, at, own)}</svg><p class="small" data-fg-say>${say(f, X, at, own)}</p><p class="small no-print">${X.range ? 'The grey band is the appraisal range. ' : ''}Slide along the graph to change the price.</p>` : ''}
-      <table class="fg-t"><thead><tr><th scope="col">Sells for</th><th scope="col">Fee + GST</th><th scope="col">${own ? 'They keep' : 'You keep'}</th></tr></thead><tbody>${rows.map(([p, w]) => { const s = F.shown(f, p); return `<tr${X.range && p >= X.lo && p <= X.hi ? ' class="fg-in"' : ''}><th scope="row">${cash(p)}${w ? `<span>${w}</span>` : ''}</th><td>${cash(s.fee)}</td><td>${cash(s.keep)}</td></tr>`; }).join('')}</tbody></table>
-      <p class="small">${X.range ? '<span class="fg-in fg-sw"></span>Shaded rows are inside the appraisal range. ' : ''}What ${own ? 'they' : 'you'} keep is after the fee and its GST, before marketing, ${own ? 'their' : 'your'} lawyer and any mortgage.</p></div>`;
+      <table class="fg-t"><thead><tr><th scope="col">Sells for</th><th scope="col">Fee + GST</th><th scope="col">${own ? 'They keep' : 'You keep'}</th></tr></thead><tbody>${rows.map(([p, w]) => { const s = F.shown(f, p); return `<tr${X.range && p >= X.lo && p <= X.hi ? ' class="fg-in"' : ''}><th scope="row">${cash(p)}${w ? `<span>${w}</span>` : ''}</th><td>${cash(s.fee)}${beside ? `<span class="fg-o">${cash(F.at(beside.fee, p))}</span>` : ''}</td><td>${cash(s.keep)}</td></tr>`; }).join('')}</tbody></table>
+      <p class="small">${beside ? `The small figure is the fee ${beside.name}. ` : ''}What ${own ? 'they' : 'you'} keep is after the fee and its GST, before marketing, ${own ? 'their' : 'your'} lawyer and any mortgage.</p></div>`;
   }
   function wire(host) {
     host.querySelectorAll('[data-fg]').forEach(b => { if (b.dataset.fgOn) return; b.dataset.fgOn = '1'; const d = JSON.parse(b.dataset.fg), X = frame(d.f, d.r), g = b.querySelector('svg'), out = b.querySelector('[data-fg-say]'); if (!g) return; let at = X.hi;
