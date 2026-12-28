@@ -137,14 +137,21 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
   txt(p1, ag.address, 52, 241, 9.5, F, INK, 480);
   const pending = c.appr === "pending";
   txt(p1, pending ? "On receipt of written appraisal" : c.start ? nzDate(c.start) : (ag.signed_at ? nzDate(ag.signed_at) : "Date of signing"), 434, 287, 8.5, F, INK, 95);
-  const thr = num(c.thr) || 250000;
+  const aboveT = c.aboveType || "pct";
+  const thr = aboveT === "whole" ? 250000 : num(c.thr) || 250000;
   if (thr !== 250000) {
     white(p1, 225.5, 361, 272, 373); txt(p1, money(thr), 226, 370.5, 9.5, B, INK);
     white(p1, 313, 374, 359.5, 386); txt(p1, money(thr), 313.7, 383.5, 9.5, B, INK);
   }
-  txt(p1, Number(num(c.flat)).toLocaleString("en-NZ"), 330, 370, 9.5, F, INK, 70);
-  const aboveT = c.aboveType || "pct";
-  if (aboveT === "pct") txt(p1, String(c.pct ?? ""), 412, 383, 9.5, F, INK, 48);
+  // a rate on the whole price: the first line says it, and the second doesn't apply. The kicker is the form's own two lines, with a rate in each
+  if (aboveT === "whole") {
+    white(p1, 198, 361, 403, 373); txt(p1, `the fee is ${num(c.pct)}% of the whole Sale Price`, 199, 370.5, 9.5, B, INK, 200);
+    strike(p1, 119, 470, 380.5); txt(p1, "Not applicable", 476, 383, 8, B, RED);
+  } else if (aboveT === "split") { white(p1, 318, 361, 403, 373); txt(p1, `${num(c.pct)}% of the Sale Price`, 320, 370.5, 9.5, B, INK, 200); }
+  else txt(p1, Number(num(c.flat)).toLocaleString("en-NZ"), 330, 370, 9.5, F, INK, 70);
+  if (aboveT === "whole") { /* said above */ }
+  else if (aboveT === "split") txt(p1, String(num(c.pct2)), 412, 383, 9.5, F, INK, 48);
+  else if (aboveT === "pct") txt(p1, String(c.pct ?? ""), 412, 383, 9.5, F, INK, 48);
   else {
     white(p1, 406, 374, 474, 387);
     txt(p1, aboveT === "amount" ? `$${Number(num(c.aboveAmt)).toLocaleString("en-NZ")} (fixed sum)` : "nil (flat fee at any price)", 409, 383, 9.5, F, INK, 140);

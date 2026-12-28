@@ -99,7 +99,7 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500);
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await p.click('#apSendBtn'); await wait(p, 2500); const SN = (await db(p)).appraisal_snapshots[0]; out.look = SN && SN.content.look;
-  expect(SN && SN.content.look === 16 && Object.keys(SN.content.examples || {}).join() === 'photosign' && /^appraisals\/.*\/site\//.test(SN.content.examples.photosign), 'sealed at look 16 with its own copy of the example: ' + JSON.stringify(SN && SN.content.examples));
+  expect(SN && SN.content.look === 17 && Object.keys(SN.content.examples || {}).join() === 'photosign' && /^appraisals\/.*\/site\//.test(SN.content.examples.photosign), 'sealed at look 17 with its own copy of the example: ' + JSON.stringify(SN && SN.content.examples));
 
   // ── 1. a seller's own list, on their own link ──
   const Y = await mk(390), y = Y.p; await signIn(y, OWNER, await db(p)); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200);

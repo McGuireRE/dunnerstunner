@@ -52,7 +52,11 @@ create function public.fee_num(v jsonb) returns numeric language sql immutable s
 -- what is still missing before the fee can be shown or agreed to; null when it is whole
 create function public.fee_missing(f jsonb) returns text language sql immutable set search_path = public as $$
   select case
-    when jsonb_typeof(f) is distinct from 'object' or public.fee_num(f->'flat') = 0 then 'the fee'
+    when jsonb_typeof(f) is distinct from 'object' then 'the fee'
+    when f->>'aboveType' = 'whole' then case when public.fee_num(f->'pct') = 0 then 'the percentage' end          -- a rate on the whole price
+    when f->>'aboveType' = 'split' then case when public.fee_num(f->'pct') = 0 then 'the first percentage'        -- the kicker: one rate up to a price, another above it
+      when public.fee_num(f->'thr') = 0 then 'the price it goes up to' when public.fee_num(f->'pct2') = 0 then 'the second percentage' end
+    when public.fee_num(f->'flat') = 0 then 'the fee'
     when f->>'aboveType' = 'none' then null
     when public.fee_num(f->'thr') = 0 then 'the price it covers'
     when f->>'aboveType' = 'amount' then case when public.fee_num(f->'aboveAmt') = 0 then 'the amount above that price' end
@@ -71,7 +75,7 @@ declare k text; at timestamptz;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if jsonb_typeof(p_usual) is distinct from 'object' or jsonb_typeof(p_kicker) is distinct from 'object' then raise exception 'Those figures couldn''t be read'; end if;
-  if coalesce(p_usual->>'aboveType', 'pct') not in ('pct', 'amount', 'none') then raise exception 'Those figures couldn''t be read'; end if;
+  if coalesce(p_usual->>'aboveType', 'pct') not in ('pct', 'amount', 'none', 'whole', 'split') then raise exception 'Those figures couldn''t be read'; end if;
   for k in select jsonb_object_keys(p_usual) loop if k not in ('flat', 'thr', 'aboveType', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min') or length(p_usual->>k) > 20 then raise exception 'Those figures couldn''t be read'; end if; end loop;
   for k in select jsonb_object_keys(p_kicker) loop if k not in ('from', 'warn') or length(p_kicker->>k) > 20 then raise exception 'Those figures couldn''t be read'; end if; end loop;
   update public.signup_settings set usual = public.fee_pick(p_usual), kicker = p_kicker, updated_by = auth.jwt()->>'email', updated_at = now() where id returning updated_at into at;

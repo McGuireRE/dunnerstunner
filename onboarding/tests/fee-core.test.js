@@ -8,7 +8,15 @@ is(F.at(Object.assign({ min: 11000 }, one), 300000), 11000, 'the minimum'); is(F
 { const s = F.shown(one, 500000); is(s.gst, 1800, 'GST'); is(s.total, 13800, 'with GST'); is(s.keep, 486200, 'what they keep'); }
 is(F.words(one), '$10,000 for a sale price up to $400,000, plus 2% of the portion above, plus GST', 'today\'s words');
 is(F.words(two), '$10,000 for a sale price up to $400,000, plus 2% of the portion from there to $600,000, plus 1.5% of the portion above $600,000, plus GST', 'two rates');
-is(F.words({ flat: 9000, aboveType: 'none', min: 9500 }), '$9,000 flat fee, whatever the sale price, with a minimum of $9,500, plus GST', 'flat, with a minimum');
+is(F.words({ flat: 9000, aboveType: 'none', min: 9500 }), '$9,000 flat fee, whatever the sale price, plus GST', 'flat, the minimum left to its own term');
+is(F.least({ min: '9500' }), 'The fee is never less than $9,500, plus GST, whatever the sale price', 'the minimum, on its own'); is(F.least(one), '', 'none');
+is(F.full(Object.assign({ min: 11000 }, one)), F.words(one) + '. ' + F.least({ min: 11000 }), 'both on one line'); is(F.full(one), F.words(one), 'without one, as it always read');
+// a percentage of the whole price, and the kicker's two rows
+{ const w = { aboveType: 'whole', pct: '3', min: '9,000' }, k = { aboveType: 'split', pct: '1', thr: '400,000', pct2: '10', min: '9,000' };
+  is(F.at(w, 500000), 15000, 'a percentage'); is(F.at(w, 200000), 9000, 'the minimum on it'); is(F.at(w, 555555), 16666.65, 'to the cent'); is(F.words(w), '3% of the sale price, plus GST', 'its words'); is(F.missing(w), '', 'whole'); is(F.missing({ aboveType: 'whole' }), 'the percentage', 'missing');
+  is(F.at(k, 300000), 9000, 'the kicker, under its minimum'); is(F.at(k, 400000), 9000, 'at the amount'); is(F.at(Object.assign({}, k, { min: '' }), 400000), 4000, 'with no minimum'); is(F.at(k, 500000), 14000, 'over it'); is(F.at(k, 3000000), 264000, 'and on');
+  is(F.at(Object.assign({}, k, { thr: '1,000,000' }), 950000), 9500, 'an amount above the price'); is(F.words(k), '1% of the first $400,000 of the sale price, plus 10% of any part above $400,000, plus GST', 'its words');
+  is(F.missing(k), '', 'whole'); [['pct', 'the first percentage'], ['thr', 'the price it goes up to'], ['pct2', 'the second percentage']].forEach(([x, m]) => is(F.missing(Object.assign({}, k, { [x]: '' })), m, 'missing ' + x)); }
 [[{}, 'the fee'], [null, 'the fee'], [{ flat: 1 }, 'the price it covers'], [{ flat: 1, thr: 2 }, 'the rate above that price'], [{ flat: 1, thr: 2, aboveType: 'amount' }, 'the amount above that price'], [{ flat: 1, aboveType: 'none' }, ''], [one, ''], [two, ''],
   [Object.assign({}, one, { thr2: 600000 }), 'the second rate'], [Object.assign({}, one, { pct2: 1 }), 'the price the second rate starts at'], [Object.assign({}, two, { thr2: 300000 }), 'a second price above the first']].forEach(([f, w]) => is(F.missing(f), w, 'missing ' + JSON.stringify(f)));
 ok(F.same(one, Object.assign({ other: 1, min: '' }, one)) && !F.same(one, two), 'the same fee, or not');
