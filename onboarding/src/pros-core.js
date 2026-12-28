@@ -6,6 +6,10 @@
   const NONE = 'Not listed yet';
   const LAW = ['Property', 'Relationship and family', 'Trusts and wills', 'Business', 'Employment', 'Intellectual property', 'Disputes and court'];
   const TRADES = ['Builders', 'Architects', 'Painters', 'Roofers', 'Handymen', 'Curtains', 'Designers'];
+  // the categories he can put on his list with one tap (Tim, 9:15pm 28 December 2026: "add more caregories of tradespeople and property professionals too").
+  // The ones in TRADES are on it from the start; anything else he types himself
+  const MORE = [['Trades', ['Builders', 'Painters', 'Roofers', 'Handymen', 'Curtains', 'Plumbers', 'Electricians', 'Plasterers', 'Joiners', 'Tilers', 'Flooring', 'Glaziers', 'Drainlayers', 'Heat pumps', 'Insulation', 'Concrete and paving', 'Fencing', 'Gardeners', 'Landscapers', 'Arborists', 'Cleaners', 'House washing', 'Rubbish removal', 'Movers', 'Locksmiths']],
+    ['Property professionals', ['Architects', 'Designers', 'Mortgage brokers', 'Registered valuers', 'Building inspectors', 'Surveyors', 'Quantity surveyors', 'Structural engineers', 'Draughtspeople', 'Planners', 'Home stagers', 'Photographers', 'Property managers', 'Insurance brokers', 'Accountants']]];
   // the register's word, folded, to his heading. A word not here is a heading of its own, so nothing a lawyer lists is ever lost
   const FROM = { 'property': 0, 'lending': 0, 'selling real estate': 0, 'family': 1, 'relationship property': 1, 'trusts and estates': 2, 'wills and estates': 2, 'company commercial': 3, 'bank finance': 3, 'tax': 3,
     'employment': 4, 'intellectual property': 5, 'civil litigation': 6, 'mediation': 6, 'arbitration': 6 };
@@ -32,6 +36,13 @@
   function groups(rows, kind, only) { const by = new Map();
     rows.filter(r => r.kind === kind).forEach(r => heads(r).forEach(h => { const k = fold(h); if (!by.has(k)) by.set(k, { head: (known(kind).find(x => fold(x) === k)) || h, rows: [] }); by.get(k).rows.push(r); }));
     const o = headOrder(kind); return [...by.values()].filter(g => !only || fold(g.head) === fold(only)).sort((a, b) => o(a.head, b.head)).map(g => ({ head: g.head, rows: g.rows.sort(order) })); }
+  // every category there is to choose from: [{ head, items: [{ t, on, n }] }]. extras: his own list, { item, hidden }. on: on his list, because it was
+  // from the start and he hasn't hidden it, he added it, or somebody (n of them) is under it. "Your own" is what isn't in MORE, A to Z
+  function cats(extras, rows) { const X = extras || [], n = new Map(), word = new Map(), std = new Set(TRADES.map(fold)), hid = new Set(X.filter(x => x.hidden).map(x => fold(x.item))), his = new Set(), all = new Set(MORE.flatMap(m => m[1]).map(fold));
+    X.filter(x => !x.hidden && fold(x.item)).forEach(x => { his.add(fold(x.item)); word.set(fold(x.item), clean(x.item)); });
+    (rows || []).filter(r => r.kind === 'trade').forEach(r => once(r.trades || []).forEach(t => { const k = fold(t); n.set(k, (n.get(k) || 0) + 1); if (!word.has(k)) word.set(k, t); }));
+    const it = t => { const k = fold(t); return { t, n: n.get(k) || 0, on: n.has(k) || his.has(k) || (std.has(k) && !hid.has(k)) }; };
+    return MORE.map(([head, L]) => ({ head, items: L.map(it) })).concat({ head: 'Your own', items: [...word].filter(([k]) => !all.has(k)).map(([, t]) => it(t)).sort((a, b) => a.t.localeCompare(b.t, 'en-NZ', { sensitivity: 'base' })) }); }
   // the Starred side: lawyers, then trades and services, each person once
   const starGroups = rows => [['Lawyers', 'lawyer'], ['Trades and services', 'trade']].map(([head, kind]) => ({ head, rows: rows.filter(r => r.kind === kind && starred(r)).sort(order) })).filter(g => g.rows.length);
 
@@ -47,6 +58,6 @@
   // his order after a drag. ids: the keys on screen under one heading, as dropped. The others starred of that kind keep their places
   function reorder(rows, kind, ids) { const all = rows.filter(r => r.kind === kind && starred(r)).sort(order).map(r => r.key), want = ids.filter(k => all.includes(k)), set = new Set(want); let i = 0; return all.map(k => set.has(k) ? want[i++] : k); }
 
-  const api = { NONE, LAW, TRADES, fold, heading, heads, canStar, starred, order, groups, starGroups, finds, onPeople, reorder };
+  const api = { NONE, LAW, TRADES, MORE, cats, fold, heading, heads, canStar, starred, order, groups, starGroups, finds, onPeople, reorder };
   if (typeof window !== 'undefined') window.PROS = api; else globalThis.PROS = api;
 })();

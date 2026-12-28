@@ -68,6 +68,11 @@ moves to `people/<id>` at the first star, note or photo. Agents have no star. Th
 The search bar (114): 115 puts five small pieces into `search_rows` and `agent_search`, so a professional is one result, found by what they do, their firm or agency, the
 register's phone or why he recommends them. A register row in the results opens on its page here.
 
+## Categories (Tim, 9:15pm 28 December 2026: "I would like to be able to add more caregories of tradespeople and property professionals too")
+The + on Trades drops a menu: someone, or a category. Categories is a sheet of chips in three kinds: his own words, Property professionals and Trades (`PROS.MORE`, 40
+ready-made). A tap puts one on his list or takes it off; one with people under it stays. Those on the list with no one yet sit at the foot of Trades, and a tap there opens the
+form with that one ticked. Kept in `tap_list_extras`, list `trades`, by `agent_tap_extra` and `agent_tap_hide` (031 and 101), which 115 already reads: no database change.
+
 ## Slow signal: how the page behaves
 Chips (trades, specialities) save as one run for each person's list, kept outside the drawing: every tap shows at once, saves go one after another, and Undo covers the run and
 only that. An answer that never comes is given up on after 15 seconds and said. A save that lands or fails once he is on another page says whose it was, and never redraws

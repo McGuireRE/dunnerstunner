@@ -3846,11 +3846,16 @@ details.add-src:not([open]), button.add-src:not([aria-expanded="true"]) { displa
 .pros-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 8px; }
 .pros-pills:empty { display: none; }
 .pros-moved { margin: 0 0 8px; }
+#prosBare { margin-top: 24px; }
+#prosBare h2 { margin: 0; }
+:is(#prosBare, .pros-cats) .lt-chip { white-space: normal; text-align: left; min-height: 44px; flex: 0 1 auto; }
+.pros-cats .btn-note { flex-basis: 100%; margin: 0; }
 .pros-foot { gap: 4px 18px; }
 .pros-foot .btn.link { min-height: 44px; padding: 4px 0; font-size: 15px; color: var(--muted); }
 #ppSpec h3 { margin: 18px 0 0; }
-.pros-own { display: flex; gap: 8px; margin-top: 12px; max-width: 460px; }
+.pros-own { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; max-width: 460px; }
 .pros-own input { flex: 1; min-width: 0; }
+.pros-own .btn-note { flex-basis: 100%; margin: 0; }   /* under the box, never squeezing it */
 #ppPros > .add-head > .pros-star { margin: -6px -8px 0 0; }
 #ppSpec .lt-chip, #ppTrade .lt-chip { white-space: normal; text-align: left; min-height: 44px; flex: 0 1 auto; }
 #ppSpec .lt-chip:disabled { opacity: 1; cursor: default; }

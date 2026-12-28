@@ -135,6 +135,9 @@
       $('#prosN').innerHTML = q ? `${n ? `${say(n, 'match', 'matches')}.` : 'No one matches here.'}${else_.length ? ' ' + else_.map(([s, c]) => plink(s[2], `${c} under ${s[1]}`)).join(', ') + '.' : ''}` : '';
       const noOne = { starred: 'No one starred yet. Tap the star on a lawyer or a trade, and they show here first.', lawyers: 'No lawyers on the list yet.', trades: 'No trades yet. Tap the + at the top to add your first builder, painter or designer.', agents: 'No agents on the list yet.' }[V.side];
       out.innerHTML = shown.length ? shown.map(g => groupHTML(g, kind || (g.head === 'Lawyers' ? 'lawyer' : 'trade'))).join('') : q ? '' : `<div class="card tight"><p class="small" id="prosNone" style="margin:0">${noOne}</p></div>`;
+      // on his list with nobody under them yet: one tap opens the form with it ticked
+      const bare = V.side !== 'trades' || q || only ? [] : P.cats(D.trades, D.rows).flatMap(g => g.items).filter(i => i.on && !i.n);
+      if (bare.length) out.insertAdjacentHTML('beforeend', `<section class="card tight" id="prosBare"><h2>No one yet</h2><p class="small">Tap one to add the first person.</p><div class="chip-row">${bare.map(i => `<button class="chip lt-chip" type="button" data-catfor="${esc(i.t)}" aria-label="Add someone under ${esc(i.t)}">${esc(i.t)}</button>`).join('')}</div></section>`);
       const rd = D.read || {}, all = D.rows.filter(r => r.kind === kind), reach = all.filter(r => r.phone || r.email).length;
       $('#prosFoot').innerHTML = kind === 'lawyer' && rd.lawyers ? `${say(all.length, WORD[0])}, from ${REG.lawyer}, read ${esc(day(rd.lawyers))}. ${plink('directory', 'See the register\'s list')}`
         : kind === 'agent' && rd.agents ? `${say(all.length, WORD[0])}, from ${REG.agent}, read ${esc(day(rd.agents))}. ${reach ? `${reach} ${reach === 1 ? 'has' : 'have'} a phone or email here, from their agency's own website or from you.` : 'No phone numbers or emails yet: the register has none.'} ${plink('directory/agents', 'See the register\'s list')}` : '';
@@ -187,8 +190,10 @@
       <label class="f" for="paWhy">Why you recommend them <span class="opt">(your own line)</span></label><textarea id="paWhy" rows="2" maxlength="300"></textarea>
       <div class="chip-row"><label class="chip"><input type="checkbox" id="paStar" checked>Star them</label></div>
       <div class="toolbar"><button class="btn primary" type="button" id="paSave">Add</button></div></details>`;
+    // the form's own chips, drawn again with what he has ticked kept. more: ticked as well
+    const fillPick = more => { const box = $('#prosAdd'); if (box) $('#paTrades').innerHTML = pickHTML(tradeList(), $$('[data-pt]:checked', box).map(x => x.dataset.pt).concat(more || []), 'data-pt'); };
     function wireAdd() {
-      const box = $('#prosAdd'), b = $('#paSave'); if (!box) return; const fill = () => { const on = $$('[data-pt]:checked', box).map(x => x.dataset.pt); $('#paTrades').innerHTML = pickHTML(tradeList(), on, 'data-pt'); };
+      const box = $('#prosAdd'), b = $('#paSave'); if (!box) return; const fill = () => fillPick();
       fill(); box.addEventListener('toggle', () => { if (box.open) fill(); });
       b.addEventListener('click', async () => {
         const v = id => $('#' + id).value.replace(/\s+/g, ' ').trim(), trades = $$('[data-pt]:checked', box).map(x => x.dataset.pt).concat(v('paOther') || []);
@@ -204,6 +209,29 @@
         V.only.trade = ''; if (V.side !== 'trades' && !(p.starred && V.side === 'starred')) await H.go('people/professionals/trades');
         said(note, undo);
       });
+    }
+    // ── his categories: ready-made ones a tap puts on his list or takes off, and his own words. Kept in tap_list_extras, list 'trades' (031 and 101's chips) ──
+    async function catSet(b, t, on) {
+      const f = P.fold(t), std = P.TRADES.find(x => P.fold(x) === f), had = V.d.trades.find(x => P.fold(x.item) === f), hid = !!(had && had.hidden);
+      const x = std && (!on || hid) ? await call(b, 'agent_tap_hide', { p_list: 'trades', p_item: std, p_on: !on }, t) : await call(b, 'agent_tap_extra', { p_list: 'trades', p_item: had ? had.item : t, p_on: on }, t); if (!x) return false;
+      SAVED++; V.d.trades = V.d.trades.filter(e => P.fold(e.item) !== f).concat(on ? (std ? [] : { item: x.item || t, hidden: false }) : std ? { item: std, hidden: true } : []);
+      atBtn(b, ''); fillPick(); if (here()) draw(); return true;
+    }
+    function categories() {
+      if (!V.d) return said('Still loading. Try again in a moment.');
+      const chip = i => `<button class="chip lt-chip" type="button" data-cat="${esc(i.t)}" aria-pressed="${i.on}">${esc(i.t)}${i.n ? ` <span class="small">${i.n}</span>` : ''}</button>`;
+      return sheet('Categories', `<p class="small">Tap one to put it on your list, and tap it again to take it off.</p>
+        <label class="f" for="pcNew">One of your own</label><div class="pros-own"><input type="text" id="pcNew" maxlength="80" autocomplete="off" placeholder="Pool builders"><button class="btn primary" type="button" id="pcAdd">Add</button></div>
+        ${P.cats(V.d.trades, V.d.rows).reverse().map(g => `<section class="pros-cats" data-cats="${esc(g.head)}"${g.items.length ? '' : ' hidden'}><h3>${esc(g.head)}</h3><div class="chip-row">${g.items.map(chip).join('')}</div></section>`).join('')}`, d => {
+        const b = $('#pcAdd', d), i = $('#pcNew', d), has = t => $$('[data-cat]', d).find(x => P.fold(x.dataset.cat) === P.fold(t)), under = t => V.d.rows.filter(r => (r.trades || []).some(x => P.fold(x) === P.fold(t))).length;
+        d.addEventListener('click', async e => { const c = e.target.closest('[data-cat]'); if (!c || c.disabled) return; const on = c.getAttribute('aria-pressed') !== 'true', n = under(c.dataset.cat);
+          if (!on && n) return atBtn(c, `${c.dataset.cat} stays: ${say(n, 'person is', 'people are')} under it.`, 'err');
+          if (await catSet(c, c.dataset.cat, on)) { c.setAttribute('aria-pressed', String(on)); if (document.activeElement === document.body && c.isConnected) c.focus({ preventScroll: true }); } });
+        i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); b.click(); } });
+        b.addEventListener('click', async () => { const t = i.value.replace(/\s+/g, ' ').trim(), c = has(t); if (!P.fold(t)) return atBtn(b, 'Type what they do.', 'err'); if (c && c.getAttribute('aria-pressed') === 'true') return atBtn(b, `${c.dataset.cat} is on your list already.`, 'ok');
+          const w = c ? c.dataset.cat : t; if (!await catSet(b, w, true)) return; if (!d.isConnected) return said(`${esc(w)} is on your list.`);
+          if (c) c.setAttribute('aria-pressed', 'true'); else { const s = $('[data-cats="Your own"]', d); s.hidden = false; s.querySelector('.chip-row').insertAdjacentHTML('beforeend', chip({ t: w, on: true, n: 0 })); }
+          if (i.value.replace(/\s+/g, ' ').trim() === t) i.value = ''; atBtn(b, `${w} is on your list.`, 'ok'); i.focus({ preventScroll: true }); }); });
     }
     function rename(head) {
       return sheet('Rename a trade', `<label class="f" for="prNew">New name for ${esc(head)}</label><input type="text" id="prNew" maxlength="80" value="${esc(head)}" autocomplete="off"><p class="small">Changes it for everyone under it.</p><div class="toolbar"><button class="btn primary" type="button" id="prSave">Save</button></div>`, (d, shut) => {
@@ -262,7 +290,7 @@
       const stay = !!$('#prosPage'); H.header('People', '', 0); H.actions(false); moved(); if (!stay || CARRY) V.q = CARRY; CARRY = ''; V.side = SIDES.some(s => s[0] === side) ? side : 'starred'; V.arrange = ''; LAST = V.side;
       const words = { starred: 'Name, business or speciality', lawyers: 'Name, firm or speciality', trades: 'Name, business or trade', agents: 'Name, agency or office' }[V.side];
       H.main().innerHTML = `<div class="view-pad" id="prosPage"><span class="agent-flag af-plain">Only you see this</span>
-        <div class="add-head"><h1>People ${H.qm('The lawyers, agents and trades you know or recommend. Star the ones you recommend, and they come first under every heading. A tile opens their page, where you can add a photo, a header, notes and why you recommend them. Agents can\'t be starred: a competing agent isn\'t a recommendation.')}</h1>${window.ADDER.btn([['Someone you recommend', '#prosAdd', '#paName']])}</div>${H.dncMiss()}
+        <div class="add-head"><h1>People ${H.qm('The lawyers, agents and trades you know or recommend. Star the ones you recommend, and they come first under every heading. A tile opens their page, where you can add a photo, a header, notes and why you recommend them. Agents can\'t be starred: a competing agent isn\'t a recommendation.')}</h1>${window.ADDER.btn([['Someone you recommend', '#prosAdd', '#paName'], V.side === 'trades' && ['A category', '#prosCat']])}</div><button type="button" id="prosCat" hidden>Categories</button>${H.dncMiss()}
         ${switchHTML('pros')}<nav class="pros-seg pros-sides" aria-label="Which professionals">${SIDES.map(([k, t, to]) => plink(to, t, k === V.side ? 'on' : '')).join('')}</nav>
         ${addHTML()}<div class="lt-find no-print"><input type="search" id="prosQ" data-nodirty autocomplete="off" enterkeyhint="search" placeholder="${words}" aria-label="${words}" value="${esc(V.q)}"></div>
         <div id="prosTop"></div><p class="small pros-n" id="prosN" role="status"></p><div id="prosIdeas"></div><div id="prosOut"><div class="loading">Loading...</div></div><p class="small" id="prosFoot"></p></div>`;
@@ -275,10 +303,12 @@
         if ((b = t('[data-arrange]'))) { V.arrange = V.arrange === b.dataset.arrange ? '' : b.dataset.arrange; const k = b.dataset.arrange; draw(); const f = $(`[data-arrange="${k}"]`); if (f) f.focus({ preventScroll: true }); return; }
         if ((b = t('[data-mv]'))) { const li = b.closest('[data-ord]'), ids = $$('[data-ord]', li.parentNode).map(x => x.dataset.ord), i = ids.indexOf(li.dataset.ord), j = i + +b.dataset.mv; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; return place(li.parentNode.dataset.kind, ids, { key: li.dataset.ord, by: b.dataset.mv }); }
         if ((b = t('[data-rename]'))) return rename(b.dataset.rename);
+        if (t('#prosCat')) return categories();
+        if ((b = t('[data-catfor]'))) { const a = $('#prosAdd'); a.open = true; fillPick([b.dataset.catfor]); a.scrollIntoView({ block: 'start' }); return $('#paName').focus({ preventScroll: true }); }
         if ((b = t('[data-ideayes], [data-ideano]'))) { const id = b.dataset.ideayes || b.dataset.ideano, r = V.d.rows.find(x => (x.ideas || []).some(i => i.id === id)); return r && idea(b, r, areas(r, { draw: () => {}, still: here, redraw: again })); } });
       const at = H.at(), [d] = await Promise.all([fresh(), H.dncLoad()]); if (H.at() !== at || !here()) return;
       if (d.err) { if (!V.d) $('#prosOut').innerHTML = `<div class="card warnc tight" id="prosErr"><p class="small" style="margin:0">${H.netErr(d.err) ? 'The list didn\'t load. Check you have signal, then open this page again.' : 'The list didn\'t load. Try again in a moment.'}</p></div>`; return; }
-      take(d); const add = $('#prosAdd'); if (!add.open) add.dispatchEvent(new Event('toggle')); $('#paTrades').innerHTML = pickHTML(tradeList(), $$('[data-pt]:checked', add).map(x => x.dataset.pt), 'data-pt'); draw(); pics();
+      take(d); const add = $('#prosAdd'); if (!add.open) add.dispatchEvent(new Event('toggle')); fillPick(); draw(); pics();
     }
 
     // ── on their page ──

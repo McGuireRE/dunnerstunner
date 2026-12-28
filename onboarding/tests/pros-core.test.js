@@ -18,6 +18,10 @@ expect(keys(at('Business')) === 'h' && keys(at('Not listed yet')) === 'c', 'two 
 expect(P.groups(R, 'lawyer', 'Property').length === 1, 'a chip keeps one heading');
 expect(P.heading('Property') === 'Property' && P.heading('Intellectual Property') === 'Intellectual property' && P.heading('Relationship and family') === 'Relationship and family' && P.heading('constructor') === 'constructor', 'intellectual property is not property, and his own headings stay');
 const T = P.groups(R, 'trade'); expect(T.map(g => g.head).join('|') === 'Painters|Roofers|Lighting', 'trades in the listed order, his own after: ' + T.map(g => g.head).join('|'));
+const C = P.cats([{ item: 'Curtains', hidden: true }, { item: 'plumbers', hidden: false }, { item: 'Rb Zoo', hidden: false }, { item: 'Roofers', hidden: true }], R), cat = t => C.flatMap(g => g.items).find(i => i.t === t);
+expect(C.map(g => g.head).join('|') === 'Trades|Property professionals|Your own' && C[2].items.map(i => i.t).join('|') === 'Lighting|Rb Zoo', 'categories: his own are what is not ready-made, A to Z: ' + C[2].items.map(i => i.t));
+expect(cat('Builders').on && !cat('Curtains').on && cat('Plumbers').on && !cat('Surveyors').on && cat('Roofers').on && cat('Roofers').n === 1 && cat('Painters').n === 1 && cat('Lighting').on, 'categories: on from the start, hidden, added, not added, and one with somebody in it is always on');
+expect(P.TRADES.every(t => P.MORE.some(m => m[1].includes(t))) && new Set(P.MORE.flatMap(m => m[1]).map(P.fold)).size === P.MORE.flatMap(m => m[1]).length && P.cats(null, null)[2].items.length === 0, 'categories: every first one is among them, each once');
 const A = P.groups(R, 'agent'); expect(A.map(g => g.head + ':' + keys(g)).join('|') === 'An Agency:z|Rb Realty:yx', 'agents by agency, and a star on one counts for nothing');
 expect(P.starGroups(R).map(g => g.head + ':' + keys(g)).join('|') === 'Lawyers:feb|Trades and services:p', 'the Starred side, each once, never an agent');
 const hit = q => R.filter(r => P.finds(q, r)).map(r => r.key).join('');

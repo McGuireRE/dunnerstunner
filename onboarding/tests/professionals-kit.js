@@ -32,4 +32,6 @@ function seed() {
   return s;
 }
 async function open(b, o) { const T = await H.open(b, Object.assign({ seed }, o)); await T.ctx.addInitScript(art => { Object.entries(art).forEach(([k, s]) => { window.__repoBlobs[k] = new Blob([s], { type: 'image/svg+xml' }); }); }, ART); return T; }
-module.exports = Object.assign({}, H, { seed, open });
+// the + on Trades drops a menu: someone, or a category
+const plus = async (p, what = 'Someone you recommend') => { await p.click('#prosPage .add-btn'); await p.click(`.add-menu button >> text=${what}`); };
+module.exports = Object.assign({}, H, { seed, open, plus });
