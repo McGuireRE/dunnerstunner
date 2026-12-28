@@ -5476,7 +5476,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     whole: [['pct', 'Percentage of the sale price'], min], none: [['flat', 'Set amount, plus GST'], min], split: [['pct', 'First, percentage'], ['thr', 'Up to a sale price of'], ['pct2', 'Then, percentage above that'], min],
     pct: [...set, ['pct', 'Plus, percentage of the part above that'], ['thr2', 'Up to a price of <span class="opt">(only with a second rate)</span>'], ['pct2', 'Then, percentage above that'], min], amount: [...set, ['aboveAmt', 'Plus, a set amount above that price'], min] }; })();
   // changing the shape lets go of the figures that mean something else in the new one
-  const feeReshape = (c, to) => { ['pct', 'aboveAmt', 'thr2', 'pct2', ...(FEE_BOXES[to].some(b => b[0] === 'flat') ? [] : ['flat']), ...(FEE_BOXES[to].some(b => b[0] === 'thr') ? [] : ['thr'])].forEach(k => { delete c[k]; }); c.aboveType = to; return c; };
+  const feeReshape = (c, to) => { ['pct', 'aboveAmt', 'thr2', 'pct2', ...(FEE_BOXES[to].some(b => b[0] === 'flat') ? [] : ['flat']), ...(to === 'split' || !FEE_BOXES[to].some(b => b[0] === 'thr') ? ['thr'] : [])].forEach(k => { delete c[k]; }); c.aboveType = to; return c; };
   const tFeeBoxes = () => `<div class="row2">${FEE_BOXES[aboveType(T.c)].map(([k, l]) => TF.text('c', k, l, { im: 'decimal', ...(k === 'thr' && aboveType(T.c) !== 'split' ? { d: '250000' } : {}) })).join('')}</div>`;
   function tPage2() {
     const pend = T.c.appr === 'pending';
@@ -17613,9 +17613,9 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   }
 
   // 119: a seller's last page, on the newest version only: locked until Tim opens it for them, and the questions before a fee discussion
-  function apVendorLast(d, site, seller) {
+  function apVendorLast(d, site, seller, ranges) {
     const doc = $('#apvDoc'); if (!seller || (d.newest && d.newest.snapshot_id !== d.snapshot_id)) return;
-    const sid = d.snapshot_id, last = SGU.vendor({ doc, sid, email: (SESSION && SESSION.user && SESSION.user.email) || '' });
+    const sid = d.snapshot_id, last = SGU.vendor({ doc, sid, ranges: ranges || [], email: (SESSION && SESSION.user && SESSION.user.email) || '' });
     SGU.ask({ doc, names: last.names, reach: apTimReach(site, true),
       send: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); apPriMine({ sid }).finish(); return data; },
       // Your campaign, once he has shared it with them (their answers' boxes know)
@@ -17656,7 +17656,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     apDocMail(d.snapshot_id);   // 051: anything of theirs still to tell Tim
     AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(c), ev);
     if (AP_PRI && APPR.sealedLook(c) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: the questions beside the part each is about; a person it is shared with (092) reads only
-    apVendorExtrasWire(d, ps, c, id, rsite); apVendorPlan(d, c, rsite); apVendorLast(d, rsite, seller);
+    apVendorExtrasWire(d, ps, c, id, rsite); apVendorPlan(d, c, rsite); apVendorLast(d, rsite, seller, (c.fields || {}).ranges);
     const pb = $('#apvProceed');
     if (pb) pb.addEventListener('click', async () => {
       if (d.prelisting_id) return viewPrelisting(d.prelisting_id, true);
