@@ -363,7 +363,7 @@
   // questions beside the part each is about. A copy sealed at 13 or below keeps its button, which opens the questions one at a time
   // 15 (117, tenure, December 2026): the comparison table's last row says how each home is owned, each a tap for one line about it, with "Yours is
   // freehold" where theirs is and this one isn't. A copy sealed at 14 or below has no such row
-  const LOOK = 16;
+  const LOOK = 17;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -453,7 +453,7 @@
      writes them into one "closer" section, last. A copy sealed before (look 7 or earlier) keeps its closing line. */
   const CLOSER = {
     heading: 'When you\'re ready, so is Tim',
-    feeBlurb: 'Until you\'ve decided who you\'d like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you\'re ready to list, we\'ll sit down together and talk it through properly. It\'s an important decision, so it\'s made with all owners present and confirmed in writing.',
+    feeBlurb: 'You\'re welcome to ask about my fee. Once you\'re ready to choose an agent, we\'ll sit down with everyone who\'s deciding, go through it properly and settle it that day, in writing. You\'re welcome to get legal advice first.',
     button: 'Let\'s talk about next steps',
     signoff: 'Looking forward to working with you',
   };
@@ -461,6 +461,9 @@
   // where it holds none, and keeps whatever words it holds. A live set-up holding the earlier standard blurb word for word draws (and
   // seals, 053 appraisal_snapshot_build) the new one; Tim's own words are always kept. The database's ap_blurb_old/ap_blurb_new match.
   const CLOSER_BLURB_OLD = 'Until you\'ve decided who you want representing you, the fee can wait. The right agent is the one you feel confident will get you the best result, and that matters far more than who quotes the lowest number. The way an agent negotiates their own fee says a lot about how they\'ll negotiate your price. When you\'ve made your choice, we\'ll sit down together and agree on a fee that suits your situation. Because this is an important decision, it\'s made with all owners present and confirmed in writing.';
+  // look 17 (119): page two now ends with a request for a fee discussion, so the standard blurb says how that works. The one from look 10 to look 16;
+  // the database's ap_blurb_new and ap_blurb_17 match. The standard button is stored as it was, and drawn as FEE_BUTTON: no fee word is sealed but in the blurb
+  const CLOSER_BLURB_10 = 'Until you\'ve decided who you\'d like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you\'re ready to list, we\'ll sit down together and talk it through properly. It\'s an important decision, so it\'s made with all owners present and confirmed in writing.', FEE_BUTTON = 'Request a fee discussion';
   // look 16: "Let's plan your campaign" is now the button from page one to page two, so the closing panel's own standard button says what it opens.
   // The database's ap_closer_button_new and ap_closer_button_16 match
   const CLOSER_BUTTON_14 = 'Let\'s plan your campaign';
@@ -474,7 +477,8 @@
     // 053: the standard blurb as it was at the look being drawn: a sealed look 8 or 9 copy keeps the earlier one; anything newer takes the
     // softer one in place of the earlier standard words
     if (OLD_LOOK < 10) { if (!(typeof c.feeBlurb === 'string' && c.feeBlurb.trim() && c.feeBlurb.trim().length <= CLOSER_LEN.feeBlurb)) o.feeBlurb = CLOSER_BLURB_OLD; }
-    else if (oneSp(o.feeBlurb) === CLOSER_BLURB_OLD) o.feeBlurb = CLOSER.feeBlurb;
+    else if (OLD_LOOK < 17) { const b = oneSp(typeof c.feeBlurb === 'string' ? c.feeBlurb : ''); if (!b || String(c.feeBlurb).trim().length > CLOSER_LEN.feeBlurb || b === CLOSER_BLURB_OLD) o.feeBlurb = CLOSER_BLURB_10; }
+    else if ([CLOSER_BLURB_OLD, CLOSER_BLURB_10].includes(oneSp(o.feeBlurb))) o.feeBlurb = CLOSER.feeBlurb;
     // 098 and look 16: the same for the button
     const t0 = oneSp(typeof c.button === 'string' ? c.button : '');
     if (OLD_LOOK < 14) { const t = oneSp(typeof c.button === 'string' ? c.button : ''); if (!t || t.length > CLOSER_LEN.button) o.button = CLOSER_BUTTON_OLD; }
@@ -515,7 +519,7 @@
     const blurb = String(w.feeBlurb || '').split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
     return '<section class="apv-cp"><h2>' + esc(w.heading) + '</h2>' + blurb.map(x => '<p class="apv-cp-blurb">' + esc(x) + '</p>').join('') + range
       + (tiles.length ? '<ul class="apv-cp-tiles">' + tiles.map(t => '<li class="apv-cp-tile"><span class="apv-cp-tl">' + esc(t[0]) + '</span><strong>' + esc(t[1]) + '</strong>' + (t[2] ? '<span class="apv-cp-ts">' + esc(t[2]) + '</span>' : '') + '</li>').join('') + '</ul>' : '')
-      + '<p class="apv-cp-act no-print"><button type="button" class="apv-cp-btn" data-apv-nav data-pri-open>' + esc(w.button) + '</button></p>'
+      + '<p class="apv-cp-act no-print"><button type="button" class="apv-cp-btn" data-apv-nav data-pri-open' + (OLD_LOOK >= 17 ? ' data-fee-ask' : '') + '>' + esc(OLD_LOOK >= 17 && w.button === CLOSER.button ? FEE_BUTTON : w.button) + '</button></p>'
       + '<p class="apv-cp-sign">' + esc(w.signoff) + '</p></section>';
   }
   // the wording about the seller and the recommendation, not about Tim (Tim, 1 December 2026: "1-11 suggestions are good. 12, keep
@@ -1169,7 +1173,9 @@
   const navLabel = t => { for (const [re, l] of NAV) { const m = re.exec(t); if (m) return typeof l === 'function' ? l(m) : l; } return t; };
   const NOTE_HEADING = 'A note from Tim';
   /* ───────── look 16 (Tim, 28 December 2026): the sellers' pages. "each next page should logically be attractive to them" ───────── */
-  const PAGE_NAMES = ['Where it sits in the market', 'What it takes to get it seen'];
+  const PAGE_NAMES = ['Where it sits in the market', 'What it takes to get it seen', 'The finer details'];
+  // page three (look 17, 119): the sign-up page. Locked here, always: signup-ui.js fills it when Tim presents, or has opened it for the seller reading it
+  const LOCKED_PAGE = '<div class="apv-page no-print" data-page="3"><h2 class="apv-page-h">' + PAGE_NAMES[2] + '</h2><div data-signup-box><div class="apv-card"><h3 class="apv-h3">Tim will open this with you</h3><p>This page is for when you\'re talking it through together, in person or on a call.</p></div></div></div>';
   const PAGE_OF = { byline: 1, intro: 1, pvideo: 1, heard: 1, prep: 1, opinion: 1, ranges: 1, home: 2, buyers: 2, method: 2, wave: 2, campaign: 2, methods: 2, methodcards: 2, plans: 2, panel: 2, reviews: 2, closer: 2, docs: 0 };
   // the page a section goes on: its own; a heading's (and any line under it) is that of the part it introduces; the note is page one, and words
   // with nothing after them follow what came before, or close page two
@@ -1277,7 +1283,7 @@
     // look 16: page one is where the home sits in the market and ends at the price; page two is what it takes to get it seen. Both are in the
     // one document (print has both), and the key documents sit under whichever is open
     const pick = n => keep(parts.filter((p, j) => on2[j] === n)).join(''), two = paged ? pick(2) : '';
-    const inside = !two ? keep(parts).join('') : '<div class="apv-page" data-page="1">' + pick(1) + NEXT_PAGE + '</div><div class="apv-page" data-page="2"><h2 class="apv-page-h">' + esc(PAGE_NAMES[1]) + '</h2>' + two + '</div>' + pick(0);
+    const inside = !two ? keep(parts).join('') : '<div class="apv-page" data-page="1">' + pick(1) + NEXT_PAGE + '</div><div class="apv-page" data-page="2"><h2 class="apv-page-h">' + esc(PAGE_NAMES[1]) + '</h2>' + two + '</div>' + (OLD_LOOK >= 17 ? LOCKED_PAGE : '') + pick(0);
     const body = (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + inside, cut2 = two ? body.indexOf('data-page="2"') : -1, cut0 = two ? body.length - pick(0).length : -1;
     const anchored = body.replace(/<h2>([\s\S]*?)<\/h2>/g, (m, inner, off) => { const id = 'apv-s' + (++k), label = navLabel(inner.replace(/<[^>]+>/g, '').trim()); nav.push([id, label, !two || off >= cut0 ? 0 : off > cut2 ? 2 : 1]); return '<h2 id="' + id + '">' + inner + '</h2>'; });
     const logo = brand.light ? '<span class="apv-logo"><img class="logo-light" src="' + esc(brand.light) + '" alt="McGuire Real Estate">' + (brand.dark ? '<img class="logo-dark" src="' + esc(brand.dark) + '" alt="McGuire Real Estate">' : '') + '</span>' : '';
@@ -1287,7 +1293,7 @@
     const top = logo || jump || av ? '<div class="apv-top"><div class="apv-top-in">' + (logo || av ? '<div class="apv-top-row">' + logo + av + '</div>' : '') + jump + '</div></div>' : '';
     // the last word on {{reach}}: anywhere it was not drawn as words above (a heading, a label, a caption), it becomes how to reach Tim
     // as the switches allow, or nothing; it never shows as typed, and the phone never shows with Call and Text off
-    const tabs = two ? '<div class="apv-pages no-print" role="group" aria-label="Pages">' + PAGE_NAMES.map((t, n) => '<button type="button" class="apv-pagetab" data-apv-nav data-apv-page="' + (n + 1) + '" aria-pressed="' + (n ? 'false' : 'true') + '">' + esc(t) + '</button>').join('') + '</div>' : '';
+    const tabs = two ? '<div class="apv-pages no-print" role="group" aria-label="Pages">' + PAGE_NAMES.slice(0, OLD_LOOK >= 17 ? 3 : 2).map((t, n) => '<button type="button" class="apv-pagetab" data-apv-nav data-apv-page="' + (n + 1) + '" aria-pressed="' + (n ? 'false' : 'true') + '">' + esc(t) + '</button>').join('') + '</div>' : '';
     return ('<article class="apv-doc"' + (two ? ' data-on="1"' : '') + '>' + top + heroHtml + tabs + anchored + '</article>').replace(/\{\{reach\}\}/g, () => esc(reachText()));
   }
 
@@ -1796,7 +1802,7 @@
   window.APPR = { openPage, WAYS_TO_PAY, LIST_NOW_URL, PAGE_NAMES, sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, TENURES, TENURE_WORDS, tenureName, tenureUp, tenureStale, tenureNote, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     oneSuburb, vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence, evidenceFull, adHidden, adFlag,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
-    CLOSER, CLOSER_BLURB_OLD, CLOSER_BUTTON_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
+    CLOSER, CLOSER_BLURB_OLD, CLOSER_BLURB_10, FEE_BUTTON, CLOSER_BUTTON_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt, contactProblem, planPreview: c => planBuyers(Object.assign({ stage: STAGES.buyers, people: [] }, c)),
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,

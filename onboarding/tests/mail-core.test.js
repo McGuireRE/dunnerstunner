@@ -332,7 +332,7 @@ const base = () => ({
     const a = M.appraisalDraft({ first: ['Robin', 'Sam'], address: '9 Example Road, Rbvale', contact: CF }), u = M.appraisalDraft({ first: 'Robin', address: '9 Example Road, Rbvale', update: true }), z = M.appraisalDraft({});
     out.appraisalDraft = a;
     ok(a.subject === 'Your appraisal: 9 Example Road, Rbvale' && /^Hello Robin and Sam,/.test(a.body) && a.body.includes(M.APPRAISAL_LINK) && /sign in with this email address/.test(a.body) && /You can come back to it any time with the same link\./.test(a.body) && !/short time/.test(a.body)
-      && /I'd like to proceed/.test(a.body) && /027 562 7207/.test(a.body) && /\n\nTim$/.test(a.body), 'the appraisal email: ' + a.body);
+      && /press the button at the end of page two/.test(a.body) && /027 562 7207/.test(a.body) && /\n\nTim$/.test(a.body), 'the appraisal email: ' + a.body);
     // off means off: the "any questions" line names only a way that is on, in the {{reach}} words, and goes with every way off
     { const line = c => (/Any questions at all[^\n]*/.exec(M.appraisalDraft({ first: 'Robin', address: '9 Example Road', contact: c }).body) || [''])[0];
       const got = [line(CF), line({ phone: '027 562 7207', call: true, text: false }), line({ phone: '027 562 7207', call: false, text: true }), line({ phone: '', email: 'tim@mcguire.co.nz', call: false, text: false }), line({ phone: '', email: '' }), line(undefined)];

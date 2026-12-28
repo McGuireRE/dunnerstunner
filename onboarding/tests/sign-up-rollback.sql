@@ -1,7 +1,7 @@
 -- Rollback test for migration 119 (the sign-up page). tests/sign-up-rollback.js puts the whole migration inside the block, so one statement applies it,
 -- runs the checks and then raises, which undoes it all. A line in CAPITALS means something was wrong. Invented homes, people and figures only; no email.
 do $t$
-declare bad text := ''; n_ok int := 0; j jsonb; td date := (now() at time zone 'Pacific/Auckland')::date; pid uuid; pid2 uuid; aid uuid; sid uuid; sid2 uuid; ag uuid; ag2 uuid; p1 uuid; p2 uuid; px uuid; oid1 uuid; snap jsonb; ts bigint; u uuid[];
+declare bad text := ''; n_ok int := 0; j jsonb; td date := (now() at time zone 'Pacific/Auckland')::date; pid uuid; pid2 uuid; aid uuid; aid2 uuid; k text;  sid uuid; sid2 uuid; ag uuid; ag2 uuid; p1 uuid; p2 uuid; px uuid; oid1 uuid; snap jsonb; ts bigint; u uuid[];
   agent text; owner1 text; owner2 text; stale text; stranger text; b_agr text; b_sig text; b_ev text; b_snaps text; b_funcs text; b_trg text; b_pol text; b_views text;
   fee jsonb := '{"flat":"10,000","thr":"400000","aboveType":"pct","pct":"2","thr2":"600000","pct2":"1.5","min":"9000"}'; shown jsonb := '{"button":"I agree and sign","front_page":{"rb":"words"},"signing_method":"forged","config":{"flat":"1"},"tap":{"x":1}}';
 begin
@@ -28,7 +28,7 @@ begin
   select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_agr from public.agreements q; select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_sig from public.signatures q;
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_ev from public.appraisal_events q; select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_snaps from public.appraisal_snapshots q;
   select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_views from public.appraisal_views q;
-  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
+  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> 'appraisal_snapshot_build';
   select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) into b_trg from pg_trigger where not tgisinternal; select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) into b_pol from pg_policies q where schemaname = 'public';
 
 __MIGRATION__
@@ -40,7 +40,7 @@ __MIGRATION__
   CHECK('no sent copy changed', b_snaps = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_snapshots q));
   CHECK('no appraisal changed', b_views = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_views q));
   CHECK('no function that was there changed', b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer', 'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree')));
+    and p.proname not in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer', 'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'appraisal_snapshot_build', 'ap_blurb_17')));
   CHECK('no trigger changed', b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal));
   CHECK('no policy changed', b_pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public' and tablename not in ('signup_settings', 'agreement_summaries', 'signup_opens')));
   CHECK('nobody signed out can call any of it', not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like '%signup%' or p.proname like 'fee\_%' or p.proname in ('vendor_fee_ask', 'agent_fee_offer', 'signin_code_at', 'agent_agreement_summary')) and has_function_privilege('anon', p.oid, 'execute')));
@@ -71,14 +71,16 @@ __MIGRATION__
 
   -- ── asking for a fee discussion ──
   perform set_config('request.jwt.claims', owner1, true);
-  REFUSED('a question left out', format('select public.vendor_fee_ask(%L, %L)', sid, '{"everyone":true,"choice":true}'), 'answer each question');
-  j := public.vendor_fee_ask(sid, '{"everyone":true,"choice":true,"ready":false,"here":["rb-owner@example.com","rb-nobody@example.com"]}');
+  REFUSED('a question left out', format('select public.vendor_fee_ask(%L, %L)', sid, '{"when":"Not sure yet","everyone":true,"choice":true}'), 'answer each question');
+  j := public.vendor_fee_ask(sid, '{"when":"Within 3 months","everyone":true,"choice":true,"ready":false,"here":[0,7,"rb-other@example.com"]}');
   CHECK('two yeses are not three', j->'yes' = 'false' and (select detail->'here' = '["rb-owner@example.com"]' from public.appraisal_events where id = (j->>'event_id')::bigint));
-  CHECK('the same again is the same request', public.vendor_fee_ask(sid, '{"everyone":true,"choice":true,"ready":false,"here":["rb-owner@example.com"]}') = j);
-  j := public.vendor_fee_ask(sid, '{"everyone":true,"choice":true,"ready":true,"yes":false}'); CHECK('three yeses', j->'yes' = 'true' and public.appraisal_event_mine((j->>'event_id')::bigint));
-  CHECK('three yeses open nothing', public.vendor_signup_state(sid) = '{"open":false,"id":null,"code":false,"ends_at":null}');
+  CHECK('when they''d like to be on the market is kept', (select detail->>'when' = 'Within 3 months' from public.appraisal_events where id = (j->>'event_id')::bigint));
+  REFUSED('a time that isn''t one of the four', format('select public.vendor_fee_ask(%L, %L)', sid, '{"when":"RB","everyone":true,"choice":true,"ready":true}'), 'answer each question');
+  CHECK('the same again is the same request', public.vendor_fee_ask(sid, '{"when":"Within 3 months","everyone":true,"choice":true,"ready":false,"here":[0]}') = j);
+  j := public.vendor_fee_ask(sid, '{"when":"Within 3 months","everyone":true,"choice":true,"ready":true,"yes":false}'); CHECK('three yeses', j->'yes' = 'true' and public.appraisal_event_mine((j->>'event_id')::bigint));
+  CHECK('three yeses open nothing, and it names who it was sent to, no emails', public.vendor_signup_state(sid) - 'names' = '{"open":false,"id":null,"code":false,"ends_at":null}' and jsonb_array_length(public.vendor_signup_state(sid)->'names') = 2 and public.vendor_signup_state(sid)::text !~ '@');
   perform set_config('request.jwt.claims', stranger, true);
-  REFUSED('someone it wasn''t sent to asks', format('select public.vendor_fee_ask(%L, %L)', sid, '{"everyone":true,"choice":true,"ready":true}'), 'Not found');
+  REFUSED('someone it wasn''t sent to asks', format('select public.vendor_fee_ask(%L, %L)', sid, '{"when":"Within 3 months","everyone":true,"choice":true,"ready":true}'), 'Not found');
 
   -- ── the lock ──
   perform set_config('request.jwt.claims', agent, true);
@@ -98,7 +100,7 @@ __MIGRATION__
   perform set_config('request.jwt.claims', (owner1::jsonb - 'amr')::text, true); REFUSED('no sign-in time at all', format('select public.vendor_signup_read(%L)', sid), 'locked');
   perform set_config('request.jwt.claims', replace(owner1, '"otp"', '"password"'), true); REFUSED('a password isn''t the emailed code', format('select public.vendor_signup_read(%L)', sid), 'locked');
   perform set_config('request.jwt.claims', owner2, true); CHECK('open for one owner is not open for another', public.vendor_signup_state(sid)->'open' = 'false'); REFUSED('the other owner reads it', format('select public.vendor_signup_read(%L)', sid), 'locked');
-  perform set_config('request.jwt.claims', stranger, true); CHECK('someone holding the link hears only that it is locked', public.vendor_signup_state(sid) = '{"open":false,"id":null,"code":false,"ends_at":null}'); REFUSED('someone holding the link reads it', format('select public.vendor_signup_read(%L)', sid), 'locked');
+  perform set_config('request.jwt.claims', stranger, true); CHECK('someone holding the link hears only that it is locked', public.vendor_signup_state(sid) = '{"open":false,"id":null,"code":false,"ends_at":null,"names":null}'); REFUSED('someone holding the link reads it', format('select public.vendor_signup_read(%L)', sid), 'locked');
   REFUSED('someone holding the link asks for a code', format('select public.signup_code_claim(%L)', oid1), 'Not found');
   perform set_config('request.jwt.claims', owner2, true); REFUSED('the other owner asks for this one''s code', format('select public.signup_code_claim(%L)', oid1), 'Not found');
   perform set_config('request.jwt.claims', stale, true); CHECK('a code goes to that owner''s own email', public.signup_code_claim(oid1) = '{"email":"rb-owner@example.com","name":"Robin","address":"9 Rbhome Street, Rbvale"}');
@@ -144,6 +146,15 @@ __MIGRATION__
   perform set_config('request.jwt.claims', owner1, true); REFUSED('locked once it is signed', format('select public.vendor_signup_read(%L)', sid), 'locked');
   -- ── the fee never travels ──
   CHECK('his private figure is in no sent copy', not exists (select 1 from public.appraisal_snapshots where content::text like '%77,777%') and position('77,777' in public.vendor_appraisal_read(sid, null)::text) = 0);
+
+  -- ── the closing words, look 17 ──
+  perform set_config('request.jwt.claims', agent, true); insert into public.appraisal_views (property_id, title, address, prepared_for, status, prepared_on, setup, fields, sections) select property_id, 'RB three', address, prepared_for, 'draft', td, setup, fields, sections from public.appraisal_views where id = (select appraisal_id from public.appraisal_snapshots where id = sid) returning id into aid2;
+  j := public.appraisal_snapshot_build(aid2, '{}')->'content'; CHECK('a copy is sealed at look 17', j->'look' = '17');
+  foreach k in array array[public.ap_blurb_old(), public.ap_blurb_new(), 'RB his own words'] loop
+    update public.appraisal_views set sections = (select coalesce(jsonb_agg(x), '[]') from jsonb_array_elements(sections) x where x->>'type' <> 'closer') || jsonb_build_array(jsonb_build_object('type', 'closer', 'heading', 'H', 'feeBlurb', k, 'button', case when k like 'RB%' then 'RB button' else public.ap_closer_button_16() end, 'signoff', 'S')) where id = aid2;
+    select x into j from jsonb_array_elements(public.appraisal_snapshot_build(aid2, '{}')->'content'->'sections') x where x->>'type' = 'closer';
+    CHECK('the closing words: ' || left(k, 12), j->>'feeBlurb' = case when k like 'RB%' then k else public.ap_blurb_17() end and j->>'button' = case when k like 'RB%' then 'RB button' else public.ap_closer_button_16() end);
+  end loop;
 
   raise exception 'ROLLBACK % checks right. WRONG: %', n_ok, case when bad = '' then 'none' else bad end;
 end $t$;

@@ -507,14 +507,14 @@
         : `Thank you for having me through ${addr}. As promised, my appraisal is ready: where I think buyers will land, how I would sell it, and the marketing I would suggest. It's private to you:`,
       APPRAISAL_LINK,
       'Open the link and sign in with this email address. You\'ll get a sign-in email straight away, with no password needed. You can come back to it any time with the same link.',
-      up ? 'If anything in it raises a question, or you are ready to talk about next steps, press "I\'d like to proceed" at the bottom of the page.'
-        : 'Take your time with it. When you\'re ready, press "I\'d like to proceed" at the bottom of the page and answer a few quick questions, so I can shape the plan around what matters most to you. There\'s no obligation.',
+      up ? 'If anything in it raises a question, or you are ready to talk about next steps, press the button at the end of page two.'
+        : 'Take your time with it. When you\'re ready, press the button at the end of page two and answer four quick questions, so we can work out the right next step. There\'s no obligation.',
       reach ? `Any questions at all, just ${reach}.` : '', 'Tim'].filter(Boolean).join('\n\n');
     return { subject, body };
   }
   // 119: a seller asked for a fee discussion: the answer to each of his three rules (everyone there, he's their choice, ready that day)
   const feeAsked = (who, addr, D) => { const yn = b => b === true ? 'yes' : 'no';
-    return [`${who} asked about your fee: ${addr}`, `${who} asked for a fee discussion about ${addr}. ${D.yes === true ? 'All three answers are yes.' : 'Not all three are yes yet, so they were told you\'ll go through it when they\'re ready.'}\n\nEveryone who's deciding will be there: ${yn(D.everyone)}.\nYou're the agent they'd choose: ${yn(D.choice)}.\nReady to sign that day: ${yn(D.ready)}.${D.sample === true ? '\n\nThey\'d like the sample agreement for their lawyer first.' : ''}`]; };
+    return [`${who} asked about your fee: ${addr}`, `${who} asked for a fee discussion about ${addr}. ${D.yes === true ? 'All three answers are yes.' : 'Not all three are yes yet, so they were told you\'ll go through it when they\'re ready.'}\n\n${s_(D.when) ? `On the market: ${s_(D.when).toLowerCase()}.\n` : ''}Everyone who's deciding will be there: ${yn(D.everyone)}.\nYou're the agent they'd choose: ${yn(D.choice)}.\nReady to sign that day: ${yn(D.ready)}.${D.sample === true ? '\n\nThey\'d like the sample agreement for their lawyer first.' : ''}`]; };
   // 119: the code that opens the sign-up page, or agrees on Tim's device. The code is in the email's words only, never its subject (subjects are logged)
   function signupCodeMail(i) {
     const first = s_(i.name).replace(/\*/g, '').split(/\s+/)[0], code = s_(i.code);

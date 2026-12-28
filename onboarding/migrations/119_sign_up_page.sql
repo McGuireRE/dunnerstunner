@@ -92,7 +92,7 @@ end $$;
 
 -- ═══════════════ 3. asking for a fee discussion ═══════════════
 -- The three rules (12 and 28 December): everyone who's deciding will be there, Tim is the agent they'd choose, and they're ready to sign that day. The
--- database works out the answer from what was ticked. It never opens the page: only Tim can. p: { here: [emails it was addressed to], other, everyone, choice, ready, sample }
+-- database works out the answer from what was ticked. It never opens the page: only Tim can. p: { when: one of four, here: [the places, from 0, of those it was addressed to who can be there: vendor_signup_state gives their names in that order], other, everyone, choice, ready, sample }
 create function public.vendor_fee_ask(p_snapshot uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare s public.appraisal_snapshots; em text := lower(coalesce(auth.jwt()->>'email', '')); here jsonb; det jsonb; yes boolean; ev bigint; last public.appraisal_events;
 begin
@@ -102,11 +102,12 @@ begin
   if s.id is distinct from public.appraisal_vendor_newest(s.chain_id) then raise exception 'Not found'; end if;
   if jsonb_typeof(p) is distinct from 'object' or jsonb_typeof(p->'everyone') is distinct from 'boolean' or jsonb_typeof(p->'choice') is distinct from 'boolean' or jsonb_typeof(p->'ready') is distinct from 'boolean' then
     raise exception 'Please answer each question first'; end if;
-  if jsonb_typeof(coalesce(p->'here', '[]'::jsonb)) <> 'array' or length(coalesce(p->>'other', '')) > 200 then raise exception 'Please answer each question first'; end if;
+  if jsonb_typeof(coalesce(p->'here', '[]'::jsonb)) <> 'array' or length(coalesce(p->>'other', '')) > 200
+    or coalesce(p->>'when', '') not in ('Within 3 months', '3 to 6 months', 'Over 6 months', 'Not sure yet') then raise exception 'Please answer each question first'; end if;
   -- only people this copy was addressed to can be ticked; anyone else is in words
-  select coalesce(jsonb_agg(distinct lower(r->>'email')), '[]'::jsonb) into here from jsonb_array_elements(s.recipients) r where coalesce(p->'here', '[]'::jsonb) ? lower(r->>'email');
+  select coalesce(jsonb_agg(lower(r->>'email') order by i), '[]'::jsonb) into here from jsonb_array_elements(s.recipients) with ordinality as x(r, i) where coalesce(p->'here', '[]'::jsonb) @> to_jsonb(i - 1);
   yes := (p->'everyone') = 'true'::jsonb and (p->'choice') = 'true'::jsonb and (p->'ready') = 'true'::jsonb;
-  det := jsonb_build_object('version', s.version, 'here', here, 'everyone', p->'everyone', 'choice', p->'choice', 'ready', p->'ready', 'sample', (p->'sample') is not distinct from 'true'::jsonb, 'yes', yes)
+  det := jsonb_build_object('version', s.version, 'when', p->>'when', 'here', here, 'everyone', p->'everyone', 'choice', p->'choice', 'ready', p->'ready', 'sample', (p->'sample') is not distinct from 'true'::jsonb, 'yes', yes)
     || case when btrim(coalesce(p->>'other', '')) <> '' then jsonb_build_object('other', btrim(p->>'other')) else '{}'::jsonb end;
   select * into last from public.appraisal_events where chain_id = s.chain_id and actor = em and kind = 'fee_asked' order by id desc limit 1;
   if last.id is not null and last.snapshot_id = s.id and last.detail = det and last.at > now() - interval '1 day' then return jsonb_build_object('yes', yes, 'event_id', case when last.notified_at is null then last.id end); end if;   -- the same again, its answer lost
@@ -189,9 +190,12 @@ create function public.signup_live(p_snapshot uuid, p_code boolean) returns publ
    limit 1 $$;
 
 -- ═══════════════ 5. the page, and what the seller ticks on it ═══════════════
--- { open, id, code, ends_at }: is there a page open for them, and does it still want their code. Anyone else is told only that it is locked
+-- { open, id, code, ends_at, names }: is there a page open for them, does it still want their code, and (a seller only) the names it was addressed to, for
+-- "who can be there". Names alone, never another owner's email. Anyone else is told only that it is locked
 create function public.vendor_signup_state(p_snapshot uuid) returns jsonb language sql stable security definer set search_path = public as $$
-  select jsonb_build_object('open', o.id is not null, 'id', o.id, 'code', o.id is not null and (public.signup_live(p_snapshot, true)).id is null, 'ends_at', o.ends_at) from (select (public.signup_live(p_snapshot, false)).*) o $$;
+  select jsonb_build_object('open', o.id is not null, 'id', o.id, 'code', o.id is not null and (public.signup_live(p_snapshot, true)).id is null, 'ends_at', o.ends_at,
+    'names', case when coalesce(public.appraisal_vendor_ok(p_snapshot), false) then (select jsonb_agg(btrim(coalesce(r->>'name', '')) order by i) from public.appraisal_snapshots s, jsonb_array_elements(s.recipients) with ordinality as x(r, i) where s.id = p_snapshot) end)
+    from (select (public.signup_live(p_snapshot, false)).*) o $$;
 create function public.vendor_signup_read(p_snapshot uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare o public.signup_opens := public.signup_live(p_snapshot, true); ag public.agreements;
 begin
@@ -264,10 +268,26 @@ begin
   return jsonb_build_object('agreement_id', ag.id, 'remaining', remaining, 'cooling_off_until', dl);
 end $$;
 
--- ═══════════════ 7. who may call what ═══════════════
+-- ═══════════════ 7. the sealed copy: look 17 ═══════════════
+-- The closing panel's standard words said the fee can wait. Page two now ends with a request for a fee discussion, so the standard blurb says how that
+-- works (drawn for Tim, and "1 yes", 9:23pm). A panel still holding an earlier standard, word for word, takes it; Tim's own words are kept.
+-- src/appraisal-core.js holds the same words (CLOSER), and draws the standard button as "Request a fee discussion": fee words are sealed nowhere but in
+-- the blurb, so the rule on wording (appraisal_wording_problem) stays as it is. Copies already sent never change
+create function public.ap_blurb_17() returns text language sql immutable set search_path = public as $$ select 'You''re welcome to ask about my fee. Once you''re ready to choose an agent, we''ll sit down with everyone who''s deciding, go through it properly and settle it that day, in writing. You''re welcome to get legal advice first.'::text $$;
+do $x$ declare d text; begin
+  d := pg_get_functiondef('public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure);
+  d := replace(d, $q$ = public.ap_blurb_old()
+      then jsonb_set(s, '{feeBlurb}', to_jsonb(public.ap_blurb_new()))$q$, $q$ in (public.ap_blurb_old(), public.ap_blurb_new())
+      then jsonb_set(s, '{feeBlurb}', to_jsonb(public.ap_blurb_17()))$q$);
+  d := replace(d, '''look'', 16,', '''look'', 17,');
+  execute d;
+  if md5((select prosrc from pg_proc where oid = 'public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure)) <> '2595d33b193e104d7ca52486103f9c41' then raise exception '119: appraisal_snapshot_build did not come out as written'; end if;
+end $x$;
+
+-- ═══════════════ 8. who may call what ═══════════════
 do $x$ declare f regprocedure; begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer',
-      'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree') loop
+      'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'ap_blurb_17') loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     if f::text ~ '^(public\.)?(agent_|vendor_|signup_code_claim)' then execute format('grant execute on function %s to authenticated', f); end if;
   end loop;
