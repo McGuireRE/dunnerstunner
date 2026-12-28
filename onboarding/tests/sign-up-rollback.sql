@@ -19,8 +19,8 @@ begin
      '{"ranges":[{"key":"A","option":"Your home","low":520000,"high":575000}]}', '[]') returning id into aid;
   perform set_config('request.jwt.claims', agent, true);
   j := public.agent_appraisal_send(aid, array['rb-owner@example.com', 'rb-other@example.com'], 'Your appraisal: RB', E'Hello Robin,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim'); sid := (j->>'snapshot_id')::uuid;
-  insert into public.agreements (property_id, address, config, status) values (pid, '9 Rbhome Street, Rbvale', '{"agent_notes":"RB private"}', 'draft') returning id into ag;
-  insert into public.agreements (property_id, address, config, status) values (pid2, '10 Rbhome Street, Rbvale', fee, 'draft') returning id into ag2;
+  insert into public.agreements (ref, property_id, address, config, status) values ('RB-PRACTICE-119-1', pid, '9 Rbhome Street, Rbvale', '{"agent_notes":"RB private"}', 'draft') returning id into ag;
+  insert into public.agreements (ref, property_id, address, config, status) values ('RB-PRACTICE-119-2', pid2, '10 Rbhome Street, Rbvale', fee, 'draft') returning id into ag2;
   insert into public.agreement_people (agreement_id, legal_name, email, position) values (ag, 'Robin Rbowner', 'rb-owner@example.com', 1) returning id into p1;
   insert into public.agreement_people (agreement_id, legal_name, email, position) values (ag, 'Casey Rbother', 'rb-other@example.com', 2) returning id into p2;
   insert into public.agreement_people (agreement_id, legal_name, email, position) values (ag2, 'Robin Rbowner', 'rb-owner@example.com', 1) returning id into px;
@@ -159,7 +159,7 @@ __MIGRATION__
   CHECK('sealed from the database, never from the page', snap->>'signing_method' = 'Agreed by tapping' and snap->'config'->>'flat' = '10,000' and not (snap->'config' ? 'agent_notes') and snap->'tap'->>'button' = 'I agree and sign' and not (snap->'tap' ? 'x') and snap->'tap'->>'code_sent_by' = 'email' and (snap->'tap'->>'code_used_at') is not null and snap->'front_page'->>'rb' = 'words' and jsonb_array_length(snap->'tap'->'summaries') = 1);
   CHECK('no drawing, and the seal matches', (select image_path is null and signer_name = 'Robin Rbowner' and snapshot_sha256 = encode(extensions.digest(snapshot::text, 'sha256'), 'hex') from public.signatures where agreement_id = ag));
   CHECK('their page, still open, says they have agreed', (public.vendor_signup_state(sid)->'agreed'->>'remaining')::int = 1 and public.vendor_signup_state(sid)->'open' = 'true');
-  insert into public.agreements (property_id, address, config, status) values (pid, '9 Rbhome Street, Rbvale', fee, 'draft') returning id into ag3; insert into public.agreement_people (agreement_id, legal_name, email, position) values (ag3, 'Robin Rbowner', 'rb-owner@example.com', 1) returning id into p3;
+  insert into public.agreements (ref, property_id, address, config, status) values ('RB-PRACTICE-119-3', pid, '9 Rbhome Street, Rbvale', fee, 'draft') returning id into ag3; insert into public.agreement_people (agreement_id, legal_name, email, position) values (ag3, 'Robin Rbowner', 'rb-owner@example.com', 1) returning id into p3;
   select id into oid1 from public.signup_opens where agreement_id = ag and email = 'rb-owner@example.com' and ended_at is null; update public.signup_opens set ended_at = now() where id = oid1;
   insert into public.signup_opens (chain_id, snapshot_id, property_id, agreement_id, person_id, email, mode, fee, opened_by, ends_at) select chain_id, snapshot_id, property_id, ag3, p3, x.email, x.mode, x.fee, x.opened_by, now() + interval '30 minutes' from public.signup_opens x where id = oid1;
   CHECK('a page opened for a newer agreement comes before the one they agreed to', public.vendor_signup_state(sid)->'agreed' = 'null' and public.vendor_signup_state(sid)->'open' = 'true');
@@ -184,7 +184,7 @@ __MIGRATION__
   perform set_config('request.jwt.claims', owner1, true); REFUSED('locked once it is signed', format('select public.vendor_signup_read(%L)', sid), 'locked');
   -- ── more than one fee to choose from (a second agreement for the same home) ──
   perform set_config('request.jwt.claims', agent, true);
-  insert into public.agreements (property_id, address, config, status) values (pid, '9 Rbhome Street, Rbvale', '{"agent_notes":"RB private","ask":"1"}'::jsonb || fee, 'draft') returning id into ag3;
+  insert into public.agreements (ref, property_id, address, config, status) values ('RB-PRACTICE-119-4', pid, '9 Rbhome Street, Rbvale', '{"agent_notes":"RB private","ask":"1"}'::jsonb || fee, 'draft') returning id into ag3;
   insert into public.agreement_people (agreement_id, legal_name, email, position) values (ag3, 'Robin Rbowner', 'rb-owner@example.com', 1) returning id into p3; insert into public.agreement_people (agreement_id, legal_name, email, position) values (ag3, 'Casey Rbother', 'rb-other@example.com', 2) returning id into p4;
   two := '{"offers":[{"aboveType":"whole","pct":"3","min":"9000"},{"aboveType":"split","pct":"1","thr":"400,000","pct2":"9","min":"9000"}]}'; fa := two->'offers'->0; fb := two->'offers'->1;
   j := public.agent_signup_open(sid, ag3, p3, 'distance', fee); at0 := (select updated_at from public.agreements where id = ag3);
@@ -264,7 +264,7 @@ __MIGRATION__
   perform set_config('request.jwt.claims', owner2, true); perform public.vendor_signup_agree(sid, fb, shown || jsonb_build_object('confirmed', true, 'seen', public.vendor_signup_read(sid)->>'seen'), 'RB'); CHECK('and the last owner agrees to the same', (select status = 'signed' and public.fee_pick(config) = fb from public.agreements where id = ag3));
   CHECK('an agreement with one fee is sealed as it always was', not exists (select 1 from public.signatures where agreement_id = ag and (snapshot->'tap' ? 'offered' or snapshot->'tap' ? 'chosen')));
   -- one fee again: the choice is gone
-  perform set_config('request.jwt.claims', agent, true); insert into public.agreements (property_id, address, config, status) values (pid, '9 Rbhome Street, Rbvale', '{}', 'draft') returning id into ag3; perform public.agent_fee_set(ag3, (select updated_at from public.agreements where id = ag3), two); j := public.agent_fee_set(ag3, (select updated_at from public.agreements where id = ag3), fa);
+  perform set_config('request.jwt.claims', agent, true); insert into public.agreements (ref, property_id, address, config, status) values ('RB-PRACTICE-119-5', pid, '9 Rbhome Street, Rbvale', '{}', 'draft') returning id into ag3; perform public.agent_fee_set(ag3, (select updated_at from public.agreements where id = ag3), two); j := public.agent_fee_set(ag3, (select updated_at from public.agreements where id = ag3), fa);
   CHECK('back to one fee: nothing is left of the others', j->'config' = fa and not exists (select 1 from public.signup_offers where agreement_id = ag3));
   update public.agreements set status = 'sent' where id = ag3; REFUSED('a few fees on one that has gone out', format('select public.agent_fee_set(%L, %L, %L)', ag3, (select updated_at from public.agreements where id = ag3), two), 'needs one fee');
 

@@ -97,7 +97,7 @@ __MIGRATION__
 
   -- ── closed once the agreement is out ──
   perform set_config('request.jwt.claims', agent, true);
-  insert into public.agreements (property_id, status) values (pid, 'draft') returning id into ag; CHECK('a draft agreement closes nothing', not public.appraisal_plan_closed(pid));
+  insert into public.agreements (ref, property_id, status) values ('RB-PRACTICE-118-1', pid, 'draft') returning id into ag; CHECK('a draft agreement closes nothing', not public.appraisal_plan_closed(pid));
   update public.agreements set status = 'sent' where id = ag; CHECK('sent: closed', public.appraisal_plan_closed(pid)); REFUSED('Tim, once it is out', $q$select public.agent_appraisal_plan_settle('$q$ || sid || $q$', '{"sel":{"lim":1},"total":1}', '{}', '{}', null)$q$, 'plan is closed');
   perform set_config('request.jwt.claims', owner1, true); REFUSED('a seller, once it is out', $q$select public.vendor_appraisal_plan_save('$q$ || sid || $q$', '{"sel":{"lim":1},"total":1}')$q$, 'can''t be changed here'); CHECK('and they are told', (public.vendor_appraisal_plan(sid)->>'closed')::boolean);
 
