@@ -1481,8 +1481,9 @@ function leadRpc(name,a,me){
       const n2=Object.assign({},keepWants('want_',leadWantJson(l.id)||{}),L(a.p_id)); return {data:{ok:true,now:Object.fromEntries(Object.keys(p).map(k=>[k,n2[k]||'']))},error:null}; })(); }
   if(name==='agent_person_keep') return ccTx(()=>{ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) throw new Error('Person not found'); const p=a.p||{};
     const want=t=>{ const r=(DB.crm_profiles||[]).find(x=>x.contact_id===c.id&&x.profile_type===t&&x.source==='lead'&&!x.lead_id); return r?ccWant(r.id):{}; }, nt=w=>Object.assign({},w,{note:(w.criteria||{}).note||w.notes||''}), read=()=>Object.assign({notes:c.notes||''},keepWants('sell_',nt(want('seller'))),keepWants('buy_',nt(want('buyer'))));
-    keepDone(c.id,a.p_visit); const all=read(), st=keepStale(all,p,a.p_was); if(st) return {ok:false,stale:st};
-    const V=(DB.keep_visits||=[]), b4={notes:c.notes??null,seller:want('seller'),buyer:want('buyer')}; let v=V.find(x=>x.contact_id===c.id&&x.visit===a.p_visit); if(!v) V.push(v={contact_id:c.id,visit:a.p_visit,was:{}});
+    const all=read(), st=keepStale(all,p,a.p_was); if(st) return {ok:false,stale:st};
+    let v=(DB.keep_visits||=[]).find(x=>x.contact_id===c.id&&x.visit===a.p_visit); if(!v&&(v=DB.keep_visits.find(x=>x.contact_id===c.id&&Date.now()-x.at<18e5))) v.visit=a.p_visit;   // one cut short goes on for half an hour
+    keepDone(c.id,a.p_visit); const V=DB.keep_visits, b4={notes:c.notes??null,seller:want('seller'),buyer:want('buyer')}; if(!v) V.push(v={contact_id:c.id,visit:a.p_visit,was:{}}); v.at=Date.now();
     const S=keepWanted('sell_',all,p), B=keepWanted('buy_',all,p), n=CCH().length;
     if('notes' in p){ if(!('notes' in v.was)) v.was.notes=b4.notes; ccContactSave({p_contact:c.id,p:{notes:p.notes}},me); }
     [['seller',S],['buyer',B]].forEach(([t,w])=>{ if(!w) return; if(!(t in v.was)) v.was[t]=b4[t]; ccContactSave({p_contact:c.id,p:{want:Object.assign({type:t},w)}},me); });

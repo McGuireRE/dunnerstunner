@@ -2,8 +2,9 @@
 -- The answer it raises starts with ROLLBACK and lists any check that failed first.
 do $t$
 declare bad text[]; n int; r jsonb; ag text; uid uuid := gen_random_uuid(); x text; f text; i int; c0 int; id0 tid;
-  ld uuid; who uuid; hm uuid; ld2 uuid; who2 uuid; who3 uuid; ap uuid; tp uuid; gr uuid; pp uuid; ch public.crm_contact_changes; u timestamptz; a jsonb; b jsonb;
+  ld uuid; who uuid; hm uuid; ld2 uuid; who2 uuid; who3 uuid; ap uuid; tp uuid; gr uuid; pp uuid; ch public.crm_contact_changes; u timestamptz; a jsonb; b jsonb; known text; who4 uuid; who5 uuid;
 begin
+  known := md5(pg_get_functiondef('public.double_known(text)'::regprocedure));
   execute $mig$__MIGRATION__$mig$;
   select email into ag from public.agents order by created_at limit 1;
   create temp table asres (k text, ok boolean) on commit drop;
@@ -44,6 +45,8 @@ begin
   select ctid into id0 from public.leads where id = ld; perform public.agent_lead_keep(ld, '{"said":"Soon"}', '{"said":"Soon"}'); perform pg_temp.ck('nothing changed, nothing written', (select ctid = id0 from public.leads where id = ld));
   foreach x in array array['{"address":"1 Other Street"}', '{"source":"x"}', '{"name":"x"}', '{"place":{"a":1}}', '{}', '[]', 'null'] loop perform pg_temp.ck('a lead has no such box ' || x, pg_temp.no(format('select public.agent_lead_keep(%L, %L, ''{}'')', ld, x)) = 'Nothing to save'); end loop;
   perform pg_temp.ck('what was there must be said', pg_temp.no(format('select public.agent_lead_keep(%L, ''{"said":"x"}'', null)', ld)) like 'Say what%');
+  foreach x in array array['{"want_price_expectation":"720k"}', '{"want_price_expectation":"about 700000"}', '{"want_price_expectation":"700000.50"}', '{"want_bedrooms_min":"three"}'] loop
+    perform pg_temp.ck('not a figure: ' || x, pg_temp.no(format('select public.agent_lead_keep(%L, %L, %L)', ld, x, '{"want_price_expectation":"730000","want_bedrooms_min":""}')) like 'Type %as a number%' and public.lead_want_json(ld)->>'price_expectation' = '730000'); end loop;
   perform pg_temp.ck('too long, as today', pg_temp.no(format('select public.agent_lead_keep(%L, %L, ''{"told_by":""}'')', ld, jsonb_build_object('told_by', repeat('x', 201)))) like 'That is too long%');
   perform pg_temp.ck('a want needs a person, as today', pg_temp.no(format('select public.agent_lead_keep(%L, ''{"want_note":"x"}'', ''{"want_note":""}'')', ld2)) = 'Add the person first');
   r := public.agent_lead_create('{"kind":"buyer","place":"Rbas Hill","name":"Kim Rbasexample"}'); ld2 := (r->>'id')::uuid; who2 := (r->'person'->>'contact_id')::uuid;
@@ -61,9 +64,22 @@ begin
   perform pg_temp.ck('and it can be undone', public.contact_change_can_undo(ch.id)); perform public.agent_person_change_undo(ch.id); perform pg_temp.ck('undone', (select notes is null from public.crm_contacts where id = who));
   select * into ch from public.crm_contact_changes where contact_id = who and what = 'want' order by at desc limit 1; perform pg_temp.ck('the want''s line ' || ch.label, ch.label = 'What they want (selling) added' and ch.before = '{}' and ch.after->>'motivation' = 'Downsizing' and ch.target = (ch.after->>'id')::uuid and public.contact_change_can_undo(ch.id));
   perform public.agent_person_change_undo(ch.id); perform pg_temp.ck('the want undone', (select motivation is null from public.crm_profiles where id = ch.target));
-  -- the next visit ends the one before; one that ends where it began leaves nothing
-  c0 := pg_temp.lines(who); perform public.agent_person_keep(who, '{"notes":"A"}', '{"notes":""}', 'v2'); r := public.agent_person_keep(who, '{"notes":"AB"}', '{"notes":"A"}', 'v3'); perform pg_temp.ck('the visit before is written', pg_temp.lines(who) = c0 + 1);
-  perform public.agent_person_keep(who, '{"notes":"A"}', '{"notes":"AB"}', 'v3'); perform public.agent_person_keep_done(who, 'v3'); perform pg_temp.ck('back where it began: no line', pg_temp.lines(who) = c0 + 1);
+  -- cut short and back within half an hour, here or on another device: it goes on, and is one line. After that it has ended, and its line is written
+  c0 := pg_temp.lines(who); perform public.agent_person_keep(who, '{"notes":"A"}', '{"notes":""}', 'v2'); r := public.agent_person_keep(who, '{"notes":"AB"}', '{"notes":"A"}', 'v3'); r := public.agent_person_keep(who, '{"notes":"ABC"}', '{"notes":"AB"}', 'v2'); r := public.agent_person_keep(who, '{"notes":"ABCD"}', '{"notes":"ABC"}', 'v3');
+  perform pg_temp.ck('two devices in turn: no line yet', pg_temp.lines(who) = c0 and (select count(*) = 1 and bool_and(visit = 'v3') from public.crm_keep_visits where contact_id = who)); perform public.agent_person_keep_done(who, 'v2'); perform pg_temp.ck('the first leaving ends nothing', pg_temp.lines(who) = c0);
+  perform public.agent_person_keep_done(who, 'v3'); select * into ch from public.crm_contact_changes where contact_id = who and what = 'notes' order by at desc limit 1; perform pg_temp.ck('and one line at the end', pg_temp.lines(who) = c0 + 1 and ch.before = '{"notes":null}' and ch.after = '{"notes":"ABCD"}');
+  perform public.agent_person_keep(who, '{"notes":"A"}', '{"notes":"ABCD"}', 'v2'); update public.crm_keep_visits set last_at = now() - interval '31 minutes' where contact_id = who; perform public.agent_person_keep(who, '{"notes":"AB"}', '{"notes":"A"}', 'v3'); perform pg_temp.ck('half an hour on, the visit before is written', pg_temp.lines(who) = c0 + 2);
+  perform public.agent_person_keep(who, '{"notes":"A"}', '{"notes":"AB"}', 'v3'); perform public.agent_person_keep_done(who, 'v3'); perform pg_temp.ck('back where it began: no line', pg_temp.lines(who) = c0 + 2);
+  perform public.agent_person_keep(who, '{"notes":"AZ"}', '{"notes":"A"}', 'v3'); perform pg_temp.ck('a save that changes nothing ends nothing', (public.agent_person_keep(who, '{"notes":"AZ"}', '{"notes":"AZ"}', 'v8')->>'ok')::boolean and (select bool_and(visit = 'v3') from public.crm_keep_visits where contact_id = who));
+  update public.crm_keep_visits set writer = 'someone.else@example.com' where contact_id = who; perform public.agent_person_keep(who, '{"notes":"A"}', '{"notes":"AZ"}', 'v3b'); perform pg_temp.ck('another sign-in''s visit is its own', pg_temp.lines(who) = c0 + 3); perform public.agent_person_keep_done(who, 'v3b'); perform pg_temp.ck('and so is his', pg_temp.lines(who) = c0 + 4);
+  -- one cut short on somebody else is written the next time anything is kept; and one whose person has gone just goes
+  insert into public.crm_contacts (display_name) values ('Ash Rbasexample') returning id into who4; perform public.agent_person_keep(who4, '{"notes":"Cut short"}', '{"notes":""}', 'w1'); perform public.agent_person_keep(who, '{"notes":"A1"}', '{"notes":"A"}', 'v3c'); perform pg_temp.ck('one under way elsewhere is left', pg_temp.lines(who4) = 0);
+  update public.crm_keep_visits set last_at = now() - interval '2 hours' where contact_id = who4; insert into public.crm_keep_visits (contact_id, visit, what, was, last, last_at) values (gen_random_uuid(), 'gone', 'notes', '{"notes":null}', '{"notes":"x"}', now() - interval '3 hours');
+  perform public.agent_person_keep(who, '{"notes":"A"}', '{"notes":"A1"}', 'v3c'); perform public.agent_person_keep_done(who, 'v3c');
+  perform pg_temp.ck('cut short elsewhere: written, and dated when it was', (select count(*) = 1 and max(at) < now() - interval '1 hour' from public.crm_contact_changes where contact_id = who4) and not exists (select 1 from public.crm_keep_visits));
+  -- changed on another page and put back again part way: three lines, not one that hides the other two
+  c0 := pg_temp.lines(who); perform public.agent_person_keep(who, '{"notes":"Aa"}', '{"notes":"A"}', 'v3d'); perform public.agent_contact_save(who, '{"notes":"Other"}'); perform public.agent_contact_save(who, '{"notes":"Aa"}'); perform public.agent_person_keep(who, '{"notes":"A"}', '{"notes":"Aa"}', 'v3d'); perform public.agent_person_keep_done(who, 'v3d');
+  perform pg_temp.ck('changed and put back: every line in order', (select string_agg(coalesce(z.before->>'notes', '') || '>' || coalesce(z.after->>'notes', ''), '|' order by z.at) from (select * from public.crm_contact_changes where contact_id = who and what = 'notes' order by at desc limit 4) z) = 'A>Aa|Aa>Other|Other>Aa|Aa>A' and pg_temp.lines(who) = c0 + 4);
   -- something else changes it part way: each keeps its own line, in order, and only the last can be undone
   c0 := pg_temp.lines(who); perform public.agent_person_keep(who, '{"notes":"A B"}', '{"notes":"A"}', 'v4'); perform public.agent_contact_save(who, '{"notes":"A B C"}'); r := public.agent_person_keep(who, '{"notes":"Mine"}', '{"notes":"A B"}', 'v4'); perform pg_temp.ck('a clash ' || r::text, r = '{"ok":false,"stale":{"notes":"A B C"}}'::jsonb);
   perform public.agent_person_keep(who, '{"notes":"A B C D"}', '{"notes":"A B C"}', 'v4'); perform public.agent_person_keep_done(who, 'v4');
@@ -82,6 +98,17 @@ begin
     perform pg_temp.ck('as a save leaves it: ' || a::text || b::text, a = b); end loop;
   foreach x in array array['{"name":"x"}', '{"temperature":"warming"}', '{"consent":"x"}', '{"phone":"1"}', '{"sell_type":"x"}', '{}'] loop perform pg_temp.ck('a person has no such box ' || x, pg_temp.no(format('select public.agent_person_keep(%L, %L, ''{}'', ''v'')', who, x)) = 'Nothing to save'); end loop;
   perform pg_temp.ck('a visit has a name', pg_temp.no(format('select public.agent_person_keep(%L, ''{"notes":"x"}'', ''{}'', '''')', who)) = 'Nothing to save');
+  foreach x in array array['{"buy_price_min":"400k"}', '{"buy_price_max":"-1"}', '{"sell_price_expectation":"1234567890"}', '{"buy_bedrooms_min":"3+"}'] loop perform pg_temp.ck('not a figure: ' || x, pg_temp.no(format('select public.agent_person_keep(%L, %L, ''{}'', ''v'')', who2, x)) like 'Type %as a number%'); end loop;
+  update public.crm_profiles set price_min = 400000.50 where contact_id = who2 and profile_type = 'buyer' and lead_id is null; perform public.agent_person_keep(who2, '{"buy_note":"Sun"}', '{"buy_note":"Sun and a garage"}', 'v'); perform pg_temp.ck('a figure with cents is left alone', (select price_min = 400000.50 and price_max = 650000 and bedrooms_min = 3 from public.crm_profiles where contact_id = who2 and profile_type = 'buyer' and lead_id is null));
+  perform public.agent_person_keep(who2, '{"buy_price_min":"","buy_bedrooms_min":""}', '{"buy_price_min":"400000.5","buy_bedrooms_min":"3"}', 'v'); perform pg_temp.ck('and emptied when he empties it', (select price_min is null and bedrooms_min is null and price_max = 650000 from public.crm_profiles where contact_id = who2 and profile_type = 'buyer' and lead_id is null)); perform public.agent_person_keep_done(who2, 'v');
+  -- two records of one person are joined while a visit to each is open: it isn't in the way, and each line goes in its own record's history
+  insert into public.crm_contacts (display_name) values ('Jo Rbasexample') returning id into who4; insert into public.crm_contacts (display_name) values ('Jo Rbasexample') returning id into who5;
+  perform public.agent_person_keep(who4, '{"notes":"Kept one"}', '{"notes":""}', 'j1'); perform public.agent_person_keep(who5, '{"notes":"The other","buy_note":"A garage"}', '{"notes":"","buy_note":""}', 'j2');
+  perform pg_temp.ck('nothing strange points at them ' || public.double_strangers('person', who5), public.double_strangers('person', who5) = '' and public.double_strangers('person', who4) = '');
+  insert into public.crm_contact_methods (contact_id, kind, value, value_norm) values (who4, 'mobile', '021 555 0177', '0215550177'), (who5, 'mobile', '021 555 0177', '0215550177'); r := public.agent_double_get('person', who4, who5); r := public.agent_person_double_join(who4, who5, r->>'seen'); perform pg_temp.ck('joined with visits open ' || left(r::text, 300), r->>'state' = 'joined');
+  perform public.agent_person_keep_done(who5, 'j2'); perform pg_temp.ck('the one that went keeps its lines', pg_temp.lines(who5) = 2 and not exists (select 1 from public.crm_keep_visits where contact_id = who5));
+  select notes into x from public.crm_contacts where id = who4; r := public.agent_person_keep(who4, jsonb_build_object('notes', x || ' and more'), jsonb_build_object('notes', x), 'j1'); perform public.agent_person_keep_done(who4, 'j1'); perform pg_temp.ck('and typing goes on, on the one kept ' || x, (r->>'ok')::boolean and x like 'Kept one%The other%' and (select z.before->>'notes' = x and z.after->>'notes' = replace(x, E'\n', ' ') || ' and more' from public.crm_contact_changes z where z.contact_id = who4 and z.what = 'notes' order by z.at desc limit 1));
+  perform pg_temp.ck('and the one that went takes no more', pg_temp.no(format('select public.agent_person_keep(%L, ''{"notes":"x"}'', ''{}'', ''v'')', who5)) = 'Person not found');
   -- notes a join made longer than the limit: shortened, never grown
   update public.crm_contacts set notes = repeat('x', 21000) where id = who3; perform pg_temp.ck('never grown', pg_temp.no(format('select public.agent_person_keep(%L, %L, %L, ''v'')', who3, jsonb_build_object('notes', repeat('x', 21001)), jsonb_build_object('notes', repeat('x', 21000)))) like 'That is too long%');
   r := public.agent_person_keep(who3, jsonb_build_object('notes', repeat('x', 20500)), jsonb_build_object('notes', repeat('x', 21000)), 'v'); perform pg_temp.ck('shortened', (select length(notes) = 20500 from public.crm_contacts where id = who3));
@@ -113,7 +140,7 @@ begin
   update public.appraisal_templates set archived_at = now() where id = tp; perform pg_temp.ck('an archived one', pg_temp.no(format('select public.agent_appraisal_template_keep(%L, now() - interval ''1 day'', ''x'', null, null)', tp)) like 'This template is archived%');
 
   -- 6. a draft agreement: its terms only, and only while nobody else can see it
-  insert into public.agreements (property_id, address, config, answers) values (hm, '14 Rbas Sample Street, Mosgiel, Dunedin', '{"flat":"9000"}', '{"pBed":"3"}') returning id, updated_at into gr, u;
+  insert into public.agreements (ref, property_id, address, config, answers) values ('RBAS-TEST', hm, '14 Rbas Sample Street, Mosgiel, Dunedin', '{"flat":"9000"}', '{"pBed":"3"}') returning id, updated_at into gr, u;
   insert into public.agreement_people (agreement_id, legal_name, email) values (gr, 'Pat Rbasexample', 'pat.rbas@example.com') returning id into pp;
   r := public.agent_agreement_keep(gr, u - interval '1 second', '{"flat":"1"}', '{}'); perform pg_temp.ck('an agreement moved', r = '{"ok":false,"moved":true}'::jsonb);
   r := public.agent_agreement_keep(gr, u, '{"flat":"9500","owners":"P R"}', '{"pBed":"4"}'); perform pg_temp.ck('its terms ' || left(r::text, 300), r->'row'->'config'->>'flat' = '9500' and r->'row'->'answers'->>'pBed' = '4' and r->'row'->>'status' = 'draft' and r->'row'->>'address' like '14 Rbas%');
@@ -129,6 +156,7 @@ begin
   c0 := pg_temp.lines(who); perform public.agent_person_keep(who, '{"notes":"Last words"}', jsonb_build_object('notes', (select notes from public.crm_contacts where id = who)), 'v9');
   execute $und$__UNDO__$und$;
   perform pg_temp.ck('undo keeps the line', pg_temp.lines(who) = c0 + 1 and (select notes = 'Last words' from public.crm_contacts where id = who));
+  perform pg_temp.ck('double_known as it was', md5(pg_get_functiondef('public.double_known(text)'::regprocedure)) = known);
   perform pg_temp.ck('undo leaves nothing', to_regclass('public.crm_keep_visits') is null and not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'keep\_%' or p.proname ~ '^agent_.*_keep(_done)?$')));
 
   select count(*), array_agg(k) filter (where not ok) into n, bad from asres;
