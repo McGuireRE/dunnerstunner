@@ -15444,7 +15444,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       set(now); draw(); const f = how && $(`[data-ord="${CSS.escape(how.key)}"] [data-mv="${how.by}"]`), g = f && f.disabled ? f.parentNode.querySelector('button:not([disabled])') : f; if (g) g.focus({ preventScroll: true });
       O.want = now; if (O.busy) return; O.busy = true; let ok = true;
       try { while (ok === true && O.want !== O.sure) { const L = O.want; ok = await soon(quietly('agent_professional_order', { p_contacts: cids(L) })); if (ok === true) O.sure = L; } } finally { O.busy = false; }
-      const was = O.first, last = O.sure; if (ok === LATE) { show(last); await again(); return said(NOANS); } if (ok !== true) { show(last); return said(esc(String(ok).replace('undone', 'saved'))); }
+      const was = O.first, last = O.sure; if (ok === LATE) { show(last); said(NOANS); return void again(); } if (ok !== true) { show(last); return said(esc(String(ok).replace('undone', 'saved'))); }
       SAVED++; said('Order saved.', async () => { const back = await quietly('agent_professional_order', { p_contacts: cids(was) }); if (back === true) show(was); return back; });
     }
     // one row as the database has it now, in place of what the page had
@@ -15508,42 +15508,43 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     //    part way: every tap shows at once and changes the one list, saves go one after another, and the page is drawn when nothing is left to save.
     //    Its Undo is a run too, so a chip tapped beside it is never saved with the old list.
     //    o: { now(): the list on the page, keep(list): the list as saved, draw(list), send(btn, list): its answer or null, redraw, still(), who } ──
-    const RUNS = new Map(), KEPT = new Map(), LATE = 'late';   // KEPT: each list as last saved, for a page whose own reading of it is older
+    const RUNS = new Map(), KEPT = new Map(), DRAWN = new Map(), LATE = 'late';   // KEPT: each list as last saved, for a page whose own reading of it is older. DRAWN: each list's latest page
     // an answer that never comes holds nothing up for good
     const soon = p => Promise.race([p, new Promise(r => setTimeout(r, 15000, LATE))]), NOANS = 'No answer came back, so it may not be saved. Check you have signal, then look again.';
     const same = (a, b) => a.length === b.length && a.every(x => b.some(y => P.fold(x) === P.fold(y))), inn = (L, t) => L.some(x => P.fold(x) === P.fold(t));
     // before a person's part is drawn: a list saved after this row was read goes over it
     function laid(r) { [['t:' + r.contact_id, 'trades'], ['a:' + r.lawyer_id, 'areas']].forEach(([key, f]) => { const K = RUNS.get(key), k = KEPT.get(key); if (K) r[f] = K.sure; else if (k && r._s < k.seq) r[f] = k.list; }); return r; }
     function chips(key, o) {
-      const was = RUNS.get(key); if (was) { was.o = o; o.keep(was.sure); o.draw(was.cur); }   // drawn again, or come back to, part way
+      DRAWN.set(key, o); const was = RUNS.get(key); if (was) { was.o = o; o.keep(was.sure); o.draw(was.cur); }   // drawn again, or come back to, part way
       // change(run): what he tapped. Answers true or why not to an Undo, and nothing to a tap: the run says how it went itself
       const run = async (b, change, undoing) => {
-        let K = RUNS.get(key); if (!K) { quiet(); RUNS.set(key, K = { o, base: o.now(), sure: o.now(), cur: o.now(), jobs: [], ideas: new Map(), undrawn: false, no: '' }); }
+        let K = RUNS.get(key); if (!K) { quiet(); const d = DRAWN.get(key), L = d.now(); RUNS.set(key, K = { o: d, base: L, sure: L, cur: L, jobs: [], ideas: new Map(), undrawn: false, no: '', miss: [] }); }   // the latest page, not the one an Undo was offered on
         K.silent = !!undoing; change(K); K.b = b; K.o.draw(K.cur); if (K.busy) return null; K.busy = true;
         const saved = () => { SAVED++; KEPT.set(key, { list: K.sure, seq: SAVED }); K.undrawn = true; K.o.keep(K.sure); }; let late = false;
         try {
           for (;;) {
-            if (K.jobs.length) { const x = await soon(K.jobs.shift()(K)); if ((late = x === LATE)) break; if (x) saved(); else K.no = whyNot(H.lastErr()); continue; }
+            if (K.jobs.length) { const j = K.jobs.shift(), x = await soon(j(K)); if ((late = x === LATE)) break; if (x) { K.miss = K.miss.filter(m => m.id !== j.id); saved(); } else { K.no = whyNot(H.lastErr()); K.miss.push(Object.assign(() => true, { id: j.id })); } continue; }
             if (K.cur !== K.sure && same(K.cur, K.sure)) K.cur = K.sure;
             if (K.cur !== K.sure) {
               const want = K.cur, typed = K.typed, p = K.o.send(K.b, want); if (K.b) K.b.disabled = false; const x = await soon(p);   // the same chip can be tapped again meanwhile
-              if ((late = x === LATE)) break; if (x) { K.sure = want; K.wrote = true; if (K.typed === typed) K.typed = null; saved(); } else { K.no = whyNot(H.lastErr()); K.cur = K.sure; K.o.draw(K.cur); } continue;
+              if ((late = x === LATE)) break; if (x) { K.sure = want; K.wrote = true; if (K.typed === typed) K.typed = null; saved(); } else { K.no = whyNot(H.lastErr()); const plus = want.filter(a => !inn(K.sure, a)), less = K.sure.filter(a => !inn(want, a)); K.miss.push(() => plus.some(a => !inn(K.sure, a)) || less.some(a => inn(K.sure, a))); K.cur = K.sure; K.o.draw(K.cur); } continue;
             }
-            if (!K.undrawn) break; K.undrawn = false; await K.o.redraw(); if (K.cur === K.sure && !K.jobs.length && !K.undrawn) break;
+            if (!K.undrawn) break; K.undrawn = false; await soon(K.o.redraw()); if (K.cur === K.sure && !K.jobs.length && !K.undrawn) break;
           }
         } finally { RUNS.delete(key); }
-        const by = K.o.still() ? '' : nm(K.o.who) + ': '; if (late) { KEPT.delete(key); SAVED++; K.no = NOANS; await K.o.redraw(); if (!K.silent) said(by + NOANS); }   // the page shows what is saved, as far as can be read
+        const by = K.o.still() ? '' : nm(K.o.who) + ': '; if (late) { KEPT.delete(key); SAVED++; K.no = NOANS; if (K.b) atBtn(K.b, ''); K.o.draw(K.sure); K.o.redraw(); if (!K.silent) said(by + NOANS); }   // said first: the page then shows what is saved, once that can be read
+        else if (!K.miss.some(m => m())) K.no = '';   // it failed, and was saved after all
         const t = K.typed && K.no && K.o.still() && $('#' + K.typed[0]); if (t && !t.value) t.value = K.typed[1];   // a word he typed that didn't save goes back in its box
         if (K.silent) return K.no ? K.no.replace('Not saved', 'Not undone') : true; if (late || !(K.wrote || K.ideas.size)) return null;   // nothing saved: the button has said why
         said(K.no ? `${by}One change isn't saved. ${esc(K.no)}` : by + (K.wrote ? 'Saved.' : [...K.ideas.values()].some(x => x) ? 'Added to their specialities.' : 'Left off.'),
-          () => run(null, U => { K.ideas.forEach((_, id) => U.jobs.push(ideaJob(null, id, null, K.o.who))); U.cur = K.base; }, true));
+          () => run(null, U => { K.ideas.forEach((_, id) => U.jobs.push(ideaJob(null, id, null, K.o.who))); U.sure = K.sure; U.cur = U.base = K.base; }, true));
         return null;
       };
       return { cur: () => (RUNS.get(key) || { cur: o.now() }).cur, tap: (b, L, typed) => { if (typed) { const e = $('#' + typed[0]); if (e) e.value = ''; } return run(b, K => { K.cur = L; K.typed = typed || K.typed; }); }, job: (b, f) => run(b, K => { K.jobs.push(f); }) };
     }
     // one suggestion answered: Yes, No, or neither again (Undo). What that did to the saved list is done to the list on screen too
-    const ideaJob = (b, id, yes, who) => async K => { const x = await call(b, 'agent_area_idea', { p_id: id, p_yes: yes }, who); if (!x) return false; if (yes === null) K.ideas.delete(id); else K.ideas.set(id, yes);
-      const L = ((x.v || {}).areas) || K.sure, plus = L.filter(a => !inn(K.sure, a)), less = K.sure.filter(a => !inn(L, a)); K.sure = L; K.cur = K.cur.filter(a => !inn(less, a)).concat(plus.filter(a => !inn(K.cur, a))); return true; };
+    const ideaJob = (b, id, yes, who) => Object.assign(async K => { const x = await call(b, 'agent_area_idea', { p_id: id, p_yes: yes }, who); if (!x) return false; if (yes === null) K.ideas.delete(id); else K.ideas.set(id, yes);
+      const L = ((x.v || {}).areas) || K.sure, plus = L.filter(a => !inn(K.sure, a)), less = K.sure.filter(a => !inn(L, a)); K.sure = L; K.cur = K.cur.filter(a => !inn(less, a)).concat(plus.filter(a => !inn(K.cur, a))); return true; }, { id });
     // a lawyer's specialities, from their page or from the ideas over the list: the same run
     const areas = (r, o) => chips('a:' + r.lawyer_id, Object.assign({ now: () => r.areas || [], keep: L => { r.areas = L; }, who: name(r), send: (b, L) => call(b, 'agent_directory_correct', { p_kind: 'lawyer', p_id: r.lawyer_id, p_field: 'areas', p_value: L }, name(r)) }, o));
     // Yes or No to a speciality read from a firm's website, in turn with the chips: a Yes adds to the list the next chip is saved with
