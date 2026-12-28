@@ -21,5 +21,7 @@ drop function public.agent_professionals(), public.agent_professional_make(text,
   public.agent_details_file(jsonb), public.agent_details_set(uuid, jsonb), public.agent_area_ideas_file(jsonb), public.agent_area_idea(uuid, boolean), public.agent_professional(uuid), public.professional_rows(uuid),
   public.professional_maybe(text, text, text, text, text), public.professional_put(uuid, jsonb), public.professional_join(uuid, uuid), public.professional_join_no(uuid, uuid), public.professional_take(uuid[]),
   public.professional_state(public.professionals), public.professional_kind(public.professionals), public.professional_trades(jsonb), public.professional_page_ok(text), public.agent_professional_site(text, boolean, date, text),
-  public.professional_join_says(uuid, uuid), public.professional_regrow(text, uuid, uuid), public.professional_open(text, text[]), public.professional_shut();
+  public.professional_join_says(uuid, uuid), public.professional_regrow(text, uuid, uuid), public.professional_open(text, text[]), public.professional_shut(),
+  public.professional_no(uuid, text), public.professional_lists(jsonb, text), public.professional_before(jsonb, uuid), public.professional_said(jsonb), public.professional_ungrow(text, uuid, uuid, jsonb), public.professional_uncopy(uuid, text[]),
+  public.professional_left(public.professionals);
 commit;

@@ -4,6 +4,8 @@
 //   name     two Adds of one name, no key: the second is asked, and makes nobody.
 //   join     a star or his line saved while the two people are being joined, each way round: nothing is lost and nothing deadlocks.
 //   storm    60 taps at once (stars, orders in opposite directions, lines, a trade renamed): no deadlock, and one sensible state after.
+//   grow     somebody who left and came back as a new register entry, taken as the same person or joined, against a register refresh, his own
+//            correction, an idea ticked and a save, each way round: no deadlock, and what he typed is there after.
 //   file     agents' details filed during a register refresh: it waits, then is kept as from the office it was read for.
 //   control  agent_professional_make with its lock taken out makes two people of one name, to show the test would see it.
 // Makes a scratch database from tc_tpl (tests/tell-claude-build.sh) and applies 115. Made-up people only. Nothing is emailed or texted.
@@ -51,6 +53,15 @@ const save = (id, p) => `select public.agent_professional_save('${id}', '${JSON.
       `select public.agent_trade_rename('Builders', 'Rbrace makers');`, `select public.agent_trade_rename('Rbrace makers', 'Builders');`, `select public.agent_contact_save('${ids[2]}', '{"notes":"x"}');`, 'select 1 from public.agent_professionals();', save(ids[7], { trades: ['Builders', 'Roofers'] }), `select public.agent_person_archive('${ids[3]}'); select public.agent_person_restore('${ids[3]}');`];
     for (let k = 0; k < 5; k++) { const rs = await Promise.all(Array.from({ length: 12 }, (_, i) => psql(AGENT + acts[(i + k) % acts.length]))); ok(!dead(rs), 'storm: a deadlock'); const other = rs.filter(x => x.c && !/busy|Already archived|not archived|Person not found|You already have/i.test(x.e)); ok(!other.length, 'storm: ' + other.map(x => x.e).join(' | ').slice(0, 400)); }
     ok(await one(`select count(*) || ',' || count(distinct lawyer_id) from public.professionals where lawyer_id is not null;`) === '8,8', 'storm: one row a lawyer');
+
+    // a register entry that has gone and its new one: made one person, or joined, while the directory is being changed
+    const grow = async (i, joined) => { const nm = 'Rbrace Grow ' + String.fromCharCode(97 + i), add = em => one(`insert into public.lawyers (name, email, source, first_seen, last_seen) values ('${nm}', '${em}', 'nzls', current_date - 1, current_date - 1) returning id;`);
+      const a = await add(`g${i}.rbrace@example.com`), who = J({ o: await one(make('lawyer', a, { starred: true, fresh: true })) }).contact_id; await one(`select public.agent_directory_correct('lawyer', '${a}', 'phone', '"021 999 77${10 + i}"');`);
+      await one(`insert into public.lawyer_area_ideas (lawyer_id, area, page_url, read_on, filed_by) values ('${a}', 'Tax', 'https://a.example.com', current_date - 1, 'x');`); await one(`update public.lawyers set gone_at = now() where id = '${a}';`); const b = await add(`h${i}.rbrace@example.com`);
+      const other = joined ? J({ o: await one(make('lawyer', b, { fresh: true })) }).contact_id : null, idea = await one(`select id from public.lawyer_area_ideas where lawyer_id = '${a}';`); return { nm, a, b, who, i, act: joined ? `select 1 from public.crm_contacts where id in ('${who}', '${other}') order by id for update; select public.person_join_carry('${who}', '${other}');` : make('lawyer', b, { contact: who }), idea }; };
+    const other = [g => batch('lawyers', 'nzls', [{ name: g.nm, firm: 'Rbrace New Law', email: `h${g.i}.rbrace@example.com` }]), g => `select public.agent_directory_correct('lawyer', '${g.b}', 'areas', '["Family"]');`, g => `select public.agent_area_idea('${g.idea}', true);`, g => save(g.who, { why: 'Good' })];
+    for (let i = 0; i < 16; i++) { const g = await grow(i, i & 1), o = other[(i >> 1) & 3](g); r = await (i & 8 ? race(slow(o), slow(g.act, 0)) : race(slow(g.act), o)); const first = i & 8 ? r[1] : r[0];
+      ok(!dead(r) && first.c === 0 && await one(`select (e->>'phone') || '|' || (e->>'starred') from jsonb_array_elements(public.agent_professionals()->'rows') e where e->>'lawyer_id' = '${g.b}';`) === `021 999 77${10 + i}|true`, `grow ${i}: ` + r.map(x => x.e).join('')); }
 
     // agents' details during a refresh that moves them
     const ag = await one(`select id from public.licensees where name = 'Rbrace Agent';`);
