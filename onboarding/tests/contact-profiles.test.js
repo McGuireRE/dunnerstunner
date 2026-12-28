@@ -10,6 +10,7 @@
 // link waits on "The same email belongs to more than one person" (the question says so). Review round 3: emptying the legal name of
 // someone on a property file refused in place; no Undo shown for an email change or removal whose old email is on someone else's record
 // (shown again once they are archived), and an Undo offered before that happened refused with the link. Screenshots: tests/out/contact_profiles_*.
+const plus = require('./add-kit.js');
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
@@ -133,7 +134,7 @@ const seed = () => ({
       expect(await noteAt('temp', 'Saved.') && (await txt('#ppTemp')) === 'Warming', S + 'temperature: saved, the tile says Warming');
 
       // ── how you met: a chip is needed; a date and a note; Clear ──
-      await p.click('#pfContact .pp-adds [data-pen="how"]');   // 105: a blank fact waits behind Add a detail
+      await plus(p, '.pp-adds [data-pen="how"]');   // 105: a blank fact waits behind the card's +
       expect((await p.$$('#ppEd input[name="ppHowV"]')).length === 12 && (await txt('#ppEd')).includes('Phoned in'), S + 'how you met: the twelve sources a lead has (099)');
       await p.click('#ppHSave'); await p.waitForTimeout(200);
       expect(/Choose how you met/.test(await txt('#ppEd')), S + 'how you met: a chip first');
@@ -202,7 +203,7 @@ const seed = () => ({
       expect(await p.$eval('#ppEdit', e => e.open) && await p.evaluate(() => document.activeElement && document.activeElement.id === 'ppNotes'), S + 'notes: the pen opens the notes editor');
       await p.fill('#ppNotes', 'Likes an early call'); await p.waitForTimeout(1500);   // 113: saves by itself
       expect((await txt('#ppNotesV')) === 'Likes an early call', S + 'notes: saved');
-      expect(!!(await p.$('#ppAddWant')), S + 'wants: "+ Add what they want" when there is none');
+      expect(await p.$eval('#pfNotes [data-adder]', b => JSON.parse(b.dataset.adder).map(x => x[0]).join('|')) === 'A note on them|What they want if selling|What they want if buying', S + 'notes: the + offers a note and what they want');
 
       // ── people around them: from People, someone new, a doubt refused with the person offered, Remove ──
       await p.click('#ppArGo'); await p.waitForTimeout(300);
@@ -331,7 +332,7 @@ const seed = () => ({
       // taking off someone archived since is refused ──
       const chNote = () => p.evaluate(() => [...document.querySelectorAll('#ppChanges .btn-note')].filter(n => !n.hidden).map(n => n.textContent).join('|'));
       await go('people/C4');
-      await p.click('#ppAddM > summary'); await p.selectOption('#ppMKind', 'email'); await p.fill('#ppMValue', 'Pat@Example.nz'); await p.click('#ppMSave'); await p.waitForTimeout(400);
+      await plus(p, '#ppAddM'); await p.selectOption('#ppMKind', 'email'); await p.fill('#ppMValue', 'Pat@Example.nz'); await p.click('#ppMSave'); await p.waitForTimeout(400);
       expect((await txt('#ppAddM')).includes("That email is on Pat Doubt's record") && await p.$eval('#ppMWho a', a => a.getAttribute('data-plink')).catch(() => '') === 'people/C5'
         && !(await db()).crm_contact_methods.some(x => x.contact_id === 'C4' && x.value_norm === 'pat@example.nz'), S + 'review 2: adding an email on someone else\'s record is refused, with a link to them: ' + await txt('#ppAddM'));
       expect(!(await side()), S + 'review 2: the add refused, no sideways scroll');

@@ -7,7 +7,7 @@ const errs = [];
   for (const scheme of ['light', 'dark']) {
     const k = await K.kit(b, errs, { scheme }), p = k.p, LP = 'people/' + ID.ARI + '/goals/' + ID.LEAD, expect = (c, m) => { if (!c) errs.push(scheme + ': ' + m); };
     const line = () => k.text('#pKeepLine'), lead = async () => (await k.db()).leads.find(x => x.id === ID.LEAD), ari = async () => (await k.db()).crm_contacts.find(x => x.id === ID.ARI), log = async () => ((await k.db()).crm_contact_changes || []).filter(x => x.contact_id === ID.ARI);
-    const fold = async s => { if (!(await p.$eval(s, e => e.open))) await p.click(s + ' > summary'); }, val = s => p.inputValue(s), fine = async w => { expect(!(await k.side()), 'sideways scroll: ' + w); expect(!/\u2014/.test(await p.evaluate(() => document.getElementById('main').innerText)), w + ': an em dash'); };
+    const fold = async s => { if (!(await p.$eval(s, e => e.open))) await require('./add-kit.js')(p, s); }, val = s => p.inputValue(s), fine = async w => { expect(!(await k.side()), 'sideways scroll: ' + w); expect(!/\u2014/.test(await p.evaluate(() => document.getElementById('main').innerText)), w + ': an em dash'); };
     const type = async (s, t) => { await p.click(s); await p.keyboard.press('Control+End'); await p.keyboard.type(t); }, hide = on => p.evaluate(on => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => on ? 'hidden' : 'visible' }); document.dispatchEvent(new Event('visibilitychange')); }, on);
 
     const change = f => k.rpc('agent_lead_save', { p_id: ID.LEAD, p: f });   // the other device

@@ -5,7 +5,7 @@
 // (typed address wins, with "Relab shows a different home"; "Not an owner on Relab"); the follow-up trail: "Call Robin" on Needs you,
 // ticked off makes "Week check" (7 days after the sign-up), "I've connected" stops it, closing stops it; only Tim reads any of it;
 // no sideways scroll at 390 px in light and dark. Screenshots: tests/out/report_follow_up_*.
-const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
+const { chromium } = require('playwright'), plus = require('./add-kit.js'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
 const shell = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8');
@@ -213,8 +213,8 @@ const seed = () => ({
         localStorage.setItem('mockdb', JSON.stringify(s)); }, [seed(), AGENT]);
       const day = n => new Date(Date.now() + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
       const editStep = async (lid, title, due) => {
-        await p.goto(PB + 'leads/' + lid); await p.waitForSelector('#ldStepFold');
-        await p.click('#ldStepFold summary'); if (title != null) await p.fill('#ldStepT', title); await p.fill('#ldStepD', due);
+        await p.goto(PB + 'leads/' + lid); await p.waitForSelector('.ld-next [data-adder]');
+        await plus(p, '#ldStepFold'); if (title != null) await p.fill('#ldStepT', title); await p.fill('#ldStepD', due);
         const was = await p.evaluate(l => JSON.stringify(JSON.parse(localStorage.getItem('mockdb')).crm_tasks.find(x => x.lead_id === l && !x.done_at)), lid);
         await p.click('#ldStepSave');
         await p.waitForFunction(([l, w]) => JSON.stringify(JSON.parse(localStorage.getItem('mockdb')).crm_tasks.find(x => x.lead_id === l && !x.done_at)) !== w, [lid, was]);
