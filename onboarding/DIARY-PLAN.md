@@ -6,7 +6,8 @@ own microphone (no recording is made or kept), entries that stay when a person o
 Not in this build: reports, the seal and sharing (pass 3), and a first visit filing an entry by itself.
 
 ## Rules that never bend
-- His original words are locked, with when it happened and when it was recorded. Nobody can change them. A correction is a new entry.
+- (Changed by 116, Tim, 2:31pm 28 December 2026: see "Sealing by hand" at the end.) His words are open until he seals them, and what they said before is
+  always kept. Once he seals an entry nobody can change it, and a correction is a new entry. Where this plan says "locked", read "sealed".
 - The AI never adds a fact. A gap is a question or a line that says it isn't recorded. Nothing the AI writes counts until he approves it.
 - Short notes file as written: never make him answer anything. Every question can be skipped.
 - Personal matters sit apart, never mentioned in the account, the list or the search.
@@ -50,7 +51,7 @@ chips and labels, happened and recorded wording, days-late wording, tag suggesti
    home, Door knock, Letter, Note to self; When chips Just now, Earlier today, Another day; a photo; a next step with its day. "Just now" is a
    time. "Earlier today" and "Another day" are a day with an optional time: with no time given, none is ever shown or guessed.
 3. Who and where: suggested tags from his words (people, properties and leads already loaded, matched by name or address), each to be tapped on;
-   the ones he came from are on already; search for others. One button, "Save and lock". A photo needs a person or a property to sit with.
+   the ones he came from are on already; search for others. One button, "Save". A photo needs a person or a property to sit with.
 4. Saved entry (`/diary/<id>`): the locked words exactly as typed (line breaks kept, escaped), Happened, Recorded, "Recorded N days later",
    and when the phone saved it if that was over ten minutes before it arrived. "Add a correction", "Fix the tags". Corrections listed under it. A
    removed record's tag is not a link and says "file removed".
@@ -96,3 +97,17 @@ pages, and nothing written is lost.
 - A meeting says who, where and which lead on one link row, which 101 reads for ownership. Fixing its tags makes that row again from the only one of each kind, or else the one it was saved with.
 - "Last in touch" on the tiles and the map leaves out corrections and area reports marked "Not sent after all". A correction is always a note.
 - Known limits, both only when a meeting arrived late and "Same person" is tapped afterwards: a home, person or lead taken off a meeting and left off is no longer read as part of it, so an ownership ended in between can come back; and joining two leads made that way does the same (older, 101's `met_owned_at`, without the Diary too).
+
+## Sealing by hand: migrations/116_seal_by_hand.sql (28 December 2026, NOT live; after 112 to 115)
+Tim, 2:31pm: "immediately sealing diary notes automatically is a problem. please remove the automatic sealing, and make sealing a manual feature at any
+stage. sealing should be offered once a property is transacted." By card, 2:45pm: "Yes, open them all" (the 10 entries already on live).
+- Saving never seals. An open entry has Edit (`/diary/<id>/edit`): words, how, day and time, saved as he types by the shared keeper (113), with one
+  earlier wording kept for each visit (`diary_earlier`), shown folded under the entry. A meeting and a correction: words only. A line the portal filed: none.
+- "Seal this entry" is on every open entry and asks first. It takes the entry's open corrections with it, only if nothing has changed since he saw it
+  (`seen`). A sealed entry takes corrections and tag fixes, never new words. It can't be unsealed.
+- Offered, never done: when a home's file is sold (unconditional) or settled and has open entries, Home's Needs you and the home's own Diary say so.
+  `/diary/seal/<home>` lists them, ticked unless one is also about another home. "Not now" is kept until the stage next changes, so once more at settlement.
+- An account rests on the words it was written from: change them and it says so, and can't be approved until it is looked at again.
+- What Tell Claude drafts is kept, not locked: same path, open like any other.
+- Tests: tests/seal-build.sh (the local copy, sl_tpl), seal-rollback.js and .sql (builds seal-practice.sql, which undoes itself), seal-race.js, seal.test.js.
+- Go-live: 112 to 115 first, then 116, the page, then tell-claude (its wording only). Undo: the page back; the database can stay.
