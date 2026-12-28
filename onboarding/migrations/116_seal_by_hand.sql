@@ -5,8 +5,8 @@
 -- own functions are then simply not called, and entries stay open).
 --
 -- An entry is open when sealed_at is null. While it is open its words, how it happened and when can change (agent_diary_edit), and each wording it had
---   before is kept in diary_earlier: a row as each visit takes over from another, not each letter, because the page saves as he types; and a row for any
---   wording an account was written on. Nothing else about it changes.
+--   before is kept in diary_earlier: a row as each visit takes over from another, not each letter, because the page saves as he types; and a row for a
+--   wording that an account saved by then was written on. Nothing else about it changes.
 -- Sealing (agent_diary_seal) is only ever Tim's tap. A sealed entry is what every entry was under 109: never changed or deleted, by anyone. It is never
 --   unsealed. A correction can still be added, and is open until he seals that too. The guard on the table holds all of this, whoever writes.
 -- Entries already there: open, as no entry was ever sealed by his choice. No stored row is changed by this file.

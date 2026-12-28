@@ -2,7 +2,7 @@
 // database, with made-up people and places only. Covers: his words, how, the day and the time save themselves and the entry shows them, with what it said
 // before kept once for each visit; a time that no longer fits the day is said, and never holds his words back; never a day after it was written down; a
 // note to self can't be left empty; a meeting and a correction are words only; the same box changed on two devices asks him, and every wording is kept;
-// no signal: his words wait on the device, show on the entry, stop it being sealed, and go by themselves, after the app is opened again too; sealed on
+// no signal: his words wait on the device, show on the entry (also when it can't be read just now), are judged by that entry's own day whatever page is open, stop it being sealed, and go by themselves, after the app is opened again too; sealed on
 // the other device first: his words are shown, never saved, and he can let them go; an approved account says so; 390 px, light and dark.
 const K = require('./diary-kit.js'), { ID } = K;
 const out = {}, errs = []; const expect = (c, m) => { if (!c) errs.push(m); };
@@ -46,9 +46,17 @@ function seeded() {
   });
   await part('4', async () => {   // no signal
     const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(seeded()); await go(`diary/${E1}/edit`); await k.signal(false); await p.fill('#dyWords', 'Typed in the car'); await wait(1400); expect((await row(k, E1)).summary !== 'Typed in the car', '4: not sent'); out.off = await text('#pKeepLine');
-    await k.set({ fakeOffline: null, mockOffline: null, mockFailRpc: 'agent_diary_edit' }); await go('diary/' + E1); expect(/not saved yet/.test(await text('[data-dylate]')) && /Typed in the car/.test(await text('[data-dylate]')), '4: the entry shows what is still on this device'); await k.shot('edit_waiting');
+    await k.set({ fakeOffline: null, mockOffline: null, mockFailRpc: 'agent_diary_edit', mockRpcError: { name: 'agent_diary_get', message: 'Busy, try again' } }); await go('diary/' + E1); expect(await p.locator('#dyNoGo').count() === 1 && /not saved yet/.test(await text('main')) && /Typed in the car/.test(await text('main')), '4: an entry that can\'t be read just now still shows his words');
+    await k.set({ mockRpcError: null }); await go('diary/' + E1); expect(/not saved yet/.test(await text('[data-dylate]')) && /Typed in the car/.test(await text('[data-dylate]')), '4: the entry shows what is still on this device'); await k.shot('edit_waiting');
     await p.click('#dySeal'); await wait(600); expect(!(await p.$('#dySealGo')) && /hasn't reached your records/.test(await text('#dySealBox')), '4: and it can\'t be sealed without it');
     await k.set({ mockFailRpc: null }); await go('', 1800); await wait(1500); expect((await row(k, E1)).summary === 'Typed in the car', '4: the app opened again with signal sends it by itself'); await k.ctx.close();
+  });
+  await part('4b', async () => {   // each entry is judged by its own day, whatever page is open
+    const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(seeded()); await go(`diary/${E1}/edit`); await k.signal(false); await p.fill('#dyWords', 'With a day that can\'t be'); await p.fill('#dyDay', day(1)); await p.locator('#dyDay').blur(); await wait(1400);
+    await k.set({ fakeOffline: null, mockOffline: null }); await go('', 1800); await wait(1500); let r = await row(k, E1); expect(r.summary === 'With a day that can\'t be' && new Date(r.occurred_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }) === day(3), '4b: opened again: the words go, the day waits: ' + r.summary);
+    await go(`diary/${E1}/edit`); expect(await p.inputValue('#dyDay') === day(1) && /after you wrote this down/.test(await text('#dyEdit')), '4b: and it says why'); await p.fill('#dyDay', day(3)); await p.locator('#dyDay').blur(); await wait(600);
+    await k.signal(false); await p.fill('#dyTime', '00:01'); await p.locator('#dyTime').blur(); await wait(500); await k.set({ fakeOffline: null, mockOffline: null }); await p.evaluate(id => { history.pushState({ portal: `diary/${id}/edit` }, '', `/portal/diary/${id}/edit`); dispatchEvent(new PopStateEvent('popstate', { state: { portal: `diary/${id}/edit` } })); }, E3); await wait(1200);
+    expect(/Met at the gate/.test(await p.inputValue('#dyWords')), '4b: on an older entry'); await k.signal(true); await wait(1500); r = await row(k, E1); expect(new Date(r.occurred_at).toLocaleTimeString('en-GB', { timeZone: 'Pacific/Auckland', hour: '2-digit', minute: '2-digit' }) === '00:01', '4b: the other one\'s time still goes: ' + r.occurred_at); await k.ctx.close();
   });
   await part('5', async () => {   // sealed on the other device while his words waited here
     const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(seeded()); await go(`diary/${E1}/edit`); await k.signal(false); await p.fill('#dyWords', 'Too late'); await wait(1400);

@@ -1,7 +1,8 @@
 // Sealing the Diary by hand (116; onboarding/DIARY-PLAN.md), against the mock database, with made-up people and places only. Covers: saving never
 // seals; "Seal this entry" asks first, "Not yet" leaves it, "Seal it" is for good, and a correction goes under it; one that changed since he opened
 // it is not sealed; nothing is offered before a home sells; once it has, Home and the property's own Diary offer it and nothing is sealed until his
-// tap; the likely ones are ticked and one about another home isn't; "Not now" asks once more at settlement; the property's stage history doesn't
+// tap; the likely ones are ticked and one about another home isn't; one he unticked is never ticked for him, nor one that changed; nothing is sealed
+// while words typed in another tab are still on their way; a key held down can't seal; "Not now" asks once more at settlement; the property's stage history doesn't
 // show "Not now"; no signal; 390 px with no sideways scroll, light and dark. Changing an entry is tests/diary-edit.test.js.
 const K = require('./diary-kit.js'), { ID } = K;
 const out = {}, errs = []; const expect = (c, m) => { if (!c) errs.push(m); };
@@ -23,7 +24,8 @@ function seeded(stage) {
     await k.write('A new one about the fence', 'call'); expect(!(await sealed(k)).length && /Not sealed/.test(await text('#dyEntry .p-head')) && /^diary\//.test(await k.where()), '1: saving seals nothing');
     await go('diary/' + E1); expect(/Not sealed/.test(await text('#dyState')) && await p.locator('#dyEntry [data-plink$="/edit"]').count() === 2, '1: open, with Edit on the entry and on its correction');
     await p.click('#dySeal'); await wait(200); expect(/Seal this entry\?/.test(await text('#dySealBox')) && /it stays sealed/.test(await text('#dySealBox')) && !(await sealed(k)).length, '1: it asks first'); await k.shot('seal_ask'); expect(!(await k.side()), '1: no sideways scroll');
-    await p.click('#dySealNo'); await wait(200); expect(!(await sealed(k)).length && await p.locator('#dySeal').count() === 1, '1: "Not yet" leaves it open');
+    await p.click('#dySealNo'); await wait(200); await p.focus('#dySeal'); await p.keyboard.down('Enter'); await wait(400); await p.keyboard.down('Enter'); await p.keyboard.down('Enter'); await p.keyboard.up('Enter'); await wait(500); expect(!(await sealed(k)).length && await p.evaluate(() => document.activeElement.id === 'dySealAsk'), '1: Enter held down asks, and seals nothing'); await p.click('#dySealNo'); await wait(200);
+    expect(!(await sealed(k)).length && await p.locator('#dySeal').count() === 1, '1: "Not yet" leaves it open');
     await p.click('#dySeal'); await p.click('#dySealGo'); await wait(800); out.sealed = await sealed(k); expect(JSON.stringify(out.sealed) === JSON.stringify([E1, E4].sort()), '1: sealed with its correction, and nothing else');
     expect(await text('#dyState') === 'Sealed' && !(await p.$('#dySeal')) && !(await p.$('#dyEntry [data-plink$="/edit"]')) && /Add a correction/.test(await text('#dyEntry')) && /Fix the tags/.test(await text('#dyEntry')), '1: sealed: no Edit, a correction and the tags still'); await k.shot('sealed');
     expect(!(await p.$('#dyEntry i')), '1: his words are text, never HTML');
@@ -57,14 +59,25 @@ function seeded(stage) {
     expect(await p.$$eval('.dy-tick', l => l.every(x => x.getBoundingClientRect().height >= 44)), '4: big enough for a thumb');
     await p.click('#dyTickNone'); expect(await p.isDisabled('#dySealGo'), '4: none ticked, nothing to seal'); await p.click('#dyTickAll'); expect(await text('#dySealGo') === 'Seal 2 entries', '4: all'); await p.click(`[data-dyseal="${E2}"]`);
     await k.rpc('agent_diary_edit', { p_id: E4, p: { words: 'It was 612' }, p_was: { words: 'It was 610' }, p_visit: E1 }); await p.click('#dySealGo'); await wait(1200);
-    expect(!(await sealed(k)).length && /One changed while this was open/.test(await text('#dySayBox')) && /It was 612/.test(await text('#dySealPage')), '4: changed since: left open, and shown again'); expect(!(await on(E2)), '4: the other is still not ticked');
-    await p.click('#dySealGo'); await wait(1500); expect(JSON.stringify(await sealed(k)) === JSON.stringify([E1, E4].sort()) && await k.where() === 'properties/' + ID.P12, '4: sealed, and back to the property');
+    expect(!(await sealed(k)).length && /One changed while this was open/.test(await text('#dySayBox')) && /It was 612/.test(await text('#dySealPage')), '4: changed since: left open, and shown again'); expect(!(await on(E2)) && !(await on(E1)) && /Changed: read it again/.test(await text(`[data-dyseal="${E1}"]`)) && await p.isDisabled('#dySealGo'), '4: and neither is ticked for him');
+    await p.click(`[data-dyseal="${E1}"]`); await p.click('#dySealGo'); await wait(1500); expect(JSON.stringify(await sealed(k)) === JSON.stringify([E1, E4].sort()) && await k.where() === 'properties/' + ID.P12, '4: sealed, and back to the property');
     expect(/1 entry isn't sealed/.test(await p.$eval('[data-dyoffer]', e => e.textContent)), '4: the one he left is still offered there');
     await go('diary/seal/' + ID.P12); await p.click('#dySealLater'); await wait(1200); expect(await k.where() === 'properties/' + ID.P12, '4: "Not now" goes back'); await k.ctx.close();
   });
   await part('5', async () => {   // no signal, and a database without 116
     const k = await K.kit(b, errs), { p, text, go } = k; await k.signIn(seeded('sold')); await k.set({ fakeOffline: '1', mockOffline: '1' }); await go('diary/seal/' + ID.P12); expect(/signal/i.test(await text('main')) && !(await p.$('#dySealGo')), '5: it says it needs signal: ' + (await text('main')).slice(0, 160));
     await k.set({ fakeOffline: null, mockOffline: null, mockFaultRpc: 'agent_diary_seal_offers' }); await go('properties/' + ID.P12, 1800); expect(await p.locator('[data-dyoffer]').count() === 0 && /Jo said 600/.test(await p.$eval('[data-dyblock]', e => e.textContent)), '5: an offer that can\'t be read never hides the Diary'); await k.ctx.close();
+  });
+  await part('6', async () => {   // his ticks stay his; and nothing goes while words are on their way in another tab
+    const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(seeded('sold')); await go('diary/seal/' + ID.P12); const on = id => p.isChecked(`[data-dyseal="${id}"] input`), tick = id => p.click(`[data-dyseal="${id}"]`);
+    await tick(E1); await tick(E2); await k.rpc('agent_diary_edit', { p_id: E2, p: { words: 'Both homes, twice' }, p_was: { words: 'Both homes in one call' }, p_visit: E1 }); await p.click('#dySealGo'); await wait(1200);
+    expect(/Read it again, then tick it/.test(await text('#dySayBox')) && !(await on(E1)) && !(await on(E2)), '6: the one he unticked stays unticked');
+    const q = await k.ctx.newPage(), typed = async w => { await q.goto('https://packages.dunnerstunner.co.nz/portal/diary/' + E1 + '/edit'); await q.waitForSelector('#dyWords'); await wait(700); await k.set({ mockSlowRpc: { agent_diary_edit: 5000 } }); await q.fill('#dyWords', w); await wait(1300); };
+    await tick(E1); await typed('Typed in the other tab'); await p.click('#dySealGo'); await wait(1500); expect(!(await sealed(k)).length && /Nothing is sealed yet: one you ticked has changes here still to save/.test(await text('#dySayBox')) && await p.isDisabled(`[data-dyseal="${E1}"] input`), '6: the list: not while words are on their way: ' + await text('#dySayBox'));
+    await wait(4500); await k.set({ mockSlowRpc: null }); expect((await row(k, E1)).summary === 'Typed in the other tab', '6: they get there');
+    await go('diary/' + E1); await p.click('#dySeal'); await wait(400); await typed('And once more'); await p.click('#dySealGo'); await wait(1000); expect(!(await sealed(k)).length && /hasn't reached your records/.test(await text('#dySealBox')), '6: the entry: the same'); await wait(4500); await k.set({ mockSlowRpc: null }); await q.close();
+    // sealed on another device meanwhile
+    await go('diary/seal/' + ID.P12); if (!(await on(E1))) await tick(E1); const e = (await k.rpc('agent_diary_get', { p_id: E1 })).data; await k.rpc('agent_diary_seal', { p_items: [{ id: E1, seen: e.seen }] }); await p.click('#dySealGo'); await p.waitForFunction(() => /Sealed already\./.test(document.body.innerText)); await k.ctx.close();
   });
   await b.close(); console.log(JSON.stringify({ out, errs }, null, 1));
 })();
