@@ -118,6 +118,7 @@ stage. sealing should be offered once a property is transacted." By card, 2:45pm
   THAT READS crm_communications WITHOUT ITS LINKS MUST LEAVE OUT ROWS WITH removed_at SET (corrections: use `diary_under`). The one
   left alone: "Same person?" (101) still says which meeting the question came from, deleted or not.
   Left as it is: a lead moved to another home's record while its entry is deleted, with someone else still at the old one: put back, the entry is on the old home.
+  And: the wrong person tapped, the tags put right, the day changed, then deleted: the wrong person keeps the first day as "last in touch".
 - "Not sent after all" on an area report works "last in touch" out from the entries that stand (116), not from what it remembered when it was sent.
 - Tests: tests/seal-build.sh (the local copy, sl_tpl), seal-rollback.js and .sql (builds seal-practice.sql, which undoes itself), seal-race.js, seal.test.js, diary-edit.test.js, diary-delete.test.js.
 - Go-live: 112 to 115 first, then 116, the page, then tell-claude (its wording only). Undo: the page back; the database can stay.
