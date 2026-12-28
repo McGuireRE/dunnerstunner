@@ -57,5 +57,5 @@ what is live today (111) and doesn't need 112. Look afterwards: no table `crm_ke
 
 ## Undo
 The old page first (a commit with the files as they were), then `113_autosave_undo.sql`, which writes the history line of any visit still open before it
-drops 113's functions and its one table. Words still waiting on a device (`localStorage`, `keep:...`) stay there unread by the old page: send them first by
+drops 113's functions and its one table. Words still waiting on a device (`localStorage`, `mre-keep:...`) stay there unread by the old page: send them first by
 opening Home on each device while the new page is up.
