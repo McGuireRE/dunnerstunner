@@ -222,7 +222,7 @@
       const { L, off, no, held } = typedHere(turning), old = read(W.key), r = old || K.recNew(W.key, {}), was = JSON.stringify([r.v, r.srv]);
       Object.assign(r, { kind: 'page', id: W.path, path: W.path, name: (W.turned || H.path() !== W.path ? '' : H.title()) || r.name, says: r.says || {}, under: r.under || {}, choice: r.choice || {} });
       Object.keys(L).forEach(q => { const m = W.mine.get(q), n = L[q]; W.done.delete(q);
-        if (q in r.v && r.v[q] !== n.value && !(m && m.el === n.el) && W.was.get(q) !== n.el) { const k = aside(r, q); if (m || W.left.includes(q)) W.left = W.left.filter(x => x !== q).concat(k); }   // another record's box by the same name, or words from before
+        if (q in r.v && r.v[q] !== n.value && !(m && m.el === n.el) && W.was.get(q) !== n.el) { const k = aside(r, q); W.left = W.left.filter(x => x !== q).concat(k); }   // another record's box by the same name, or words from before
         W.left = W.left.filter(x => x !== q); W.mine.set(q, { el: n.el }); r.v[q] = n.value; r.srv[q] = n.base == null ? (r.srv[q] || '') : n.base; r.says[q] = n.says; r.under[q] = n.under; if (n.choice) r.choice[q] = 1; else delete r.choice[q]; });
       W.mine.forEach((m, q) => { if (q in L) return; const there = m.el.isConnected && H.root().contains(m.el);
         if (W.done.has(q) || off.has(q) || (!H.dirty() && there)) { takeOut(r, q); W.mine.delete(q); }   // saved, undone, cancelled, or the page says all of it is saved
@@ -242,7 +242,7 @@
     }
     const keyOf = path => 'page:' + path + H.sub(path), begin = path => { W = { key: keyOf(path), path, mine: new Map(), was: new Map(), left: [], done: new Set(), turned: false, paused: false, not: null }; };
     function wordsOpen(path) {
-      if (W && W.key === keyOf(path) && !W.turned && !W.paused) return; wordsLeave(true); if (!H.on() || !H.keeps(path)) return; begin(path);
+      const same = W && W.key === keyOf(path) && !W.paused, not = same && W.fresh ? W.not : null; if (same && !W.turned && !W.fresh) return; wordsLeave(true); if (!H.on() || !H.keeps(path)) return; begin(path); W.not = not;
       const r = read(W.key); if (!r || !K.pending(r)) return;
       W.left = Object.keys(r.v); if (!r.cut) { K.cut(r, r.at || Date.now(), ''); write(r); } putBack(true);
       [400, 1200, 2500].forEach(ms => { const w = W; setTimeout(() => { if (W === w && !W.paused) putBack(); }, ms); });
@@ -251,7 +251,7 @@
     function putBack(first) {
       const r = read(W.key); if (!r || !W.left.length) return; const n = W.left.length;
       if (HANDS <= SINCE) W.left = W.left.filter(q => {
-        const l = q in r.v ? all_(q) : [], el = l.length === 1 ? l[0] : null; if (!el || (r.choice || {})[q] || el === document.activeElement || !mayKeep(el) || saysOf(el) !== (r.says || {})[q] || underOf(el) !== ((r.under || {})[q] || '') || (el.value || '') !== (r.srv[q] || '')) return true;
+        const l = q in r.v ? all_(q) : [], el = l.length === 1 ? l[0] : null; if (!el || (r.choice || {})[q] || !mayKeep(el) || saysOf(el) !== (r.says || {})[q] || underOf(el) !== ((r.under || {})[q] || '') || (el.value || '') !== (r.srv[q] || '')) return true;
         W.mine.set(q, { el }); el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true })); el.value = r.v[q]; el.dispatchEvent(new Event('input', { bubbles: true })); return false; });
       if (n === W.left.length && !first) return;
       const M = ON.get(W.key) || wordsOn(); if (!r.cut.f || W.left.includes(r.cut.f)) { r.cut.f = Object.keys(r.v).find(q => !W.left.includes(q)) || ''; write(r); }
@@ -261,7 +261,7 @@
     function wordsTurn() { SINCE = Date.now(); if (!W || !H.on()) return; if (!W.paused) { if (keyOf(H.path()) !== W.key) return moved(); merge(true); } W.mine.forEach((m, q) => W.was.set(q, m.el)); W.left = [...new Set(W.left.concat([...W.mine.keys()]))]; W.mine.clear(); W.paused = false; W.turned = true; const r = read(W.key); if (r && W.left.length) { cutHere(r); write(r); } }
     // the page has given itself a new address (a new record, once saved): what is still unsaved stays under the old one, and it starts afresh.
     // What is in the boxes now belongs to the old address until he types in them again
-    function moved() { merge(); const r = read(W.key), not = new WeakMap(); if (r && (W.mine.size || W.left.length)) { cutHere(r); write(r); } H.typed().forEach(b => not.set(b.first, b.value)); ON.delete(W.key); const c = cutCard(W.key); if (c) c.remove(); W = null; paint(''); const p = H.path(); if (H.keeps(p)) { begin(p); W.not = not; } }
+    function moved() { merge(); const r = read(W.key), not = new WeakMap(); if (r && (W.mine.size || W.left.length)) { cutHere(r); write(r); } H.typed().forEach(b => not.set(b.first, b.value)); ON.delete(W.key); const c = cutCard(W.key); if (c) c.remove(); W = null; paint(''); const p = H.path(); if (H.keeps(p)) { begin(p); W.not = not; W.fresh = true; } }
     // a box has been saved. One kept under the address the page had before is taken from there
     function wordsSaved(el) { const q = NAMED.get(el), k = HOME.get(el); if (!q || !k) return; if (W && W.key === k && !W.paused) { W.done.add(q); soonWords(); return; } const r = read(k); if (r && q in r.v) { takeOut(r, q); if (K.pending(r)) write(r); else gone(k); } }
     // he is going: every unsaved word is on the device, and stays there whatever the page does next. If he stays after all, typing takes it up again

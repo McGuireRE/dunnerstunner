@@ -52,6 +52,14 @@ require('./portal-security-rig.js')(async (S, step) => {
     const d = await S.db(p); expect((d.leads || []).some(l => l.notes === 'Waiting sample') && d.property_inspections[0].declaration.dux && d.property_inspections[0].declaration.dux.a === 'no', '3: the capture and the answer have sent'); await ctx.close();
   });
 
+  // 113: words typed and not saved are kept on the device when five wrong PINs sign it out, however slowly the sign-out is answered
+  await step('3b unsaved words, a slow sign-out', async () => {
+    const ctx = await mk(), slow = require('fs').readFileSync(require('path').join(__dirname, 'mock.js'), 'utf8') + "\n;(() => { const f = window.supabase.createClient; window.supabase.createClient = (...a) => { const c = f(...a), o = c.auth.signOut; c.auth.signOut = async x => { await new Promise(r => setTimeout(r, 3000)); return o(x); }; return c; }; })();";
+    await ctx.route(u => /cdn\.jsdelivr\.net/.test(u.href) && !/pdf/.test(u.href), r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: slow }));
+    const p = await ctx.newPage(), kept = () => p.evaluate(() => Object.keys(localStorage).filter(x => /mre-keep.*page:leads\/new/.test(x)).map(x => JSON.parse(localStorage.getItem(x)).v['#ldNotes']).join()); await S.signIn(p); await p.goto(PB); await wait(p, 900); await S.lockSet(p); await p.goto(PB + 'leads/new'); await S.until(p, () => document.querySelector('#ldNotes')); await wait(p, 900);
+    await p.click('#ldNotes'); await p.keyboard.type('Typed before the lock'); await wait(p, 700); await pass(p, 21); expect((await pane(p)) === 'pin', '3b: covered'); for (let i = 0; i < 5; i++) { await pin(p, '111111'); await wait(p, 600); }
+    expect(await S.until(p, () => document.querySelector('#loginEmail') && !document.querySelector('#lkCover'), null, 12000), '3b: signed out'); await wait(p, 800); expect(await kept() === 'Typed before the lock', '3b: his words are still on the device: ' + await kept()); await ctx.close();
+  });
   await step('4 forgotten, and no signal', async () => {
     const ctx = await mk(), p = await ctx.newPage(); await S.signIn(p); await p.goto(PB + 'properties'); await wait(p, 900); await S.lockSet(p); await S.set(p, { 'inspQ:I1': { row: {}, pending: { facts: {}, decl: { dux: { a: 'no', d: '' } }, notes: {}, t: {} } }, fakeOffline: null, mockOffline: '1' });
     await pass(p, 21); await p.click('[data-lk="forgot"]'); expect(/still waiting on this device stay here/.test(await S.text(p, '#lkPane')), '4: says what stays'); await p.click('[data-lk="pinback"]'); expect((await pane(p)) === 'pin', '4: and Back'); await p.click('[data-lk="forgot"]'); await p.click('[data-lk="forgotgo"]');

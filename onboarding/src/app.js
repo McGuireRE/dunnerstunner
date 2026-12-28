@@ -14107,7 +14107,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${kind === 'door' ? '<p class="small">The street and suburb. At each door you type only the number.</p>' : ''}
       <div class="toolbar"><button class="btn primary" type="button" id="mtGo">Start</button></div></div>`;
     const go = () => { const v = $('#mtName').value.replace(/\s+/g, ' ').trim(), b = $('#mtGo'), bad = metStreetBad(kind, v); if (bad) return atBtn(b, bad, 'err');
-      metRunSet({ kind, name: v, at: Date.now(), n: 0 }); setAddr('leads/met', 'replace'); portalChrome(); viewMet(''); };
+      metRunSet({ kind, name: v, at: Date.now(), n: 0 }); setAddr('leads/met', 'replace'); portalChrome(); Promise.resolve(viewMet('')).then(() => { if (CUR === 'leads/met') KEEP.wordsOpen(CUR); }); };   // 113: back on a street part way through a door, it is as he left it
     $('#mtGo').addEventListener('click', go); $('#mtName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } }); top(); $('#mtName').focus();
   }
   const metStreetBad = (kind, v) => v.length < 3 ? (kind === 'door' ? 'Type the street first.' : 'Name the event first.') : kind === 'door' && /^\d/.test(v) && !/^\d+(st|nd|rd|th)\b/i.test(v) ? 'Just the street here. You type each house number at the door.' : '';

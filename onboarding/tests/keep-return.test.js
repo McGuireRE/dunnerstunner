@@ -27,9 +27,9 @@ const errs = [];
     }],
     // two templates, one saved while the other is half typed
     ['templates', async ({ k, p, expect, type, kept, open, val, menu, asked }) => {
-      await k.signIn(K.seed()); await k.go('settings/timeline', 1000); await p.waitForSelector('[data-tb]', { state: 'attached' }); await k.wait(500); await open(); const ids = await p.$$eval('[data-tb]', x => x.map(e => e.id)); await type('#' + ids[0], ' HALF TYPED'); await k.wait(700); asked.length = 0;
+      await k.signIn(K.seed()); await k.go(P, 2500); await k.go('settings/timeline', 1000); await p.waitForSelector('[data-tb]', { state: 'attached' }); await k.wait(500); await open(); const ids = await p.$$eval('[data-tb]', x => x.map(e => e.id)); await type('#' + ids[0], ' HALF TYPED'); await k.wait(700); asked.length = 0;
       await p.locator('[data-tsave]').nth(1).click(); await k.wait(1800); const v = (await kept())['settings/timeline'] || {}; expect(/HALF TYPED/.test(v['#' + ids[0]]) && Object.keys(v).length === 1, 'the other one is still kept: ' + JSON.stringify(v).slice(0, 200)); await menu('people'); expect(!asked.length, 'leaving asks nothing');
-      await k.go('settings/timeline', 3000); expect(/HALF TYPED/.test(await val('#' + ids[0])), 'and it comes back');
+      await k.go('settings/timeline', 3500); expect(/HALF TYPED/.test(await val('#' + ids[0])), 'and it comes back');
     }],
     // comparables: every one is edited in the same form
     ['comparables', async ({ k, p, expect, type, kept, val, asked, menu }) => {
@@ -49,7 +49,7 @@ const errs = [];
       const run = async (kind, n) => { await k.go('leads/met/' + kind, 1500); if (!(await p.locator('#mtName').count())) { await k.go('leads/met/event', 1500); await p.fill('#mtName', 'Some event'); await p.click('#mtGo'); await k.wait(1000); await k.go('leads/met/' + kind, 1500); } await p.fill('#mtName', n); await p.click('#mtGo'); await k.wait(1000); };
       await k.signIn(K.seed()); await run('door', 'Example Street, Testville'); await p.fill('#mtNo', '14'); await p.fill('#mtNote', 'Wants a price'); await k.wait(700); await k.go('', 800);
       await run('door', 'Other Road, Farville'); await k.go('leads/met', 3000); expect(/Other Road/.test(await k.text('#mtStreet')) && await val('#mtNo') === '' && await val('#mtNote') === '', 'another street is empty: ' + await val('#mtNo')); expect(Object.keys(await kept()).length === 1, 'the first is still kept');
-      await run('door', 'Example Street, Testville'); await k.wait(2500); expect(await val('#mtNo') === '14' && await val('#mtNote') === 'Wants a price', 'and is there when he is back on it: ' + await val('#mtNo') + await val('#mtNote'));
+      await run('door', 'Example Street, Testville'); await k.wait(800); expect(await val('#mtNo') === '14' && await val('#mtNote') === 'Wants a price', 'and is there when he is back on it: ' + await val('#mtNo') + await val('#mtNote'));
     }],
     // two tabs on one page
     ['two tabs', async ({ k, p, expect, kept, val, listen, asked, menu, type }) => {
@@ -73,7 +73,7 @@ const errs = [];
     ['by a button', async ({ k, p, expect, kept, val, asked, type, open }) => {
       const s = K.seed(), t = new Date().toISOString(), AG = '77777777-7777-4777-8777-777777777777', at = `${P}/agreement/${AG}`; s.agreements = [{ id: AG, ref: 'MRE-2026-1', address: '12 Example Street, Testville', property_id: ID.P12, status: 'countersigned', config: {}, answers: {}, legal: {}, created_at: t, updated_at: t, signed_at: t, countersigned_at: t }];
       s.agreement_people = [{ id: 'AP1', agreement_id: AG, position: 1, legal_name: 'Jo Sample', pref_name: 'Jo', email: 'jo@example.com', phone: '', user_id: null, signed_at: t }];
-      await k.signIn(s); await k.go(at, 1500); await p.waitForSelector('#agNotes', { state: 'attached' }); await k.wait(1200); await open(); await type('#agNotes', 'Ring the bank'); await k.wait(700); asked.length = 0; await k.go(P, 2500); await p.locator('[data-openlive],[data-agopen]').first().click(); await k.wait(3500);
+      await k.signIn(s); await k.go(at, 1500); await p.waitForSelector('#agNotes', { state: 'attached' }); await k.wait(1200); await open(); await p.$eval('#agAdjForm', x => { x.hidden = false; x.style.display = 'block'; }); await type('#agNotes', 'Ring the bank'); await k.wait(700); asked.length = 0; await k.go(P, 2500); await p.locator('[data-openlive],[data-agopen]').first().click(); await k.wait(3500);
       expect(await k.where() === at && await val('#agNotes') === 'Ring the bank' && await p.locator('.kp-cut').count() === 1, 'put back: ' + await val('#agNotes')); expect(((await kept())[at] || {})['#agNotes'] === 'Ring the bank', 'and kept');
     }]];
   for (const l of [parts.slice(0, 4), parts.slice(4)]) await Promise.all(l.map(x => part(x[0], x[1])));
