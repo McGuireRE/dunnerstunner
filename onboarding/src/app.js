@@ -814,7 +814,7 @@
     IS_AGENT = false; setAgentNav();
     // the letter batches kept on this phone go whenever nobody is signed in, however that came about (not when the sign-in is still here and only the signal failed)
     if (PORTAL && !SESSION && !(got.error && offSession())) outForget();
-    if (!SESSION) { overClear(); JREADY = true; setAgentNav(); if (PORTAL) { viewLogin(); return LK.stop(); } pitchRoute() ? viewPitch() : viewLogin(); return LK.stop(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
+    if (!SESSION) { overClear(); if (PORTAL) openNone(); JREADY = true; setAgentNav(); if (PORTAL) { viewLogin(); return LK.stop(); } pitchRoute() ? viewPitch() : viewLogin(); return LK.stop(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
     let qlr = null; try { qlr = localStorage.getItem('qlReturn'); localStorage.removeItem('qlReturn'); } catch (_) { }
     if (qlr) { try { const u = new URL(qlr); if (u.origin === location.origin && u.pathname !== location.pathname) return location.replace(qlr); } catch (_) { } }
     if (LK.codeDue(SESSION)) return viewCode();   // 100: his account has a sign-in code and this sign-in hasn't given it. Read from the sign-in itself, so a vendor's path has no call and no wait
@@ -2588,11 +2588,12 @@ function lawyerForm(id, title, blurb) {
         const ed = $('.repo-edit', card); if (!ed.hidden) { ed.hidden = true; return; }
         // 063: a person's file is only a photo, a post screenshot or a document, and has no room
         const pk = !!d.contact_id, pkOpts = REPO.PERSON_KINDS.map(k => `<option value="${esc(k)}"${k === d.kind ? ' selected' : ''}>${esc(k === 'Other' ? 'Document' : k)}</option>`).join('');
-        ed.innerHTML = `<div class="row2 stack"><div><label class="f">Kind</label><select data-re="kind">${pk ? pkOpts : (REPO.kindInfo(d.kind) ? '' : `<option value="" selected>${esc(d.kind || 'Choose a kind')}</option>`) + kindOptions(d.kind)}</select></div>
-          <div><label class="f">Title</label><input type="text" maxlength="200" data-re="title" value="${esc(d.title || '')}" placeholder="${esc(d.name)}"></div></div>
-          <div class="row2 stack"><div><label class="f">Date issued <span class="opt">(if it has one)</span></label><input type="date" data-re="issued_on" value="${esc(d.issued_on || '')}"></div>
-          ${pk ? '' : `<div><label class="f">Room or area</label><select data-re="room">${roomOptions(d.room || '')}</select></div>`}</div>
-          <label class="f">Note</label><input type="text" maxlength="1000" data-re="caption" value="${esc(d.caption || '')}">
+        const rid = k => `re-${k}-${esc(d.id)}`; ed.dataset.kpid = d.id; ed.dataset.kpfor = d.title || d.name || 'A document';   // 113: whose details these are
+        ed.innerHTML = `<div class="row2 stack"><div><label class="f" for="${rid('kind')}">Kind</label><select id="${rid('kind')}" data-re="kind">${pk ? pkOpts : (REPO.kindInfo(d.kind) ? '' : `<option value="" selected>${esc(d.kind || 'Choose a kind')}</option>`) + kindOptions(d.kind)}</select></div>
+          <div><label class="f" for="${rid('title')}">Title</label><input type="text" id="${rid('title')}" maxlength="200" data-re="title" value="${esc(d.title || '')}" placeholder="${esc(d.name)}"></div></div>
+          <div class="row2 stack"><div><label class="f" for="${rid('date')}">Date issued <span class="opt">(if it has one)</span></label><input type="date" id="${rid('date')}" data-re="issued_on" value="${esc(d.issued_on || '')}"></div>
+          ${pk ? '' : `<div><label class="f" for="${rid('room')}">Room or area</label><select id="${rid('room')}" data-re="room">${roomOptions(d.room || '')}</select></div>`}</div>
+          <label class="f" for="${rid('note')}">Note</label><input type="text" id="${rid('note')}" maxlength="1000" data-re="caption" value="${esc(d.caption || '')}">
           <div class="toolbar"><button class="btn primary" type="button" data-re-save>Save</button><button class="btn ghost" type="button" data-re-cancel>Cancel</button></div><div class="err" role="alert"></div>`;
         ed.hidden = false; (REPO_VIEW.eds ||= new Map()).set(d.id, ed);
         $('[data-re-cancel]', ed).addEventListener('click', () => { ed.hidden = true; });
@@ -4143,20 +4144,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let done; BUY.running[pid] = new Promise(x => { done = x; }); buyPaint(); let state = 'ok', ask = false;
     const fail = async (e, undo) => { if (netErr(e) || await lkRefused(e)) {   // 100: refused only because his code is due: it waits, as with no signal
  BUY.off[pid] = true; state = 'offline'; return; } const x = buyRead(pid); if (undo) BUYD.unsend(x); x.err = String((e && e.message) || 'try again.'); buyWrite(x); state = 'err'; };
+    const mine = a => BUY.cur && BUY.cur.pid === pid && BUY.cur.host.isConnected && main().contains(BUY.cur.host) ? TYPED.carried(a) : () => { };   // the page for this home, and not one standing over another
     try {
       if (r.err) { r.err = ''; buyWrite(r); }
       for (let n = 0; n < 12 && state === 'ok'; n++) {
         if (n) r = buyRead(pid);
         const s = BUYD.nextSend(r, fvUid);
         if (s) {
-          buyWrite(r); let q; try { q = await bgRpc('agent_buyers_save', BUYD.sendArgs(r, s)); } catch (e) { q = { error: e }; }
-          if (q.error || !q.data) { await fail(q.error, true); break; }
+          buyWrite(r); const a = BUYD.sendArgs(r, s), typed = mine(a); let q; try { q = await bgRpc('agent_buyers_save', a); } catch (e) { q = { error: e }; }
+          if (q.error || !q.data) { await fail(q.error, true); break; } typed();
           r = buyRead(pid); BUYD.sent(r, s.id, q.data); buyWrite(r); BUY.off[pid] = false; if (r.stale) state = 'stale'; continue;
         }
         const k = Object.keys(r.words).find(x => r.words[x].other === undefined); if (k === undefined) { if (Object.keys(r.words).length) ask = true; break; }   // their words still to settle: not saved, whatever else is
-        const w = Object.assign({}, r.words[k]); let q; try { q = await bgRpc('agent_buyers_words', { p_property: pid, p_person: k || null, p_value: w.v, p_was: w.was }); } catch (e) { q = { error: e }; }
+        const w = Object.assign({}, r.words[k]), typed = mine([w.v]); let q; try { q = await bgRpc('agent_buyers_words', { p_property: pid, p_person: k || null, p_value: w.v, p_was: w.was }); } catch (e) { q = { error: e }; }
         if (q.error && /isn't on this property file/.test(String(q.error.message || ''))) { r = buyRead(pid); BUYD.wordsGone(r, k); buyWrite(r); state = 'stale'; break; }
-        if (q.error || !q.data) { await fail(q.error, false); break; }
+        if (q.error || !q.data) { await fail(q.error, false); break; } typed();
         r = buyRead(pid); BUYD.wordsSent(r, k, w.v, q.data); buyWrite(r); BUY.off[pid] = false; if (r.words[k] && r.words[k].other !== undefined) state = 'stale';
       }
       if (state === 'ok' && BUY.cur && BUY.cur.pid === pid) BUY.cur.old = false;
@@ -4391,7 +4393,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ($('.bd-over')) return; const from = document.activeElement, W = document.createElement('div'); W.id = o.id; W.className = 'bd-over'; W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-label', o.label);
     W.innerHTML = o.html; const kids = [...document.body.children].filter(x => !['SCRIPT', 'STYLE'].includes(x.tagName) && !x.inert && x.id !== 'toast'); kids.forEach(x => { x.inert = true; }); document.body.appendChild(W); document.documentElement.classList.add('bd-lock');
     let shut = false; const back = () => { if (!shut) finish(); };
-    const drop = () => { shut = true; OVER_DROP = null; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); }; OVER_DROP = drop;
+    const drop = () => { shut = true; OVER_DROP = null; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); if (PORTAL) mainUse(); document.documentElement.classList.remove('bd-lock'); }; OVER_DROP = drop;
     const finish = async () => { drop(); if (from && from.isConnected) from.focus({ preventScroll: true }); if (o.shut) await o.shut(); };
     try { history.pushState({ portal: CUR, bd: 1 }, '', location.href); } catch (_) { } window.addEventListener('popstate', back);
     let going = false; const close = () => { if (shut || going) return; if (history.state && history.state.bd) { going = true; history.back(); } else finish(); };   // a second tap on Done goes back no further
@@ -4971,11 +4973,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // started without a property file (Processes, or the home page): the files on record, for the shared "Already on file" picker
     let props = null;
     if (!id && !ag.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); props = await markLeadProps(!error && Array.isArray(data) ? data : []); } catch (_) { props = []; } }   // 059: a lead's property is offered as "On your leads"
+    if (carry && carry.here && !carry.here()) return;   // he has moved on while the file opened
     T = { id, ag, c, an, people, CAMP, fromCamp, SCH, del: [], pads: {}, props, pick: null, preset: preset || null, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
     // 113: what he typed here that isn't saved yet, from this device
     T.db = { config: ag.config || {}, answers: ag.answers || {}, address: id ? ag.address : '' }; T.dbPeople = id ? people.filter(p => p.id) : []; T.lawyer = false;
     if (PORTAL && id && !T.locked && ag.status === 'draft') { try { T.lawyer = ((await must(sb.from('lawyer_links').select('id').eq('agreement_id', id))) || []).length > 0; } catch (_) { T.lawyer = true; } }
-    if (PORTAL && !T.locked) { T.db = JSON.parse(JSON.stringify(T.db)); T.dbPeople = T.dbPeople.map(p => Object.assign({}, p)); if (tAuto()) tPut(KEEP.peek('agr', id) || {}); else if (id) KEEP.hand('agr', 'agl', id); if (!carry) tPut(KEEP.peek('agl', tLocalId()) || {}); }
+    if (PORTAL && !T.locked) { T.db = JSON.parse(JSON.stringify(T.db)); T.dbPeople = T.dbPeople.map(p => Object.assign({}, p)); if (tAuto()) tPut(KEEP.peek('agr', id) || {}); else if (id) KEEP.hand('agr', 'agl', id);
+      // what he typed before choosing the file is kept under it straight away, and wins over what he left on this page before
+      if (carry) T.put = ['c', 'an'].flatMap(s => Object.keys(carry[s] || {}).map(k => s[0] + ':' + k)).concat((carry.people || []).some(x => String(x.legal_name || x.email || '').trim()) ? ['people'] : []);
+      const had = KEEP.peek('agl', tLocalId()) || {}; tPut(Object.fromEntries(Object.keys(had).filter(k => !carry || !(T.put.includes(k) || (preset && k === 'campaign'))).map(k => [k, had[k]]))); }
     tShow(page || 0);
   }
 
@@ -5025,7 +5031,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), agRaw(T.db)), slot: '#tKeepSlot', area, top, at, read, carry, saved: (v, ks, srv, data) => { if (T === drawn) T.db = data.row; },
         draw: () => { if (!mine()) return; const y = scrollY; tCollect(); tPut(KEEP.held('agr', T.id)); T.undone = true; tShow(same); scrollTo(0, y); } }); }
     { const read = () => { tCollect(); return tHere(); }, was = T.id ? Object.assign({ address: T.db.address || '', people: agPeople(T.dbPeople) }, tAuto() ? {} : agRaw(T.db)) : {};
-      KEEP.mount({ kind: 'agl', id: tLocalId(), name, path, srv: Object.assign(full(read), was), slot: '#tKeepNone', area, top, at: Object.assign({}, at, { address: '#tAddr', people: '#tPeople' }), read, carry, bare: true, draw: () => { } }); }
+      const put = T.put; T.put = null;
+      KEEP.mount({ kind: 'agl', id: tLocalId(), name, path, srv: Object.assign(full(read), was), slot: '#tKeepNone', area, top, at: Object.assign({}, at, { address: '#tAddr', people: '#tPeople' }), read, carry, put, bare: true, draw: () => { } }); }
   }
   async function agKeepSend(id, s) {
     for (let n = 0; n < 4; n++) {
@@ -5419,8 +5426,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // the file's value always wins (agFileForm, AG_FILE_KEYS above): what Tim typed is carried only where the file has nothing, people
       // only onto a file with no current people. Whatever he typed that isn't used is named, and only that, in a question to him at the
       // moment he chooses (this page is the one used at the table, so nothing is left on it)
-      onPick: async (id2, btn) => { tCollect(); const carry = { c: typedOf(T.c, base.c), an: typedOf(T.an, base.an) };
-        let pf; try { pf = await portalPF(id2); } catch (_) { atBtn(btn, 'Not opened: check you have signal, then try again.', 'err'); return; }
+      // 113: one file at a time, and only while he is still on this page: what he typed is read once the file has come. Words that came back here
+      // after a reload count as typed too (they are in the form as drawn, so the baseline alone doesn't show them)
+      onPick: async (id2, btn) => { const me = T, was = tLocalId(); if (me.picking) return; me.picking = true;
+        let pf; try { pf = await portalPF(id2); } catch (_) { me.picking = false; if (btn.isConnected) atBtn(btn, 'Not opened: check you have signal, then try again.', 'err'); return; }
+        me.picking = false; if (T !== me || !btn.isConnected) return;
+        tCollect(); const carry = { c: typedOf(T.c, base.c), an: typedOf(T.an, base.an), here: () => T === me && tm.isConnected };
+        if (PORTAL) Object.keys(KEEP.peek('agl', was) || {}).forEach(k => { const s = { 'c:': 'c', 'a:': 'an' }[k.slice(0, 2)], n = k.slice(2); if (s && !blankV(T[s][n])) carry[s][n] = T[s][n]; });
         const ff = agFileForm(pf.p), lost = [], same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
         const typed = T.people.map(x => ({ name: x.legal_name, email: x.email })), nobody = !(pf.current || []).length;
         if (nobody) carry.people = T.people.map(x => Object.assign({}, x)); else lost.push(...typedPeople(typed, pf.current || []));
@@ -5429,7 +5441,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         // still true after Choose and Save: only a typed value where the file is blank can reach the file
         const adds = ['c', 'an'].some(s => Object.keys(carry[s]).some(k => AG_FILE_KEYS[s].includes(k) && !blankV(carry[s][k]))) || (nobody && typed.some(x => String(x.name || x.email || '').trim()));
         if (lost.length && !confirm(`You had typed ${andList(lost)}. The file's own details are used, and ${adds ? 'only what you typed where the file had nothing goes onto it' : 'nothing you typed goes onto the file'}. Use this file?`)) return;
-        KEEP.drop('agl', tLocalId()); viewTable(null, T.preset, 0, pf, carry); }, onState: () => { const e = $('.err', main()); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
+        // 113: the blank page's words are let go of once the file's own page has them, not before: while it opens they are nowhere else
+        me.picking = true; const pad = tm.closest('.view-pad'); if (pad) pad.inert = true;   // and nothing more is typed into it
+        await viewTable(null, T.preset, 0, pf, carry); if (T && T !== me && T.ag.property_id === id2 && was !== tLocalId()) KEEP.drop('agl', was); }, onState: () => { const e = $('.err', main()); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
     const draw = () => {
       $('#tPeople').innerHTML = T.people.map((p, i) => `<div class="card tight" data-i="${i}">
         <div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Person ${i + 1}</h3>${p.signed_at ? '<span class="signed-badge">Signed</span>' : `<button class="btn link" type="button" data-rm="${i}">Remove</button>`}</div>
@@ -6839,8 +6853,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       sent[kind][k] = v; n++; size += w;
     }
     const stamps = {}; ['facts', 'decl', 'notes'].forEach(kind => Object.keys(sent[kind]).forEach(k => { const sk = KIND_P[kind] + ':' + k; if (sent.t[sk]) stamps[sk] = sent.t[sk]; }));
+    const typed = INS && INS.id === id && $('.view-pad.insp') ? TYPED.carried([sent.facts, sent.decl, sent.notes]) : () => { };   // this inspection's own page
     let res; try { res = await bgRpc('agent_inspection_save', { iid: id, p_facts: sent.facts, p_decl: sent.decl, p_notes: sent.notes, p_stamps: stamps }); } catch (e) { res = { error: e }; }
-    if (ep !== INS_EPOCH) return 'stopped';
+    if (ep !== INS_EPOCH) return 'stopped'; if (!res.error) typed();
     const cur = live() || c; cur.pending.t ||= {};
     if (res.error) {
       const msg = String(res.error.message || 'try again'), m = msg.match(/^Not saved \(([fdn]):([A-Za-z]+)\):\s*(.*)$/);
@@ -6913,6 +6928,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function inspStart(pid, addr) {
     const { data, error } = await sb.rpc('agent_inspection_start', { p_property: pid || null, p_address: addr || null });
     if (error) { toast(netErr(error) ? 'No signal. Starting needs a connection for a moment; after that it works without one.' : error.message, 'err'); return null; }
+    if ($('#insAddr')) TYPED.gone($('#insAddr'));   // 113: the home he chose or started has it now
     await viewInspection(data.inspection_id);
     return true;
   }
@@ -7522,7 +7538,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (picked('other')) { const o = $('#vOther').value.trim(); if (!o) return 'Describe the other change.'; c2.other = o; }
       return c2;
     };
-    const save = async () => { const c2 = read(); if (typeof c2 === 'string') { tErr(c2); return null; } const summary = varSummary(cur, c2); await must(sb.from('agreement_variations').update({ changes: c2, summary, reason: $('#vReason').value.trim() || null }).eq('id', vid)); return summary; };
+    const save = async () => { const c2 = read(); if (typeof c2 === 'string') { tErr(c2); return null; } const summary = varSummary(cur, c2), typed = TYPED.sofar(el => !el.closest('#main [hidden]')); await must(sb.from('agreement_variations').update({ changes: c2, summary, reason: $('#vReason').value.trim() || null }).eq('id', vid)); typed(); return summary; };
     actions(true, 'Save and close', 'Next: sign and issue');
     onBack = async () => { if (await save()) { toast('Saved'); viewAgentDetail(agId); } };
     onNext = async () => { const s = await save(); if (!s) return; if (!s.length) return tErr('Tick at least one change.'); viewVarIssue(agId, vid); };
@@ -7923,21 +7939,33 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <tr><td>Meeting preference</td><td>${esc((a.meet || []).join(', ') || 'None given')}</td></tr>
     </table>`;
   }
-  // carry (4 December 2026): what Tim typed before choosing the file in the "Already on file" picker; his typing wins over the file
+  // what the page reads from a property file for a new set: its address, and who is on it now
+  const plFile = async pid => ({ pr: await must(sb.from('properties').select('address').eq('id', pid).single()), ppl: await must(sb.from('property_people').select('*').eq('property_id', pid).neq('role', 'former').order('position')) });
+  const PL_BOX = { method: '#plMethod', price: '#plPrice', start: '#plStart', marketing: '#plMkt', note: '#plNote', link: '#plLink' };
+  // 113: what he typed on the blank page goes into the file's own page as if he had typed it there, so it is kept on this device under that home and
+  // not the blank page, which may be another home's next. A box already holding words he left on the file's page: a note keeps both, one after the
+  // other; any other box takes the new ones and shows the older under it. also: older words still waiting beside a box of the blank page
+  function plCarryIn(put, also) {
+    const under = (el, words, v) => el.insertAdjacentHTML('afterend', `<p class="small ifrom no-print" data-plalso style="margin:6px 0 0">${words} <span translate="no">${esc(v)}</span></p>`);
+    (put || []).forEach(([sel, v]) => { const el = $(sel), had = el ? el.value.trim() : ''; if (!el || had === v) return; const both = had && sel === '#plNote'; if (both && had.includes(v)) return;
+      if (had && !both) under(el, 'You had typed this here before:', had);
+      el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true })); el.value = both ? had + '\n\n' + v : v; ['input', 'change'].forEach(t => el.dispatchEvent(new Event(t, { bubbles: true }))); });
+    (also || []).forEach(([sel, v]) => { const el = $(sel); if (el && !el.value.includes(v)) under(el, 'You had also typed this before you chose the file:', v); }); }
+  // carry (4 December 2026): what Tim typed before choosing the file in the "Already on file" picker, with the file as the picker read it
+  // (carry.file). 113: what of it goes in a box is left in carry.put, [box, words], and the page it drew in carry.page, for the picker to put them there (plCarryIn)
   async function viewPrelistingAgent(id, propId, carry) {
     header('Questions before we meet', '', 0); actions(false);
     let pl = id ? await must(sb.from('prelistings').select('*').eq('id', id).single()) : { address: '', contact_name: '', contact_email: '', status: 'appraisal', appraisal: {}, answers: {}, plan: {}, property_id: propId || null };
     let plKept = '', plLost = [], plAdds = false, plCarryAp = null;
     if (!id && propId) {
-      const pr = await must(sb.from('properties').select('address').eq('id', propId).single());
-      const ppl = await must(sb.from('property_people').select('*').eq('property_id', propId).neq('role', 'former').order('position')), o1 = ppl[0];
+      const { pr, ppl } = (carry && carry.file) || await plFile(propId), o1 = ppl[0]; if (carry) carry.put = [];
       pl.address = pr.address || ''; if (o1) { pl.contact_name = o1.legal_name || ''; pl.contact_email = o1.email || ''; }
       // the file's value always wins (see AG_FILE_KEYS): saving merges the contact into the file's people, so the vendor is the file's own
       // owner unless the file has no current people, when the vendor Tim typed is kept (saving adds them, as it always would). What he
       // typed that isn't used is named back to him, and only that, in a note on this page (his alone). The boxes are carried below.
       if (carry) {
         const n = String(carry.contact_name || '').replace(/\s+/g, ' ').trim(), e = String(carry.contact_email || '').trim().toLowerCase();
-        if (!ppl.length) { if (n) pl.contact_name = n; if (e) pl.contact_email = e; plAdds = !!(n || e); }
+        if (!ppl.length) { if (n) carry.put.push(['#plCName', n]); if (e) carry.put.push(['#plCEmail', e]); plAdds = !!(n || e); }
         else plLost.push(...typedPeople([{ name: n, email: e }], ppl));
         plCarryAp = carry.appraisal || {};
       }
@@ -7954,7 +7982,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // what Tim typed before choosing the file: only into boxes the form, as it opens from the file, leaves blank
     if (plCarryAp && !id) {
       const PL_LBL = { method: 'sale method', price: 'price', start: 'start date', marketing: 'marketing', note: 'note', link: 'appraisal link' };
-      Object.keys(PL_LBL).forEach(k => { const v = String(plCarryAp[k] || '').trim(); if (!v) return; if (!String(ap[k] || '').trim()) ap[k] = v; else if (String(ap[k]).trim() !== v) plLost.push(typedWords(PL_LBL[k], k === 'link' || k === 'note' ? '' : v)); });
+      Object.keys(PL_LBL).forEach(k => { const v = String(plCarryAp[k] || '').trim(); if (!v) return; if (!String(ap[k] || '').trim()) carry.put.push([PL_BOX[k], v]); else if (String(ap[k]).trim() !== v) plLost.push(typedWords(PL_LBL[k], k === 'link' || k === 'note' ? '' : v)); });
     }
     if (plLost.length) plKept = `You had typed ${andList(plLost)}. The file's own details are used, and ${plAdds ? 'only the vendor you typed goes onto the file, as it has no owners yet' : 'nothing you typed goes onto the file'}.`;
     else if (plAdds) plKept = 'This file has no owners yet, so the vendor you typed is kept, and is added to the file when you save.';
@@ -7964,6 +7992,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const msg = `Hi ${(pl.contact_name || '').split(/\s+/)[0] || 'there'},\n\nThanks for having me through ${pl.address}. Your appraisal is ready here. Sign in with this email address and you'll get a sign-in link, no password needed:\n\n${APP_URL}\n\nTim`;
     const methods = ['', 'Auction', 'Tender', 'Deadline sale', 'Price by negotiation', 'Fixed price', 'Expressions of interest', 'Timed sale', 'Ballot'];
     let pairs = (plan.pairs || []).slice(); if (!pairs.length) pairs.push({ said: '', changed: '' });
+    if (carry && carry.here && !carry.here()) return;   // he has moved on while the file opened
     main().innerHTML = `<div class="view-pad">
       <div class="toolbar no-print"><button class="btn ghost" type="button" id="plBack">Dashboard</button>${pl.property_id ? '<button class="btn ghost" type="button" id="plProp">Property file</button>' : ''}</div>
       <span class="agent-flag af-plain">Only you see this</span>
@@ -7992,7 +8021,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${id && pl.status === 'appraisal' ? `<div class="card note no-print"><h3>Send it to them</h3><div class="copybox" id="plMsg">${esc(msg)}</div><div class="toolbar"><button class="btn primary" type="button" id="plEmail">Email it to them</button><button class="btn ghost" type="button" id="plCopy">Copy message</button></div></div>` : ''}
       ${id && pl.status !== 'accepted' ? `<div class="toolbar no-print"><button class="btn link" type="button" id="plClose">${pl.status === 'closed' ? 'Closed' : 'Close these questions'}</button></div>` : ''}
       <div class="err" id="plErr"></div>
-    </div>`;
+    </div>`; if (carry) carry.page = main().firstElementChild;
     $('#plBack').addEventListener('click', viewAgentList);
     crPrelistingHook(pl, id);
     const ppb = $('#plProp'); if (ppb) ppb.addEventListener('click', () => viewProperty(pl.property_id));
@@ -8003,7 +8032,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const readAp = () => ({ address: $('#plAddr').value.trim(), contact_name: $('#plCName').value.trim(), contact_email: $('#plCEmail').value.trim().toLowerCase(), appraisal: { method: $('#plMethod').value, price: plOne($('#plPrice').value), start: $('#plStart').value.trim(), marketing: $('#plMkt').value.trim(), note: $('#plNote').value.trim(), link: $('#plLink').value.trim() } });
     // choosing a file opens a new set on that file (its owner, and its latest sealed appraisal's figures, come with it)
     const plPick = plProps ? addrPicker({ input: $('#plAddr'), box: $('#plMatches'), props: plProps, attr: 'pl-prop', pick: 'Use this file', differId: 'plDiffer',
-      onPick: id2 => { const r = readAp(); viewPrelistingAgent(null, id2, { contact_name: r.contact_name, contact_email: r.contact_email, appraisal: r.appraisal }); }, onState: () => { const e = $('#plApErr'); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
+      onPick: async (id2, btn) => {
+        const pad = btn.closest('.view-pad'), blank = 'processes/appraisal'; if (pad.dataset.picking) return; pad.dataset.picking = '1';   // one file at a time
+        let file; try { file = await plFile(id2); } catch (_) { delete pad.dataset.picking; if (btn.isConnected) atBtn(btn, 'Not opened: check you have signal, then try again.', 'err'); return; }
+        if (!btn.isConnected) { delete pad.dataset.picking; return; }
+        // what he typed, with what is kept for this page and isn't in its box (a sale method, after a reload); older words of a box are shown with it
+        const r = readAp(), typed = { '#plCName': r.contact_name, '#plCEmail': r.contact_email }, also = [], held = (PORTAL && KEEP.peek('page', blank)) || {}, flat = v => plOne(v).toLowerCase();
+        Object.keys(PL_BOX).forEach(k => { typed[PL_BOX[k]] = r.appraisal[k]; });
+        Object.keys(held).forEach(q => { const sel = q.split('was:').join(''), v = String(held[q] || '').trim(); if (!v || !(sel in typed)) return; if (!typed[sel]) typed[sel] = v; else if (flat(typed[sel]) !== flat(v)) also.push([sel, v]); });
+        const carry = { file, contact_name: typed['#plCName'], contact_email: typed['#plCEmail'], appraisal: Object.fromEntries(Object.keys(PL_BOX).map(k => [k, typed[PL_BOX[k]]])), here: () => pad.isConnected };
+        pad.inert = true;   // nothing more is typed into it
+        await viewPrelistingAgent(null, id2, carry); await new Promise(x => setTimeout(x)); if (!carry.page || !carry.page.isConnected) return;   // (the tick: words kept for that page before are back in their boxes first)
+        plCarryIn(carry.put, also); if (PORTAL) KEEP.drop('page', blank); }, onState: () => { const e = $('#plApErr'); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
     // the marks: a box holding the appraisal's value says so; a blank box on a saved set offers it
     const plMarks = () => { if (!AF || !editable) return; PL_AF.forEach(([k, el, f]) => {
       const box = $('#' + el), v = AF[f]; if (!box || !v) return; let n = $(`[data-apfrom="${k}"]`);
@@ -11950,7 +11990,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function fvBegin(o, btn) {
     const v = fvNew(o);
     if (o.person && (o.person.name || o.person.email)) v.people.push({ key: fvUid(), name: o.person.name, email: o.person.email, phone: '', owner: true, dm: null, here: true, rev: 1, srev: 0 });
-    await fvPut(v);
+    await fvPut(v); if (o.from === 'address' && !FVS.noStore && $('#fvAddr')) TYPED.gone($('#fvAddr'));   // the visit has it now
     if (btn) atBtn(btn, 'Started. Saved on this phone.', 'ok');
     fvSync(v);
     return viewFirstVisit(v.id);
@@ -12302,7 +12342,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const el = $(`[data-fvroomid="${r.id}"]`); if (el) el.scrollIntoView({ block: 'start' });
       };
       $$('[data-fvaddroom]').forEach(b => b.addEventListener('click', () => addRoom(b.dataset.fvaddroom)));
-      $('#fvOtherAdd').addEventListener('click', () => { const t = $('#fvOtherRoom').value.replace(/\s+/g, ' ').trim(); if (!t) return atBtn($('#fvOtherAdd'), 'Type its name first.', 'err'); addRoom('other', t); });
+      $('#fvOtherAdd').addEventListener('click', () => { const t = $('#fvOtherRoom').value.replace(/\s+/g, ' ').trim(); if (!t) return atBtn($('#fvOtherAdd'), 'Type its name first.', 'err'); if (!FVS.noStore) TYPED.gone($('#fvOtherRoom')); addRoom('other', t); });
       $$('[data-fvroom]').forEach(b => b.addEventListener('click', () => { FVS.openRoom = FVS.openRoom === b.dataset.fvroom ? null : b.dataset.fvroom; fvDraw(v); const el = $(`[data-fvroomid="${b.dataset.fvroom}"]`); if (el) el.scrollIntoView({ block: 'start' }); }));
       const card = $('.fv-room.open'); const r = card && v.rooms.find(x => x.id === card.dataset.fvroomid);
       if (r) {
@@ -12321,6 +12361,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           if (!v.pid) { v.pid = fvUid(); await fvPut(v); }
           atBtn(lab, 'Getting them ready...', 'busy');
           const res = await rqAdd(files, { pid: v.pid, kind: 'Photo', room: r.label.slice(0, 60), caption: ($('[data-fvcap]', card).value || '').trim(), hold: v.server ? null : v.id });
+          if (res.added) TYPED.gone($('[data-fvcap]', card));   // the caption has gone with them
           r.photo_keys = (r.photo_keys || []).concat(res.keys || []); fvTouch(v, r, true); ph.value = ''; if (v.server) fvRelease(v);
           setTimeout(() => { fvDraw(v); const l2 = $(`#${lab.id}`); atBtn(l2, res.refused.length ? `${res.added} added. ${res.refused[0]}` : `${res.added} photo${res.added === 1 ? '' : 's'} added. ${fvOffline() || !v.server ? 'Kept on this phone; uploads by itself.' : 'Uploading.'}`, res.refused.length ? 'err' : 'ok'); }, 50);
         });
@@ -12400,7 +12441,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function fvOwnWire(scope, after) {
     $$('[data-fvown]', scope).forEach(b => { if (b._w) return; b._w = 1; b.addEventListener('click', async () => {
       const name = b.dataset.fvown, inp = $(`[data-fvown-in="${CSS.escape(name)}"]`, b.closest('.fv-own')), it = (inp.value || '').replace(/\s+/g, ' ').trim();
-      const res = await fvAddExtra(name, it, b); if (!res) return; inp.value = ''; const keep = b.id;
+      const res = await fvAddExtra(name, it, b); if (!res) return; TYPED.gone(inp); inp.value = ''; const keep = b.id;
       after(name, fvList(name, (CHIP_SETS[name] || {}).base || []).find(x => lowIn([it], x)) || it);   // a chip he has already is tapped in its own words
       const nb = keep && document.getElementById(keep); if (nb && nb !== b) atBtn(nb, res.msg, res.kind);   // the page redrew: the message follows the button
     }); });
@@ -12653,27 +12694,36 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // open the page for an address (after sign-in, a typed or saved address, back and forward, the menu and links)
   async function portalOpen(path) {
     tlShowEnd();   // Show the campaign ends when an address opens, and only then
-    const left = KEEP.leave();   // 113: what he typed on the page he leaves is sent as he goes, and the next page waits for it, as it may read the same record
-    const hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
-    NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
+    // 113: what he typed on the page he leaves is sent as he goes, and the next page waits for it, as it may read the same record. Until it opens,
+    // nothing can be typed or tapped on the one he has left: it is no longer looked after. Then the old page goes, before the next one reads anything
+    const wait = portalOpen.wait = {}, free = () => { if (portalOpen.wait === wait) { portalOpen.wait = null; mainUse(); } }; mainUse();
+    const left = KEEP.leave(), hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
+    const seq = ++NAV_SEQ; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
     { const cs = $('#capSent'); if (cs && cs.dataset.at !== path) cs.remove(); }   // "Saved to Leads" belonged to the page he was on
-    if (!hit) { portalChrome(); return viewPortalMissing(); }
+    if (!hit) { free(); portalChrome(); return viewPortalMissing(); }
     // 060: opened with no signal: a page that needs the records says so in one line, and opens by itself when the signal returns
     OFF.needed = OFF.on && !offOk(path);
-    if (OFF.needed) { portalChrome(); return viewNeedsSignal(); }
-    const tok = {}; ROUTE_OPENING = tok;
-    try { portalChrome(); await left; if (ROUTE_OPENING !== tok) return;
+    if (OFF.needed) { free(); portalChrome(); return viewNeedsSignal(); }
+    const tok = {}, on = () => seq === NAV_SEQ && IS_AGENT && !!SESSION; ROUTE_OPENING = tok;
+    // a tap while it waits doesn't call it off: only another page being opened, or signing out, does
+    try { portalChrome(); try { await left; } finally { free(); } if (!on()) return; ROUTE_OPENING = tok;
+      main().innerHTML = '<div class="loading">Loading...</div>'; JDIRTY = false;
       // 058: every page of a property file in Removed (its agreement, its questions, a new check) shows the file's notice instead
       const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
-      if (pm && !OFF.on && (await propsGoneQuick()).has(pm[1]) && await propGoneShow(pm[1])) return;   // (060: opened with no signal, a First visit on the phone opens as it is)
+      if (pm && !OFF.on) { const gone = (await propsGoneQuick()).has(pm[1]); if (!on() || (gone && await propGoneShow(pm[1])) || !on()) return; }   // (060: opened with no signal, a First visit on the phone opens as it is)
       await hit[2](...hit[0].slice(1)); if (ROUTE_OPENING === tok || CUR === path) KEEP.wordsOpen(CUR); }
     catch (e) { console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing('This page didn\'t open. Check you have signal, then try again.'); }
     finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; dyMissing(); portalChrome(); }
   }
+  // the page can be used unless the next one is waiting to open, or a page stands over it (pageOver)
+  const mainUse = () => { main().inert = !!portalOpen.wait || !!$('.bd-over'); };
+  // nobody is signed in now: whatever page was opening is called off, so it never draws over the sign-in page
+  function openNone() { NAV_SEQ++; portalOpen.wait = null; mainUse(); }
   // leaving a page: the appointment saves what's typed (as the old top bar did); inspection answers are saved as they're tapped;
   // anything else typed and not saved asks first (the same warning vendors see)
   const SIG_UNSAVED = 'A signature has been drawn here but not saved. If you leave this page it will be lost. Leave anyway?';
   async function leaveOk(sigAsked) {
+    if (portalOpen.wait) return true;   // 113: he has left it already, and answered for what was on it: the next page is only waiting to open
     if (!sigAsked && $('#main .sig-wrap .unsaved') && !confirm(SIG_UNSAVED)) return false;
     if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address) && (!T.id || tAuto())) { try { tCollect(); if (await tSave()) JDIRTY = false; } catch (_) { } }   // 113: not one someone else can see (sent, or with a lawyer): that waits for his Save, and its words are kept
     if ($('#main .insp')) { try { inspFlush(); } catch (_) { } JDIRTY = false; }
@@ -12853,9 +12903,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     window.addEventListener('beforeunload', e => { if (IS_AGENT && ((unsavedNow() && !(JDIRTY !== true && KEEP.wordsKept())) || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved') || Object.keys(ARQS).some(arLeft))) { e.preventDefault(); e.returnValue = ''; } });
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
+  const keepStart = () => { if (!keepStart.on) { keepStart.on = true; KEEP.start(); } };   // 113: with signal or without
   async function portalBoot() {
-    if (!portalBoot.kept) { portalBoot.kept = true; KEEP.start(); }
-    inspSyncAll(); fvSyncAll(); buySyncAll(); KEEP.sync(); capSendAll(); outSendAll().then(outFresh);   // 060: quick captures kept on this phone send when the portal opens
+    keepStart(); inspSyncAll(); fvSyncAll(); buySyncAll(); KEEP.sync(); capSendAll(); outSendAll().then(outFresh);   // 060: quick captures kept on this phone send when the portal opens
     let path = portalPath();
     const back = portalReturnTake();
     if (!path && back) { path = back; try { history.replaceState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { } }
@@ -12900,7 +12950,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function portalOffline() {
     const s = offSession(); if (!s) return viewLogin();
     OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true; lkArm(); if (LK_OUT) return;   // 100: the lock holds with no signal too; a code that is due is asked for when the signal returns
-    $('#signOut').hidden = false; setAgentNav(); offBar();
+    $('#signOut').hidden = false; setAgentNav(); offBar(); keepStart();
     clearInterval(OFF.t); OFF.t = setInterval(portalResume, 30000);   // a phone that says it has signal but had none: tried again every 30 seconds
     CUR = null;
     await portalOpen(portalPath());
@@ -15118,9 +15168,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // whom it was with (as chosen; by default the person to connect with first) and the place, as agent_lead_touch did
     const dyT = () => { const tw = $('#ldTouchWho'), w = tw && okId(tw.value) ? gp.find(x => x.id === tw.value) : gp.find(x => x.connect_first) || gp[0] || c;
       return [{ kind: 'lead', id: d.id, label: String(d.place || '').trim() || (d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead'), sub: d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead' }].concat(w && okId(w.id) ? [{ kind: 'person', id: w.id, label: w.name || '', sub: LEAD_REL[w.relationship] || 'Contact' }] : [], p && okId(p.id) ? [{ kind: 'property', id: p.id, label: p.address || '', sub: pFile ? 'Property file' : 'Their place' }] : []); };
-    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) s.value = ''; JDIRTY = false; goalRefire(); }, sent: redraw })));
+    // the line is let go of once it is in the Diary, and must not come back to be logged again. Only the line that went: what he has typed since, or
+    // on a page he has gone to since, stays (with no store of its own a browser lets go only when it has sent)
+    $$('[data-touch]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), v = s.value, who = KEEP.whoSays(s), at = CUR;
+      const clear = () => { if (CUR !== at) { if (s.value === v) KEEP.wordsSaved(s); return; }
+        const n = $('#ldTouchSum'); if (n && n.value === v && KEEP.whoSays(n) === who) { TYPED.gone(n); n.value = ''; } JDIRTY = false; goalRefire(); };
+      dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: v, clear, sent: redraw }); }));
     $$('#ldPage [data-dynote]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), line = s ? s.value : '';   // a line he had begun goes with him; anything else typed on the page is still asked about
-      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false; dyNoteFrom('lead', id, dyT(), line); }));
+      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) { KEEP.wordsGo(); JDIRTY = false; }   // on the device first: the page must not take that for "saved" while it waits to go
+      dyNoteFrom('lead', id, dyT(), line, () => { if (s) KEEP.wordsSaved(s); }); }));   // kept here until the Diary has it
     if (G.dyB) dyBlockSet(G.dyB);
     // starting a First visit or an appraisal makes this the property file: asked once, in the page, before it happens
     const ask = $('#ldStartAsk'); let goTo = null;
@@ -16023,10 +16079,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const shelfErr = (e, what) => netErr(e) ? `${what} Check you have signal, then try again.` : ((e && e.message) || `${what} Try again.`);
   // a property file in Removed, opened from an old link: what happened to it, and Bring back while it can be
   async function propGoneShow(id) {
-    const s = (await shelfRows('property')).find(x => x.record_id === id && x.state === 'removed'); if (!s) return false;
+    const nav = NAV_SEQ, s = (await shelfRows('property')).find(x => x.record_id === id && x.state === 'removed'); if (nav !== NAV_SEQ) return true; if (!s) return false;   // he has moved on: nothing more is drawn for this one
     // 105: joined to another home (097): that home opens, at its own address
     if (shelfJoined(s) && CUR === 'properties/' + id) { let k = null; try { const { data, error } = await sb.rpc('agent_profile_kept', { p_kind: 'home', p_id: id }); if (!error) k = data; } catch (_) { }
-      if (CUR !== 'properties/' + id) return true; if (okId(k) && k !== id) { setAddr('properties/' + k, 'replace'); await RAW.viewProperty(k); return true; } }
+      if (nav !== NAV_SEQ || CUR !== 'properties/' + id) return true; if (okId(k) && k !== id) { setAddr('properties/' + k, 'replace'); await RAW.viewProperty(k); return true; } }
     header('Property file', '', 0); actions(false);
     const joined = shelfJoined(s), late = shelfDue(s) || !!joined;
     main().innerHTML = `<div class="view-pad" id="pfGone"><h1 translate="no">${esc(s.label || 'Property file')}</h1>

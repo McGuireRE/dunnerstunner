@@ -10,8 +10,12 @@
 //     .refused(button)    the page has said that press came to nothing (a detail to put right, no signal): what is sent later isn't its doing
 //     .changed(e)         a box was left, or a choice made (a change event): a box that saves by itself does so just after
 //     .watch(answer, sent, name, quiet)   a call to the database that may save something: sent is what went with it. Gives answer back as it
-//                         was. quiet: background work (the upload queue), which no press or box is behind: only the words that went count
+//                         was. quiet: background work (the upload queue, a tap sent late), which no press or box is behind: it lets go of nothing here,
+//                         as its words may be another record's. A page whose own boxes it carries says so with carried()
 //     .last(), .box(id), .kept(box)   for a page that keeps each change itself: the box just changed, or one by its id, and that it has been kept
+//     .sofar(which)       everything typed up to now (of the boxes which() says yes to), for a page's own Save outside it (the bar at the foot):
+//                         call what it gives back once that has saved
+//     .carried(sent)      the same, for the boxes whose words are in what a page's own background save sends
 //     .gone(part)         a part of the page is about to be put away unsaved, by his own Close: what was typed in it goes with it
 //     .clear()            everything on the page is saved, or the page has gone
 //     .list()             those boxes themselves, for keeping their words on the device (keep-ui.js)
@@ -91,14 +95,27 @@
     const own = (p, el) => { if (!el || !el.isConnected || !p.el.isConnected) return true; const F = Node.DOCUMENT_POSITION_FOLLOWING, after = (a, b) => !!(a.compareDocumentPosition(b) & F), [a, b] = after(el, p.el) ? [el, p.el] : [p.el, el];
       return !Array.from(p.part.querySelectorAll('button')).some(x => x !== p.el && /\bsave\b/i.test(x.textContent || '') && after(a, x) && after(x, b)); };
     const alive = p => !!p && !p.failed && Date.now() - p.seen < 3000;
+    // words that went with a call may be another form's: the same line typed for two records, or on two pages' keepers, is two things. They are this
+    // box's when it is in the form whose button was pressed, or when nothing else he typed holds them (a box the page filled in by itself, copying
+    // his, doesn't count, unless it is in the form he pressed), or, among boxes of one record, when they went as many times as he typed them. In doubt they stay
+    const kin = (a, b) => !a || !b || a === b || a.endsWith('/' + b) || b.endsWith('/' + a);
+    function its(r, el, v, p, sent) {
+      if (el && p && !p.whole && p.part.contains(el) && own(p, el)) return true;
+      if (p && !kin(r.who, whoOf(p.el))) return false;
+      const f = flat(v), has = x => x !== el && x !== r.el && !isChoice(x) && flat(valueOf(x)).includes(f);
+      if (Array.from(document.querySelectorAll('[data-keep]')).some(has) || (p && !p.whole && Array.from(p.part.querySelectorAll('textarea, input')).some(has))) return false;
+      const L = Array.from(recs.values()).filter(q => q !== r && !isChoice(q.el) && flat(q.value).includes(f)), times = s => s.split(f).length - 1, all = l => l.reduce((n, s) => n + times(s), 0);
+      return !L.length || (L.every(q => q.who === r.who) && all(sent) > all(L.map(q => flat(q.value))));
+    }
     // which boxes a call that starts now will have saved, if it succeeds
     function covers(sent, p, quiet) {
-      const out = [], last = Math.max(0, ...Array.from(recs.values(), r => r.at)), page = p && PAGE_SAVE.test(p.words), inPart = p && PART_SAVE.test(p.words);
+      const out = []; if (quiet || document.querySelector('.bd-over')) return out;   // nor does a page standing over this one (pageOver) save what is on it
+      const last = Math.max(0, ...Array.from(recs.values(), r => r.at)), page = p && PAGE_SAVE.test(p.words), inPart = p && PART_SAVE.test(p.words);
       recs.forEach(r => {
-        const el = here(r), v = el ? valueOf(el) : r.value, its = !taken(r);
-        const mine = its && p && p.at > r.at && (p.whole ? page : inPart && (page || !p.off) && p.part.contains(el || r.el) && own(p, el));   // "Make an owner" on a card of its own, with no box in it, isn't the Save of the boxes beyond it
-        const itself = its && !quiet && r.at === last && !(press && press.at > r.at) && r.left && Date.now() - r.left < 2500 && (isChoice(r.el) || !/\p{L}{3}/u.test(String(v)));
-        if (mine || itself || went(v, sent)) out.push({ r, v });
+        const el = here(r), v = el ? valueOf(el) : r.value, mineYet = !taken(r);
+        const mine = mineYet && p && p.at > r.at && (p.whole ? page : inPart && (page || !p.off) && p.part.contains(el || r.el) && own(p, el));   // "Make an owner" on a card of its own, with no box in it, isn't the Save of the boxes beyond it
+        const itself = mineYet && r.at === last && !(press && press.at > r.at) && r.left && Date.now() - r.left < 2500 && (isChoice(r.el) || !/\p{L}{3}/u.test(String(v)));
+        if (mine || itself || (went(v, sent) && its(r, el, v, p, sent))) out.push({ r, v });
       });
       return out;
     }
@@ -128,6 +145,9 @@
     const last = () => { const r = Array.from(recs.values()).pop(); return r && Date.now() - r.when < 100 ? r : null; };
     const box = id => recs.get('#' + id) || null;
     const kept = r => { if (r && recs.get(r.key) === r) { recs.delete(r.key); told(r); } };
+    // a box typed in since is a new record, and stays
+    const sofar = which => { const L = Array.from(recs.values()).filter(r => !which || which(here(r) || r.el)); return () => L.forEach(kept); };
+    const carried = sent => { const S = leaves(sent, [], 0); return sofar(el => !isChoice(el) && went(valueOf(el), S)); };
     // a table's insert, update and upsert, watched like a call
     function table(q) { ['insert', 'update', 'upsert'].forEach(k => { if (q && typeof q[k] === 'function') { const f = q[k].bind(q); q[k] = (sent, ...x) => watch(f(sent, ...x), sent, TABLE); } }); return q; }
     // a part of the page put away for good (a sheet closed without saving), before it is taken off the page
@@ -136,7 +156,7 @@
     // emptied; a box drawn again without his words is neither, and is left out. turning: the page is about to be drawn again, so what he cancelled goes
     const list = turning => Array.from(recs.values()).map(r => { const x = now(r), el = x && x !== LOST ? x : null;
       if ((turning && r.cancelled) || !live(r)) return r.cancelled || !x || el === r.el ? { first: r.el, off: true } : null; if (el && other(r, el)) return r.cancelled ? { first: r.el, off: true } : { el: null, first: r.el }; return { el, first: r.el, choice: isChoice(r.el), value: el ? valueOf(el) : r.value, base: r.hasBase ? r.base : null, when: r.when }; }).filter(Boolean);
-    return { list, typed, before, changed, pressed, gone, refused, last, box, kept, watch, table, clear: () => { recs.clear(); if (press) press.gone = []; }, any: () => Array.from(recs.values()).some(live) };
+    return { list, typed, before, changed, pressed, gone, refused, last, box, kept, sofar, carried, watch, table, clear: () => { recs.clear(); if (press) press.gone = []; }, any: () => Array.from(recs.values()).some(live) };
   }
   root_.UNSAVED = { make, went, leaves };
   if (typeof module !== 'undefined' && module.exports) module.exports = root_.UNSAVED;

@@ -77,7 +77,12 @@
       frame(M); banner(key); clashDraw(key); cutTo(key, o); paint(key); if (K.pending(r)) soon(key, 200);
       return r;
     }
-    const cutTo = (key, o) => { if (JUMP !== key) return; JUMP = ''; const c = $(`[data-kpcut="${CSS.escape(key)}"]`) || $('[data-kpclash]') || $(o.slot); setTimeout(() => { if (c && c.isConnected) c.scrollIntoView({ block: 'center' }); }, 60); };
+    const cutTo = (key, o) => { if (JUMP !== key) return; JUMP = ''; const c = $(`[data-kpcut="${CSS.escape(key)}"]`), M = ON.get(key), r = read(key), two = r && M ? K.clashes(r).map(x => M.els[x] && $(`[data-kpclash="${CSS.escape(x)}"]`, M.els[x].parentElement)).find(Boolean) || null : null, f = r && M && !M.words && ([r.cut && r.cut.f].concat(Object.keys(r.v || {})).find(x => x && M.els[x])), el = f ? M.els[f] : null, to = c || two || el || $(o.slot);   // two: this record's own "changed on your other device", which stays by its box
+      [c, two, el, el ? null : $(o.slot)].forEach(unfold); setTimeout(() => { const far = c && el && c.isConnected && el.isConnected && Math.abs(el.getBoundingClientRect().bottom - c.getBoundingClientRect().top) > innerHeight * .7, x = to; if (far) beside(c, el); if (x && x.isConnected) x.scrollIntoView({ block: 'center' }); }, 60); };   // a fold can be out of sight until it is opened, with what waits inside it
+    // a long part of the page: the card comes down to the box it is about, above the row that box is in, so he sees both
+    const beside = (c, el) => { const end = el.closest('details, section, .card'); let at = el; for (let x = el.parentElement; x && x !== end; x = x.parentElement) if (/grid|flex/.test(getComputedStyle(x).display)) at = x;
+      const l = at === el && el.id && $(`label[for="${el.id}"]`); (l && l.parentElement === el.parentElement ? l : at).before(c); };
+    const unfold = el => { for (let x = el; x; x = x.parentElement) { if (x.tagName === 'DETAILS') x.open = true; if (x.hidden && x.id) { const b = $(`button[aria-controls="${CSS.escape(x.id)}"]`); if (b) b.click(); } } };
     // a page of parts: one watch on the whole of it
     function parts(o) {
       const key = `${o.kind}:${o.id}`, old = read(key), again = ON.get(key), M = { o, key, typing: null, typedAt: again ? again.typedAt : 0, lastBox: again ? again.lastBox : '', els: {}, page: true };
@@ -94,6 +99,7 @@
       M.root.addEventListener('focusout', () => { const x = read(key); M.typing = null; if (x && K.pending(x)) soon(key, 250); });
       frame(M); banner(key); clashDraw(key); cutTo(key, o); paint(key); if (K.pending(r)) soon(key, 200);
       if (again && again.last && (o.carry === undefined ? KINDS[o.kind].local : o.carry)) { M.last = again.last; scan('draw'); }   // drawn again by its own page, with what he has just added or taken away
+      if (o.put && o.put.length) { M.last = Object.assign({}, M.last); o.put.forEach(f => { delete M.last[f]; }); scan('draw'); }   // typed on another page, and brought to this one
       return r;
     }
     // the undo row under the boxes, where the Save button was
@@ -124,7 +130,7 @@
       top.insertAdjacentHTML('beforebegin', `<div class="card warnc tight kp-cut" data-kpcut="${esc(key)}" role="status"><p class="small"><b>${lost ? 'You typed this here at' : 'You were part way through this at'} ${esc(when(r.cut.at))}${lost ? ', and it isn\'t saved.' : '.'}</b> ${lost ? 'It isn\'t in its box now, so copy it from here if you still want it.' : KINDS[r.kind].local ? 'Everything you typed is here, but it isn\'t saved yet.' : 'Everything you typed is here. Carry on, or say it\'s finished.'}</p><div class="toolbar">${lost ? '' : '<button class="btn ghost" type="button" data-kpgo>Carry on</button>'}${KINDS[r.kind].local ? '' : '<button class="btn ghost" type="button" data-kpfin>It\'s finished</button>'}${M.words ? '<button class="btn ghost" type="button" data-kpdrop>Let it go</button>' : ''}</div>${M.words && !lost && W && W.left.length ? '<p class="small">This was here too. It isn\'t in its box now:</p>' : ''}${M.words ? leftHTML(r) : ''}</div>`);
       { const d = $('[data-kpdrop]', $(`[data-kpcut="${CSS.escape(key)}"]`)); if (d) d.addEventListener('click', () => { if (d.dataset.sure !== '1') { d.dataset.sure = '1'; d.textContent = 'Tap again to remove these words'; return; } wordsDrop(key); }); }
       const el = M.words ? (r.cut.f ? M.box(r.cut.f) : null) : M.els[r.cut.f], c = $(`[data-kpcut="${CSS.escape(key)}"]`), l = el && !M.page && el.id && $(`label[for="${el.id}"]`); if (l) l.insertAdjacentHTML('beforeend', '<span class="kp-here">You were here</span>');
-      if ($('[data-kpgo]', c)) $('[data-kpgo]', c).addEventListener('click', () => { const d = top.closest('details'); if (d) d.open = true; if (M.words) for (let x = el; x; x = x.parentElement) { if (x.tagName === 'DETAILS') x.open = true; if (x.hidden && x.id) { const b = $(`button[aria-controls="${CSS.escape(x.id)}"]`); if (b) b.click(); } } if (el) { el.scrollIntoView({ block: M.page && el.offsetHeight > innerHeight * .6 ? 'start' : 'center' }); const b = M.page && !el.matches('input, textarea, select') ? $('input, textarea, select', el) : el; if (b) b.focus({ preventScroll: true }); } });
+      if ($('[data-kpgo]', c)) $('[data-kpgo]', c).addEventListener('click', () => { const d = top.closest('details'); if (d) d.open = true; unfold(el); if (el) { el.scrollIntoView({ block: M.page && el.offsetHeight > innerHeight * .6 ? 'start' : 'center' }); const b = M.page && !el.matches('input, textarea, select') ? $('input, textarea, select', el) : el; if (b) b.focus({ preventScroll: true }); } });
       if ($('[data-kpfin]', c)) $('[data-kpfin]', c).addEventListener('click', () => { const x = read(key); if (!x) return; K.finished(x); write(x); M.typedAt = 0; banner(key); say(M, 'Marked finished.'); });
     }
     const say = (M, t) => { const e = $(M.o.slot + ' [data-kpsay]'); if (e) e.textContent = t; };
