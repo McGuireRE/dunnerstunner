@@ -2741,3 +2741,14 @@ Additive and read only: five `stable` or `immutable` functions, no table, index,
 - `search_rows()` is the only thing that reads his records for it, so what it doesn't name can't be found: a new table with words in it goes there, with a planted
   word in tests/search-rollback.sql. `search_words`, `search_walk` (an appraisal's words, by an allow-list of names) and `search_snip` help it. Nobody may call these four.
 - Tests: tests/search-build.sh (the local copy, se_tpl), search-rollback.js and .sql (builds search-practice.sql, which undoes itself), search-seed.sql (timing), search-core.test.js, search.test.js.
+
+## 115_professionals.sql (Professionals: starred lawyers, agents' details, recommended trades; built 28 December 2026, NOT applied; after 112 and 114; PROFESSIONALS-PLAN.md)
+Four new tables, each with row security on, read by the agent only and written only through the functions below. No stored row changes.
+- `professionals`: one row a person (`contact_id`), exactly one of `lawyer_id`, `licensee_id` or `trades`; `why`, `starred_at`, `position`, `firm_seen`, `gone_seen`. The table refuses a star on an agent.
+- `licensee_details`: an agent's work `phone` and `email` with `page_url`, `read_on` and the agency they were at then; `own_phone` and `own_email` are what Tim typed, and win.
+- `lawyer_area_ideas`: specialities read on a firm's website, waiting for his tick. `professional_sites`: whose terms were read and what they said; starts with the sites that say no.
+- For the page, Tim only: `agent_professionals()`, `agent_professional(contact)`, `agent_professional_make(kind, register, p)`, `agent_professional_save(contact, p)` (gives `before`; Undo is
+  `{undo: before}`), `agent_professional_order(contacts)`, `agent_trade_rename(from, to)`, `agent_details_set(licensee, p)`, `agent_area_idea(id, yes)`. For loading: `agent_details_file(p)`,
+  `agent_area_ideas_file(p)`, `agent_professional_site(site, ok, read_on, note)`.
+- Changed in place: `person_join_carry`, `double_known`, `double_plan` (one line each, so a join takes the star and trades along) and `search_rows`, `agent_search` (one result for a professional).
+- Tests: professionals-build.sh (pro_tpl), professionals-rollback.js, professionals-race.js, professionals-undo.sql and -undo-check.sh, pros-core, professionals and professionals-signal.

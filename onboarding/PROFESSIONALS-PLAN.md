@@ -29,7 +29,9 @@ a star on an agent), `licensee_details` (an agent's work phone and email, the pa
 - Every save gives back `before`; Undo is `agent_professional_save(contact, { undo: before })`.
 - Tests, on the local copy from `tests/tell-claude-build.sh`: `professionals-rollback.js` (the practice run too, with his "ready"), `professionals-race.js`, `professionals-undo.sql`.
 - Review 1 (28 Dec 2026): 4 must fix, 6 should fix, 5 minor; all fixed but one kept as documented (after the undo file, a join leaves the star on the archived record).
-- Once Search everything (114) is settled, a professional and their register row must be ONE result there.
+- Reviews 2 to 5 (28 Dec 2026): no way in for anyone else and nobody mixed up in any of them. What they found was quick taps, late answers and lost answers on a slow signal,
+  and one slow search; all fixed, each with a test (`professionals-signal.test.js`, and the call count in the rollback test). The database part was passed clean at c40f9df;
+  what changed after that is the page (`pros-ui.js`), the tests and comments.
 
 ## Page
 - `pros-core.js` holds the rules: `PROS` (headings, order, search, the Starred side, who also shows on People, the order after a drag). Test: `pros-core.test.js`.
@@ -65,6 +67,21 @@ repository, a test or a log. Nothing is loaded into live before his go-live.
 moves to `people/<id>` at the first star, note or photo. Agents have no star. The register's own list (`directory`) stays, for correcting a value, opened from a profile.
 The search bar (114): 115 puts five small pieces into `search_rows` and `agent_search`, so a professional is one result, found by what they do, their firm or agency, the
 register's phone or why he recommends them. A register row in the results opens on its page here.
+
+## Slow signal: how the page behaves
+Chips (trades, specialities) save as one run for each person's list, kept outside the drawing: every tap shows at once, saves go one after another, and Undo covers the run and
+only that. An answer that never comes is given up on after 15 seconds and said. A save that lands or fails once he is on another page says whose it was, and never redraws
+somebody else's page.
+
+## Practice run and go-live (only after Tim's "ready", then his "put it live" for a batch that lists this)
+Before it: 112 and 114 are live. 115 stops by itself if not.
+1. Practice: `node onboarding/tests/professionals-rollback.js` builds the block. Run it five times with `set local statement_timeout = '20s'; set local rb.part = '1/5';` (to
+   `'5/5'`) in the same call before it. Each answers `ROLLBACK 0 of <n> failed`: 94, 78, 52, 54, 55 (221 different checks). Two to four seconds each on a copy of live's size.
+   It leaves nothing behind. Read live's triggers on `lawyers`, `licensees`, `crm_contacts` and `crm_contact_methods` first and compare them with the copy.
+2. Migration 115, then the page (main). No edge function and no setting changes.
+3. Afterwards, as part of the same approval if the batch says so: gather the agents' work phones and emails from the sites the table above allows, reading the small agencies'
+   terms first, and suggestions for the lawyers with no speciality; load them with `agent_details_file` and `agent_area_ideas_file`. Nothing counts as a speciality until he ticks it.
+Undo: the page back, then `tests/professionals-undo.sql`. The people he added stay in People, and the four tables stay unread. `tests/professionals-undo-check.sh` proves it locally.
 
 ## Tests and review
 Order: after 112 (`double_plan`) and 114 (search). Local copy: `tests/professionals-build.sh`. Page: `tests/professionals.test.js`, with the invented world in `professionals-kit.js`.

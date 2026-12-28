@@ -3,7 +3,10 @@
 do $t$
 declare sr text; bad text[]; n int; ag text; uid uuid; td date := (now() at time zone 'Pacific/Auckland')::date; r jsonb; r2 jsonb; b jsonb; x text; i int; v uuid; c0 int; c1 int; fns text; fns2 text;
   l1 uuid; l2 uuid; l3 uuid; l4 uuid; a1 uuid; a2 uuid; p1 uuid; p2 uuid; p3 uuid; t1 uuid; t2 uuid; t3 uuid; f1 uuid; f2 uuid; of1 uuid; of2 uuid; seen text; pr uuid;
+part int := coalesce(nullif(split_part(current_setting('rb.part', true), '/', 1), '')::int, 0);
 begin
+  -- in five pieces for live, where all of it is too slow for one go: `set local rb.part = '1/5'` first. Unset: all of it
+  if part not between 0 and 5 then raise exception 'rb.part is not a piece of five'; end if;
   perform set_config('lock_timeout', '3s', true);
   select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into fns from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('person_join_carry', 'double_known', 'double_plan', 'search_rows', 'agent_search');
   sr := pg_get_functiondef('public.search_rows()'::regprocedure) || pg_get_functiondef('public.agent_search(text,jsonb)'::regprocedure);
@@ -63,6 +66,7 @@ begin
   perform pg_temp.ck('two at one firm are not doubles', not exists (select 1 from public.doubles_pairs() d where d.kind = 'person' and (d.a in (p1, p2) or d.b in (p1, p2))));
   perform pg_temp.ck('a register entry nobody has', pg_temp.no(format('select public.agent_professional_make(''lawyer'', %L)', gen_random_uuid())) like 'That lawyer isn''t%' and pg_temp.no('select public.agent_professional_make(''lawyer'', null)') like 'That lawyer isn''t%' and pg_temp.no(format('select public.agent_professional_make(''trade'', %L)', l3)) like 'A trade isn''t%' and pg_temp.no('select public.agent_professional_make(''chef'', null)') like 'Say whether%');
 
+  if part in (0, 1) then
   -- 4. an agent: a profile, never a star
   perform pg_temp.ck('an agent can''t be starred', pg_temp.no(format('select public.agent_professional_make(''agent'', %L, ''{"starred":true}'')', a1)) like 'An agent can''t%' and not exists (select 1 from public.professionals where licensee_id = a1));
   r := public.agent_professional_make('agent', a1); p3 := (r->>'contact_id')::uuid;
@@ -166,6 +170,13 @@ begin
   update public.licensees set agency_id = of1 where id = a2; perform pg_temp.ck('nor as an old one', pg_temp.row('a:' || a2)->'details'->>'old_email' = '' and pg_temp.row('a:' || a2)->'details'->>'old_phone' = '021 999 9020');
   update public.crm_contacts set status = 'deceased' where id = v; r := pg_temp.row('a:' || a2); perform pg_temp.ck('an agent who has died', r->>'phone' = '' and not r->'details' ? 'old_phone' and (r->>'no_contact')::boolean); update public.crm_contacts set status = 'active' where id = v;
 
+  end if; if part in (0, 2) then
+  if part = 2 then   -- what the first piece left behind that these need
+    perform public.agent_professional_site('https://www.Example.com/terms', true, td, 'Made up'); p3 := (public.agent_professional_make('agent', a1)->>'contact_id')::uuid;
+    t1 := (public.agent_professional_make('trade', null, '{"name":"Rbpro Gus Beam","business":"Rbpro Beam Builders","phone":"021 999 9003","email":"Gus.rbpro@example.com","trades":["Builders","Painters","Roofers"],"starred":true}')->>'contact_id')::uuid;
+    t2 := (public.agent_professional_make('trade', null, '{"name":"Rbpro Gus Beam","trades":["Curtains","Rbpro tiling"],"fresh":true}')->>'contact_id')::uuid; t3 := (public.agent_professional_make('trade', null, '{"business":"Rbpro Drapes Limited","trades":["Curtains"]}')->>'contact_id')::uuid;
+    insert into public.crm_contacts (kind, display_name) values ('person', 'Rbpro Cass Vellum') returning id into v; perform public.agent_professional_make('lawyer', l3, jsonb_build_object('starred', true, 'contact', v)); perform public.agent_professional_order(array[p2, v, p1]);
+  end if;
   -- 10. specialities: filed, ticked through his own correction, turned down for good
   b := jsonb_build_object('format', 'mre.areas/1', 'rows', jsonb_build_array(jsonb_build_object('lawyer_id', l2, 'area', 'Employment', 'page', 'https://rbpro.example.com/people', 'read_on', td), jsonb_build_object('lawyer_id', l2, 'area', 'Trusts & estates', 'page', 'https://rbpro.example.com/people', 'read_on', td),
     jsonb_build_object('lawyer_id', l1, 'area', 'family', 'page', 'https://rbpro.example.com/people', 'read_on', td), jsonb_build_object('lawyer_id', l2, 'area', 'employment', 'page', 'https://rbpro.example.com/people', 'read_on', td)));
@@ -264,12 +275,14 @@ begin
   perform pg_temp.ck('nothing filed for one that left', public.agent_area_ideas_file(jsonb_build_object('format', 'mre.areas/1', 'rows', jsonb_build_array(jsonb_build_object('lawyer_id', l4, 'area', 'Tax', 'page', 'https://a.example.com', 'read_on', td))))->'skipped'->0->>'why' = 'no longer on the register');
   update public.licensees set gone_at = now() where id = a2; perform pg_temp.ck('nor for an agent', public.agent_details_file(jsonb_build_object('format', 'mre.agents/1', 'rows', jsonb_build_array(jsonb_build_object('licensee_id', a2, 'agency_id', of2, 'phone', '021 999 9020', 'page', 'https://a.example.com', 'read_on', td))))->'skipped'->0->>'why' = 'no longer on the register');
 
+  end if;
   -- 16. what the second review found, each with its rule
   create function pg_temp.law(nm text, em text default '', ph text default '', ar text[] default '{}') returns uuid language sql as $q$ insert into public.lawyers (name, email, phone, areas, source, first_seen, last_seen) values ($1, $2, $3, $4, 'nzls', current_date - 1, current_date - 1) returning id $q$;
   create function pg_temp.lic(nm text, o uuid) returns uuid language sql as $q$ insert into public.licensees (name, agency_id, source, first_seen, last_seen) values ($1, $2, 'rea', current_date - 1, current_date - 1) returning id $q$;
   create function pg_temp.mk(k text, id uuid, p jsonb) returns uuid language sql as $q$ select (public.agent_professional_make($1, $2, $3)->>'contact_id')::uuid $q$;
   create function pg_temp.per(nm text, em text, mob text, st text default 'active') returns uuid language plpgsql as $q$ declare v uuid; begin insert into public.crm_contacts (kind, display_name, status) values ('person', nm, st) returning id into v;
     if em <> '' then insert into public.crm_contact_methods (contact_id, kind, value) values (v, 'email', em); end if; if mob <> '' then insert into public.crm_contact_methods (contact_id, kind, value) values (v, 'mobile', mob); end if; return v; end $q$;
+  if part in (0, 3) then
   -- somebody who said no is still somebody to ask about
   p1 := pg_temp.per('Rbtwo Eleanor Smith', 'nel.rbtwo@example.com', '021 999 8000', 'do_not_contact'); l1 := pg_temp.law('Rbtwo Nell Smythe', 'nel.rbtwo@example.com', '021 999 8000');
   r := public.agent_professional_make('lawyer', l1, '{"starred":true}'); perform pg_temp.ck('a closed email still asks who they are', r->>'state' = 'ask' and r->'maybe'->0->>'id' = p1::text and r->'maybe'->0->>'why' = 'Same email');
@@ -321,6 +334,7 @@ begin
   perform pg_temp.ck('and the new entry as it was', r2->'contact_id' = 'null'::jsonb and r2->>'phone' = '021 999 8006' and r2->'areas' @> '["Criminal", "Family", "Mining", "Property"]' and jsonb_array_length(r2->'areas') = 4 and jsonb_array_length(r2->'ideas') = 1 and r2->>'address' = '2 Rbtwo Lane' and (select count(*) from public.lawyer_area_ideas where lawyer_id = l1) = 2
      and (select string_agg(value_norm, ',' order by value_norm) = 'dana.rbtwo@example.com' from public.crm_contact_methods where contact_id = p1));
   -- agents: each of phone and email by itself, and back
+  end if; if part in (0, 4) then
   a1 := pg_temp.lic('Rbtwo Nat', of1); p2 := pg_temp.mk('agent', a1, '{}'); perform public.agent_details_set(a1, '{"email":"nat.rbtwo@example.com","phone":"021 999 8007"}'); update public.licensees set gone_at = now() where id = a1;
   a2 := pg_temp.lic('Rbtwo Nat', of1); perform public.agent_details_set(a2, '{"phone":"021 999 8008"}'); r := public.agent_professional_make('agent', a2, jsonb_build_object('contact', p2));
   perform pg_temp.ck('typed on either', r->'row'->>'phone' = '021 999 8008' and r->'row'->>'email' = 'nat.rbtwo@example.com');
@@ -369,9 +383,11 @@ begin
   -- a trade renamed: not onto a chip nobody has yet
   perform public.agent_tap_extra('trades', 'Rbtwo Fencers', true); perform pg_temp.ck('nor onto a chip with nobody in it', pg_temp.no('select public.agent_trade_rename(''Roofers'', ''rbtwo fencers'')') like 'You already have%');
 
+
   -- 15. exactly one kind
   perform pg_temp.ck('never two kinds, never none', pg_temp.no(format('insert into public.professionals (contact_id) values (%L)', p1)) like '%professionals_one_kind%' and pg_temp.no(format('update public.professionals set trades = ''{a}'' where contact_id = %L', p1)) like '%professionals_one_kind%');
 
+  end if; if part in (0, 5) then
   -- 16. one search bar (114): a professional is one result, and Undo of 115 puts its two functions back to the letter
   perform pg_temp.ck('search: only the pieces changed', public.professional_search_text('public.search_rows()', false) || public.professional_search_text('public.agent_search(text,jsonb)', false) = sr
     and pg_temp.no('select public.professional_search_text(''public.agent_search(text,jsonb)'', true)') like 'STOPPED: 115 can''t find its place%');
@@ -419,6 +435,7 @@ begin
   perform pg_temp.ck('a stop: it isn''t, on the list or their page', pg_temp.row('a:' || a1)->>'no_text' = 'true' and public.agent_professional(p2)->>'no_text' = 'true');
   perform pg_temp.ck('search: nobody else is a professional', public.professional_brief(gen_random_uuid()) is null);
 
+  end if;
   select count(*), array_agg(k order by k) filter (where not ok) into n, bad from prres;
   raise exception 'ROLLBACK % of % failed%', coalesce(cardinality(bad), 0), n, coalesce(': ' || array_to_string(bad, ' | '), '');
 end $t$;

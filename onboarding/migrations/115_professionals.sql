@@ -1,6 +1,6 @@
 -- 115: Professionals: lawyers, agents and recommended trades (PROFESSIONALS-PLAN.md; Tim, 12:10pm NZDT 28 December 2026, "Yes, as recommended", and 12:34pm,
 -- "1. None 2. Yes, high"). A holding number: 112 to 114 are other jobs'. NOT applied. Needs 081, 097, 099, 101 and 105 to 108
--- live, as they are. It goes on after 112, which checks double_plan is as it left it; 113 and 114 can go either side.
+-- live, as they are. It goes on after 112 (double_plan) and 114 (search), and stops if either isn't there; 113 can go either side.
 --
 -- 1. professionals: what makes a person in crm_contacts a professional. One row a person, and exactly one of: a lawyer on the register (lawyers), an agent on
 --    the register (licensees), or a recommended trade. The person's name, numbers, notes, picture and history stay where they are for everyone, on the one
