@@ -184,7 +184,13 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
     await p.goto(PB + 'appraisals/11111111-aaaa-4aaa-8aaa-0000000000f7/present'); await wait(p, 2200); await page2(p); await build(p); await p.click('#aplSend'); await wait(p, 800); expect(/^A list has already been sent to Tim/.test(await txt(p, '#aplNote') || ''), 'an updated version: their waiting list asks first: ' + await txt(p, '#aplNote'));
     // a later list: the quote he gave comes along
     await check(fresh(d => { const o = d.appraisal_vendor_plans.find(x => x.email === OWNER && !x.superseded_at); o.superseded_at = now2; d.appraisal_vendor_plans = d.appraisal_vendor_plans.filter(x => x.email !== OTHER).concat(Object.assign({}, o, { id: 'late-list', superseded_at: null, created_at: new Date(Date.now() + 1000).toISOString(), plan: Object.assign({}, o.plan, { prep: [WORK] }) })); }));
-    expect((await p.inputValue('[data-quote="' + WORK + '"]')) === '1250' && !!(await p.$('#aplCarried')) && !/quote/.test(await txt(p, '#aplTot')), 'the quote he gave comes along: ' + await txt(p, '#aplTot'));
+    expect((await p.inputValue('[data-quote="' + WORK + '"]')) === '1250' && await p.isVisible('#aplCarried') && !/quote/.test(await txt(p, '#aplTot')), 'the quote he gave comes along: ' + await txt(p, '#aplTot'));
+    await p.click('[data-start]:last-child'); await wait(p, 300); expect(!(await p.isVisible('#aplCarried')), 'and it is said only where one was');
+    // that price blanked in Your campaign since: the old one doesn't come back
+    await check(fresh(d => { const o = d.appraisal_vendor_plans.find(x => x.email === OWNER && !x.superseded_at); o.superseded_at = now2; d.appraisal_vendor_plans = d.appraisal_vendor_plans.filter(x => x.email !== OTHER).concat(Object.assign({}, o, { id: 'late-list', superseded_at: null, created_at: new Date(Date.now() + 1000).toISOString(), plan: Object.assign({}, o.plan, { prep: [WORK] }) }));
+      tlOf(d).campaign_package = Object.assign({}, pkg0, { override: '9999', extras: pkg0.extras.map(x => Object.assign({}, x, { price: '' })) }); }));
+    expect((await p.inputValue('[data-quote="' + WORK + '"]')) === '' && !(await p.isVisible('#aplCarried')), 'a price he has taken off since stays off');
+    { const f = A.fromPackage({ pkg: null, band: 'tm_mid', items: { photosign: 1 }, quoted: {}, extras: [{ name: WORK, price: '450 to 500' }], override: '' }, [WORK]); expect(!f.quoted[WORK] && A.price(f).ask === 1, 'a range is not a price: ' + JSON.stringify(f)); }
     // Your campaign keeps a saving this ends: said, with both totals. An amount typed with a comma counts
     await check(fresh(d => { d.appraisal_vendor_plans = []; const i = Object.assign({}, pkg0.items); delete i.star2; delete i.brochures; tlOf(d).campaign_package = { pkg: 'premium', band: 'tm_mid', items: i, quoted: {}, extras: [{ name: WORK, price: '$1,250' }], override: '' }; }));
     out.moved = await txt(p, '#aplOther'); expect(/It comes to \$[\d,.]+ there, LIM included, and \$[\d,.]+ here, because a plan's saving ends/.test(out.moved || '') && !/quote/.test(await txt(p, '#aplTot')), 'both totals, and why: ' + out.moved);
@@ -195,9 +201,12 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
     // no signal is no signal, never "Not sent yet"
     await p.evaluate(() => localStorage.setItem('mockOffline', '1')); await p.reload(); await wait(p, 1500); expect(!/Not sent yet/.test(await txt(p, 'body')), 'a lost signal is not "Not sent yet"'); await p.evaluate(() => localStorage.removeItem('mockOffline'));
     // the same ticks still on the device as the list that did arrive: not an unsent one
-    await signIn(y, OWNER, base); const M = base.appraisal_vendor_plans.find(x => x.email === OWNER && !x.superseded_at); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2000);
+    await signIn(y, OWNER, fresh(d => { d.appraisal_vendor_plans = d.appraisal_vendor_plans.filter(x => x.email !== 'from-tim'); })); const M = base.appraisal_vendor_plans.find(x => x.email === OWNER && !x.superseded_at); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2000);
     const dk = await (async () => { await page2(y); await build(y); await tick(y, 'x_section'); return y.evaluate(() => Object.keys(localStorage).find(k => k.startsWith('aplDraft:'))); })();
-    await y.evaluate(([k, pl]) => localStorage.setItem(k, JSON.stringify({ plan: pl, tag: 'before' })), [dk, M.plan]); await y.reload(); await wait(y, 2200); await page2(y); await build(y); expect(!(await y.$('#aplLate')), 'the list that arrived is not called unsent'); }
+    await y.evaluate(([k, pl]) => localStorage.setItem(k, JSON.stringify({ plan: pl, tag: 'before' })), [dk, M.plan]); await y.reload(); await wait(y, 2200); await page2(y); await build(y); expect(!(await y.$('#aplLate')), 'the list that arrived is not called unsent');
+    // asking for back what Tim changed: the very same ticks as their old list, kept until they go
+    await signIn(y, OWNER, base); await y.evaluate(([k, pl, t]) => localStorage.setItem(k, JSON.stringify({ plan: pl, tag: t })), [dk, M.plan, M.id + '|' + T[0].id]); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200); await page2(y); await build(y);
+    expect(!(await y.isChecked('[data-tick="star2"]')) && await y.evaluate(k => !!localStorage.getItem(k), dk), 'what Tim added, unticked again: kept on the device until it is sent'); }
 
   // ── 5. the agreement is out: closed ──
   D.agreements.push({ id: 'AG1', property_id: P1, status: 'sent', terms: {}, created_at: new Date().toISOString(), updated_at: now }); await signIn(y, OWNER, D); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200); await page2(y);

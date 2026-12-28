@@ -101,8 +101,9 @@
       }
       // the lists as the database has them now. Nothing opens over a list this page hasn't read yet
       let ed = null, busy = false, ready = !o.load || !!o.loaded, going = null;
-      // the list that was sent, still on this device because the answer was lost: it isn't an unsent one
-      const tidy = () => { const d = store.get(o.key); if (d && st.mine && sameList(known(d.plan), known(st.mine))) store.drop(o.key); };
+      // the list that was sent, still on this device because the answer was lost: it isn't an unsent one. Once Tim has settled a
+      // plan since, the same ticks ask for something back, so they stay
+      const tidy = () => { const d = store.get(o.key); if (d && newer() && sameList(known(d.plan), known(st.mine))) store.drop(o.key); };
       const load = () => going = going || Promise.resolve().then(o.load).then(x => { ['mine', 'mine_id', 'mine_at', 'settled', 'settled_id', 'settled_at', 'closed', 'sofar', 'pkg'].forEach(k => { st[k] = x[k]; }); ready = true; tidy(); if (box.isConnected && says.isConnected) sayDraw(); }).finally(() => { going = null; });
       async function open(key) {
         if (!ready) { build.innerHTML = '<section class="apv-card apl" id="aplBuild"><p id="aplWait" role="status" tabindex="-1">Getting your list...</p></section>'; build.scrollIntoView({ block: 'center' });
@@ -189,10 +190,11 @@
       const rec = ((secs.find(s => s.type === 'plans') || {}).items || []).find(p => p.rec && PACKAGES[p.key]), recKey = rec ? rec.key : 'premium';
       const camp = was && !(settled && eq(was, A.toPackage(settled))) ? A.fromPackage(was, prep) : null, use = p => usable(p, prep);
       // the prices he has already quoted come along with a seller's later list, for whatever is still on it
-      const quotes = Object.assign({}, settled && settled.quoted, camp && camp.quoted), carried = new Set(), withQuotes = p => { const q = Object.assign({}, quotes, p.quoted); Object.keys(q).forEach(k => { if (!p.sel[k] && !(p.prep || []).includes(k)) delete q[k]; else if (!(p.quoted || {})[k]) carried.add(k); }); return Object.assign({}, p, { quoted: q }); };
+      // Your campaign's, when it has changed since he settled
+      const quotes = was && !(settled && eq(was, A.toPackage(settled))) ? A.packageQuotes(was, prep) : (settled && settled.quoted) || {}, withQuotes = p => { const q = Object.assign({}, quotes, p.quoted); Object.keys(q).forEach(k => { if (!p.sel[k] && !(p.prep || []).includes(k)) delete q[k]; }); return Object.assign({}, p, { quoted: q }); }, carried = (p, from) => from && Object.keys(p.quoted || {}).length > 0;
       // Your campaign keeps a plan's saving when something is taken out, and here it goes (Tim, 9:23pm 28 December): say so when that moves the total
       const campWas = camp ? H.campTotal(was) : 0, campNow = camp ? A.price(camp).total : 0, campMoved = camp && Math.abs(campWas - campNow) >= 0.01;
-      const starts = (late ? [{ label: 'What you were part way through', plan: late }] : []).concat(L.map(x => ({ label: `${first(x.who)}'s list`, plan: withQuotes(use(x.plan)) })), settled ? [{ label: 'What you settled', plan: use(settled) }] : [], camp ? [{ label: 'What\'s in Your campaign', plan: camp }] : [], [{ label: `The ${PACKAGES[recKey].name} plan`, plan: A.start(recKey, band) }]);
+      const starts = (late ? [{ label: 'What you were part way through', plan: late }] : []).concat(L.map(x => ({ label: `${first(x.who)}'s list`, plan: withQuotes(use(x.plan)), theirs: true })), settled ? [{ label: 'What you settled', plan: use(settled) }] : [], camp ? [{ label: 'What\'s in Your campaign', plan: camp }] : [], [{ label: `The ${PACKAGES[recKey].name} plan`, plan: A.start(recKey, band) }]);
       const begin = kept || (late ? null : settled && !L.some(x => x.newer) ? use(settled) : L.length ? differ ? null : withQuotes(use(L[L.length - 1].plan)) : camp), other = was && !(settled && eq(was, A.toPackage(settled)));
       H.main().innerHTML = `<div class="view-pad" id="aplCheck">${flag}<h1>The marketing they chose</h1><p class="lede">${nm(c.address || '')}</p>
         ${closed ? '<div class="card note tight"><p style="margin:0">The agreement has gone to be signed, so the plan is closed. Change the marketing on the agreement.</p></div>' : ''}
@@ -204,19 +206,19 @@
           <div class="apl-from" role="group" aria-label="Start from"><span class="small">Start from</span>${starts.map((s, i) => `<button type="button" class="apl-chip" data-start="${i}">${esc(s.label)}</button>`).join('')}</div><div id="aplWork"></div></section>`}
         <div class="toolbar">${back}</div></div>`;
       const say = (t, k) => { const n = $('#aplNote'); if (n) { n.textContent = t; n.dataset.kind = k || ''; } };
-      const work = (plan, keep) => {
-        if (ed) { ed.set(plan); return; }
-        $('#aplWork').innerHTML = `<div id="aplList"></div>${other ? `<p class="small" id="aplOther">${settled ? `The package in Your campaign has changed since you settled this${shown ? ', and they still see the plan you settled' : ''}.` : `Your campaign already has a marketing package${shown ? ', and they haven\'t been shown it' : ''}.`} Saving puts this one in its place${shown ? ' and shows it to them' : ''}.${campMoved ? ` It comes to ${esc(cash(campWas))} there, LIM included, and ${esc(cash(campNow))} here${camp.base && !A.whole(camp) ? ', because a plan\'s saving ends when something is taken out of it' : ''}.` : ''}${camp ? '' : ' What is there now can\'t be started from here, because it has something in it this appraisal doesn\'t list.'}</p>` : ''}${carried.size ? '<p class="small" id="aplCarried">The quotes you gave before are filled in.</p>' : ''}<p class="small" id="aplAsk"></p><div class="apl-tot"><div id="aplTot" role="status"></div><button type="button" class="btn primary" id="aplSave">${shown ? 'Save and show them' : 'Save to Your campaign'}</button><p class="apl-note" id="aplNote" role="status"></p></div>`;
+      const work = (plan, keep, theirs) => { const had = () => { $('#aplCarried').hidden = !carried(plan, theirs); };
+        if (ed) { had(); ed.set(plan); return; }
+        $('#aplWork').innerHTML = `<div id="aplList"></div>${other ? `<p class="small" id="aplOther">${settled ? `The package in Your campaign has changed since you settled this${shown ? ', and they still see the plan you settled' : ''}.` : `Your campaign already has a marketing package${shown ? ', and they haven\'t been shown it' : ''}.`} Saving puts this one in its place${shown ? ' and shows it to them' : ''}.${campMoved ? ` It comes to ${esc(cash(campWas))} there, LIM included, and ${esc(cash(campNow))} here${camp.base && !A.whole(camp) ? ', because a plan\'s saving ends when something is taken out of it' : ''}.` : ''}${camp ? '' : ' What is there now can\'t be started from here, because it has something in it this appraisal doesn\'t list.'}</p>` : ''}<p class="small" id="aplCarried" hidden>The quotes you gave before are filled in.</p><p class="small" id="aplAsk"></p><div class="apl-tot"><div id="aplTot" role="status"></div><button type="button" class="btn primary" id="aplSave">${shown ? 'Save and show them' : 'Save to Your campaign'}</button><p class="apl-note" id="aplNote" role="status"></p></div>`;
         const tot = p => { const x = A.price(p), w = why(p, x); $('#aplTot').innerHTML = `${totalHTML(x)}${w ? `<span class="small">${esc(w)}</span>` : ''}`; $('#aplAsk').textContent = x.ask ? `${plural(x.ask, 'thing')} still ${x.ask === 1 ? 'has' : 'have'} no price.${shown ? ` They'll see ${x.ask === 1 ? 'it' : 'them'} as a quote to come.` : ''}` : ''; };
         ed = editor({ host: $('#aplList'), plan, prep, pics: examplesNow, quotes: true, open: CATALOGUE.map((s, i) => 's' + i).filter((k, i) => i && CATALOGUE[i].items.some(x => x.poa && plan.sel[x.id])).concat((plan.prep || []).length ? ['prep'] : [], ['s1']), changed: p => { tot(p); store.put(key, p, tag); say(shown ? 'Kept on this device. They see nothing until you save.' : 'Kept on this device until you save.'); } }); tot(plan);
-        if (keep) say('You were part way through this. What you changed is still here.');
+        had(); if (keep) say('You were part way through this. What you changed is still here.');
         $('#aplSave').addEventListener('click', async () => { const b = $('#aplSave'), p = ed.plan(); b.disabled = true; say('Saving...'); let r; try { r = await settle(snap.id, p, sd.plans.map(x => x.id), was, true); } catch (e) { r = { error: e }; } if (!b.isConnected) return; b.disabled = false;
           if (r.error || !r.data) return say(H.netErr(r.error) ? 'Not saved: there\'s no signal. What you changed is kept on this device.' : 'Not saved: ' + String((r.error && r.error.message) || 'try again').replace(/\.?$/, '.'), 'err');
           if (r.data.stale === 'package') { was = r.data.package || null; return say('Not saved: the package in Your campaign has changed since you opened this. Save again to put this one in its place.', 'err'); }
           if (r.data.stale) { say('Not saved: a new list has come in since you opened this. What you changed is kept.', 'err'); $('#aplNote').insertAdjacentHTML('beforeend', ' <button type="button" class="btn link" id="aplAgain">Show it</button>'); $('#aplAgain').addEventListener('click', () => check(id)); return; }
           if (JSON.stringify(ed.plan()) === JSON.stringify(p)) store.drop(key); H.toast(shown ? 'Saved. They can see it on their appraisal now.' : 'Saved. It\'s in Your campaign now.'); if (seq === H.seq()) check(id); });
       };
-      $$('[data-start]').forEach(b => b.addEventListener('click', () => work(starts[+b.dataset.start].plan))); if (!closed && begin) work(begin, !!kept); H.top();
+      $$('[data-start]').forEach(b => b.addEventListener('click', () => work(starts[+b.dataset.start].plan, false, starts[+b.dataset.start].theirs))); if (!closed && begin) work(begin, !!kept, !kept && !late && !(settled && !L.some(x => x.newer)) && L.length > 0); H.top();
     }
 
     async function examples() {
