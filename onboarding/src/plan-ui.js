@@ -53,7 +53,7 @@
       const quoteBox = (k, on) => E.quotes && on ? `<label class="apl-q"><span>Quote, incl. GST</span><input type="text" inputmode="decimal" data-nodirty data-quote="${esc(k)}" maxlength="10" value="${esc((E.plan.quoted || {})[k] || '')}" placeholder="$"></label>` : '';
       function row(i) {
         const on = inPlan(i.id), dx = i.id === 'rc_dx', can = A.open(E.plan.sel, i.id), fixed = i.fixed || i.required, n = E.plan.sel[i.id] || 0;
-        const price = i.fixed ? 'Included' : i.poa ? ((E.plan.quoted || {})[i.id] ? cash((E.plan.quoted || {})[i.id]) : 'Quote') : dx && !can ? '' : cash(A.unit(i.id, E.plan.sel)) + (i.qty ? ` a ${i.unit[0]}` : '');
+        const price = i.fixed ? 'Included' : i.poa ? ((E.plan.quoted || {})[i.id] ? cash((E.plan.quoted || {})[i.id]) : 'Quote') : dx && !can ? '' : cash(A.unit(i.id, E.plan.sel)) + (i.qty ? ` ${/^[aeiou]/i.test(i.unit[0]) ? 'an' : 'a'} ${i.unit[0]}` : '');
         const desc = i.required ? i.desc : dx && !can ? (inPlan('rc_plat') ? 'Platinum already includes it' : 'Goes with Bronze, Silver or Gold') : i.group === 'trademe' ? '' : i.desc || '';
         const words = `<span class="apl-w"><span class="apl-t">${esc(i.name)}</span>${desc ? `<span class="small">${esc(desc)}</span>` : ''}</span><span class="apl-p">${esc(price)}</span>`;
         return `<li class="apl-row${on || i.fixed ? ' on' : ''}" data-item="${esc(i.id)}">${i.fixed ? `<div class="apl-l"><span class="apl-k" aria-hidden="true">✓</span>${words}</div>`
