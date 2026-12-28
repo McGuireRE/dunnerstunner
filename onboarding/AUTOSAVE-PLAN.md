@@ -20,7 +20,8 @@ Holds Tell Claude (111, live), Small bundle (112) and the Add buttons branch at 
    wants; a home's facts; a draft appraisal's set-up and templates; a draft agreement's terms. The Sales library, the For-sale list,
    an appraisal's Sections, an agreement's address and people, and an agreement anyone else can see are `local`: kept on the device until his Save.
 4. Every other page (`KINDS.page` in keep-ui.js, "page words"): what `unsaved-core.js` says is typed and not saved is kept under the page's address and
-   put back on return, only into the same box (same name, same label, holding what it held, and under the same heading or `data-kpfor`: whose form it is).
+   put back on return, only into the same box (same name, same label, holding what it held, and in the same record's form). A form that serves several records says whose it is: `data-kpid` (an id) and `data-kpfor`
+   (the words he sees). Any new form of that kind needs both. A box named only by its place in a list never gets words put back: they are shown to copy.
    Otherwise it is shown to copy. A form that serves several records (a comparable, a directory row, each owner) must carry `data-kpfor` with whose it is.
    Any page drawn again calls `wordsTurn` (header does it) before `JDIRTY` goes false, so a redraw never lets words go. A tick or a choice is
    shown, never made for him. Nothing is sent. `H.keeps(path)` leaves out the diary and offers (stores of their own), sign-in codes, identity checks

@@ -39,7 +39,7 @@
   // background work (the disclosures check saving, the upload queue) uses it and reports in its own place.
   // TYPED: what is typed on the page and not saved yet (unsaved-core.js). Every call that may save something is watched, so a box that has
   // been saved never brings up "not saved yet" when he leaves (Tim, 26 December 2026)
-  const TYPED = UNSAVED.make({ root: () => document.getElementById('main'), done: el => { if (PORTAL) KEEP.wordsSaved(el); } });
+  const TYPED = UNSAVED.make({ root: () => document.getElementById('main'), done: el => { if (PORTAL) KEEP.wordsSaved(el); }, who: el => PORTAL ? KEEP.whoSays(el) : '' });
   const rpc0 = sb.rpc.bind(sb), bgRpc = (...a) => TYPED.watch(rpc0(...a), a[1], a[0], true);   // background work: only words that went with it are taken as saved
   // 060: the portal opened from closed with no signal, on a phone that already holds Tim's sign-in (portalOffline). While on, nothing is
   // read from the database: every call the pages make answers at once as "no signal" (it would otherwise wait on the sign-in refresh),
@@ -4068,16 +4068,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!$('#main .loading')) return;
     const segs = L.filter(g => g.kind === 'segment');
     const stOpt = v => TLC.STAGES.map(S => `<option value="${S.n}"${+v === S.n ? ' selected' : ''}>${S.n}. ${esc(S.name)}</option>`).join('');
-    const stepRow = (s, i) => `<li class="tl-trow" data-trow><div class="row2 stack"><div><label class="f" for="tr-s-${i}">Stage</label><select id="tr-s-${i}" data-tr="stage">${stOpt(s.stage)}</select></div><div><label class="f" for="tr-t-${i}">Step</label><input type="text" id="tr-t-${i}" data-tr="title" maxlength="200" value="${esc(s.title || '')}"></div></div>
+    // 113: a step says which it is (its template, its words, its day), so what is typed on one never goes back on the step that has taken its place
+    const stepRow = (s, i, g) => `<li class="tl-trow" data-trow data-kpid="${esc(s.title ? [s.stage, s.title, s.day == null ? '' : s.day, s.from || '', s.time || ''].join('|') : 'new')}" data-kpfor="${esc(g.name + ': ' + (s.title || 'new step'))}"><div class="row2 stack"><div><label class="f" for="tr-s-${i}">Stage</label><select id="tr-s-${i}" data-tr="stage">${stOpt(s.stage)}</select></div><div><label class="f" for="tr-t-${i}">Step</label><input type="text" id="tr-t-${i}" data-tr="title" maxlength="200" value="${esc(s.title || '')}"></div></div>
       <div class="row2 stack tl-trow3"><div><label class="f" for="tr-d-${i}">Day</label><input type="number" id="tr-d-${i}" data-tr="day" step="1" inputmode="numeric" value="${s.day == null ? '' : +s.day}" placeholder="none"></div><div><label class="f" for="tr-f-${i}">Counted from</label><select id="tr-f-${i}" data-tr="from"><option value="start"${(s.from || 'start') === 'start' ? ' selected' : ''}>The stage's start</option><option value="end"${s.from === 'end' ? ' selected' : ''}>The stage's end</option></select></div><div><label class="f" for="tr-h-${i}">Time</label><input type="text" id="tr-h-${i}" data-tr="time" maxlength="20" value="${esc(s.time || '')}" placeholder="11am"></div></div>
       <label class="tl-chk"><input type="checkbox" data-tr="hidden"${s.hidden ? ' checked' : ''}> Hide from the sellers</label> <button class="btn link" type="button" data-trrm>Remove this step</button></li>`;
-    let rowN = 0;
+    const rowNs = {}, rowOf = (g, s) => { rowNs[g.key] = (rowNs[g.key] || 0) + 1; return stepRow(s, `${esc(g.key)}-${rowNs[g.key]}`, g); };
     const lenIn = (g, n) => `<div><label class="f" for="tl-len-${esc(g.key)}-${n}">${esc(TLC.name(n))} <span class="opt">(days)</span></label><input type="number" id="tl-len-${esc(g.key)}-${n}" data-len="${n}" min="1" max="400" step="1" inputmode="numeric" value="${(g.lengths || {})[n] != null ? +g.lengths[n] : ''}"></div>`;
     const fold = g => { const segStages = [...new Set((g.steps || []).map(s => +s.stage))].filter(n => n !== 6).sort((a, b) => a - b), mm = g.method || {};
-      return `<details class="card tight tl-tpl" data-tpl="${esc(g.key)}" data-kind="${g.kind}"><summary><strong>${esc(g.name)}</strong> <span class="small">${esc(g.blurb || '')}</span>${g.archived_at ? ' <span class="pill">Archived</span>' : ''}</summary>
+      return `<details class="card tight tl-tpl" data-tpl="${esc(g.key)}" data-kpid="${esc(g.key)}" data-kpfor="${esc(g.name)}" data-kind="${g.kind}"><summary><strong>${esc(g.name)}</strong> <span class="small">${esc(g.blurb || '')}</span>${g.archived_at ? ' <span class="pill">Archived</span>' : ''}</summary>
         <label class="f" for="tn-${esc(g.key)}">Name</label><input type="text" id="tn-${esc(g.key)}" data-tn maxlength="80" value="${esc(g.name)}">
         <label class="f" for="tb-${esc(g.key)}">What it is <span class="opt">(a line)</span></label><input type="text" id="tb-${esc(g.key)}" data-tb maxlength="200" value="${esc(g.blurb || '')}">
-        ${g.kind === 'segment' ? `<label class="f" for="tpt-${esc(g.key)}">Offered in Your campaign under</label><select id="tpt-${esc(g.key)}" data-tpart><option value="">Not offered there</option>${CPN.PARTS.map(x => `<option value="${x.key}"${g.part === x.key ? ' selected' : ''}>${x.name}</option>`).join('')}</select><h3>Steps</h3><p class="small" style="margin:0">Day: days from the stage's start (or end); minus is before it. Empty: no date. Negotiate's steps never have a date.</p><ol class="tl-trows">${(g.steps || []).map(s => stepRow(s, rowN++)).join('')}</ol><button class="btn ghost" type="button" data-tradd>Add a step</button>
+        ${g.kind === 'segment' ? `<label class="f" for="tpt-${esc(g.key)}">Offered in Your campaign under</label><select id="tpt-${esc(g.key)}" data-tpart><option value="">Not offered there</option>${CPN.PARTS.map(x => `<option value="${x.key}"${g.part === x.key ? ' selected' : ''}>${x.name}</option>`).join('')}</select><h3>Steps</h3><p class="small" style="margin:0">Day: days from the stage's start (or end); minus is before it. Empty: no date. Negotiate's steps never have a date.</p><ol class="tl-trows">${(g.steps || []).map(s => rowOf(g, s)).join('')}</ol><button class="btn ghost" type="button" data-tradd>Add a step</button>
           ${segStages.length ? `<h3>Length</h3><div class="row2 stack">${segStages.map(n => lenIn(g, n)).join('')}</div>` : ''}
           ${(g.stages || []).includes(5) || (g.steps || []).some(s => +s.stage === 5) ? `<h3>Sale method</h3><div class="row2 stack"><div><label class="f" for="tm-${esc(g.key)}">Method</label><select id="tm-${esc(g.key)}" data-tm><option value="">None</option>${Object.entries(TLC.METHODS).map(([k, x]) => `<option value="${k}"${mm.method === k ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
             <div><label class="f" for="tmd-${esc(g.key)}">Finish: days from the campaign's end</label><input type="number" id="tmd-${esc(g.key)}" data-tmd step="1" inputmode="numeric" value="${mm.day != null ? +mm.day : 0}"></div><div><label class="f" for="tmt-${esc(g.key)}">Finish time</label><input type="time" id="tmt-${esc(g.key)}" data-tmt value="${esc(mm.time || '16:00')}"></div></div><p class="small" style="margin:4px 0 0">A priced sale or one by negotiation has no finish date.</p>` : ''}`
@@ -4105,7 +4106,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return p; };
     $$('.tl-tpl', P).forEach(f => {
       f.addEventListener('click', e => { const t = e.target;
-        if (t.closest('[data-tradd]')) { f.querySelector('.tl-trows').insertAdjacentHTML('beforeend', stepRow({ stage: (L.find(x => x.key === f.dataset.tpl).stages || [1])[0] || 1, title: '' }, rowN++)); JDIRTY = true; }
+        if (t.closest('[data-tradd]')) { const g = L.find(x => x.key === f.dataset.tpl); f.querySelector('.tl-trows').insertAdjacentHTML('beforeend', rowOf(g, { stage: (g.stages || [1])[0] || 1, title: '' })); JDIRTY = true; }
         if (t.closest('[data-trrm]')) { t.closest('[data-trow]').remove(); JDIRTY = true; } });
       f.querySelector('[data-tsave]').addEventListener('click', async e => { const b = e.currentTarget, p = collect(f); if (!p.name) return atBtn(b, 'Give it a name.', 'err');
         if (f.dataset.kind === 'whole' && !p.parts.length) return atBtn(b, 'Choose at least one segment.', 'err');
@@ -8486,6 +8487,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const typedCounts = e => { const t = e.target; return !!(t && t.closest && t.closest('#main')) && !(PORTAL && (t.type === 'file' || t.type === 'search' || t.closest('[data-nodirty]'))) && !t.matches('[data-pfct], [data-cr-tick]'); };
   // all in the first pass, before a page's own listener for the same change saves it or sets JDIRTY itself
   document.addEventListener('beforeinput', e => { if (!typedCounts(e)) return; if (!JDIRTY) TYPED.clear(); TYPED.before(e); }, true);
+  document.addEventListener('focusin', e => { if (typedCounts(e) && e.target.matches('input, textarea')) TYPED.before(e); }, true);   // a date picker sends no beforeinput
   document.addEventListener('input', e => { JHELD = JDIRTY === true; if (!typedCounts(e)) return; if (!JDIRTY) TYPED.clear(); TYPED.typed(e); if (!JDIRTY) JDIRTY = 'typed'; }, true);
   document.addEventListener('change', e => { JHELD = JDIRTY === true; if (typedCounts(e)) TYPED.changed(e); }, true);
   // and once the page has had its say: a page that marks itself changed at a key in a box means that box (TYPED has it)
