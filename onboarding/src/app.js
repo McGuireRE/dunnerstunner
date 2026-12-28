@@ -7523,7 +7523,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (picked('other')) { const o = $('#vOther').value.trim(); if (!o) return 'Describe the other change.'; c2.other = o; }
       return c2;
     };
-    const save = async () => { const c2 = read(); if (typeof c2 === 'string') { tErr(c2); return null; } const summary = varSummary(cur, c2); await must(sb.from('agreement_variations').update({ changes: c2, summary, reason: $('#vReason').value.trim() || null }).eq('id', vid)); return summary; };
+    const save = async () => { const c2 = read(); if (typeof c2 === 'string') { tErr(c2); return null; } const summary = varSummary(cur, c2), typed = TYPED.sofar(); await must(sb.from('agreement_variations').update({ changes: c2, summary, reason: $('#vReason').value.trim() || null }).eq('id', vid)); typed(); return summary; };
     actions(true, 'Save and close', 'Next: sign and issue');
     onBack = async () => { if (await save()) { toast('Saved'); viewAgentDetail(agId); } };
     onNext = async () => { const s = await save(); if (!s) return; if (!s.length) return tErr('Tick at least one change.'); viewVarIssue(agId, vid); };
@@ -15117,11 +15117,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // whom it was with (as chosen; by default the person to connect with first) and the place, as agent_lead_touch did
     const dyT = () => { const tw = $('#ldTouchWho'), w = tw && okId(tw.value) ? gp.find(x => x.id === tw.value) : gp.find(x => x.connect_first) || gp[0] || c;
       return [{ kind: 'lead', id: d.id, label: String(d.place || '').trim() || (d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead'), sub: d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead' }].concat(w && okId(w.id) ? [{ kind: 'person', id: w.id, label: w.name || '', sub: LEAD_REL[w.relationship] || 'Contact' }] : [], p && okId(p.id) ? [{ kind: 'property', id: p.id, label: p.address || '', sub: pFile ? 'Property file' : 'Their place' }] : []); };
-    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) { TYPED.gone(s); s.value = ''; } JDIRTY = false;   // let go of first: it is in the Diary now, and must not come back to be logged again
- goalRefire(); }, sent: redraw })));
+    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) { TYPED.gone(s); s.value = ''; } JDIRTY = false; goalRefire(); }, sent: redraw })));   // let go of first: it is in the Diary now, and must not come back to be logged again
     $$('#ldPage [data-dynote]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), line = s ? s.value : '';   // a line he had begun goes with him; anything else typed on the page is still asked about
       if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false;
-      if (s) TYPED.gone(s); dyNoteFrom('lead', id, dyT(), line).then(() => { if (s && s.isConnected && s.value) s.dispatchEvent(new Event('input', { bubbles: true })); }); }));   // he chose to stay: the line is his again
+      dyNoteFrom('lead', id, dyT(), line, () => { if (s) KEEP.wordsSaved(s); }); }));   // kept here until the Diary has it
     if (G.dyB) dyBlockSet(G.dyB);
     // starting a First visit or an appraisal makes this the property file: asked once, in the page, before it happens
     const ask = $('#ldStartAsk'); let goTo = null;

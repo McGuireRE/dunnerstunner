@@ -207,6 +207,22 @@ const errs = [];
       for (const [fold, box] of [['#ldSeenFold', '#lwMin'], ['#ppEdit', '#ppMax']]) {
         await k.signIn(K.seed()); await k.go(at, 2500); await require('./add-kit.js')(p, fold); await p.fill(box, '650k'); await p.locator(box).blur(); await k.wait(1500); await menu(''); await k.wait(800); expect(await p.locator('#pKeep .rowgo').count() === 1, box + ': on Home: ' + await k.text('#pKeep'));
         await p.locator('#pKeep .rowgo').first().click(); await k.wait(2500); expect(await p.$eval(fold, d => d.open) && await seen(box), box + ': its fold is open and the box is in sight'); expect(await p.inputValue(box) === '650k' && /as a number/.test(await k.text(fold)), 'with what he typed, and why it waits: ' + await k.text(fold)); }
+      // and when he was cut off in the middle of it
+      await k.signIn(K.seed()); await k.go(at, 2500); await require('./add-kit.js')(p, '#ldSeenFold'); await p.click('#lwMin'); await p.keyboard.type('650'); await p.reload(); await k.wait(2500); await k.go('', 2000); await p.locator('#pKeep .rowgo').first().click(); await k.wait(2500); expect(await seen('#lwMin') && await p.inputValue('#lwMin') !== '', 'cut off: on the box itself: ' + await p.inputValue('#lwMin'));
+    }],
+    // the page still sending something else when he taps Write a note, and he goes elsewhere before the Diary opens: the line is still kept
+    ['a note on its way', async ({ k, p, expect, kept, menu, val }) => {
+      const at = 'people/' + ID.ARI; await k.signIn(K.seed()); await k.go(at + '/goals/' + ID.LEAD, 3000); await require('./add-kit.js')(p, '#ppEdit'); await p.evaluate(() => { for (let e = document.querySelector('#ldTouchSum'); e; e = e.parentElement) if (e.tagName === 'DETAILS') e.open = true; });
+      await k.set({ mockSlowRpc: { agent_person_keep: 1500 } }); await p.fill('#ldTouchSum', 'Keen on the garden'); await k.wait(700); await p.fill('#ppMax', '650000'); await p.locator('#ldPage [data-dynote]').first().click(); await k.wait(400); await menu('people'); await k.wait(3500);
+      const L = Object.values((await kept())[at] || {}), D = await p.evaluate(() => JSON.stringify(localStorage)); expect(L.includes('Keen on the garden') || /mreDiaryDraft[\s\S]*Keen on the garden/.test(D), 'the line is in one place or the other: ' + JSON.stringify(await kept()));
+    }],
+    // a variation's Save is in the bar at the foot, outside the page: it takes everything on it, words that are in two of its boxes included
+    ['a variation', async ({ k, p, expect, kept, menu }) => {
+      const A = '77777777-7777-4777-8777-777777777777', V = '88888888-8888-4888-8888-888888888888', t = new Date().toISOString(), at = `properties/${ID.P12}/variations/${V}`, tick = x => p.locator(`label:has([data-vk="${x}"])`).click(), s = K.seed();
+      s.agreements = [{ id: A, property_id: ID.P12, ref: 'MRE-1', address: '12 Example Street, Testville', status: 'countersigned', config: { flat: '10000', thr: '250000', pct: '3.95', ask: '1150000', method: 'Price by negotiation', start: '2026-10-20' }, answers: {}, legal: {}, signed_at: t, created_at: t, updated_at: t }];
+      s.agreement_people = [{ id: 'P1', agreement_id: A, position: 1, legal_name: 'Jo Sample', email: 'jo@example.com', signed_at: t }]; s.agreement_variations = [{ id: V, agreement_id: A, number: 1, status: 'draft', changes: {}, summary: [], created_at: t }];
+      await k.signIn(s); await k.go(at, 3000); await tick('other'); await p.fill('#vOther', 'More time to reach the right buyer, and the shed stays'); await p.fill('#vReason', 'More time'); await k.wait(700); expect(Object.values((await kept())[at] || {}).includes('More time'), 'kept until he saves'); await p.click('#back'); await k.wait(3000);
+      const v = (await k.db()).agreement_variations[0]; expect(v.reason === 'More time' && /shed stays/.test(v.changes.other), 'saved'); expect(!(await kept())[at], 'and nothing of it still waits: ' + JSON.stringify(await kept())); await menu(''); expect(!/Part way/.test(await k.text('#pKeep')), 'nor says so on Home: ' + await k.text('#pKeep'));
     }]];
   for (const l of [parts.slice(0, 4), parts.slice(4, 9), parts.slice(9, 14), parts.slice(14, 18), parts.slice(18, 22), parts.slice(22)]) await Promise.all(l.map(x => part(x[0], x[1])));
   await b.close(); console.log(JSON.stringify({ errs }, null, 1)); if (errs.length) process.exit(1);

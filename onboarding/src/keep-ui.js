@@ -78,7 +78,7 @@
       return r;
     }
     const cutTo = (key, o) => { if (JUMP !== key) return; JUMP = ''; const c = $(`[data-kpcut="${CSS.escape(key)}"]`) || $('[data-kpclash]') || null, M = ON.get(key), r = read(key), f = r && M && !M.words && ([r.cut && r.cut.f].concat(Object.keys(r.v || {})).find(x => x && M.els[x])), el = f ? M.els[f] : null, to = c || el || $(o.slot);
-      [c, el, el ? null : $(o.slot)].forEach(unfold); setTimeout(() => { if (to && to.isConnected) to.scrollIntoView({ block: 'center' }); }, 60); };   // a fold can be out of sight until it is opened, with what waits inside it
+      [c, el, el ? null : $(o.slot)].forEach(unfold); setTimeout(() => { const far = c && el && c.isConnected && el.isConnected && Math.abs(el.getBoundingClientRect().bottom - c.getBoundingClientRect().top) > innerHeight * .8, x = far ? el : to; if (x && x.isConnected) x.scrollIntoView({ block: 'center' }); }, 60); };   // a fold can be out of sight until it is opened, with what waits inside it
     const unfold = el => { for (let x = el; x; x = x.parentElement) { if (x.tagName === 'DETAILS') x.open = true; if (x.hidden && x.id) { const b = $(`button[aria-controls="${CSS.escape(x.id)}"]`); if (b) b.click(); } } };
     // a page of parts: one watch on the whole of it
     function parts(o) {
