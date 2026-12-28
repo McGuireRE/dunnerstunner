@@ -15190,7 +15190,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // never goes over it: it is counted as lost, and he is told
   const goalWas = x => x.tagName === 'SELECT' ? ([...x.options].find(o => o.defaultSelected) || x.options[0] || {}).value || '' : x.type === 'radio' || x.type === 'checkbox' ? '' : x.defaultValue;
   // after a redraw: his words for it, or that something couldn't be kept
-  const goalSaid = (lost, m) => { if (lost) toast('Saved. Something half typed on this page couldn\'t be kept.', 'err'); else if (typeof m === 'string') toast(m); };
+  // (113: where its box has gone, the words are at the top of the page for him to copy)
+  const goalSaid = (lost, m) => { if (lost) { KEEP.wordsOpen(CUR); toast(KEEP.wordsLeft() ? 'Saved. What you had half typed is kept at the top of this page.' : 'Saved. Something half typed on this page couldn\'t be kept.', 'err'); } else if (typeof m === 'string') toast(m); };
   // (called straight before a page is drawn) redrawn: false for a page just come to, which has nothing to keep
   const goalDraw = redrawn => redrawn ? goalHold(true) : () => 0;
   // not held: a tick that saves by itself, the council's own ticks (used at once, or not at all), and what has been saved
