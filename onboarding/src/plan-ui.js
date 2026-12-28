@@ -106,7 +106,7 @@
           if (same) return attach(Object.assign({}, o, { st, said: r.msg })); say(r.msg + ' You have changed it since: send it again to update it.'); });
         const t = build.querySelector('.apv-h3'); t.scrollIntoView({ block: 'start', behavior: 'auto' }); t.focus({ preventScroll: true });
       }
-      sayDraw(o.said); if (o.said) says.scrollIntoView({ block: 'nearest' });
+      sayDraw(o.said); if (o.said) says.querySelector('.apl-said').scrollIntoView({ block: 'start' });
       o.doc.querySelectorAll('[data-plan-build]').forEach(b => { b.onclick = () => open(b.dataset.planBuild); });
     }
 
@@ -156,7 +156,7 @@
         ${L.length ? L.map(x => { const b = x.plan.base, d = b ? changes(A.start(b, x.plan.band), x.plan) : null, p = A.price(x.plan);
           return `<section class="card" data-list="${esc(x.id)}"><h2>${nm(first(x.who))}'s list${x.newer ? ' <span class="pill">New since you settled it</span>' : ''}</h2><p class="small">Sent ${esc(H.when(x.at))}</p><p><strong>${esc(A.title(x.plan))}</strong>: ${esc(cash(p.total))} incl. GST${asks(p)}</p>${d ? changeHTML(d, 'They') : ''}<details class="pf-edit"><summary>Everything on it</summary>${listHTML(x.plan)}</details></section>`; }).join('')
           : '<section class="card"><p style="margin:0">Nobody has sent you a list yet. You can still set the plan here, and they\'ll see it on their appraisal.</p></section>'}
-        ${L.length > 1 ? differ ? `<section class="card" id="aplDiffer"><h2>Where they differ</h2><p class="small">Neither sees the other's list.</p><table class="tbl"><thead><tr><th></th>${L.map(x => `<th>${nm(first(x.who))}</th>`).join('')}</tr></thead><tbody>${diffs.map(([n, v]) => `<tr><td>${esc(n)}</td>${v.map(y => `<td>${y}</td>`).join('')}</tr>`).join('')}</tbody></table></section>` : '<p class="small" id="aplSame">They both chose the same things.</p>' : ''}
+        ${L.length > 1 ? differ ? `<section class="card" id="aplDiffer"><h2>Where they differ</h2><p class="small">Neither sees the other's list.</p><table><thead><tr><td></td>${L.map(x => `<th scope="col">${nm(first(x.who))}</th>`).join('')}</tr></thead><tbody>${diffs.map(([n, v]) => `<tr><td>${esc(n)}</td>${v.map(y => `<td>${y}</td>`).join('')}</tr>`).join('')}</tbody></table></section>` : '<p class="small" id="aplSame">They both chose the same things.</p>' : ''}
         ${closed ? '' : `<section class="card apl" id="aplSet"><h2>The plan you settle</h2><p class="small">${settled ? `They've seen the one you settled ${esc(H.when(last.created_at))}. ` : ''}Their own lists stay as they sent them. They see what you add or take out, and when.</p>
           <div class="apl-from" role="group" aria-label="Start from"><span class="small">Start from</span>${starts.map((s, i) => `<button type="button" class="apl-chip" data-start="${i}">${esc(s.label)}</button>`).join('')}</div><div id="aplWork"></div></section>`}
         <div class="toolbar">${back}</div></div>`;

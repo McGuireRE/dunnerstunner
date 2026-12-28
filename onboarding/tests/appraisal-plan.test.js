@@ -1,0 +1,168 @@
+// Build your own marketing plan, on page two of an appraisal (118, look 16; Tim, 28 December 2026: "completed right there at the appraisal", "they can
+// do it on their own link and I can review it and uh, make corrections after the fact as well"), against the mock database with made-up people only.
+// Covers, at 390 px: (0) the money (plan-core.js); (1) a seller's list on their own link: starts from a plan, the total, the saving kept when adding and
+// gone when something is taken out, work as a quote, the example picture, kept through a reload and with no signal, sent; (2) two owners' lists stay
+// apart; (3) Tim's check: what each changed, where they differ, a quote, "Save and show them", a list that came in meanwhile, a package chosen in Your
+// campaign; (4) what each seller then sees; (5) closed once an agreement is out; (6) presenting it, with nothing sent; (7) the example pictures; (8) an
+// older sent copy keeps its old card. No sideways scroll, light and dark. Screenshots: tests/out/plan_*.
+const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
+const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
+const shell = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const cat = fs.readFileSync(path.join(ROOT, 'catalogue.js'), 'utf8');
+const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
+const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', OB = PK + '/onboarding/';
+const out = {}; const errs = [];
+const expect = (c, m) => { if (!c) errs.push(m); };
+const now = new Date().toISOString();
+const day = n => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
+const AV = '11111111-aaaa-4aaa-8aaa-0000000000e6', P1 = '22222222-bbbb-4bbb-8bbb-0000000000e6';
+const TIM = 'agent-test@example.com', OWNER = 'rb-owner@example.com', OTHER = 'rb-other@example.com', WORK = 'Repaint the lounge', EX = 'about/example-photosign-abc123.jpg';
+const SETUP = { v: 1, suburb: 'Saint Clair', preparedFor: 'Robin', note: 'Robin, thank you for having me through.', campaign: { kind: 'standard' }, method: 'deadline', plan: 'premium', basis: 'comparables', header: 'claude', prep: [{ what: WORK, why: 'It is tired' }], tabs: { reinz: true }, market: false };
+const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Clair', title_ref: null, legal_description: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, cycle_at: null, created_at: now, updated_at: now }],
+  property_people: [{ id: '44444444-dddd-4ddd-8ddd-0000000000e6', property_id: P1, position: 1, legal_name: 'Robin Rbowner', pref_name: 'Robin', email: OWNER, phone: '', user_id: null, source: 'agreement', name_from: 'agreement', role: 'owner', created_at: now, updated_at: now },
+    { id: '44444444-dddd-4ddd-8ddd-0000000000e7', property_id: P1, position: 2, legal_name: 'Casey Rbother', pref_name: 'Casey', email: OTHER, phone: '', user_id: null, source: 'agreement', name_from: 'agreement', role: 'owner', created_at: now, updated_at: now }],
+  agreements: [], agreement_people: [], agreement_events: [], prelistings: [], property_documents: [],
+  property_rooms: [1, 2, 3].map(i => ({ id: 'R' + i, property_id: P1, base: 'bedroom', label: 'Bedroom ' + i, position: i, tim_class: 'bedroom', archived_at: null })),
+  property_fact_values: [{ id: 'FT', property_id: P1, key: 'title_type', value: 'Freehold', source: 'council', source_detail: '', created_at: now }],
+  property_profile: [{ property_id: P1, key: 'title_type', value_id: 'FT', chosen_by: 'tim', chosen_at: now, ticked: true }], tap_list_extras: [],
+  appraisal_views: [{ id: AV, property_id: P1, title: 'x', address: '4 Example Road, Saint Clair', prepared_for: 'Robin', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, kind: 'standard', private_notes: '', fields: {}, sections: [] }],
+  appraisal_comps: [],
+  appraisal_media: [], storage_objects: { [EX]: { bucket: 'site-public', mime: 'image/png', size: 70, at: now } },
+  site_profile: [{ id: true, name: 'RB Tim', licence: 'RB licence line', phone: '027 000 1111', email: 'rb-tim@example.com', photo_path: null, about: {}, channels: [{ key: 'call', on: true }, { key: 'text', on: true }], example_pictures: { photosign: { path: EX, at: now } }, updated_at: now }],
+  suburb_groups: [], market_months: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [], contact_messages: [], appraisal_reports: [], market_sales: [] });
+
+(async () => {
+  const b = await chromium.launch();
+  const mk = async (w, scheme) => {
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000);
+    await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
+    await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
+    await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
+    await ctx.route(OB + '**', r => r.fulfill({ contentType: 'text/html', body: html }));
+    await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
+    await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
+    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message));
+    p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|row-level security|Agent only|sent copy never changes/.test(m.text())) errs.push('console: ' + m.text()); });
+    p.on('dialog', d => d.accept());
+    return { ctx, p };
+  };
+  const wait = (p, ms) => p.waitForTimeout(ms || 600);
+  const shot = (p, n) => p.screenshot({ path: path.join(__dirname, 'out', `plan_${n}.png`), fullPage: true });
+  const shotEl = async (p, sel, n) => { const el = await p.$(sel); if (el) await el.screenshot({ path: path.join(__dirname, 'out', `plan_${n}.png`) }); };
+  const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
+  const edit = (p, fn) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, fn);
+  // a change made behind an open page, as another tab or request would leave it: in the mock's own data (the page's copy of the database)
+  const behind = (p, fn) => p.evaluate(s => { (new Function('d', s))(window.__mockDB); }, fn);
+  const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
+  const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-' + em.split('@')[0], email: em } })); }, [seed || null, email, TIM]); };
+
+  const txt = (p, s) => p.evaluate(x => { const e = document.querySelector(x); return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; }, s);
+  const rpc = (p, n, a) => p.evaluate(async ([n, a]) => { const r = await window.supabase.createClient('x', 'y').rpc(n, a); return { data: r.data, error: r.error && r.error.message }; }, [n, a]);
+  const tick = async (p, id, on) => { await p.evaluate(x => { const e = document.querySelector(`#aplList [data-tick="${x}"]`); e.closest('details').open = true; }, id); await p.click(`#aplList .apl-l:has([data-tick="${id}"])`); await wait(p, 120); expect(await p.isChecked(`[data-tick="${id}"]`) === (on !== false), 'ticked ' + id); };
+  const page2 = async p => { await p.click('.apv-next button'); await wait(p, 400); };
+  const build = async (p, k) => { await p.click(`[data-plan-build="${k || 'custom'}"]`); await wait(p, 300); };
+
+  // ── 0. the money ──
+  const vm = require('vm'), C = {}; C.window = C; vm.createContext(C); vm.runInContext(cat, C); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'plan-core.js'), 'utf8'), C); const A = C.APL, prem = A.start('premium', 'tm_mid');
+  { const list = vm.runInContext('PACKAGES', C); ['digital', 'premium', 'elite'].forEach(k => expect(A.price(A.start(k, 'tm_mid')).total === list[k].price, k + ' costs what it says'));
+    const up = A.price(A.set(prem, 'x_twilight', 1)), item = vm.runInContext('ITEMS.x_twilight.price', C), was = A.price(prem), out1 = A.price(A.set(prem, 'star2', 0));
+    expect(was.saving > 0 && up.total === was.total + item && up.saving === was.saving, 'adding keeps the saving: ' + JSON.stringify(up));
+    expect(out1.saving === 0 && !out1.kept && out1.total === out1.items, 'taking something out ends it: ' + JSON.stringify(out1));
+    expect(!A.set(prem, 'rc_plat', 1).sel.rc_dx, 'Platinum already includes Digital Exposure'); expect(A.set(prem, 'star4', 9).sel.star4 === 4, 'no more than there are');
+    const q = A.price(Object.assign(A.set(prem, 'x_twilight', 1), { prep: ['Paint'] })); expect(q.ask === 1, 'work with no price is a quote: ' + JSON.stringify(q)); out.premium = was.total; }
+
+  // ── the appraisal, written and sent to both owners ──
+  const X = await mk(390), p = X.p; await signIn(p, TIM, SEED()); await p.goto(PB + 'appraisals'); await wait(p, 600);
+  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')), r = d.appraisal_views[0];
+    const w = window.APPR.writeStandard(r.setup, [{ key: 'A', option: 'Your home', low: 690000, high: 740000 }], { address: r.address, preparedOn: r.prepared_on, cat: { PACKAGES, ITEMS, CATALOGUE } });
+    Object.assign(r, { sections: w.sections, fields: w.fields, title: w.title }); localStorage.setItem('mockdb', JSON.stringify(d)); });
+  const draftDb = await db(p);
+
+  // ── 6. presenting it, nothing sent yet: it becomes the home's package; another one there is asked about first ──
+  await p.goto(PB + 'appraisals/' + AV + '/present'); await wait(p, 2200); await page2(p); await build(p); await shot(p, 'present_390');
+  expect((await txt(p, '#aplSend')) === 'Use this plan', 'his own button'); await tick(p, 'x_twilight'); await p.click('#aplSend'); await wait(p, 900);
+  let tl = (await db(p)).property_timelines.find(t => t.property_id === P1); out.present = tl && tl.campaign_package;
+  expect(tl && tl.campaign_package && tl.campaign_package.items.x_twilight === 1, 'kept as the home\'s package: ' + JSON.stringify(out.present));
+  expect(/Your campaign starts from it/.test(await txt(p, '.apl-said')), 'and he is told');
+  await behind(p, `d.property_timelines.find(t => t.property_id === '${P1}').campaign_package = { pkg: 'elite', items: { photosign: 1 } };`); await build(p); await p.click('#aplSend'); await wait(p, 700);
+  expect(/^A plan has already been chosen for this home\. Tap again/.test(await txt(p, '#aplNote')), 'another package there: asked first: ' + await txt(p, '#aplNote'));
+  await p.click('#aplSend'); await wait(p, 900); tl = (await db(p)).property_timelines.find(t => t.property_id === P1); expect(tl.campaign_package.items.x_twilight === 1, 'and a second tap does it');
+  await signIn(p, TIM, draftDb);
+
+  // ── send ──
+  await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500);
+  await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
+  await p.click('#apSendBtn'); await wait(p, 2500); const SN = (await db(p)).appraisal_snapshots[0]; out.look = SN && SN.content.look;
+  expect(SN && SN.content.look === 16 && Object.keys(SN.content.examples || {}).join() === 'photosign' && /^appraisals\/.*\/site\//.test(SN.content.examples.photosign), 'sealed at look 16 with its own copy of the example: ' + JSON.stringify(SN && SN.content.examples));
+
+  // ── 1. a seller's own list, on their own link ──
+  const Y = await mk(390), y = Y.p; await signIn(y, OWNER, await db(p)); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200); await page2(y); await shot(y, 'seller_page2_390');
+  expect(!(await y.$('[data-plan-build="custom"][href]')), 'nothing sends them to another site'); await build(y);
+  expect(/It starts with everything in the Premium plan\./.test(await txt(y, '#aplBuild')) && (await txt(y, '#aplTot')).startsWith('$6,000 incl. GST'), 'starts from the recommended plan: ' + await txt(y, '#aplTot'));
+  expect((await y.$$('#aplList .apl-pic')).length === 1, 'the one example there is'); await y.click('#aplList .apl-pic'); await wait(y, 400); out.example = await y.evaluate(() => { const l = document.querySelector('.lbx'); return l ? l.innerText : ''; });
+  expect(/an example, not your home/.test(out.example), 'and it says it is an example: ' + out.example); await y.keyboard.press('Escape'); await wait(y, 200);
+  await tick(y, 'x_twilight'); expect(/saving of \$299\.25/.test(await txt(y, '#aplTot')), 'adding keeps the saving: ' + await txt(y, '#aplTot'));
+  await y.evaluate(() => { document.querySelector('[data-work="0"]').closest('details').open = true; }); await y.click('.apl-l:has([data-work="0"])'); await wait(y, 100); expect(/plus 1 quote/.test(await txt(y, '#aplTot')), 'work is a quote to come: ' + await txt(y, '#aplTot'));
+  await tick(y, 'star2', false); expect(/taken out, so each item is at its own price/.test(await txt(y, '#aplTot')), 'taking out ends it: ' + await txt(y, '#aplTot'));
+  out.tall = await y.evaluate(() => Math.min(...[...document.querySelectorAll('#aplBuild button, #aplBuild summary, #aplBuild label')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect().height))); expect(out.tall >= 44, 'easy to tap: ' + out.tall);
+  expect(!(await side(y)), 'no sideways scroll'); await shotEl(y, '#aplBuild', 'seller_list_390_light');
+  await y.reload(); await wait(y, 2000); await page2(y); expect((await txt(y, '[data-plan-build="custom"]')) === 'Change your list', 'part way through, and back again'); await build(y);
+  expect(await y.isChecked('[data-tick="x_twilight"]') && !(await y.isChecked('[data-tick="star2"]')) && await y.isChecked('[data-work="0"]'), 'their ticks are kept');
+  await y.evaluate(() => localStorage.setItem('mockOffline', '1')); await y.click('#aplSend'); await wait(y, 700); expect(/^Not sent: there's no signal\. Your ticks are kept/.test(await txt(y, '#aplNote')), 'no signal: ' + await txt(y, '#aplNote'));
+  await y.evaluate(() => localStorage.removeItem('mockOffline')); await y.click('#aplSend'); await wait(y, 1200); await shotEl(y, '#aplMine', 'seller_sent_390');
+  let D = await db(y), P = D.appraisal_vendor_plans || []; out.sent = P.map(x => x.plan);
+  expect(P.length === 1 && P[0].plan.sel.x_twilight === 1 && !P[0].plan.sel.star2 && P[0].plan.base === 'premium' && (P[0].plan.prep || []).join() === WORK, 'sent to Tim: ' + JSON.stringify(out.sent)); expect(/Nothing is booked, and there's nothing to pay/.test(await txt(y, '#aplMine')), 'and says what happens next');
+  expect((D.appraisal_events || []).filter(e => e.kind === 'plan_built').length === 1, 'Tim is told once');
+
+  // ── 2. the other owner: their own list, and nothing of the first one's ──
+  const Z = await mk(390), z = Z.p; await signIn(z, OTHER, D); await z.goto(OB + '?appraisal=' + AV); await wait(z, 2200); await page2(z);
+  expect(!(await z.$('#aplMine')) && !(await z.$('#aplSettled')), 'nothing of the other owner\'s list shows'); await build(z, 'digital'); expect(/everything in the Digital plan/.test(await txt(z, '#aplBuild')), 'starting from another plan');
+  await z.click('#aplSend'); await wait(z, 1200); D = await db(z); expect(D.appraisal_vendor_plans.filter(x => !x.superseded_at).length === 2, 'two lists, kept apart');
+
+  // ── 3. Tim's check ──
+  await signIn(p, TIM, D); await p.goto(PB); await wait(p, 1800); out.home = await p.evaluate(() => { const e = [...document.querySelectorAll('main button, main a, main li')].filter(x => /marketing|plan/i.test(x.innerText)); return e.map(x => x.tagName + ': ' + x.innerText.replace(/\s+/g, ' ').slice(0, 120)); });
+  expect(out.home.some(x => /^LI: Robin built their own marketing plan/.test(x)), 'Home says so: ' + JSON.stringify(out.home));
+  await p.evaluate(() => [...document.querySelectorAll('main li')].find(x => /^Robin built their own/.test(x.innerText)).querySelector('button, a').click()); await wait(p, 1200); expect(p.url().endsWith('/plan'), 'and Open goes to his check: ' + p.url());
+  await p.goto(PB + 'appraisals/' + AV + '/plan'); await wait(p, 1500); await shot(p, 'check_390'); const c1 = await txt(p, '#aplCheck'); out.check = c1.slice(0, 900);
+  expect(/Robin's list/.test(c1) && /Casey's list/.test(c1) && /They added: Twilight/.test(c1) && /They took out: The Star, half page/.test(c1) && c1.includes(WORK), 'what each chose and changed: ' + out.check);
+  expect(/Where they differ/.test(c1) && !(await p.$('#aplList')), 'they differ, so he picks where to start'); await p.click('[data-start="0"]'); await wait(p, 500);
+  await p.fill('[data-quote="' + WORK + '"]', '1,250'); await wait(p, 200); expect(!/plus 1 quote/.test(await txt(p, '#aplTot')), 'his quote counts: ' + await txt(p, '#aplTot')); await tick(p, 'star2');
+  await p.reload(); await wait(p, 1500); expect((await p.inputValue('[data-quote="' + WORK + '"]')) === '1250' && /You were part way through this/.test(await txt(p, '#aplNote')), 'kept while he is away'); expect(!(await side(p)), 'his page: no sideways scroll'); await shot(p, 'check_working_390');
+  // a new list comes in meanwhile: nothing is settled over it
+  await behind(p, `const o = d.appraisal_vendor_plans.find(x => x.email === '${OTHER}'); o.superseded_at = new Date().toISOString(); d.appraisal_vendor_plans.push(Object.assign({}, o, { id: 'newer', superseded_at: null, created_at: new Date().toISOString() }));`);
+  await p.click('#aplSave'); await wait(p, 700); expect(/^Not saved: a new list has come in/.test(await txt(p, '#aplNote')), 'a newer list: ' + await txt(p, '#aplNote')); await p.click('#aplAgain'); await wait(p, 1200);
+  // the campaign's package changed meanwhile: asked first
+  await behind(p, `d.property_timelines.find(t => t.property_id === '${P1}').campaign_package = { pkg: 'elite', items: { photosign: 1 } };`); await p.click('#aplSave'); await wait(p, 700); expect(/^Not saved: the package in Your campaign has changed/.test(await txt(p, '#aplNote')), 'the campaign\'s package changed: ' + await txt(p, '#aplNote'));
+  await p.click('#aplSave'); await wait(p, 1500); D = await db(p); const T = D.appraisal_vendor_plans.filter(x => x.email === 'from-tim'); out.settled = T.map(x => x.plan);
+  expect(T.length === 1 && T[0].plan.quoted[WORK] === 1250 && T[0].plan.sel.star2 === 1 && D.property_timelines.find(t => t.property_id === P1).campaign_package.items.x_twilight === 1, 'settled, and in Your campaign: ' + JSON.stringify(out.settled));
+  expect(D.appraisal_vendor_plans.filter(x => x.email === OWNER && !x.superseded_at)[0].plan.sel.star2 === undefined, 'their own list stays as they sent it'); expect(!D.appraisal_events.some(e => e.kind === 'plan_built' && !e.seen_at), 'and it leaves Home');
+
+  // ── 4. what each seller sees ──
+  await signIn(y, OWNER, D); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200); await page2(y); let s1 = await txt(y, '#aplSettled'); out.theirs = s1; await shotEl(y, '#aplSettled', 'seller_settled_390');
+  expect(/Your plan, checked by Tim/.test(s1) && /Tim added: The Star, half page/.test(s1) && s1.includes(WORK) && !/Casey/.test(s1), 'what he added, and when: ' + s1);
+  await signIn(z, OTHER, D); await z.goto(OB + '?appraisal=' + AV); await wait(z, 2200); await page2(z); s1 = await txt(z, '#aplSettled'); expect(/checked by Tim/.test(s1) && !/Robin/.test(s1), 'the other owner sees the one plan, with no names');
+
+  // ── 5. the agreement is out: closed ──
+  D.agreements.push({ id: 'AG1', property_id: P1, status: 'sent', terms: {}, created_at: new Date().toISOString(), updated_at: now }); await signIn(y, OWNER, D); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200); await page2(y);
+  expect(/the list is closed\. Call or text Tim on/.test(await txt(y, '#aplClosed')), 'closed, and who to ring: ' + await txt(y, '#aplClosed')); await build(y); expect(!(await y.$('#aplSend')) && await y.isDisabled('[data-tick="x_twilight"]'), 'they can look, not change');
+  const no = await rpc(y, 'vendor_appraisal_plan_save', { p_snapshot: SN.id, p_plan: { sel: { lim: 1 }, total: 1 } }); expect(/can't be changed here/.test(no.error || ''), 'the database refuses too: ' + no.error);
+  await signIn(p, TIM, D); await p.goto(PB + 'appraisals/' + AV + '/plan'); await wait(p, 1500); expect(/the plan is closed/.test(await txt(p, '#aplCheck')) && !(await p.$('#aplSave')), 'closed for Tim here too');
+  await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1800); expect(!(await p.$('#aplSend')), 'his copy of what they were sent has nothing to send');
+
+  // ── 7. the example pictures ──
+  await p.goto(PB + 'appraisals/examples'); await wait(p, 900); expect(/^1 of 17 added/.test(await txt(p, '#aplHave')), 'how many: ' + await txt(p, '#aplHave'));
+  await p.setInputFiles('[data-expic="drone"]', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') }); await wait(p, 1200);
+  let ex = (await db(p)).site_profile[0].example_pictures; expect(/^about\/example-drone-/.test((ex.drone || {}).path || ''), 'added: ' + JSON.stringify(ex)); await shot(p, 'examples_390');
+  await p.click('[data-exoff="photosign"]'); await wait(p, 200); expect((await txt(p, '[data-exoff="photosign"]')) === 'Tap again to remove', 'asks first'); await p.click('[data-exoff="photosign"]'); await wait(p, 800); D = await db(p);
+  expect(!D.site_profile[0].example_pictures.photosign && D.storage_objects[SN.content.examples.photosign], 'removed here; the sent copy keeps its own');
+
+  // ── 8. a copy sent before this keeps its old page; dark ──
+  D.agreements = []; D.appraisal_snapshots[0].content.look = 15; await signIn(y, OWNER, D); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200); expect(!(await y.$('[data-plan-box]')) && !(await y.$('.apv-pages')), 'an older copy is as it was sent');
+  D.appraisal_snapshots[0].content.look = 16; const W = await mk(390, 'dark'), w = W.p; await signIn(w, OWNER, D); await w.goto(OB + '?appraisal=' + AV); await wait(w, 2200); await page2(w); await build(w); await shotEl(w, '#aplBuild', 'seller_list_390_dark'); expect(!(await side(w)), 'dark: no sideways scroll');
+
+  fs.writeFileSync(path.join(__dirname, 'out', 'appraisal-plan.json'), JSON.stringify({ out, errs }, null, 1)); console.log(JSON.stringify({ out, errs }, null, 1)); await b.close(); process.exit(errs.length ? 1 : 0);
+})().catch(e => { console.log(JSON.stringify({ out, errs: errs.concat('crash: ' + e.message) }, null, 1)); process.exit(1); });

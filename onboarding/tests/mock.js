@@ -6292,7 +6292,7 @@ const SITE_CH=['call','text','email','form','whatsapp','messenger','discord','te
 const SITE_VAL={whatsapp:/^\+?[0-9 ]{8,20}$/,signal:/^\+?[0-9 ]{8,20}$/,messenger:/^[A-Za-z0-9.]{3,50}$/,telegram:/^[A-Za-z][A-Za-z0-9_]{4,31}$/,discord:/^[A-Za-z0-9-]{2,32}$/};
 function siteRow(){ DB.site_profile||=[]; if(!DB.site_profile.length) DB.site_profile.push({id:true,name:'Tim McGuire',licence:'',phone:'027 562 7207',email:'tim@mcguire.co.nz',photo_path:null,about:{},
   channels:[{key:'call',on:true},{key:'text',on:true},{key:'email',on:true},{key:'form',on:true}].concat(['whatsapp','messenger','discord','telegram','signal'].map(k=>({key:k,on:false,value:''}))),updated_at:now()});
-  const r=DB.site_profile[0]; Object.entries({role:'Real Estate Agent',company:'McGuire Real Estate',office:'Ground Floor, 49 Water Street, Central Dunedin 9016',website:'mcguire.co.nz',facebook:'mcguirerealestatenz'}).forEach(([k,v])=>{ if(!(k in r)) r[k]=v; }); return r; }   // 112: what the contact card adds
+  const r=DB.site_profile[0]; Object.entries({role:'Real Estate Agent',company:'McGuire Real Estate',office:'Ground Floor, 49 Water Street, Central Dunedin 9016',website:'mcguire.co.nz',facebook:'mcguirerealestatenz',example_pictures:{}}).forEach(([k,v])=>{ if(!(k in r)) r[k]=v; }); return r; }   // 112: what the contact card adds
 function siteTable(table,op,single){ if(offline()) throw new Error('Failed to fetch');
   if(op!=='select') throw new Error('permission denied for table '+table);
   if(!isAgentMe()) return {data:single?null:[],error:null};

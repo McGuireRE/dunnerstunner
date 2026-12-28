@@ -1986,6 +1986,68 @@ html.qa-on { overflow: hidden; }
 .apv-doc .apv-pay-two .apv-card { margin: 0; }
 .apv-doc .apv-pay h4 { margin: 0 0 4px; font-size: 17px; }
 @media (min-width: 700px) { .apv-doc .apv-pay-two { grid-template-columns: 1fr 1fr; } }
+/* 118: Build your own, on the appraisal's page two and on Tim's page for checking it */
+.apl-list { padding-left: 20px; margin: 8px 0; columns: 1; }
+.apl-list li { margin: 3px 0; overflow-wrap: anywhere; }
+.apl-said { margin: 14px 0; padding: 12px 14px; border-radius: 10px; background: var(--ok-soft); color: var(--ok-text); font-weight: 600; }
+.apl > .apv-h3 { margin-top: 0; outline: none; }
+.apv-doc #aplBuild { margin-top: 18px; }
+.apv-doc #aplBuild > .apv-h3, .apl-said { scroll-margin-top: 130px; }
+.apl-card > .apv-h3 { margin-top: 0; }
+.apl-from { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 14px; }
+.apl-from > .small { flex: 0 0 100%; margin: 0; }
+.apl-chip { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15.5px; cursor: pointer; }
+.apl-sec { border-top: 1px solid var(--line); }
+.apl-sec > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 8px 0; cursor: pointer; font-weight: 600; list-style: none; }
+.apl-sec > summary::-webkit-details-marker { display: none; }
+.apl-sec > summary::after { content: ""; flex: 0 0 9px; width: 9px; height: 9px; margin: 0 4px 4px 0; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); }
+.apl-sec[open] > summary::after { transform: rotate(225deg); margin: 4px 4px 0 0; }
+.apl-sec > summary > span:first-child { flex: 1 1 auto; min-width: 0; }
+.apl-sec > summary > .small { flex: 0 0 auto; font-weight: 400; margin: 0; }
+.apl-in { padding-bottom: 10px; }
+.apl-in > .small { margin: 0 0 6px; }
+.apl-rows, .apl-ex { list-style: none; margin: 0; padding: 0; }
+.apl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 0; border-top: 1px solid var(--line); }
+.apl-row:first-child { border-top: 0; }
+.apl-l { flex: 1 1 0; min-width: 0; min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 6px 0; cursor: pointer; margin: 0; font-weight: 400; }
+div.apl-l, .apl-l:has(input:disabled) { cursor: default; }
+.apl-l input[type="checkbox"] { flex: 0 0 24px; width: 24px; height: 24px; margin: 0; accent-color: var(--accent-fill); }
+.apl-k { flex: 0 0 24px; text-align: center; color: var(--ok-text); font-weight: 700; }
+.apl-w { flex: 1 1 auto; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.apl-w .small { display: block; margin: 2px 0 0; }
+.apl-row.on .apl-t { font-weight: 600; }
+.apl-p { flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 15.5px; }
+.apl-row:not(.on) .apl-p { color: var(--muted); }
+.apl-pic { flex: 0 0 56px; width: 56px; height: 56px; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--line); cursor: zoom-in; }
+.apl-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.apl-qty { flex: 1 0 100%; display: flex; align-items: center; gap: 12px; padding: 0 0 8px 36px; }
+.apl-qty button { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
+.apl-qty button:disabled { opacity: .4; cursor: default; }
+.apl-q { flex: 1 0 100%; display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 0 8px; margin: 0; font-weight: 400; font-size: 15px; }
+.apl-q input { width: 8.5em; min-height: 44px; margin: 0; text-align: right; }
+.apl-tot { position: sticky; bottom: 0; z-index: 2; margin: 0 -18px -18px; padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; background: var(--surface); }
+body.pnav-on .apl-tot { bottom: calc(57px + env(safe-area-inset-bottom, 0px)); padding-bottom: 14px; }
+body:not(.pnav-on) .apl-tot { padding-right: 66px; }   /* clear of the light and dark button in the corner */
+.apl-tot #aplTot .small { display: block; margin: 0; }
+.apl-tot .apv-cp-btn, .apl-tot .btn { margin-top: 8px; }
+.apl-n { font-size: 22px; font-variant-numeric: tabular-nums; }
+.apl-note { margin: 6px 0 0; font-size: 14.5px; color: var(--muted); }
+.apl-note:empty { display: none; }
+.apl-note[data-kind="err"] { color: var(--accent); font-weight: 600; }
+.apl :is(button, summary, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#aplCheck .card > h2:first-child { margin-top: 0; }
+#aplDiffer table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+#aplDiffer :is(th, td) { overflow-wrap: anywhere; text-align: left; vertical-align: top; padding: 10px 8px 10px 0; border-top: 1px solid var(--line); }
+#aplDiffer thead :is(th, td) { border-top: 0; font-weight: 600; }
+#aplDiffer :is(th, td):first-child { width: 46%; }
+.apl-ex li { display: flex; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+.apl-ex li > div { flex: 1 1 0; min-width: 0; }
+.apl-ex li > img, .apl-empty { flex: 0 0 96px; width: 96px; height: 72px; object-fit: cover; border-radius: 8px; background: var(--line); }
+.apl-empty { background: none; border: 1.5px dashed var(--line); }
+.apl-exb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 6px; }
+.apl-exb .btn { position: relative; width: auto; }
+.apl-file { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.apl-exb .btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media screen { .apv-doc[data-on="1"] .apv-page[data-page="2"], .apv-doc[data-on="2"] .apv-page[data-page="1"], .apv-doc[data-on="1"] .apv-chip[data-page="2"], .apv-doc[data-on="2"] .apv-chip[data-page="1"] { display: none; } }
 
 .apv-doc .apv-plans { align-items: flex-start; gap: 14px; padding: 4px 2px 8px; margin: 0; scrollbar-width: none; }
@@ -15566,7 +15628,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
           if (same) return attach(Object.assign({}, o, { st, said: r.msg })); say(r.msg + ' You have changed it since: send it again to update it.'); });
         const t = build.querySelector('.apv-h3'); t.scrollIntoView({ block: 'start', behavior: 'auto' }); t.focus({ preventScroll: true });
       }
-      sayDraw(o.said); if (o.said) says.scrollIntoView({ block: 'nearest' });
+      sayDraw(o.said); if (o.said) says.querySelector('.apl-said').scrollIntoView({ block: 'start' });
       o.doc.querySelectorAll('[data-plan-build]').forEach(b => { b.onclick = () => open(b.dataset.planBuild); });
     }
 
@@ -15616,7 +15678,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         ${L.length ? L.map(x => { const b = x.plan.base, d = b ? changes(A.start(b, x.plan.band), x.plan) : null, p = A.price(x.plan);
           return `<section class="card" data-list="${esc(x.id)}"><h2>${nm(first(x.who))}'s list${x.newer ? ' <span class="pill">New since you settled it</span>' : ''}</h2><p class="small">Sent ${esc(H.when(x.at))}</p><p><strong>${esc(A.title(x.plan))}</strong>: ${esc(cash(p.total))} incl. GST${asks(p)}</p>${d ? changeHTML(d, 'They') : ''}<details class="pf-edit"><summary>Everything on it</summary>${listHTML(x.plan)}</details></section>`; }).join('')
           : '<section class="card"><p style="margin:0">Nobody has sent you a list yet. You can still set the plan here, and they\'ll see it on their appraisal.</p></section>'}
-        ${L.length > 1 ? differ ? `<section class="card" id="aplDiffer"><h2>Where they differ</h2><p class="small">Neither sees the other's list.</p><table class="tbl"><thead><tr><th></th>${L.map(x => `<th>${nm(first(x.who))}</th>`).join('')}</tr></thead><tbody>${diffs.map(([n, v]) => `<tr><td>${esc(n)}</td>${v.map(y => `<td>${y}</td>`).join('')}</tr>`).join('')}</tbody></table></section>` : '<p class="small" id="aplSame">They both chose the same things.</p>' : ''}
+        ${L.length > 1 ? differ ? `<section class="card" id="aplDiffer"><h2>Where they differ</h2><p class="small">Neither sees the other's list.</p><table><thead><tr><td></td>${L.map(x => `<th scope="col">${nm(first(x.who))}</th>`).join('')}</tr></thead><tbody>${diffs.map(([n, v]) => `<tr><td>${esc(n)}</td>${v.map(y => `<td>${y}</td>`).join('')}</tr>`).join('')}</tbody></table></section>` : '<p class="small" id="aplSame">They both chose the same things.</p>' : ''}
         ${closed ? '' : `<section class="card apl" id="aplSet"><h2>The plan you settle</h2><p class="small">${settled ? `They've seen the one you settled ${esc(H.when(last.created_at))}. ` : ''}Their own lists stay as they sent them. They see what you add or take out, and when.</p>
           <div class="apl-from" role="group" aria-label="Start from"><span class="small">Start from</span>${starts.map((s, i) => `<button type="button" class="apl-chip" data-start="${i}">${esc(s.label)}</button>`).join('')}</div><div id="aplWork"></div></section>`}
         <div class="toolbar">${back}</div></div>`;
