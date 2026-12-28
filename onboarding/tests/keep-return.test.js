@@ -1,0 +1,183 @@
+// Words kept on this device come back to the right box, and nothing on the page quietly loses them (113, AUTOSAVE-PLAN.md): each case here was found
+// by the first independent review. A page drawn again by one of its own buttons, a page opened by another page's button, two records sharing one
+// form, two streets sharing one page, two tabs, a photo chosen but not sent, and a sign-out on a weak signal. Made-up people, the mock database.
+const K = require('./diary-kit.js'), { ID } = K, fs = require('fs'), path = require('path');
+const errs = [];
+(async () => {
+  const b = await K.chromium.launch();
+  const part = async (name, f) => {
+    const k = await K.kit(b, errs, {}), p = k.p, S = { k, p, asked: [], stay: false }; const listen = x => { x.removeAllListeners('dialog'); x.on('dialog', d => { S.asked.push(d.type()); (S.stay ? d.dismiss() : d.accept()).catch(() => { }); }); }; listen(p);
+    Object.assign(S, { listen, expect: (c, m) => { if (!c) errs.push(name + ': ' + m); }, menu: async x => { await p.evaluate(x => document.querySelector(`#pNav a[data-plink="${x}"]`).click(), x); await k.wait(1200); },
+      type: async (s, t) => { await p.locator(s).first().click(); await p.keyboard.type(t); }, open: () => p.evaluate(() => document.querySelectorAll('#main details').forEach(d => { d.open = true; })), val: s => p.locator(s).first().inputValue(),
+      kept: q => (q || p).evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(x => /mre-keep.*page:/.test(x)).map(x => [x.replace(/.*page:/, ''), JSON.parse(localStorage.getItem(x)).v]))) });
+    try { await f(S); } catch (e) { errs.push(name + ' stopped: ' + String(e && e.message || e).slice(0, 300)); } await k.ctx.close();
+  };
+  const P = 'properties/' + ID.P12;
+  const parts = [
+    // the property page drawn again by a button on it, by Claude's Undo, and left for another page and back
+    ['drawn again', async ({ k, p, expect, type, kept, open, val, asked, menu }) => {
+      const s = K.seed(), t = new Date().toISOString(); s.property_people.push({ id: 'PP2', property_id: ID.P12, contact_id: ID.ARI, legal_name: 'Ari Example', role: 'contact', position: 2 });
+      s.claude = { conn: { on_at: t }, filings: [{ id: 'aaaaaaaa-0000-4000-8000-000000000001', at: t, kind: 'step', state: 'in', words: 'Ring about it', about: [{ kind: 'property', id: ID.P12, name: '12 Example Street, Testville' }], detail: { due_on: '2027-01-05' }, made: {} }] };
+      await k.signIn(s); await k.go(P, 3000); await open(); asked.length = 0; await type('[data-pf="email"]', 'jo.sample@example.com'); await k.wait(700);
+      await p.locator('[data-pfown]').first().click(); await k.wait(3500); await open();
+      expect(await p.locator('[data-pf="email"]').count() === 2 && await val('[data-pf="email"]') === 'jo.sample@example.com', 'Make an owner: the email is back in its box: ' + await val('[data-pf="email"]')); expect(Object.values((await kept())[P] || {}).join() === 'jo.sample@example.com', 'and still kept: ' + JSON.stringify(await kept()));
+      await p.locator('[data-clundo]').first().click(); await k.wait(3000); await open(); expect(await val('[data-pf="email"]') === 'jo.sample@example.com' && Object.values((await kept())[P] || {}).join() === 'jo.sample@example.com', 'Undo on something from Claude keeps it: ' + JSON.stringify(await kept())); expect(!asked.length, 'nothing asked: ' + asked.join());
+      // each owner's boxes say whose they are
+      await p.click('#pfAddP'); await p.locator('[data-pf="legal_name"]').last().fill('Sam Sample'); await k.wait(700); await menu(''); expect(/Owner 3: Full legal name/.test(await p.$eval('#pKeep', x => x.textContent)), 'which owner: ' + await p.$eval('#pKeep', x => x.textContent));
+    }],
+    // two templates, one saved while the other is half typed
+    ['templates', async ({ k, p, expect, type, kept, open, val, menu, asked }) => {
+      await k.signIn(K.seed()); await k.go(P, 2500); await k.go('settings/timeline', 1000); await p.waitForSelector('[data-tb]', { state: 'attached' }); await k.wait(500); await open(); const ids = await p.$$eval('[data-tb]', x => x.map(e => e.id)); await type('#' + ids[0], ' HALF TYPED'); await k.wait(700); asked.length = 0;
+      await p.locator('[data-tsave]').nth(1).click(); await k.wait(1800); const v = (await kept())['settings/timeline'] || {}; expect(/HALF TYPED/.test(v['#' + ids[0]]) && Object.keys(v).length === 1, 'the other one is still kept: ' + JSON.stringify(v).slice(0, 200)); await menu('people'); expect(!asked.length, 'leaving asks nothing');
+      await k.go('settings/timeline', 3500); expect(/HALF TYPED/.test(await val('#' + ids[0])), 'and it comes back');
+    }],
+    // comparables: every one is edited in the same form
+    ['comparables', async ({ k, p, expect, type, kept, val, asked, menu }) => {
+      const src = fs.readFileSync(path.join(__dirname, 'appraisal-comp-photo-order.test.js'), 'utf8'), { SEED, CA, CB } = new Function('process', src.slice(src.indexOf('const now ='), src.indexOf('const COLS =')) + ';return { SEED, CA, CB };')(process);
+      const at = 'appraisals/AVB/comps', edit = async c => { await p.click('#cmpEdit-' + c); await k.wait(1500); }, saved = async () => (await k.db()).appraisal_comps.map(c => c.private_note || '');
+      await k.signIn(SEED(0)); await k.go(at, 2500); await edit(CA); await type('#cfPriv', 'Noisy road'); await k.wait(700); asked.length = 0;
+      await edit(CB); await k.wait(1500); expect(await val('#cfPriv') === '', 'another one\'s form is its own: ' + await val('#cfPriv')); expect(((await kept())[at] || {})['#cfPriv'] === 'Noisy road' && /Noisy road/.test(await k.text('.kp-cut')), 'the words are kept and shown: ' + JSON.stringify(await kept()) + await k.text('.kp-cut'));
+      await edit(CA); expect(await val('#cfPriv') === 'Noisy road' && !/copy it from here/.test(await k.text('.kp-cut')), 'back in its own: ' + await val('#cfPriv')); await edit(CB); expect(await val('#cfPriv') === '', 'and out of the other again');
+      await type('#cfPriv', 'Sunny'); await k.wait(700); { const v = Object.values((await kept())[at] || {}); expect(v.includes('Noisy road') && v.includes('Sunny'), 'both kept: ' + v.join(' | ')); }
+      await p.click('#cfSave'); await k.wait(2500); expect((await saved()).filter(Boolean).join() === 'Sunny', 'only its own is saved: ' + (await saved()).join('|')); expect(Object.values((await kept())[at] || {}).join() === 'Noisy road', 'and only the other waits: ' + JSON.stringify(await kept()));
+      // closed and opened again: opening the second straight away still isn't given the first one's words, and the first one is
+      await p.goto('https://packages.dunnerstunner.co.nz/portal/' + at); await p.waitForSelector('#cmpEdit-' + CB); await p.click('#cmpEdit-' + CB); await k.wait(3000); expect(await val('#cfPriv') === 'Sunny', 'opened quickly: ' + await val('#cfPriv')); await p.locator('[data-kpdrop]').click(); await p.locator('[data-kpdrop]').click(); await k.wait(500); expect(!(await kept())[at], 'let go');
+      await type('#cfPriv', ' and warm'); await k.wait(700); expect(!!(await kept())[at], 'typing is kept'); await p.click('#cfCancel'); await k.wait(1500); expect(!(await kept())[at] && !(await p.locator('.kp-cut').count()), 'Cancel lets it go: ' + JSON.stringify(await kept())); await menu(''); expect(!asked.length, 'nothing asked');
+    }],
+    // out and about: each street and event is its own
+    ['out and about', async ({ k, p, expect, kept, val }) => {
+      const run = async (kind, n) => { await k.go('leads/met/' + kind, 1500); if (!(await p.locator('#mtName').count())) { await k.go('leads/met/event', 1500); await p.fill('#mtName', 'Some event'); await p.click('#mtGo'); await k.wait(1000); await k.go('leads/met/' + kind, 1500); } await p.fill('#mtName', n); await p.click('#mtGo'); await k.wait(1000); };
+      await k.signIn(K.seed()); await run('door', 'Example Street, Testville'); await p.fill('#mtNo', '14'); await p.fill('#mtNote', 'Wants a price'); await k.wait(700); await k.go('', 800);
+      await run('door', 'Other Road, Farville'); await k.go('leads/met', 3000); expect(/Other Road/.test(await k.text('#mtStreet')) && await val('#mtNo') === '' && await val('#mtNote') === '', 'another street is empty: ' + await val('#mtNo')); expect(Object.keys(await kept()).length === 1, 'the first is still kept');
+      await run('door', 'Example Street, Testville'); await k.wait(800); expect(await val('#mtNo') === '14' && await val('#mtNote') === 'Wants a price', 'and is there when he is back on it: ' + await val('#mtNo') + await val('#mtNote'));
+    }],
+    // two tabs on one page
+    ['two tabs', async ({ k, p, expect, kept, val, listen, asked, menu, type }) => {
+      await k.signIn(K.seed()); await k.go('leads/new', 1500); const q = await k.ctx.newPage(); listen(q); await q.goto(await p.evaluate(() => location.href)); await q.waitForSelector('#ldPlace'); await q.waitForTimeout(800); asked.length = 0;
+      await p.bringToFront(); await type('#ldNotes', 'Tab one'); await k.wait(700); await q.bringToFront(); await q.click('#ldPlace'); await q.keyboard.type('Tab two'); await q.waitForTimeout(1500); await p.bringToFront(); await menu('people'); await q.close({ runBeforeUnload: true }); await k.wait(600);
+      expect(JSON.stringify((await kept())['leads/new']) === JSON.stringify({ '#ldNotes': 'Tab one', '#ldPlace': 'Tab two' }), 'both kept: ' + JSON.stringify(await kept())); await k.go('leads/new', 3000); expect(await val('#ldNotes') === 'Tab one' && await val('#ldPlace') === 'Tab two' && !asked.length, 'both back');
+    }],
+    // a photo can't be kept, so leaving asks; the words are kept either way
+    ['a photo', async ({ k, p, expect, kept, asked, menu, type }) => {
+      await k.signIn(K.seed()); await k.go('leads/new', 1500); await p.setInputFiles('#ldShot', { name: 'house.png', mimeType: 'image/png', buffer: K.png }); await type('#ldNotes', 'Green door'); await k.wait(600); asked.length = 0; await menu('people');
+      expect(asked.length === 1, 'asked once: ' + asked.length); expect(((await kept())['leads/new'] || {})['#ldNotes'] === 'Green door', 'and the words are kept');
+    }],
+    // the directory: a correction half typed for one lawyer is never put on another
+    ['directory', async ({ k, p, expect, kept, val, asked, menu, type }) => {
+      await k.signIn(K.seed()); await k.go('directory', 1200); await k.rpc('agent_directory_refresh', { p_batch: { format: 'mre.directory/1', list: 'lawyers', source: 'nzls', gathered_on: new Date().toLocaleDateString('en-CA'), full: true, rows: [{ name: 'Anna Rbtest', firm: 'Rb and Partners' }, { name: 'Ben Rbtest', firm: 'Rbvale Law' }] } });
+      await k.go('directory', 1800); const open = async n => { await p.locator('[data-dir-open]').nth(n).click(); await p.click('#dirCorrect'); }; await open(0); await type('#dirI-phone', '03 999 9001'); await k.wait(700); asked.length = 0; await menu('people'); expect(!asked.length && ((await kept()).directory || {})['#dirI-phone'] === '03 999 9001', 'kept, nothing asked: ' + JSON.stringify(await kept()));
+      await p.goto('https://packages.dunnerstunner.co.nz/portal/directory'); await p.waitForSelector('[data-dir-open]'); await open(1); await k.wait(2800); expect(await val('#dirI-phone') === '' && /Anna Rbtest: Phone/.test(await k.text('.kp-cut')), 'not on another, and it says whose: ' + await k.text('.kp-cut'));
+      await type('#dirI-email', 'ben@example.com'); await p.click('#dirSave'); await k.wait(1500); expect(Object.values((await kept()).directory || {}).join() === '03 999 9001', 'his save takes only his own: ' + JSON.stringify(await kept()));
+    }],
+    // a page opened by another page's button, not by its address
+    ['by a button', async ({ k, p, expect, kept, val, asked, type, open }) => {
+      const s = K.seed(), t = new Date().toISOString(), AG = '77777777-7777-4777-8777-777777777777', at = `${P}/agreement/${AG}`; s.agreements = [{ id: AG, ref: 'MRE-2026-1', address: '12 Example Street, Testville', property_id: ID.P12, status: 'countersigned', config: {}, answers: {}, legal: {}, created_at: t, updated_at: t, signed_at: t, countersigned_at: t }];
+      s.agreement_people = [{ id: 'AP1', agreement_id: AG, position: 1, legal_name: 'Jo Sample', pref_name: 'Jo', email: 'jo@example.com', phone: '', user_id: null, signed_at: t }];
+      await k.signIn(s); await k.go(at, 1500); await p.waitForSelector('#agNotes', { state: 'attached' }); await k.wait(1200); await open(); await p.$eval('#agAdjForm', x => { x.hidden = false; x.style.display = 'block'; }); await type('#agNotes', 'Ring the bank'); await k.wait(700); asked.length = 0; await k.go(P, 2500); await p.locator('[data-openlive],[data-agopen]').first().click(); await k.wait(3500);
+      expect(await k.where() === at && await val('#agNotes') === 'Ring the bank' && await p.locator('.kp-cut').count() === 1, 'put back: ' + await val('#agNotes')); expect(((await kept())[at] || {})['#agNotes'] === 'Ring the bank', 'and kept');
+    }],
+    // two goals at one home share every box, and the home's address: words typed on one are never put on the other
+    ['two goals', async ({ k, p, expect, kept, val, asked, menu }) => {
+      const s = K.seed(), t = new Date().toISOString(), at = 'properties/' + ID.P14; s.properties.find(x => x.id === ID.P14).profile_only = true; const L = [['55555555-5555-4555-8555-5555555555a1', ID.JO, 'seller', 'owner'], ['55555555-5555-4555-8555-5555555555a2', ID.ARI, 'buyer', 'buyer']];
+      s.leads = L.map(([id, c, kind]) => ({ id, kind, status: 'open', place: '14 Example Street, Testville', property_id: ID.P14, contact_id: c, created_at: t, updated_at: t })); s.lead_people = L.map(([id, c, , part], i) => ({ id: 'LP' + i, lead_id: id, contact_id: c, part, connect_first: true, created_at: t }));
+      const all = () => p.evaluate(() => document.querySelectorAll('#ldPage details').forEach(d => { d.open = true; })), lead = () => p.$eval('#ldPage', x => x.dataset.lead.slice(-2)), other = async () => { await p.locator('.pf-goal:not([open]) > summary').first().click(); await k.wait(2000); await all(); };
+      await k.signIn(s); await k.go(at, 3000); const first = await lead(); await other(); const typedOn = await lead(); expect(typedOn !== first, 'the other goal is open'); await p.fill('#ldStepT', 'Show the green one'); await k.wait(700); asked.length = 0; await menu('people'); expect(!asked.length, 'leaving asks nothing');
+      await k.go(at, 4000); await all(); expect(await lead() === first && await val('#ldStepT') === '' && /Buying, Ari/.test(await k.text('.kp-cut')) && /Show the green one/.test(await k.text('.kp-cut')), 'not on the other goal, and it says whose: ' + await val('#ldStepT') + await k.text('.kp-cut'));
+      await p.fill('#ldStepT', 'Ring about the price'); await k.wait(700); { const v = Object.values((await kept())[at] || {}); expect(v.includes('Show the green one') && v.includes('Ring about the price'), 'both kept: ' + v.join(' | ')); }
+      await p.click('#ldStepSave'); await k.wait(3000); const T = (await k.db()).crm_tasks.filter(x => /green one|the price/.test(x.title)); expect(T.length === 1 && T[0].title === 'Ring about the price' && T[0].lead_id.slice(-2) === first, 'only its own is saved, on its own goal: ' + JSON.stringify(T)); expect(Object.values((await kept())[at] || {}).join() === 'Show the green one', 'the other still waits: ' + JSON.stringify(await kept()));
+    }],
+    // one pen form serves every number on a person's page: another number's box is never his typing, and Let it go never writes in it
+    ['pens', async ({ k, p, expect, type, kept, val, asked }) => {
+      const s = K.seed(), t = new Date().toISOString(), at = 'people/' + ID.JO; s.crm_contact_methods = [['M1', 'mobile', '021 111 1111'], ['M2', 'phone', '03 222 2222']].map(([id, kind, value]) => ({ id, contact_id: ID.JO, kind, value, is_primary: id === 'M1', got: 'given', created_at: t }));
+      const nums = async () => (await k.db()).crm_contact_methods.map(m => m.value).join('|'), drop = async () => { await p.locator('[data-kpdrop]').click(); await p.locator('[data-kpdrop]').click(); await k.wait(700); };
+      await k.signIn(s); await k.go(at, 2500); await p.click('[data-pen="m:M1"]'); await p.locator('#ppMEVal').click(); await p.keyboard.press('End'); await p.keyboard.type('9'); await k.wait(700); await p.click('[data-pen="m:M2"]'); await k.wait(2000);
+      expect(await val('#ppMEVal') === '03 222 2222' && Object.values((await kept())[at] || {}).join() === '021 111 11119' && /Change mobile 021 111 1111/.test(await k.text('.kp-cut')), 'the first number is kept, and says whose: ' + JSON.stringify(await kept()) + await k.text('.kp-cut')); await k.shot('keep_pens_390');
+      await drop(); expect(await val('#ppMEVal') === '03 222 2222', 'Let it go leaves the other alone: ' + await val('#ppMEVal')); expect(!(await kept())[at], 'and nothing is kept'); await p.click('#ppMESave'); await k.wait(1500); expect(await nums() === '021 111 1111|03 222 2222', 'the numbers are as they were: ' + await nums());
+      // the card on this page is under the dark header, not in it
+      await p.$eval('#ppAddM', d => { d.open = true; }); await type('#ppMValue', '027 5'); await k.wait(700); await k.go('people', 1000); await k.go(at, 3500); expect(await val('#ppMValue') === '027 5' && await p.$eval('.kp-cut', c => !c.closest('.pf-head') && !!document.querySelector('.pf-head')), 'the card is clear of the header');
+      asked.length = 0;
+    }],
+    // opening a goal on a person's page changes the address, not the page: his words stay one set
+    ['a goal opened', async ({ k, p, expect, type, kept, val, menu, asked }) => {
+      const s = K.seed(), t = new Date().toISOString(), L = '55555555-5555-4555-8555-555555555556', at = 'people/' + ID.ARI; s.leads.push({ id: L, kind: 'buyer', status: 'open', place: 'Farville', contact_id: ID.ARI, created_at: t, updated_at: t }); s.lead_people.push({ id: 'LP2', lead_id: L, contact_id: ID.ARI, part: 'buyer', connect_first: true, created_at: t });
+      await k.signIn(s); await k.go(at, 2500); await p.$eval('#ppAddM', d => { d.open = true; }); await p.selectOption('#ppMKind', 'mobile'); await type('#ppMValue', '027 5'); await k.wait(700); await p.locator('.pf-goal:not([open]) > summary').first().click(); await k.wait(2000); expect(/goals/.test(await k.where()), 'the address names the goal');
+      await p.locator('#ppMValue').click(); await p.keyboard.press('End'); await p.keyboard.type('55 0101'); await k.wait(700); expect(Object.keys(await kept()).join() === at && (await kept())[at]['#ppMValue'] === '027 555 0101', 'one set: ' + JSON.stringify(await kept()));
+      await p.click('#ppMSave'); await k.wait(3500); expect(((await k.db()).crm_contact_methods || []).some(m => m.value === '027 555 0101'), 'saved'); expect(!Object.keys(await kept()).length, 'nothing is left: ' + JSON.stringify(await kept())); asked.length = 0; await menu(''); expect(!asked.length && !/Part way/.test(await k.text('#pKeep')), 'nor on Home');
+    }],
+    // each stage's sheet has the same note box
+    ['stages', async ({ k, p, expect, kept, val }) => {
+      const at = P + '/timeline'; await k.signIn(K.seed()); await k.go(at, 3000); const sheet = async n => { await p.evaluate(n => document.querySelector(`[data-tlstage="${n}"]`).click(), n); await k.wait(700); const b = p.locator('#tcStage'); if (await b.count()) { await b.click(); await k.wait(400); } };
+      await sheet(4); await p.fill('#tsNote', 'Stage four note'); await p.click('#tsSave'); await k.wait(1500); await p.locator('[data-tlclose]').click().catch(() => 0); await sheet(3); await p.fill('#tsNote', 'Half a note'); await k.wait(700); await p.click('#tsCal'); await k.wait(700); await p.locator('[data-tlclose]').click(); await k.wait(500);
+      await sheet(4); await k.wait(1800); expect(await val('#tsNote') === 'Stage four note' && Object.values((await kept())[at] || {}).join() === 'Half a note', 'stage 4 holds its own: ' + await val('#tsNote') + JSON.stringify(await kept())); await p.evaluate(() => { const b = document.querySelector('[data-kpdrop]'); b.click(); b.click(); }); await k.wait(600); expect(await val('#tsNote') === 'Stage four note', 'and Let it go leaves it: ' + await val('#tsNote'));
+    }],
+    // the reply form serves whichever letter he picks
+    ['someone replied', async ({ k, p, expect, kept, val, asked, menu }) => {
+      await k.signIn(K.seed()); await k.go('people', 1500); const day = new Date(Date.now() - 5 * 864e5).toLocaleDateString('en-CA'), at = 'prospecting/reply'; await k.rpc('agent_outreach_file', { p_batch: { format: 'mre.outreach/1', batch: 'hill', name: 'Hill 1', kind: 'letter', suburb: 'Hilltop', printed_on: day, rows: [{ walk: 1, address: '2 Sample Street', names: 'Ann Rbone' }, { walk: 2, address: '4 Pretend Street', names: 'Bob Rbtwo' }] } });
+      const pick = async q => { await p.fill('#prRepQ', q); await k.wait(1200); await p.locator('#prRepFound .fs-row').first().click(); await k.wait(600); };
+      await k.go(at, 1500); await pick('2 sample'); await p.fill('#prPhone', '021 000 9001'); await p.fill('#prNote', 'A price in autumn'); await k.wait(700); asked.length = 0; await menu(''); expect(!asked.length, 'leaving asks nothing');
+      await k.go(at, 3500); expect(await p.locator('#prRepForm').isHidden() && /2 Sample Street.*021 000 9001/s.test(await k.text('.kp-cut')), 'shown, and whose: ' + await k.text('.kp-cut')); await pick('4 pretend'); await k.wait(1500); expect(await val('#prPhone') === '' && await val('#prNote') === '', 'another letter\'s form is empty: ' + await val('#prPhone') + await val('#prNote'));
+      await p.locator('input[name="prSaid"]').first().check({ force: true }); await p.click('#prRepSave'); await k.wait(2500); expect(!(await k.db()).outreach_rows.some(x => /9001/.test(x.phone || '') || /autumn/.test(x.note || '')), 'and saving it takes none of them'); expect(Object.values((await kept())[at] || {}).includes('A price in autumn'), 'they still wait: ' + JSON.stringify(await kept()));
+    }],
+    // an owner taken off takes only their own words with them
+    ['owners', async ({ k, p, expect, kept, open }) => {
+      await k.signIn(K.seed()); await k.go(P, 2500); await open(); await p.locator('[data-pf="email"]').first().fill('j@example.com'); await p.click('#pfAddP'); await k.wait(300); await p.locator('[data-pf="legal_name"]').last().fill('Al Sample'); await k.wait(700); await p.locator('[data-pfrm]').first().click(); await k.wait(1500);
+      expect(await p.locator('[data-pf="legal_name"]').first().inputValue() === 'Al Sample' && Object.values((await kept())[P] || {}).join() === 'Al Sample', 'the one left keeps theirs: ' + JSON.stringify(await kept())); expect(!/isn't in its box/.test(await k.text('#main')), 'and is not said to be missing: ' + await k.text('.kp-cut'));
+    }],
+    // the disclosures check saves itself: it is never "part way through"
+    ['disclosures check', async ({ k, p, expect, kept, menu, asked }) => {
+      await k.signIn(K.seed()); await k.go('processes/inspection', 2000); await p.fill('#insAddr', '99 Madeup Street'); await k.wait(700); expect(!!(await kept())['processes/inspection'], 'the address on the way in is kept'); await p.fill('#insAddr', ''); await p.click('#insAddr'); await p.keyboard.type('99 Madeup Street, Testville'); await k.wait(2500); await p.locator('#insNew').click(); await k.wait(3500);
+      expect(/\/inspection\//.test(await k.where()), 'started'); await p.evaluate(() => document.querySelectorAll('#main details').forEach(d => { d.open = true; })); const x = p.locator('#main textarea:visible, #main input[type="text"]:visible').first(); if (await x.count()) { await x.click(); await p.keyboard.type('Carpet worn'); } await k.wait(2500); asked.length = 0; await menu(''); expect(!/Part way/.test(await k.text('#pKeep')) && !asked.length, 'nothing waits: ' + await k.text('#pKeep'));
+    }],
+    // two tabs, the same box: the later words never wipe out the earlier ones
+    ['two tabs, one box', async ({ k, p, expect, kept, listen }) => {
+      await k.signIn(K.seed()); await k.go('leads/new', 1500); const q = await k.ctx.newPage(); listen(q); await q.goto(await p.evaluate(() => location.href)); await q.waitForSelector('#ldNotes'); await q.waitForTimeout(800);
+      await p.bringToFront(); await p.click('#ldNotes'); await p.keyboard.type('First tab'); await k.wait(700); await q.bringToFront(); await q.click('#ldNotes'); await q.keyboard.type('Second tab'); await q.waitForTimeout(700); await q.close({ runBeforeUnload: true }); await p.bringToFront(); await p.click('#ldNotes'); await p.keyboard.press('End'); await p.keyboard.type(' again'); await k.wait(900);
+      const v = Object.values((await kept())['leads/new'] || {}); expect(v.includes('Second tab') && v.includes('First tab again'), 'both kept: ' + v.join(' | '));
+    }],
+    // saving, or closing, one record's form lets go of its own words and never of those kept for another
+    ['saved beside it', async ({ k, p, expect, kept }) => {
+      const s = K.seed(), t = new Date().toISOString(), at = 'people/' + ID.JO; s.crm_contact_methods = [['M1', 'mobile', '021 111 1111'], ['M2', 'phone', '03 222 2222']].map(([id, kind, value]) => ({ id, contact_id: ID.JO, kind, value, is_primary: id === 'M1', got: 'given', created_at: t }));
+      await k.signIn(s); await k.go(at, 2500); await p.click('[data-pen="m:M1"]'); await p.locator('#ppMEVal').click(); await p.keyboard.press('End'); await p.keyboard.type('9'); await k.wait(700); await p.click('[data-pen="m:M2"]'); await k.wait(1500); await p.click('label:has(#ppMEOut)'); await k.wait(300); await p.click('#ppMESave'); await k.wait(3000);
+      expect(Object.values((await kept())[at] || {}).includes('021 111 11119') && /021 111 11119/.test(await k.text('.kp-cut')), 'the first number still waits: ' + JSON.stringify(await kept()) + await k.text('.kp-cut')); expect((await k.db()).crm_contact_methods.some(m => m.id === 'M2' && (m.opted_out_at || m.opted_out)), 'the second is saved');
+    }],
+    ['a stage saved beside it', async ({ k, p, expect, kept, val }) => {
+      const at = P + '/timeline', close = async () => { await p.locator('[data-tlclose]').click(); await k.wait(500); }; await k.signIn(K.seed()); await k.go(at, 3000); const sheet = async n => { await p.evaluate(n => document.querySelector(`[data-tlstage="${n}"]`).click(), n); await k.wait(700); const b = p.locator('#tcStage'); if (await b.count()) { await b.click(); await k.wait(400); } };
+      const waits = async w => expect(Object.values((await kept())[at] || {}).includes('Half a note'), w + ', stage 3 still waits: ' + JSON.stringify(await kept())); await sheet(3); await p.fill('#tsNote', 'Half a note'); await k.wait(700); await p.click('#tsCal'); await k.wait(700); await close();
+      await sheet(4); await k.wait(1000); await close(); await k.wait(700); await waits('stage 4 closed'); await sheet(4); await p.click('#tsSave'); await k.wait(2500); await waits('stage 4 saved');
+      // a date picker sends no beforeinput: what it held is still known, and Let it go puts that back
+      await p.goto('https://packages.dunnerstunner.co.nz/portal/' + at); await p.waitForSelector('[data-tlstage="4"]'); await k.wait(2500); await p.locator('[data-kpdrop]').click(); await p.locator('[data-kpdrop]').click(); await k.wait(500); await sheet(4); await p.fill('#tsS', '2027-03-01'); await p.click('#tsSave'); await k.wait(2000); if (!(await p.locator('#tsS').count())) await sheet(4);
+      await p.locator('#tsS').click(); await p.keyboard.press('ArrowUp'); await k.wait(700); expect(await val('#tsS') !== '2027-03-01', 'the date is changed'); await p.evaluate(() => { const real = Date.now; let off = 0, v = 'hidden'; Date.now = () => real() + off; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); off = 90000; v = 'visible'; document.dispatchEvent(new Event('visibilitychange')); }); await k.wait(700);
+      await p.evaluate(() => { const b = document.querySelector('[data-kpdrop]'); b.click(); b.click(); }); await k.wait(600); expect(await val('#tsS') === '2027-03-01', 'Let it go puts the date back: ' + await val('#tsS'));
+    }],
+    // the steps of a template move up as one is taken off: words go back to their own step, in their own template, or are shown
+    ['template steps', async ({ k, p, expect, kept, menu, open }) => {
+      const s = K.seed(), at = 'settings/timeline', mk = (key, name, position, steps) => ({ id: 'T' + position, key, kind: 'segment', name, blurb: '', part: null, position, lengths: {}, stages: [4], method: null, parts: [], archived_at: null, steps: steps.map((title, i) => ({ stage: 4, title, day: i, from: 'start' })) });
+      s.timeline_templates = [mk('madeup_a', 'Photos', 1, ['Book the photographer', 'Photos taken', 'Photos back']), mk('madeup_b', 'Open homes', 2, ['Signs out', 'First open home', 'Ring everyone', 'Second open home'])];
+      const times = () => p.$$eval('[data-trow]', l => l.filter(r => r.querySelector('[data-tr="time"]').value).map(r => r.querySelector('[data-tr="title"]').value + ' ' + r.querySelector('[data-tr="time"]').value).join()), A = p.locator('[data-tpl="madeup_a"]'), B = p.locator('[data-tpl="madeup_b"]');
+      await k.signIn(s); await k.go(at, 2500); await open(); await B.locator('[data-tr="time"]').nth(2).fill('2.45pm'); await k.wait(600); await A.locator('[data-trrm]').first().click(); await A.locator('[data-tsave]').click(); await k.wait(2000); await menu('people'); await k.go(at, 4000); expect(await times() === 'Ring everyone 2.45pm', 'back on its own step: ' + await times());
+      // its own template loses a step elsewhere: the step in its place isn't given them
+      await k.go('people', 800); await k.rpc('agent_timeline_template_save', { p_key: 'madeup_b', p: { name: 'Open homes', blurb: '', lengths: {}, steps: ['First open home', 'Ring everyone', 'Second open home'].map((title, i) => ({ stage: 4, title, day: i + 1, from: 'start' })) } }); await k.go(at, 4000); expect(await times() === '' && /Open homes: Ring everyone.*2\.45pm/s.test(await k.text('.kp-cut')), 'shown, and whose, not put on another: ' + await times() + ' / ' + await k.text('.kp-cut'));
+      expect(Object.values((await kept())[at] || {}).join() === '2.45pm', 'and still kept');
+    }],
+    // two tabs, the same box, and one saves at once: its own words go, the other's stay
+    ['two tabs, one saves', async ({ k, p, expect, kept, listen }) => {
+      const at = P + '/timeline'; await k.signIn(K.seed()); await k.go(at, 3000); const q = await k.ctx.newPage(); listen(q); await q.goto(await p.evaluate(() => location.href)); await q.waitForSelector('[data-tlstage="4"]'); await q.waitForTimeout(2000); const sheet = async x => { await x.evaluate(() => document.querySelector('[data-tlstage="4"]').click()); await x.waitForTimeout(700); };
+      await p.bringToFront(); await sheet(p); await p.locator('#tsNote').click(); await p.keyboard.type('First tab'); await k.wait(700); await q.bringToFront(); await sheet(q); await q.locator('#tsNote').click(); await q.keyboard.type('Second tab'); await q.waitForTimeout(600); await q.close({ runBeforeUnload: true }); await p.bringToFront(); await p.click('#tsSave'); await k.wait(2500);
+      expect(Object.values((await kept())[at] || {}).join() === 'Second tab', 'only the other tab\'s words wait: ' + JSON.stringify(await kept()));
+    }],
+    // the very same words for two records, in two tabs, are two things: saving one leaves the other
+    ['the same words twice', async ({ k, p, expect, kept, listen }) => {
+      const at = P + '/timeline'; await k.signIn(K.seed()); await k.go(at, 3000); const q = await k.ctx.newPage(); listen(q); await q.goto(await p.evaluate(() => location.href)); await q.waitForSelector('[data-tlstage="4"]'); await q.waitForTimeout(2000); const sheet = async (x, n) => { await x.evaluate(n => document.querySelector(`[data-tlstage="${n}"]`).click(), n); await x.waitForTimeout(700); const b = x.locator('#tcStage'); if (await b.count()) { await b.click(); await x.waitForTimeout(400); } };
+      await p.bringToFront(); await sheet(p, 4); await p.fill('#tsNote', 'Rang them'); await k.wait(700); await q.bringToFront(); await sheet(q, 3); await q.fill('#tsNote', 'Rang them'); await q.waitForTimeout(600); await q.close({ runBeforeUnload: true }); await p.bringToFront(); await p.click('#tsSave'); await k.wait(2500);
+      expect(Object.values((await kept())[at] || {}).join() === 'Rang them' && /3\. Appraise/.test(await k.text('.kp-cut')), 'stage 3 still waits: ' + JSON.stringify(await kept()) + await k.text('.kp-cut'));
+    }],
+    // a save answered after he has left and come back lets go of what it saved; and a box named by its own record's id is filled again
+    ['a slow save', async ({ k, p, expect, kept, menu, open }) => {
+      const s = K.seed(), t = new Date().toISOString(), at = 'people/' + ID.JO; s.crm_contact_methods = [{ id: 'M1', contact_id: ID.JO, kind: 'mobile', value: '021 111 1111', is_primary: true, got: 'given', created_at: t }];
+      await k.signIn(s); await k.go(at, 2500); await p.click('[data-pen="m:M1"]'); await p.fill('#ppMEVal', '021 111 2222'); await k.wait(700); await k.set({ mockSlowRpc: { agent_contact_method: 6000 } }); await p.click('#ppMESave'); await k.wait(400); await menu('people'); await p.evaluate(() => history.back()); await k.wait(2500); expect(!!(await kept())[at], 'kept while it is still out'); await k.wait(5000);
+      expect((await k.db()).crm_contact_methods[0].value === '021 111 2222' && !(await kept())[at] && !(await p.locator('.kp-cut').count()), 'saved, and nothing is said to be waiting: ' + JSON.stringify(await kept())); await k.set({ mockSlowRpc: null });
+      await k.go('appraisals/templates', 2500); await open(); const id = await p.locator('[id^="tplName_"]').last().getAttribute('id'); await p.locator('#' + id).fill('Half a name'); await k.wait(700); await menu('people'); await k.go('appraisals/templates', 3500); expect(await p.locator('#' + id).inputValue() === 'Half a name', 'its own box again: ' + await p.locator('#' + id).inputValue());
+    }]];
+  for (const l of [parts.slice(0, 4), parts.slice(4, 9), parts.slice(9, 14), parts.slice(14, 18), parts.slice(18)]) await Promise.all(l.map(x => part(x[0], x[1])));
+  await b.close(); console.log(JSON.stringify({ errs }, null, 1)); if (errs.length) process.exit(1);
+})().catch(e => { console.log(JSON.stringify({ crashed: String(e && e.stack || e), errs: ['crashed'].concat(errs) }, null, 1)); process.exit(1); });

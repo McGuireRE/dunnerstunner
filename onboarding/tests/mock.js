@@ -362,6 +362,12 @@ function sharedRpc(name,a,me){
       save(); return ok({property_id:a.p_property,facts:profileRead(a.p_property,false)}); }
     { const vid=profileRecord(a.p_property,a.p_key,a.p_value,'tim',null,lwToday(),'Tim',null,me.email,'tim'); const c=PRF().find(x=>x.property_id===a.p_property&&x.key===a.p_key&&x.value_id===vid); if(c){ c.chosen_by='profile'; c.chosen_at=stamp(); } }
     profileWriteBack(a.p_property,a.p_key,jblank(a.p_value)?null:a.p_value); save(); return ok({property_id:a.p_property,facts:profileRead(a.p_property,false)}); }
+  // 113: the facts typed on the home's page, each only if it still holds what he began from
+  if(name==='agent_profile_keep') return (async()=>{ const P=()=>PT().find(x=>x.id===a.p_property), own=k=>k==='title_ref'||k==='owners_on_title', val=k=>{ const x=own(k)?P()[k]:(P().description||{})[k]; return x==null?'':String(x); }; if(!P()) return bad('Property not found');
+    const D=['pType','pBed','pBath','pFloor','pLand','pYear','pBuild','pPark','pHeat'], p=a.p||{}; for(const k of Object.keys(p)) if(!own(k)&&!D.includes(k)) return bad('Not a property fact');
+    const st=keepStale(Object.fromEntries(['title_ref','owners_on_title',...D].map(k=>[k,val(k)])),p,a.p_was); if(st) return {data:{ok:false,stale:st},error:null};
+    for(const k of Object.keys(p)){ const v=String(p[k]??'').trim(); if(v===val(k)) continue; if(k==='owners_on_title'){ P().owners_on_title=v||null; save(); continue; } const r=await sharedRpc('agent_profile_set',{p_property:a.p_property,p_key:k,p_value:v||null},me); if(r.error) return r; if(k==='title_ref') P().title_ref=v||null; else { const d=P().description||={}; if(v) d[k]=v; else delete d[k]; } save(); }
+    return {data:{ok:true,now:Object.fromEntries(Object.keys(p).map(k=>[k,val(k)]))},error:null}; })();
   if(name==='agent_person_link_resolve'){ const l=PLK().find(x=>x.id===a.p_link); if(!l) return bad('Not found'); if(!l.doubt) return bad('Nothing to check here');
     let said=null; if(a.p_same){ if(!l.doubt_contact_id) return bad('There is no other person to join this to');
       const old=l.contact_id, to=l.doubt_contact_id, lead=['lead','lead_person'].includes(l.source), mt=(l.source==='met'||metTouched(old))&&((CT().find(x=>x.id===old)||{}).custom||{}).joined_to!==to;   // 101: about someone saved from a meeting, wherever the question came from; not from the check for doubles (097), which has joined the rest already
@@ -835,7 +841,7 @@ function dblRpc(name,a,me){ if(!me||!AGENTS.includes(me.email)) return bad('Agen
 // writes property_people, prelistings or agreement_people.
 const LEAD_TABLES=['leads','crm_relationships','crm_communications','crm_communication_links','crm_tasks','lead_people','crm_contact_changes','area_reports','area_report_copies','area_report_visits','diary_tag_changes','diary_answers','diary_accounts','diary_personal','map_points','lockedon_records','lockedon_runs','property_ties'];   // 061: lead_people; 072: crm_contact_changes; 080: area reports; the diary's four; 107: the three before the last; 108: property_ties
 const LD=()=>(DB.leads||=[]), CRR=()=>(DB.crm_relationships||=[]), CCM=()=>(DB.crm_communications||=[]), CCL=()=>(DB.crm_communication_links||=[]), CTK=()=>(DB.crm_tasks||=[]);
-const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agent_contact_save','agent_contact_method','agent_contact_owns','agent_lead_touch','agent_lead_step','agent_lead_close','agent_lead_reopen','agent_lead_connect','agent_lead_lockedon','agent_lead_council','agent_lead_note','agent_leads','agent_lead_get','agent_person_get','agent_people','agent_lead_people_for',
+const LEAD_RPCS=['agent_lead_keep','agent_person_keep','agent_person_keep_done','agent_lead_create','agent_lead_save','agent_lead_person','agent_contact_save','agent_contact_method','agent_contact_owns','agent_lead_touch','agent_lead_step','agent_lead_close','agent_lead_reopen','agent_lead_connect','agent_lead_lockedon','agent_lead_council','agent_lead_note','agent_leads','agent_lead_get','agent_person_get','agent_people','agent_lead_people_for',
   // 061
   'agent_lead_people_add','agent_lead_people_set','agent_person_connect','agent_lead_use_record','agent_person_archive','agent_person_restore','agent_people_archived','agent_lead_want',
   // 063
@@ -1133,6 +1139,14 @@ function personCarryNo(dup,to,by){ const d=CT().find(x=>x.id===dup), t=CT().find
   else if((was==='opted_in'&&(em||dnc))||(dnc&&!up&&st!=='do_not_contact')){ how='From the record joined on '+ccDay(ccToday())+': '+(em?'no to emails at '+em.value:'do not contact'); at=em&&em.opted_out_at; } else return false;
   const wb={state:was,how:t.consent_source??null,at:t.consent_at??null}, wa={state:'opted_out',how:how&&how.slice(0,200),at:at||new Date().toISOString()}; Object.assign(t,{marketing_consent:wa.state,consent_source:wa.how,consent_at:wa.at,updated_at:now()});
   ccPut(t.id,'consent',null,'Emails from you: '+CC_YES[was]+' to No'+(wa.how?', '+wa.how:'')+', '+ccDay(new Date(wa.at).toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'})),wb,wa,[],null,by); return was==='opted_in'; }
+// 113: the boxes of a want by their names on the page, which of them another device changed, and the whole want with his boxes put over it
+const keepWants=(x,w)=>Object.fromEntries([['motivation',w.motivation||''],['timeframe',w.timeframe||''],['price_expectation',w.price_expectation??''],['price_min',w.price_min??''],['price_max',w.price_max??''],['suburbs',(w.suburbs||[]).join(', ')],['bedrooms_min',w.bedrooms_min??''],['note',w.note||'']].map(([k,v])=>[x+k,String(v)]));
+function keepStale(all,p,was){ const st={}; Object.keys(p).forEach(k=>{ if(!(k in all)) throw new Error('Nothing to save'); const t=v=>String(v??'').replace(/\r\n?/g,'\n').trim(); if(t(all[k])!==t((was||{})[k])&&t(all[k])!==t(p[k])) st[k]=all[k]; }); return Object.keys(st).length?st:null; }
+function keepWanted(x,all,p){ if(!Object.keys(p).some(k=>k.startsWith(x))) return null; const w={}; Object.keys(all).filter(k=>k.startsWith(x)).forEach(k=>{ w[k.slice(x.length)]=k in p?p[k]:all[k]; }); w.suburbs=String(w.suburbs||'').split(',').map(s=>s.trim()).filter(Boolean); return w; }
+// one line in their history for a visit, when it ends: only: that visit; but: every visit but this one
+function keepDone(cid,but,only){ const V=(DB.keep_visits||=[]); V.filter(v=>v.contact_id===cid&&(only?v.visit===only:v.visit!==but)).forEach(v=>{ DB.keep_visits=DB.keep_visits.filter(x=>x!==v); const c=CT().find(x=>x.id===cid); if(!c) return;
+  if('notes' in v.was&&(v.was.notes??null)!==(c.notes??null)) ccPut(cid,'notes',null,v.was.notes==null?'Notes added':c.notes==null?'Notes cleared':'Notes changed',{notes:v.was.notes},{notes:c.notes??null},[],null,'agent');
+  ['seller','buyer'].forEach(t=>{ if(!(t in v.was)) return; const r=(DB.crm_profiles||[]).find(x=>x.contact_id===cid&&x.profile_type===t&&x.source==='lead'&&!x.lead_id); if(!r) return; const wb=v.was[t], wa=ccWant(r.id); if(!same(wa,wb)) ccPut(cid,'want',r.id,(t==='seller'?'What they want (selling) ':'What they want (buying) ')+(Object.keys(wb).length?'changed':'added'),wb,wa,[],null,'agent'); }); }); }
 // agent_contact_save: name, notes and want as before; names, temperature, how_met and consent new; each change kept
 function ccContactSave(a,me){ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) throw new Error('Person not found'); let p=a.p;
   if(!p||typeof p!=='object'||Array.isArray(p)) throw new Error('Nothing to save'); p=Object.assign({},p);
@@ -1459,6 +1473,23 @@ function leadRpc(name,a,me){
       const k0=slPropKey(pr.address), k1=slPropKey(ad); pr.address=ad; pr.updated_at=now(); if(!l.place) l.place=ad.slice(0,300);
       if(k0&&k1&&k0!==k1) PNT().filter(n=>n.lead_id===l.id&&n.prop_key===k0).forEach(n=>{ n.prop_key=k1; n.updated_at=now(); }); }   // notes from this lead move with it
     l.updated_at=now(); save(); return ok(l); }
+  // 113: saving as he types. Each box is saved only if it still holds what he began from (p_was); else nothing is, and what it holds comes back
+  if(name==='agent_lead_keep'){ const l=L(a.p_id), p=a.p||{}, all=Object.assign({},keepWants('want_',leadWantJson(l.id)||{}),Object.fromEntries(['place','came_from','link','told_by','said','notes'].map(k=>[k,l[k]||'']))), st=keepStale(all,p,a.p_was); if(st) return ok({ok:false,stale:st});
+    const own=Object.fromEntries(Object.entries(p).filter(([k])=>!k.startsWith('want_'))), w=keepWanted('want_',all,p); let r=null;
+    return (async()=>{ if(Object.keys(own).length){ r=await leadRpc('agent_lead_save',{p_id:l.id,p:own},me); if(r.error) return r; }
+      if(w){ r=await leadRpc('agent_lead_want',{p_id:l.id,p:w},me); if(r.error) return r; }
+      const n2=Object.assign({},keepWants('want_',leadWantJson(l.id)||{}),L(a.p_id)); return {data:{ok:true,now:Object.fromEntries(Object.keys(p).map(k=>[k,n2[k]||'']))},error:null}; })(); }
+  if(name==='agent_person_keep') return ccTx(()=>{ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) throw new Error('Person not found'); const p=a.p||{};
+    const want=t=>{ const r=(DB.crm_profiles||[]).find(x=>x.contact_id===c.id&&x.profile_type===t&&x.source==='lead'&&!x.lead_id); return r?ccWant(r.id):{}; }, nt=w=>Object.assign({},w,{note:(w.criteria||{}).note||w.notes||''}), read=()=>Object.assign({notes:c.notes||''},keepWants('sell_',nt(want('seller'))),keepWants('buy_',nt(want('buyer'))));
+    const all=read(), st=keepStale(all,p,a.p_was); if(st) return {ok:false,stale:st};
+    let v=(DB.keep_visits||=[]).find(x=>x.contact_id===c.id&&x.visit===a.p_visit); if(!v&&(v=DB.keep_visits.find(x=>x.contact_id===c.id&&Date.now()-x.at<18e5))) v.visit=a.p_visit;   // one cut short goes on for half an hour
+    keepDone(c.id,a.p_visit); const V=DB.keep_visits, b4={notes:c.notes??null,seller:want('seller'),buyer:want('buyer')}; if(!v) V.push(v={contact_id:c.id,visit:a.p_visit,was:{}}); v.at=Date.now();
+    const S=keepWanted('sell_',all,p), B=keepWanted('buy_',all,p), n=CCH().length;
+    if('notes' in p){ if(!('notes' in v.was)) v.was.notes=b4.notes; ccContactSave({p_contact:c.id,p:{notes:p.notes}},me); }
+    [['seller',S],['buyer',B]].forEach(([t,w])=>{ if(!w) return; if(!(t in v.was)) v.was[t]=b4[t]; ccContactSave({p_contact:c.id,p:{want:Object.assign({type:t},w)}},me); });
+    DB.crm_contact_changes=CCH().slice(0,n);   // one line for the visit, when it ends (keepDone)
+    const after=read(); return {ok:true,now:Object.fromEntries(Object.keys(p).map(k=>[k,after[k]]))}; });
+  if(name==='agent_person_keep_done') return ccTx(()=>{ keepDone(a.p_contact,null,a.p_visit); return {ok:true}; });
   // 072: each runs as one transaction (ccTx); every change is kept in crm_contact_changes
   if(name==='agent_contact_save') return ccTx(()=>ccContactSave(a,me));
   if(name==='agent_contact_method') return ccTx(()=>ccContactMethod(a,me));
@@ -2195,6 +2226,8 @@ function tplRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     else { t=find(a.p_id); if(!t) return bad('Template not found'); if(t.archived_at) return bad('This template is archived. Restore it to change it');
       if(a.p_name!=null) t.name=nm; if(subs) t.suburbs=subs; if(st) t.setup=st; t.updated_at=now(); }
     save(); return ok(c(t)); }
+  if(name==='agent_appraisal_template_keep'){ const t=find(a.p_id); if(!t) return bad('Template not found'); if(!t.archived_at&&(t.updated_at||null)!==(a.p_seen||null)) return ok({ok:false,moved:true});   // 113
+    return Promise.resolve(tplRpc('agent_appraisal_template_save',a,me)).then(x=>x.error?x:{data:{ok:true,row:x.data},error:null}); }
   if(name==='agent_appraisal_template_duplicate'){ const t=find(a.p_id); if(!t) return bad('Template not found');
     const n={id:uid(),name:('Copy of '+t.name).slice(0,80),suburbs:[],setup:window.APPR.templateClean(t.setup),is_default:false,archived_at:null,created_at:now(),updated_at:now()}; TT().push(n); save(); return ok(c(n)); }
   if(name==='agent_appraisal_template_archive'){ const t=find(a.p_id); if(!t) return bad('Template not found'); const arch=a.p_archive!==false;
@@ -2221,6 +2254,8 @@ function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     AV().push(r); if(made&&likes.length) (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:pid,agreement_id:null,at:now(),actor:me.email,kind:'filed_as_different',detail:{address:addr,like:likes,appraisal_id:r.id}});
     save(); return ok({appraisal_id:r.id,property_id:pid,created_property:made}); }
   const r=AV().find(x=>x.id===a.p_id); if(!r) return bad('Appraisal not found');
+  // 113: the set-up saving as he types: only from the record as the page saw it
+  if(name==='agent_appraisal_keep'){ if(r.status!=='sent'&&(r.updated_at||null)!==(a.p_seen||null)) return ok({ok:false,moved:true}); return Promise.resolve(appraisalRpc('agent_appraisal_save',Object.assign({p_status:null},a),me)).then(x=>x.error?x:{data:{ok:true,row:x.data},error:null}); }
   if(r.status==='sent') return bad('This appraisal has been sent, and a sent copy never changes');
   const isObj_=x=>x&&typeof x==='object'&&!Array.isArray(x);
   if(a.p_setup!=null&&!isObj_(a.p_setup)) return bad('The set-up must be a set of choices'); if(a.p_fields!=null&&!isObj_(a.p_fields)) return bad('The figures must be a set of fields'); if(a.p_sections!=null&&!Array.isArray(a.p_sections)) return bad('The sections must be a list');
@@ -4709,11 +4744,14 @@ function rpcInner(name,a){
   if(AR_RPCS.includes(name)) return areaRpc(name,a||{},me);   // 086: area reports
   if(name.startsWith('area_report_')) return bad('permission denied for function '+name);
   const mine=()=>DB.agreement_people.find(p=>p.agreement_id===a.a&&p.user_id===me.id);
-  if(['agent_property_profile','agent_profile_choose','agent_profile_tick','agent_profile_set','agent_person_link_resolve','my_property_profile'].includes(name)) return sharedRpc(name,a,me);
+  if(['agent_profile_keep','agent_property_profile','agent_profile_choose','agent_profile_tick','agent_profile_set','agent_person_link_resolve','my_property_profile'].includes(name)) return sharedRpc(name,a,me);
   if(name.startsWith('agent_fv_')||['agent_tap_extra','agent_tap_hide','agent_tap_rename'].includes(name)) return fvRpc(name,a,me);
   if(name.startsWith('agent_council_')) return councilRpc(name,a,me);
   if(name.startsWith('agent_appraisal_template')) return tplRpc(name,a,me);   // 048: appraisal templates
-  if(name==='agent_appraisal_create'||name==='agent_appraisal_save'||name==='agent_appraisal_suburb_sales') return appraisalRpc(name,a,me);   // 039: the past year's sales
+  // 113: a draft agreement's terms, saving as he types: only from the record as the page saw it, never once anyone else can see it
+  if(name==='agent_agreement_keep'){ if(!isAgentMe()) return bad('Agent only'); const g=(DB.agreements||[]).find(x=>x.id===a.p_id); if(!g) return bad('Agreement not found'); if(g.status!=='draft'||(DB.agreement_people||[]).some(x=>x.agreement_id===g.id&&x.signed_at)||(DB.lawyer_links||[]).some(x=>x.agreement_id===g.id)) return bad('Someone else can see this agreement now, so it changes only when you save it');
+    if((g.updated_at||null)!==(a.p_seen||null)) return ok({ok:false,moved:true}); g.config=JSON.parse(JSON.stringify(a.p_config)); g.answers=JSON.parse(JSON.stringify(a.p_answers)); g.updated_at=new Date().toISOString(); save(); return ok({ok:true,row:JSON.parse(JSON.stringify(g))}); }
+  if(name==='agent_appraisal_create'||name==='agent_appraisal_save'||name==='agent_appraisal_keep'||name==='agent_appraisal_suburb_sales') return appraisalRpc(name,a,me);   // 039: the past year's sales
   if(name==='agent_site_photo') return sitePhotoRpc(a||{});
   if(['site_profile_public','agent_site_profile_save','contact_send','agent_contact_done'].includes(name)) return siteRpc(name,a,me);
   if(['agent_comps_import','agent_comps_order','agent_market_import','agent_report_imported','agent_reviews_import','agent_review_tick','agent_market_sale_leave_out','agent_market_sales_review','agent_market_report_months','agent_header_clip_default','agent_header_clip_archive'].includes(name)) return lw3cRpc(name,a,me);

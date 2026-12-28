@@ -2733,6 +2733,16 @@ purchaser's turn in offers-portal.test.js.
 - `double_plan`: a sales report reminder on the goal that goes is said to be ticked off. `lead_person_join`: the higher relationship and the earlier
   `contact_since` go to the one kept, and their other goals' `connected_at` follow. `person_join_take`: the kept one's goals are held in the "met" part too.
 
+## 113_autosave.sql (saving as you type; built 28 December 2026, NOT applied; AUTOSAVE-PLAN.md). Undo: 113_autosave_undo.sql
+Only new things, and one line added to 097's `double_known`: `crm_keep_visits.contact_id` 'stays', so an open visit never stops two people being joined.
+- `crm_keep_visits`: a person's page being typed on, one row for each `(contact_id, visit, what)`, with the words before the visit and as last left. RLS on, no
+  policies, no foreign key (Tell Claude's Undo reads every row that points at a person). A row goes once its one line is in `crm_contact_changes`:
+  as he leaves, or, cut short for more than half an hour, at the end of the next `agent_person_keep` or `agent_person_keep_done` for anyone (`keep_visits_old`). Within the half hour another device or a page opened again carries it on (`keep_visits_end`).
+- `agent_lead_keep(p_id, p, p_was)`, `agent_person_keep(p_contact, p, p_was, p_visit)`, `agent_person_keep_done(p_contact, p_visit)`, `agent_profile_keep(...)`: some boxes, each with
+  what it held when he began. Answers `{ok: true, now}` or `{ok: false, stale: {box: its words}}`, and then nothing is written.
+- `agent_appraisal_keep`, `agent_appraisal_template_keep`, `agent_agreement_keep`: the whole draft, with the `updated_at` last seen; `{ok: false, moved: true}` when it has
+  changed since. Refused once sent, signed, or with a lawyer. All seven check `is_agent()`; the `keep_...` helpers can't be called from outside.
+
 ## 114 (provisional number, built 28 December 2026, NOT applied): one search bar (SEARCH-PLAN.md)
 Additive and read only: five `stable` or `immutable` functions, no table, index, trigger or policy, and nothing already here replaced. Undo: tests/search-undo.sql.
 - `agent_search(p_q text, p_opts jsonb default '{}')`: Tim only (`is_agent()` first), granted to authenticated. `p_opts` is `{person: id}` or `{home: id}` for only
