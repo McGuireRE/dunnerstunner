@@ -12654,7 +12654,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (new RegExp(`^diary/(?!new$)${id}$`).test(path)) return ['diary', 'Diary'];
     if (/^people\/professionals(?:$|\/(?:lawyers|trades|agents)$)/.test(path)) return null;   // 115: beside People, by the switch at its top
     if ((m = /^people\/professionals\/(lawyer|agent)\//.exec(path))) return [`people/professionals/${m[1]}s`, m[1] === 'lawyer' ? 'Lawyers' : 'Agents'];
-    if (/^people\/.+/.test(path)) return ['people', 'People'];
+    if ((m = new RegExp(`^people/${id}(/|$)`).exec(path))) return PRU.from(m[1]) || ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
     if ((m = new RegExp(`^prospecting/batch/${id}/${id}$`).exec(path))) return [`prospecting/batch/${m[1]}`, 'Batch'];
     if (/^prospecting\/(?!outreach$).+/.test(path)) return ['prospecting/outreach', 'Prospecting'];
@@ -12986,7 +12986,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const ppKnown = c => [c.place, c.number].filter(Boolean).join(', ') || (c.how ? ppHowTxt({ how_met: c.how, met_on: c.met_on }) : '');
   // People: for now, the people already on the property files. The full people database comes in the next part of the portal.
   async function viewPortalPeople() {
-    header('People', '', 0); actions(false);
+    header('People', '', 0); actions(false); PRU.people();
     main().innerHTML = '<div class="loading">Loading...</div>';
     const safe = async q => { try { return (await must(q)) || []; } catch (_) { return []; } };
     // 059: the person record too. A name opens their profile (people/<id>); contacts not on any file are listed as well. Never anyone
@@ -15348,7 +15348,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pview = Object.assign({ cid, cids: [cid] }, Array.isArray(c.tags) ? { me: { id: cid, card_doc_id: c.card_doc_id || null } } : {});   // 099: me, for "Use as their picture"
     const n = (k, one, many) => `${k} ${k === 1 ? one : many}`, near = (c.around || []).map(r => r.other_name || 'Someone');
     const held = goalDraw(!!msg);
-    main().innerHTML = `<div class="view-pad ld-page" id="ppPage">${PFU.headHTML({ kind: 'person', id: cid, name: c.name, sub: `<span class="pill${c.relationship === 'lead' ? '' : ' okp'}" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span>${openG.length ? ` <span>${n(openG.length, 'goal', 'goals')} open</span>` : ''}` })}
+    main().innerHTML = `<div class="view-pad ld-page" id="ppPage">${PFU.headHTML({ kind: 'person', id: cid, name: c.name, sub: `<span class="pill${c.relationship === 'lead' ? '' : ' okp'}" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span>${openG.length ? ` <span>${n(openG.length, 'goal', 'goals')} open</span>` : ''}${pro && pro.kind === 'trade' && pro.business && pro.business !== c.name ? ` <span translate="no">${esc(pro.business)}</span>` : ''}` })}
       ${ppDncLine(cid)}${dncMiss()}
       ${was ? `<div class="card note tight" id="ppJoined"><p class="small" style="margin:0"><span translate="no">${esc(was)}</span> was joined to this record when you said they were the same person. Everything is here.</p></div>` : ''}
       <div id="ppCard" data-contact="${esc(cid)}"><div class="pp-two"><div class="pp-l1">

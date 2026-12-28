@@ -8,6 +8,7 @@
 //     .only()                 the people who are professionals: a Set of their ids, for the People page (PROS.onPeople). null: a database before 115
 //     .row(contact)           one person's row, or null
 //     .cardsHTML(row, c)      their part of the person page (c: the person, for what its Contact card says already), and .wire(row, c, redraw)
+//     .from(contact)          the list to go back up to from their page, or null for People. .people(): People itself was opened
 //     .needs()                Home's "Needs you" lines: a starred lawyer who has moved or left
 (function () {
   const P = window.PROS;
@@ -17,7 +18,7 @@
     const KIND = { starred: '', lawyers: 'lawyer', trades: 'trade', agents: 'agent' }, REG = { lawyer: 'the Law Society register', agent: 'the REA register' };
     const FEW = 6;   // how many show under a heading before "Show all"
     const V = { d: null, side: 'starred', q: '', only: {}, open: new Set(), arrange: '', pics: null };
-    let CARRY = '';   // words he was looking for on People, brought across once
+    let LAST = '', CARRY = '';   // words he was looking for on People, brought across once
     const say = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`, name = r => r.name || r.business || 'Name not known';
     const nm = t => `<span translate="no">${esc(t)}</span>`, day = d => d ? H.day(d) : '';
     const STAR = '<svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.4l-5.6 3 1.1-6.3L2.9 9.7l6.3-.9Z"/></svg>';
@@ -49,6 +50,7 @@
 
     // ── a sheet over the page, for a question ──
     function sheet(title, body, wire) {
+      quiet();   // the line at the foot would sit over the sheet's own buttons
       const from = document.activeElement; let shut; const d = document.createElement('div'); d.className = 'tl-sheet'; d.id = 'prosSheet';
       d.innerHTML = `<div class="tl-sheet-in" role="dialog" aria-modal="true" aria-labelledby="prosSheetH"><div class="tl-sheet-top"><h2 id="prosSheetH" tabindex="-1">${title}</h2><button class="btn ghost" type="button" data-prosshut>Close</button></div><div class="tl-sheet-b">${body}</div></div>`;
       const old = $('#prosSheet'); if (old) old.remove(); (H.main() || document.body).appendChild(d);
@@ -107,7 +109,7 @@
 
     function groupHTML(g, kind) {
       const k = V.side + '|' + P.fold(g.head), first = g.rows.filter(P.starred).length, cut = Math.max(FEW, first), all = V.open.has(k) || g.rows.length <= cut + 1, L = all ? g.rows : g.rows.slice(0, cut), ord = V.arrange === kind && V.side === 'starred';
-      const tool = V.side === 'starred' && g.rows.length > 1 && !V.q.trim() ? `<button class="btn link" type="button" data-arrange="${kind}">${ord ? 'Done' : 'Put in order'}</button>`
+      const tool = V.side === 'starred' && g.rows.length > 1 && !V.q.trim() ? `<button class="chip lt-chip pros-arr" type="button" data-arrange="${kind}">${ord ? 'Done' : 'Put in order'}</button>`
         : V.side === 'trades' && g.head !== P.NONE ? window.ADDER.icon('pen', `data-rename="${esc(g.head)}"`, 'Rename', 'Rename ' + g.head) : '';
       return `<section class="pros-g" data-head="${esc(g.head)}"><div class="pros-gh"><h2>${esc(g.head)}</h2><span class="small">${g.rows.length}</span>${tool}</div>${ord ? '<p class="small">Press and hold a picture, then drag it. Or use the arrows.</p>' : ''}
         <ul class="lt-grid"${ord ? ` id="prosOrd" data-kind="${kind}"` : ''}>${ord ? L.map((r, i) => ordTile(r, i, L.length)).join('') : L.map(r => tile(r)).join('')}</ul>${all ? '' : `<button class="btn ghost pros-all" type="button" data-all="${esc(k)}">Show all ${g.rows.length}</button>`}</section>`;
@@ -198,7 +200,7 @@
     }
 
     async function view(side) {
-      const stay = !!$('#prosPage'); H.header('People', '', 0); H.actions(false); moved(); if (!stay || CARRY) V.q = CARRY; CARRY = ''; V.side = SIDES.some(s => s[0] === side) ? side : 'starred'; V.arrange = '';
+      const stay = !!$('#prosPage'); H.header('People', '', 0); H.actions(false); moved(); if (!stay || CARRY) V.q = CARRY; CARRY = ''; V.side = SIDES.some(s => s[0] === side) ? side : 'starred'; V.arrange = ''; LAST = V.side;
       const words = { starred: 'Name, business or speciality', lawyers: 'Name, firm or speciality', trades: 'Name, business or trade', agents: 'Name, agency or office' }[V.side];
       H.main().innerHTML = `<div class="view-pad" id="prosPage"><span class="agent-flag af-plain">Only you see this</span>
         <div class="add-head"><h1>People ${H.qm('The lawyers, agents and trades you know or recommend. Star the ones you recommend, and they come first under every heading. A tile opens their page, where you can add a photo, a header, notes and why you recommend them. Agents can\'t be starred: a competing agent isn\'t a recommendation.')}</h1>${window.ADDER.btn([['Someone you recommend', '#prosAdd', '#paName']])}</div>${H.dncMiss()}
@@ -299,6 +301,8 @@
     }
     // the name an entry goes by, to open the register's list at it
     async function reg(id, law) { try { const [a, b] = await Promise.all([sb.from(law ? 'lawyers' : 'licensees').select('name,gone_at').eq('id', id).maybeSingle(), sb.from('directory_corrections').select('value').eq('record_id', id).eq('field', 'name').is('cleared_at', null)]); return a.data ? { name: String((((b.data || [])[0]) || {}).value || a.data.name), gone: !!a.data.gone_at } : null; } catch (_) { return null; } }
-    return { reg, view, entry, switchHTML, mark, only, row, cardsHTML, wire, needs, moved, search: q => { CARRY = q; } };
+    // the way back up from a profile opened from one of these lists: that list, not People. LAST is put away once People itself is opened
+    const from = cid => { const s = LAST && SIDES.find(x => x[0] === LAST); return s && (!V.d || V.d.rows.some(r => r.contact_id === cid)) ? [s[2], s[0] === 'starred' ? 'Professionals' : s[1]] : null; };
+    return { from, people: () => { LAST = ''; }, reg, view, entry, switchHTML, mark, only, row, cardsHTML, wire, needs, moved, search: q => { CARRY = q; } };
   };
 })();
