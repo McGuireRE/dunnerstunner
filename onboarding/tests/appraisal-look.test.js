@@ -72,7 +72,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
 (async () => {
   const b = await chromium.launch();
   const mk = async (w, scheme, reduced) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme, hasTouch: w < 500, isMobile: w < 500, reducedMotion: reduced ? 'reduce' : 'no-preference' }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme, hasTouch: w < 500, isMobile: w < 500, reducedMotion: reduced ? 'reduce' : 'no-preference' }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
     ctx.on('request', r => { if (/fonts\.(googleapis|gstatic)\.com/.test(r.url())) GREQ.push(r.url()); if (/\/onboarding\/assets\/fonts\//.test(r.url())) FREQ.push(r.url()); });
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     if (!process.env.LOOK_FONTS) await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
@@ -111,7 +111,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
       cards: Array.from(d.querySelectorAll('.apv-comp')).map(c => ({ n: c.dataset.n, st: c.dataset.st, car: c.querySelectorAll('.apv-car img').length, rows: c.querySelectorAll('.apv-cmp-tbl tbody tr').length, pills: Array.from(c.querySelectorAll('.apv-comp-tags .apv-tag')).map(t => t.textContent), price: (c.querySelector('.apv-comp-price') || {}).textContent || '' })),
       filters: Array.from(d.querySelectorAll('[data-apv-f]')).map(x => x.textContent), tiles: d.querySelectorAll('.mk-tile').length, charts: Array.from(d.querySelectorAll('[data-chart]')).map(x => x.dataset.chart),
       opinion: (d.querySelector('.apv-opin-card .apv-opin-fig') || {}).textContent || '', opinKick: (d.querySelector('.apv-opin-card .apv-kick') || {}).textContent || '',
-      brack: (d.querySelector('.apv-wbrack') || {}).textContent || '', steps: d.querySelectorAll('ol.apv-steps li').length, methods: d.querySelectorAll('.apv-mcard details.apv-mc').length,
+      brack: (d.querySelector('.apv-wbrack') || {}).textContent || '', steps: d.querySelectorAll('.apv-weeks li').length, methods: d.querySelectorAll('.apv-mcard details.apv-mc').length,
       plans: Array.from(d.querySelectorAll('.apv-plan')).map(x => [x.dataset.plan, x.classList.contains('apv-rec')]), pdots: d.querySelectorAll('.apv-pdot').length, planPrice: (() => { const e = d.querySelector('.apv-plan-price'); const t = e && (e.querySelector('span') || e); return t ? parseFloat(getComputedStyle(t).fontSize) : 0; })(), panel: !!d.querySelector('.apv-panel .apv-panel-h'),
       close: (d.querySelector('.apv-close h2, .apv-cp h2') || {}).textContent || '', reviews: d.querySelectorAll('.apv-rev').length, buyers: d.querySelectorAll('.apv-buyers .apv-tag').length,
       homeImgs: Array.from(d.querySelectorAll('.apv-home .apv-car img')).map(i => ({ blob: /^blob:/.test(i.src), ok: i.complete && i.naturalWidth > 100, w: Math.round(i.getBoundingClientRect().width) })),
@@ -140,7 +140,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   out.fontReq = { google: GREQ.slice(), own: FREQ.length };
   expect(!out.fontReq.google.length && out.fontReq.own >= 2 && out.fonts.barlow && out.fonts.cormorant, 'the appraisal\'s fonts come from the site itself, never from Google: ' + JSON.stringify([out.fontReq, out.fonts]));
   let s = await info(p); out.phone = Object.assign({}, s, { text: undefined });
-  expect(s && s.top && s.chips.join('|') === 'What I heard|Your home|Your buyers|Price evidence|Recent sales|For sale now|Dunedin market|Price opinion|Campaign|Reviews|Documents|Next step', 'the top bar: the logo and a jump chip for each section: ' + JSON.stringify(s && s.chips));
+  expect(s && s.top && s.chips.join('|') === 'What I heard|Price evidence|Recent sales|For sale now|Dunedin market|Price opinion|Your home|Your buyers|Campaign|Reviews|Next step|Documents', 'the top bar: the logo and a jump chip for each section: ' + JSON.stringify(s && s.chips));
   expect(/^Appraisal · /.test(s.kick) && s.h1 === 'RB 7 Look Road, Rbvale', 'the kicker and the address over the header: ' + JSON.stringify([s.kick, s.h1]));
   expect(s.heard === 4 && s.facts === 8 && s.homeCar === 3 && s.adTitle === 'To wake up to the hills' && s.mockPill === 'Mockup', 'What I heard as cards; the mockup with its carousel, advertisement and facts grid: ' + JSON.stringify([s.heard, s.facts, s.homeCar, s.adTitle, s.mockPill]));
   expect(s.dots === 5 && s.dotsShown === 'mk-v n' && s.cards.length === 6 && s.cards.filter(c => c.car).length === 5 && s.cards.every(c => c.rows === 5 && c.pills.length >= 2 && c.price) && s.cards.find(c => c.n === '2').pills.includes('Sold by Tim') && s.cards.find(c => c.n === '6').price === 'Deadline sale',
@@ -160,7 +160,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   expect(s.sig === 'Tim McGuire · 027 562 7207 · tim@mcguire.co.nz' && s.by === 'none' && !s.noteK, 'the letter ends with the signature line; no heading over it; "Prepared for" on paper only: ' + JSON.stringify([s.sig, s.by, s.noteK]));
   expect(s.jump.ox === 'auto' && s.jump.wrap === 'nowrap', 'phone: the chips stay one sideways strip: ' + JSON.stringify(s.jump));
   expect(/^"?Cormorant Garamond"?,/.test(s.fontH1) && /^"?Barlow"?,/.test(s.fontBody) && !/MRE/.test(s.fontH1 + s.fontBody), 'the sample\'s fonts, under the site\'s plain names (with fallbacks): ' + JSON.stringify([s.fontH1, s.fontBody]));
-  expect(!/TIM-ONLY-LOOK/.test(s.text) && !banned(s.text.replace(/Fees/g, '').replace(/Until you've decided who you(?: want representing you|'d like to represent you)[\s\S]*?confirmed in writing\./g, '')), 'no private note, no "as is", fee or commission');
+  expect(!/TIM-ONLY-LOOK/.test(s.text) && !banned(s.text.replace(/Ways to pay[\s\S]*?recommends them on merit\./, '').replace(/Fees/g, '').replace(/Until you've decided who you(?: want representing you|'d like to represent you)[\s\S]*?confirmed in writing\./g, '')), 'no private note, no "as is", fee or commission');
   expect(!(await side(p)), 'phone, light: no sideways scroll'); await shot(p, '390_light');
   // the controls: a jump chip, the filters, a price dot, the plans' arrows and dots
   out.jump = await p.evaluate(async () => { const c = Array.from(document.querySelectorAll('.apv-jump .apv-chip')).find(x => x.textContent === 'Price opinion'); c.click(); await new Promise(r => setTimeout(r, 1800)); const h = document.getElementById(c.dataset.apvGo).getBoundingClientRect().top; return { top: Math.round(h), path: location.pathname }; });

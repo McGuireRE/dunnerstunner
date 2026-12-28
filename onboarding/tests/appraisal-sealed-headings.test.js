@@ -48,7 +48,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
 (async () => {
   const b = await chromium.launch();
   const mk = async (w, scheme) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
@@ -110,7 +110,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   await Y.ctx.close();
   // and a live, unsent updated version draws the new words again
   out.core = await p.evaluate(() => { const r = { address: 'RB', setup: { v: 1 }, fields: {}, sections: [{ type: 'heading', text: 'How I would sell it' }, { type: 'para', text: 'RB.' }, { type: 'buyers', stage: 2, text: 'RB buyers.', tags: [] }] };
-    const h = x => [...window.APPR.render(x, {}).matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(m => m[1]);
+    const h = x => [...window.APPR.render(x, {}).matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(m => m[1]).filter(t => t !== 'What it takes to get it seen');   // 118: page two's own heading
     return { live: h(r), old: h(Object.assign({}, r, { look: 1 })) }; });
   expect(out.core.live.slice(0, 2).join('|') === NEW.join('|') && out.core.old.slice(0, 2).join('|') === OLD.join('|'), 'the shared drawing: new words live, old words for a copy sealed before: ' + JSON.stringify(out.core));
   // the price dots' key and its text alternative (the review of 64b8c24): the old words for a copy sealed at look 1, the new ones live

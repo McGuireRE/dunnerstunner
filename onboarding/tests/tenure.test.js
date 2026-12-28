@@ -3,7 +3,7 @@
 // the land records fill it in one home at a time, a home already known or hidden isn't asked about, more than one title and a flat asks him,
 // not answering stops after two and says so; his tap saves, stands over the land records, wins over a slow answer, and says so when it can't
 // save; his private note for each case; (2) the sellers' page: the last row, a dash, the green line only in their favour, a tap opens and
-// closes the one-line explanation; (3) Send seals look 15 with the tenure and never where it came from; the copy never changes afterwards; an
+// closes the one-line explanation; (3) Send seals the tenure (look 15 on) with the tenure and never where it came from; the copy never changes afterwards; an
 // older copy (look 14) draws no row; (4) a sent appraisal shows it with nothing to tap and asks nothing; (5) no sideways scroll, light and dark.
 // Screenshots: tests/out/tenure_*.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
@@ -171,7 +171,7 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await p.click('#apSendBtn'); await wait(p, 2500);
   const SN = (await db(p)).appraisal_snapshots[0], sj = JSON.stringify(SN.content); out.sealed = { look: SN.content.look, comps: SN.content.comps.map(c => c.tenure || ''), subject: (SN.content.subject || {}).tenure };
-  expect(SN.content.look === 15 && out.sealed.comps.join('|') === 'Cross-lease|Unit title||Freehold' && out.sealed.subject === 'Freehold', 'sealed: ' + JSON.stringify(out.sealed));
+  expect(SN.content.look === 16 && out.sealed.comps.join('|') === 'Cross-lease|Unit title||Freehold' && out.sealed.subject === 'Freehold', 'sealed: ' + JSON.stringify(out.sealed));
   expect(!/tenure_source|linz/i.test(sj) && !/Weigh that|Some buyers see|either way/.test(sj), 'never where it came from, nor his private note');
   for (const scheme of ['light', 'dark']) {
     const Y = await mk(390, scheme), y = Y.p; await signIn(y, OWNER, await db(p)); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2000); r = await rows(y);

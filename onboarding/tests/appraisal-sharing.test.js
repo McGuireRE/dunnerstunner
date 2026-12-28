@@ -35,7 +35,7 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   const b = await chromium.launch();
   const SH = process.env.SHOTS || '';
   const mk = async (scheme, dsf) => {
-    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme, hasTouch: true, isMobile: true, deviceScaleFactor: dsf || 1 }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme, hasTouch: true, isMobile: true, deviceScaleFactor: dsf || 1 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
@@ -81,7 +81,7 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   await at('2027-01-14T20:00:00Z'); await seller(JO);
   expect(/Want advice from someone you trust\? Share this appraisal with your lawyer, accountant or a family member\. Only the person you name can open it\./.test(await txt('#apvShare')), 'the card: ' + await txt('#apvShare'));
   expect(await p.evaluate(() => { const y = i => document.querySelector(i).getBoundingClientRect().top; return y('#apvDoc') < y('#apvShare') && y('#apvShare') < y('#apvNext'); }), 'near the foot, above I\'d like to proceed');
-  expect(!(await has('#apvShares')) && await has('#apvProceed') && await has('#apvDoc [data-pri-open]') && await has('#apvBuild'), 'the seller\'s own page is as it was');
+  expect(!(await has('#apvShares')) && await has('#apvProceed') && await has('#apvDoc [data-pri-open]') && await has('[data-plan-build="custom"]'), 'the seller\'s own page is as it was');
   await look('01-seller-card', '#apvShare');
   await p.click('#apvShareGo'); await wait();
   expect(/anyone except another real estate agent/.test(await txt('#apvShare')) && !(await has('#apsAg')) && !(await has('[name=apsFor]')), 'the form: not an agent, no agreement to send yet');

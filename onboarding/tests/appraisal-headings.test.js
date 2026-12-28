@@ -19,7 +19,7 @@ const expect = (c, m) => { if (!c) errs.push(m); };
   const heads = w.sections.filter(s => s.type === 'heading').map(s => s.text);
   expect(heads.includes('Recommended marketing method') && !heads.includes('How I would sell it'), 'written: "Recommended marketing method": ' + heads.join('|'));
   const h2 = h => [...h.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map(m => m[1].replace(/<[^>]+>/g, ''));
-  const chips = h => [...h.matchAll(/data-apv-go="[^"]*">([^<]*)<\/a>/g)].map(m => m[1]);
+  const chips = h => [...h.matchAll(/data-apv-go="[^"]*"[^>]*>([^<]*)<\/a>/g)].map(m => m[1]);
   const rec = { address: 'RB 3 Heading Road, Rbvale', prepared_on: '2026-11-30', setup: { v: 1 }, fields: w.fields, sections: w.sections };
   const now = APPR.render(rec, {});
   out.now = h2(now); out.nowChips = chips(now);

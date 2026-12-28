@@ -33,7 +33,10 @@ const OLD_OF = [['The price opinion', 'My opinion of price'], ['The recommended 
   ['to show how your home could be presented.', 'to show you how I would present your home.']].concat(NEW.METHODS.map(m => [NEW.methodSentence(SETUP_A.campaign, m.key), OLD.methodSentence(SETUP_A.campaign, m.key)]));
 const unWord = j => OLD_OF.reduce((t, [n, o]) => t.split(n).join(o), j);
 // and (049, look 7) Key documents is written last: taken off before comparing
-const noWords = w => unWord(JSON.stringify(Object.assign({}, w, { sections: w.sections.filter(x => x.type !== 'docs' && x.type !== 'closer').map(x => x.type === 'opinion' ? { type: 'opinion' } : x.type === 'heading' && x.text === 'Recommended marketing method' ? { type: 'heading', text: 'How I would sell it' } : x) })));
+// and (118, look 16) the steps of the campaign say when each happens: the earlier core's steps put back before comparing
+const oldSteps = wOld.sections.find(x => x.type === 'list' && x.items.some(t => /^Open homes through the first/.test(t)));
+const noWords = w0 => noWords1(Object.assign({}, w0, { sections: w0.sections.map(x => x.type === 'list' && x.items.some(t => /^Before it goes live: /.test(t)) ? oldSteps : x) }));
+const noWords1 = w => unWord(JSON.stringify(Object.assign({}, w, { sections: w.sections.filter(x => x.type !== 'docs' && x.type !== 'closer').map(x => x.type === 'opinion' ? { type: 'opinion' } : x.type === 'heading' && x.text === 'Recommended marketing method' ? { type: 'heading', text: 'How I would sell it' } : x) })));
 const opN = wNew.sections.find(x => x.type === 'opinion');
 expect(noWords(wNew) === JSON.stringify(wOld) && opN.wording === NEW.PRICE_WORDING, 'a phase A set-up is written exactly as before, plus the price wording');
 expect(/^How buyers set the price\. /.test(NEW.PRICE_WORDING) && /It is a guide, not a ceiling, and nothing pleases me more than proving it wrong\.$/.test(NEW.PRICE_WORDING) && !/cherr|How I think about price/i.test(NEW.PRICE_WORDING), 'the default price wording is the one Tim approved on 28 November 2026 (8:00pm), with no cherry wording');
@@ -52,15 +55,17 @@ out.lostHand = lost(OLD.render(HAND), NEW.render(HAND));
 expect(!out.lostHand.length, 'the hand-loaded kind of record: nothing lost in the new look: ' + JSON.stringify(out.lostHand));
 // with its address and date, so the new heading is covered: the address as the title, "Appraisal · date" over it
 const recA = { title: wNew.title, address: ctx.address, prepared_on: ctx.preparedOn, setup: SETUP_A, fields: wNew.fields, sections: wNew.sections };
+// (118) a step drawn as when, then what: found as its two parts
+const steps = (L, h) => L.filter(x => { const m = /^text: ([^:]+): (.)(.*)$/.exec(x); return !(m && /^(Before it goes live|Weeks? |After )/.test(m[1]) && h.includes('<strong>' + m[1] + '</strong>') && h.includes(m[2].toUpperCase() + m[3])); });
 out.lostA = lost(OLD.render(recA, { comps: [], photos: {}, months: [], market: false }), NEW.render(recA, { comps: [], photos: {}, months: [], market: false }));
-expect(!out.lostA.length, 'a phase A row: nothing lost in the new look: ' + JSON.stringify(out.lostA));
+out.lostA = steps(out.lostA, NEW.render(recA, { comps: [], photos: {}, months: [], market: false })); expect(!out.lostA.length, 'a phase A row: nothing lost in the new look: ' + JSON.stringify(out.lostA));
 const comps = [{ id: 'c1', status: 'sold', address: 'RB 5 Core Road', suburb: 'Rbvale', price: 520000, sold_on: '2026-10-01', ring: 'suburb', compare_text: 'Similar.', compare_ticked: true, private_note: 'TIM-ONLY-NOTE' },
   { id: 'c2', status: 'listed', address: 'RB 7 Core Road', suburb: 'Rbvale', price: 590000, listed_on: '2026-11-01', ring: '750m' }];
 const months = Array.from({ length: 12 }, (_, i) => ({ area: 'Dunedin', month: `2026-${String(i + 1).padStart(2, '0')}-01`, median: 500000 + i * 1000, lower_quartile: 400000, upper_quartile: 600000, sales: 100, days_to_sell: 30, bands: [], source: 'reinz', gathered_at: '2026-11-05T09:00:00+13:00' }));
 const evC = { comps, photos: { c1: [{ url: 'https://img.example.test/c1.jpg' }] }, months, market: true };
 const recC = Object.assign({}, recA, { setup: Object.assign({}, SETUP_A, { market: true }) });
 out.lostC = lost(OLD.render(recC, evC), NEW.render(recC, evC));
-expect(!out.lostC.length, 'a phase C row with priced comparables and the market report: nothing lost in the new look: ' + JSON.stringify(out.lostC));
+out.lostC = steps(out.lostC, NEW.render(recC, evC)); expect(!out.lostC.length, 'a phase C row with priced comparables and the market report: nothing lost in the new look: ' + JSON.stringify(out.lostC));
 // and the lost() check itself notices a missing sentence, photo or link
 expect(lost('<p>Keep me.</p><img src="a.jpg">', '<p>Other.</p>').length === 2, 'the nothing-lost check catches a missing sentence and photo');
 // and the four the review found it let through: a dropped table heading, a dropped short value, a dropped repeat of a paragraph, changed alt text
@@ -133,8 +138,8 @@ expect(/To wake up to the sun/.test(r.h) && /call me, Tim/.test(r.h), 'the ticke
 expect(/Which buyers would be attracted to your property/.test(r.h) && /Gardeners/.test(r.h), 'the ticked ideal buyers are shown');
 expect(/What clients say/.test(r.h) && /From Tim's Google reviews\./.test(r.h) && /Sam, October 2026/.test(r.h) && /&lt;b&gt;wonderful/.test(r.h) && !/UNTICKED REVIEW|GONE REVIEW/.test(r.h) && !/No fees/.test(r.h), 'reviews: ticked, still on Google, escaped, and none a vendor may not read');
 expect(/aria-label="5 out of 5 stars"/.test(r.h), 'stars are labelled for screen readers');
-const order = ['apv-intro', 'apv-heard', 'apv-home', 'apv-buyers', 'The price opinion', 'Tim is not like other agents', 'apv-reviews'].map(t => r.h.indexOf(t));
-expect(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), 'the agreed order: video, heard, mockup, buyers, then price, the panel, reviews: ' + order.join(','));
+const order = ['apv-intro', 'apv-heard', 'The price opinion', 'apv-home', 'apv-buyers', 'Tim is not like other agents', 'apv-reviews'].map(t => r.h.indexOf(t));
+expect(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), 'the agreed order (118): video, heard, price, then page two: mockup, buyers, the panel, reviews: ' + order.join(','));
 const st = Object.fromEntries(r.w.sections.filter(x => ['header', 'intro', 'heard', 'home', 'buyers', 'reviews'].includes(x.type)).map(x => [x.type, x.stage]));
 expect(JSON.stringify(st) === JSON.stringify({ header: 1, intro: 1, heard: 1, home: 2, buyers: 2, reviews: 3 }), 'every new section carries its stage: ' + JSON.stringify(st));
 // the mockup with only photos, or only the advertisement, still shows; with neither it doesn't

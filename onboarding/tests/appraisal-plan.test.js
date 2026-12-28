@@ -102,7 +102,12 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   expect(SN && SN.content.look === 16 && Object.keys(SN.content.examples || {}).join() === 'photosign' && /^appraisals\/.*\/site\//.test(SN.content.examples.photosign), 'sealed at look 16 with its own copy of the example: ' + JSON.stringify(SN && SN.content.examples));
 
   // ── 1. a seller's own list, on their own link ──
-  const Y = await mk(390), y = Y.p; await signIn(y, OWNER, await db(p)); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200); await page2(y); await shot(y, 'seller_page2_390');
+  const Y = await mk(390), y = Y.p; await signIn(y, OWNER, await db(p)); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200);
+  const pages = () => y.evaluate(() => ({ on: [...document.querySelectorAll('.apv-pagetab')].map(b => b.getAttribute('aria-pressed')).join(), price: !!document.querySelector('.apv-opinion').offsetParent, plans: !!document.querySelector('.apv-plans').offsetParent, docs: !!document.querySelector('[data-docs], .apv-docs')?.offsetParent, chips: [...document.querySelectorAll('.apv-chip')].filter(c => c.offsetParent).map(c => c.textContent).join('|') }));
+  let g = await pages(); out.page1 = g; expect(g.on === 'true,false' && g.price && !g.plans && !/Campaign/.test(g.chips), 'page one: the price, and nothing of page two: ' + JSON.stringify(g)); await shot(y, 'seller_page1_390');
+  await page2(y); g = await pages(); out.page2 = g; expect(g.on === 'false,true' && !g.price && g.plans, 'page two: ' + JSON.stringify(g)); expect(await y.evaluate(() => { const r = document.querySelector('.apv-pages').getBoundingClientRect(); return r.top >= 0 && r.top < 300; }), 'and starts at its top');
+  await y.click('.apv-pagetab[data-apv-page="1"]'); await wait(y, 200); expect((await pages()).price, 'and back'); await y.emulateMedia({ media: 'print' }); g = await pages(); expect(g.price && g.plans, 'printed: both'); await y.emulateMedia({ media: 'screen' });
+  await page2(y); await shot(y, 'seller_page2_390');
   expect(!(await y.$('[data-plan-build="custom"][href]')), 'nothing sends them to another site'); await build(y);
   expect(/It starts with everything in the Premium plan\./.test(await txt(y, '#aplBuild')) && (await txt(y, '#aplTot')).startsWith('$6,000 incl. GST'), 'starts from the recommended plan: ' + await txt(y, '#aplTot'));
   expect((await y.$$('#aplList .apl-pic')).length === 1, 'the one example there is'); await y.click('#aplList .apl-pic'); await wait(y, 400); out.example = await y.evaluate(() => { const l = document.querySelector('.lbx'); return l ? l.innerText : ''; });
