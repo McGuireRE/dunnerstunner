@@ -105,7 +105,9 @@ insert into public.professional_sites (host, ok, read_on, note) values
   ('trademe.co.nz', false, '2026-12-28', 'Terms bar taking data, by hand too'), ('trademe.nz', false, '2026-12-28', 'As trademe.co.nz'),
   ('rea.govt.nz', false, '2026-12-28', 'Real Estate Agents Act 2008, sections 64, 69 and 70: what the register may be searched for'),
   ('ljhooker.co.nz', false, '2026-12-28', 'Terms bar harvesting details about others'), ('ljhooker.com', false, '2026-12-28', 'As ljhooker.co.nz'), ('ljhooker.com.au', false, '2026-12-28', 'As ljhooker.co.nz'),
-  ('propertybrokers.co.nz', false, '2026-12-28', 'Personal, non-commercial use only'), ('pb.co.nz', false, '2026-12-28', 'As propertybrokers.co.nz');
+  ('propertybrokers.co.nz', false, '2026-12-28', 'Personal, non-commercial use only'), ('pb.co.nz', false, '2026-12-28', 'As propertybrokers.co.nz'),
+  ('pggwre.co.nz', false, '2026-12-28', 'Terms bar collecting its contents, by hand too'), ('pggwrightson.co.nz', false, '2026-12-28', 'As pggwre.co.nz'),
+  ('harcourts.net', false, '2026-12-28', 'Any use or copy of its contents needs their written permission'), ('harcourts.co.nz', false, '2026-12-28', 'As harcourts.net');
 create index lawyer_area_ideas_waiting on public.lawyer_area_ideas (lawyer_id) where answer is null;
 
 do $$ declare t text; begin

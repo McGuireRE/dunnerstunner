@@ -46,10 +46,26 @@ a star on an agent), `licensee_details` (an agent's work phone and email, the pa
 | Property Brokers | Content for personal, non-commercial use only; no unsolicited commercial messages to its contacts | Skip |
 | Bayleys | Its regional terms page says nothing on copying or collecting | Allowed so far as read; check the page its agents are on |
 | Ray White | Its legal information page says nothing on copying or collecting | Allowed so far as read; check the page its agents are on |
-| All others | Not read yet: a search did not lead to their own sites | Nothing collected until read |
+| PGG Wrightson Real Estate | Bars collecting or copying its contents, by any tool or by hand; one copy for personal, non-commercial use | Skip |
+| Harcourts | Any use, distribution or reproduction of its contents needs written permission | Skip |
+| One Agency | Its legal information and privacy pages say nothing on copying or collecting | Allowed so far as read |
+| Edinburgh Realty | Its terms of trade and privacy pages say nothing on copying or collecting | Allowed so far as read |
+| Cutlers | No terms page; its privacy page says nothing on it. It hides its email addresses from automatic reading | Phone numbers only |
+| Nidd Realty | No terms or privacy page linked | Allowed so far as read |
+| The rest (51 agents, two of them McGuire's own, at 20 or so small agencies) | Not read yet | Nothing collected until read |
+
+That is 70 agents whose agency says no, 165 where nothing says no, and 51 to read when the details are gathered. For the 121, he can type a number on their page himself.
 
 Never Trade Me (its terms bar taking data, by hand too) or the REA register (Real Estate Agents Act 2008, sections 64, 69 and 70). Details already read never enter the
 repository, a test or a log. Nothing is loaded into live before his go-live.
 
+## The pages, as built
+`src/pros-core.js` holds the rules and `src/pros-ui.js` the pages. People | Professionals is a switch at the top of both pages; under it Starred, Lawyers, Trades, Agents
+(`people/professionals`, `/lawyers`, `/trades`, `/agents`). A register entry with no profile has a page of its own, `people/professionals/lawyer/<id>` or `/agent/<id>`; it
+moves to `people/<id>` at the first star, note or photo. Agents have no star. The register's own list (`directory`) stays, for correcting a value, opened from a profile.
+The search bar (114): 115 puts five small pieces into `search_rows` and `agent_search`, so a professional is one result, found by what they do, their firm or agency, the
+register's phone or why he recommends them. A register row in the results opens on its page here.
+
 ## Tests and review
+Order: after 112 (`double_plan`) and 114 (search). Local copy: `tests/professionals-build.sh`. Page: `tests/professionals.test.js`, with the invented world in `professionals-kit.js`.
 Core test (done); the page against mock.js; the database rules, races and undo on the local stand-in; a practice block for live. Independent review before a batch.
