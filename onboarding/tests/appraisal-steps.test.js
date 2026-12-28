@@ -71,5 +71,14 @@ const is = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) errs.push
   { const k = await K.kit(b, errs, {}), p = k.p; await p.setViewportSize({ width: 1366, height: 820 }); await k.signIn(K.seed()); await k.go('', 800); const made = await k.rpc('agent_appraisal_create', { p_property: ID.P14, p_address: null, p_kind: 'standard' }), id = made.data.appraisal_id;
     await k.go(`appraisals/${id}/step/4`, 3000); if (!(await p.locator('.st-side').isVisible()) || await k.side()) errs.push('laptop: the steps down the side'); await p.screenshot({ path: OUT + 'steps_laptop.png' });
     await p.click('.st-side a:has-text("How it sells")'); await k.wait(2500); if (!/step\/5$/.test(await k.where())) errs.push('laptop: the side goes to a step: ' + await k.where()); await k.ctx.close(); }
+  // words typed for one home and left unsaved never turn up on another home's same step
+  { const k = await K.kit(b, errs, {}), p = k.p; await k.signIn(K.seed()); await k.go('', 800); const mk = async x => (await k.rpc('agent_appraisal_create', { p_property: x, p_address: null, p_kind: 'standard' })).data.appraisal_id, one = await mk(ID.P12), two = await mk(ID.P14);
+    for (const n of [1, 2, 3, 4, 5, 6, 7]) { await k.go(`appraisals/${one}/step/${n}`, 2600);
+      const typed = await p.evaluate(() => [...document.querySelectorAll('#main input, #main textarea')].filter(e => e.offsetParent && !e.readOnly && !e.disabled && /^(text|search|textarea)$/.test(e.type) && !/numeric|decimal/.test(e.inputMode)).map(e => { e.focus(); e.dispatchEvent(new InputEvent('beforeinput', { bubbles: true })); e.value = 'ONLY FOR ONE'; e.dispatchEvent(new Event('input', { bubbles: true })); }).length);
+      const seen = () => p.evaluate(() => [...document.querySelectorAll('#main input, #main textarea')].some(e => /ONLY FOR ONE/.test(e.value)) || /ONLY FOR ONE/.test(document.getElementById('main').textContent));
+      if (!typed && n !== 5) errs.push(`two homes, step ${n}: nothing to type in`); if (typed && !(await seen())) errs.push(`two homes, step ${n}: the check sees nothing`);
+      await p.evaluate(([a, z]) => { history.pushState(null, '', location.pathname.replace(a, z)); dispatchEvent(new PopStateEvent('popstate')); }, [one, two]); await k.wait(2600); if (!(await k.where()).includes(two) || await seen()) errs.push(`two homes, step ${n}: the first one's words on the second`);
+      await k.go(`appraisals/${two}/step/${n}`, 2600); if (await seen()) errs.push(`two homes, step ${n}: and after opening it again`); }
+    if (/ONLY FOR ONE/.test(JSON.stringify((await k.db()).appraisal_views.find(x => x.id === two)))) errs.push('two homes: saved on the wrong one'); await k.ctx.close(); }
   await b.close(); console.log(JSON.stringify({ errs }, null, 1)); if (errs.length) process.exit(1);
 })().catch(e => { console.log(JSON.stringify({ crashed: String(e && e.stack || e), errs: ['crashed'].concat(errs) }, null, 1)); process.exit(1); });
