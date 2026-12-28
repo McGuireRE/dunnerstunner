@@ -20,17 +20,23 @@ Holds Tell Claude (111, live), Small bundle (112) and the Add buttons branch at 
    wants; a home's facts; a draft appraisal's set-up and templates; a draft agreement's terms. The Sales library, the For-sale list,
    an appraisal's Sections, an agreement's address and people, and an agreement anyone else can see are `local`: kept on the device until his Save.
 4. Every other page (`KINDS.page` in keep-ui.js, "page words"): what `unsaved-core.js` says is typed and not saved is kept under the page's address and
-   put back on return, only into the same box (same name, same label, holding what it held). Otherwise it is shown to copy. A tick or a choice is
+   put back on return, only into the same box (same name, same label, holding what it held, and under the same heading or `data-kpfor`: whose form it is).
+   Otherwise it is shown to copy. A form that serves several records (a comparable, a directory row, each owner) must carry `data-kpfor` with whose it is.
+   Any page drawn again calls `wordsTurn` (header does it) before `JDIRTY` goes false, so a redraw never lets words go. A tick or a choice is
    shown, never made for him. Nothing is sent. `H.keeps(path)` leaves out the diary and offers (stores of their own), sign-in codes, identity checks
-   and forms sellers fill in here. Tests: `keep-tap.test.js`.
+   and forms sellers fill in here. Tests: `keep-tap.test.js`, `keep-return.test.js`.
 5. The "not saved yet. Go anyway?" question is asked only when something can't be kept: `leaveTyped()` and `beforeunload` in app.js. `JDIRTY` is
    `'page'` when a page called itself changed because of typing, and `true` when it holds something that isn't words (an order, a picture), which still asks.
-6. Migration 113, all new functions, none replaced. Each takes what the box held when he began and refuses if another device changed it,
+6. Migration 113, all new functions; the one live function touched is 097's `double_known`, which gains a line (below). Each takes what the box held when he began and refuses if another device changed it,
    then calls today's own save, so every check stays where it is.
 
 ## Settled while planning
 - `crm_contact_changes` can never be edited, and stays so. A person's notes would write a line for each pause, so 113 keeps the visit's
-  starting words in a small table of its own and writes ONE line when the visit ends: on leaving, or when the page is next opened.
+  starting words in a small table of its own and writes ONE line when the visit ends: on leaving. One cut short goes on if he is back on that person within
+  half an hour, on any device (so two devices in turn are one line). After that its line is written the next time anything is kept about anyone, dated when its last word was.
+- 097's joins stop when something they don't know points at a person, so `double_known` is told about the visits ("stays": the line goes in the history of the record it was typed on).
+- A price or a number of bedrooms that isn't a number is refused, where today's Save leaves the box empty without saying.
+- A home's facts reach a seller's vendor declaration (`vdFromFile` fills it from the home's file), as they do with today's Save; the seller's pages show none of them otherwise.
 - Tell Claude's Undo compares every row that points at a lead or person, found by foreign key. So 113 adds no column to `leads` or
   `crm_contacts`, its table has no foreign key to them, and `tests/tell-claude-rollback.js` is run after it.
 - A figure or a fact saves on leaving the box, so there is one row for each change, never for each key.
@@ -43,12 +49,12 @@ Holds Tell Claude (111, live), Small bundle (112) and the Add buttons branch at 
 - Sections keeps its Save: it also moves the home's photos on every other page.
 
 ## Tests
-`keep-core`, `keep-pages`, `keep-forms`, `keep-appraisal`, `keep-agreement`, `keep-sales`, `keep-tap`, `unsaved-warning`. Some older tests end with exit 0 even when
-they list errors: read the `errs` list, as `run-all.js` does. Database: `bash onboarding/tests/autosave-build.sh`, then `autosave-rollback.js` (147 checks) and
-`autosave-race.js` (13), and `tell-claude-rollback.js` with 113 in place.
+`keep-core`, `keep-pages`, `keep-forms`, `keep-appraisal`, `keep-agreement`, `keep-sales`, `keep-tap`, `keep-return`, `unsaved-warning`. Some older tests end with exit 0 even when
+they list errors: read the `errs` list, as `run-all.js` does. Database: `bash onboarding/tests/autosave-build.sh`, then `autosave-rollback.js` (178 checks) and
+`autosave-race.js` (15), and with 113 in place `tell-claude-rollback.js` (206) and `data-care-2-rollback.js 097 --applied` (161).
 
 ## Practice run (with his "ready")
-The output of `node onboarding/tests/autosave-rollback.js` on live. It passes when it says `ROLLBACK 0 of 147 failed`; nothing is kept. It stands on
+The output of `node onboarding/tests/autosave-rollback.js` on live. It passes when it says `ROLLBACK 0 of 178 failed`; nothing is kept. It stands on
 what is live today (111) and doesn't need 112. Look afterwards: no table `crm_keep_visits`, and the last migration unchanged.
 
 ## Going live (with his "put it live")
@@ -57,5 +63,5 @@ what is live today (111) and doesn't need 112. Look afterwards: no table `crm_ke
 
 ## Undo
 The old page first (a commit with the files as they were), then `113_autosave_undo.sql`, which writes the history line of any visit still open before it
-drops 113's functions and its one table. Words still waiting on a device (`localStorage`, `mre-keep:...`) stay there unread by the old page: send them first by
+takes its line out of `double_known` and drops 113's functions and its one table. Words still waiting on a device (`localStorage`, `mre-keep:...`) stay there unread by the old page: send them first by
 opening Home on each device while the new page is up.
