@@ -88,26 +88,34 @@ end $$;
 -- appraisal, so a seller's save and Tim's settling never cross
 create or replace function public.vendor_appraisal_plan_save(p_snapshot uuid, p_plan jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare s public.appraisal_snapshots; em text := lower(coalesce(auth.jwt()->>'email', '')); pid uuid; ev bigint; clean jsonb;
+declare s public.appraisal_snapshots; em text := lower(coalesce(auth.jwt()->>'email', '')); pid uuid; ev bigint; clean jsonb; cur record; made timestamptz;
 begin
   if auth.uid() is null or em = '' then raise exception 'Not found'; end if;
   select * into s from public.appraisal_snapshots where id = p_snapshot;
   if not found or s.id is distinct from public.appraisal_vendor_newest(s.chain_id) then raise exception 'Not found'; end if;
-  if public.appraisal_plan_closed(s.property_id) then raise exception 'Your agreement has been sent to be signed, so this list can''t be changed here. %', coalesce(nullif(public.appraisal_tim_reach(public.site_profile_public()), ''), 'Get in touch with Tim') || ' to change it'; end if;
   clean := public.appraisal_plan_clean(p_plan, s.content, false);
   -- one current plan per person per appraisal, the earlier ones kept as superseded; at most 10 saves per person per version
   perform pg_advisory_xact_lock(hashtext('appraisal plan ' || s.chain_id::text));
+  if public.appraisal_plan_closed(s.property_id) then raise exception 'Your agreement has been sent to be signed, so this list can''t be changed here. %', coalesce(nullif(public.appraisal_tim_reach(public.site_profile_public()), ''), 'Get in touch with Tim') || ' to change it'; end if;
+  select id, plan, created_at into cur from public.appraisal_vendor_plans where chain_id = s.chain_id and email = em and superseded_at is null;
+  -- the same list again, because the answer to the first one was lost on its way back: the one that is there, and its email if that never went
+  if cur.plan = clean and exists (select 1 from public.appraisal_vendor_plans where id = cur.id and snapshot_id = s.id) then
+    select e.id into ev from public.appraisal_events e where e.snapshot_id = s.id and e.kind = 'plan_built' and e.actor = em and e.notified_at is null;
+    return jsonb_build_object('plan_id', cur.id, 'event_id', ev, 'at', cur.created_at);
+  end if;
+  -- was: the list of theirs the page had in front of them, when it says. A newer one from another of their devices is never quietly replaced
+  if p_plan ? 'was' and (p_plan->>'was') is distinct from cur.id::text then return jsonb_build_object('stale', true); end if;
   if (select count(*) from public.appraisal_vendor_plans where snapshot_id = s.id and email = em) >= 10 then
     -- how to reach Tim, as his switches are now (site_profile_public: off stays off); with every way off, a neutral line
     raise exception '%', 'Your plan has been saved 10 times, which is as many as can be kept. '
       || coalesce(nullif(public.appraisal_tim_reach(public.site_profile_public()), ''), 'Get in touch with Tim') || ' to change it';
   end if;
   update public.appraisal_vendor_plans set superseded_at = now() where chain_id = s.chain_id and email = em and superseded_at is null;
-  insert into public.appraisal_vendor_plans (snapshot_id, chain_id, property_id, email, user_id, plan) values (s.id, s.chain_id, s.property_id, em, auth.uid(), clean) returning id into pid;
+  insert into public.appraisal_vendor_plans (snapshot_id, chain_id, property_id, email, user_id, plan) values (s.id, s.chain_id, s.property_id, em, auth.uid(), clean) returning id, created_at into pid, made;
   -- Tim is told once per person per copy; later saves show on his Needs you item and the appraisal page (they read the current plan)
   insert into public.appraisal_events (snapshot_id, chain_id, property_id, kind, actor, detail) values (s.id, s.chain_id, s.property_id, 'plan_built', em, jsonb_build_object('plan_id', pid, 'total', clean->'total'))
     on conflict (snapshot_id, actor) where kind = 'plan_built' do nothing returning id into ev;
-  return jsonb_build_object('plan_id', pid, 'event_id', ev);
+  return jsonb_build_object('plan_id', pid, 'event_id', ev, 'at', made);
 end $$;
 
 -- what a seller sees of it beyond their own list: the plan Tim settled on, when, and whether it is closed. Sellers only: never a person it is shared
@@ -117,34 +125,37 @@ declare s public.appraisal_snapshots; em text := lower(coalesce(auth.jwt()->>'em
 begin
   if auth.uid() is null or em = '' or not coalesce(public.appraisal_vendor_ok(p_snapshot), false) then raise exception 'Not found'; end if;
   select * into s from public.appraisal_snapshots where id = p_snapshot;
-  select plan, created_at into m from public.appraisal_vendor_plans where chain_id = s.chain_id and email = em and superseded_at is null;
-  select plan, created_at into t from public.appraisal_vendor_plans where chain_id = s.chain_id and email = 'from-tim' and superseded_at is null;
-  return jsonb_build_object('mine', m.plan, 'mine_at', m.created_at, 'settled', t.plan, 'settled_at', t.created_at, 'closed', public.appraisal_plan_closed(s.property_id));
+  select id, plan, created_at into m from public.appraisal_vendor_plans where chain_id = s.chain_id and email = em and superseded_at is null;
+  select id, plan, created_at into t from public.appraisal_vendor_plans where chain_id = s.chain_id and email = 'from-tim' and superseded_at is null;
+  return jsonb_build_object('mine', m.plan, 'mine_id', m.id, 'mine_at', m.created_at, 'settled', t.plan, 'settled_id', t.id, 'settled_at', t.created_at, 'closed', public.appraisal_plan_closed(s.property_id));
 end $$;
 
 -- Tim settles the plan: kept on the appraisal for its sellers to see, and put in Your campaign as the home's marketing package, which a new agreement
 -- starts from. p_seen: the ids of the lists he had in front of him (the sellers' and his own last one); p_package: the same plan as Your campaign keeps
--- it (plan-core.js toPackage); p_package_was: the package as he last saw it. Anything newer than he saw: nothing is saved, and he is told which
-create function public.agent_appraisal_plan_settle(p_snapshot uuid, p_plan jsonb, p_seen uuid[], p_package jsonb, p_package_was jsonb) returns jsonb
+-- it (plan-core.js toPackage); p_package_was: the package as he last saw it. Anything newer than he saw: nothing is saved, and he is
+-- told which (the very same plan again, after a lost answer, is not newer). p_checked: he had the lists themselves in front of him, on his check page
+create function public.agent_appraisal_plan_settle(p_snapshot uuid, p_plan jsonb, p_seen uuid[], p_package jsonb, p_package_was jsonb, p_checked boolean default false) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare s public.appraisal_snapshots; tid uuid; r jsonb; pid uuid; clean jsonb;
+declare s public.appraisal_snapshots; tid uuid; r jsonb; pid uuid; clean jsonb; made timestamptz;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into s from public.appraisal_snapshots where id = p_snapshot;
   if not found or exists (select 1 from public.appraisal_snapshots x where x.chain_id = s.chain_id and x.version > s.version) then raise exception 'A newer version of this appraisal has been sent. Open it again, then settle the plan'; end if;
   if public.appraisal_withdrawn(s.id) then raise exception 'You have withdrawn this appraisal, so they can''t see a plan on it'; end if;
-  if public.appraisal_plan_closed(s.property_id) then raise exception 'The agreement has gone to be signed, so the plan is closed. Change the marketing on the agreement'; end if;
+  if not public.timeline_in_cycle(s.property_id, s.sent_at) then raise exception 'This appraisal was for an earlier sale of this home, so its plan isn''t used for this one'; end if;
   clean := public.appraisal_plan_clean(p_plan, s.content, true);
   perform pg_advisory_xact_lock(hashtext('appraisal plan ' || s.chain_id::text));
-  if exists (select 1 from public.appraisal_vendor_plans p where p.chain_id = s.chain_id and p.superseded_at is null and not p.id = any (coalesce(p_seen, '{}'))) then return jsonb_build_object('ok', false, 'stale', 'plans'); end if;
+  if public.appraisal_plan_closed(s.property_id) then raise exception 'The agreement has gone to be signed, so the plan is closed. Change the marketing on the agreement'; end if;
+  if exists (select 1 from public.appraisal_vendor_plans p where p.chain_id = s.chain_id and p.superseded_at is null and not p.id = any (coalesce(p_seen, '{}'))
+      and not (p.email = 'from-tim' and p.plan = clean)) then return jsonb_build_object('ok', false, 'stale', 'plans'); end if;
   tid := public.timeline_start(s.property_id, coalesce(auth.jwt()->>'email', 'agent'));
   if tid is null then raise exception 'That home isn''t here any more'; end if;
   r := public.agent_campaign_package(tid, p_package, p_package_was);
   if not coalesce((r->>'ok')::boolean, false) then return jsonb_build_object('ok', false, 'stale', 'package', 'package', r->'package'); end if;
   update public.appraisal_vendor_plans set superseded_at = now() where chain_id = s.chain_id and email = 'from-tim' and superseded_at is null;
-  insert into public.appraisal_vendor_plans (snapshot_id, chain_id, property_id, email, user_id, plan) values (s.id, s.chain_id, s.property_id, 'from-tim', auth.uid(), clean) returning id into pid;
-  perform public.agent_appraisal_events_seen(array(select e.id from public.appraisal_events e where e.chain_id = s.chain_id and e.kind = 'plan_built' and e.seen_at is null));   -- his check is done
-  return jsonb_build_object('ok', true, 'plan_id', pid, 'package', r->'package');
+  insert into public.appraisal_vendor_plans (snapshot_id, chain_id, property_id, email, user_id, plan) values (s.id, s.chain_id, s.property_id, 'from-tim', auth.uid(), clean) returning id, created_at into pid, made;
+  if p_checked then perform public.agent_appraisal_events_seen(array(select e.id from public.appraisal_events e where e.chain_id = s.chain_id and e.kind = 'plan_built' and e.seen_at is null)); end if;   -- from his check of what they chose: done, and off Home
+  return jsonb_build_object('ok', true, 'plan_id', pid, 'at', made, 'package', r->'package');
 end $$;
 
 -- ═══════════════ 3. the sealed copy: look 16 ═══════════════
@@ -170,5 +181,5 @@ do $x$ declare d text; begin
 end $x$;
 
 revoke all on function public.example_kind_ok(text), public.appraisal_plan_closed(uuid), public.appraisal_plan_clean(jsonb, jsonb, boolean), public.ap_closer_button_16() from public, anon, authenticated;
-revoke all on function public.agent_example_picture(text, text), public.vendor_appraisal_plan(uuid), public.agent_appraisal_plan_settle(uuid, jsonb, uuid[], jsonb, jsonb), public.vendor_appraisal_plan_save(uuid, jsonb) from public, anon;
-grant execute on function public.agent_example_picture(text, text), public.vendor_appraisal_plan(uuid), public.agent_appraisal_plan_settle(uuid, jsonb, uuid[], jsonb, jsonb), public.vendor_appraisal_plan_save(uuid, jsonb) to authenticated;
+revoke all on function public.agent_example_picture(text, text), public.vendor_appraisal_plan(uuid), public.agent_appraisal_plan_settle(uuid, jsonb, uuid[], jsonb, jsonb, boolean), public.vendor_appraisal_plan_save(uuid, jsonb) from public, anon;
+grant execute on function public.agent_example_picture(text, text), public.vendor_appraisal_plan(uuid), public.agent_appraisal_plan_settle(uuid, jsonb, uuid[], jsonb, jsonb, boolean), public.vendor_appraisal_plan_save(uuid, jsonb) to authenticated;

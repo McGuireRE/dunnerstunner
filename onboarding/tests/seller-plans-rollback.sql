@@ -56,6 +56,8 @@ __MIGRATION__
   CHECK('kept: only the keys a plan may hold, and never a seller''s own quote', e = '{"sel":{"lim":1,"x_twilight":1},"band":"tm_lo","base":"premium","total":3600.5,"on_request":1,"prep":["Repaint the lounge"]}');
   CHECK('Tim is told, once', (j->>'event_id') is not null and (select count(*) = 1 from public.appraisal_events where chain_id = (select chain_id from public.appraisal_snapshots where id = sid) and kind = 'plan_built'));
   j := public.vendor_appraisal_plan_save(sid, '{"sel":{"lim":1},"total":425}'); CHECK('changed: the first is kept as superseded', (select superseded_at is not null from public.appraisal_vendor_plans where id = p1) and j->>'event_id' is null); p1 := (j->>'plan_id')::uuid;
+  j := public.vendor_appraisal_plan_save(sid, '{"sel":{"lim":1},"total":425,"was":null}'); CHECK('the same list again, its answer lost: the one that is there, and its email', (j->>'plan_id')::uuid = p1 and j->>'event_id' is not null);
+  CHECK('an older page''s list never replaces it', public.vendor_appraisal_plan_save(sid, '{"sel":{"lim":1,"tv":1},"total":1,"was":null}') = '{"stale":true}' and (select superseded_at is null from public.appraisal_vendor_plans where id = p1));
   REFUSED('work that isn''t in it', $q$select public.vendor_appraisal_plan_save('$q$ || sid || $q$', '{"sel":{"lim":1},"total":1,"prep":["Sell the car"]}')$q$, 'isn''t in this appraisal');
   REFUSED('nothing chosen', $q$select public.vendor_appraisal_plan_save('$q$ || sid || $q$', '{"sel":{},"total":1}')$q$, 'at least one');
   REFUSED('half an item', $q$select public.vendor_appraisal_plan_save('$q$ || sid || $q$', '{"sel":{"lim":1.5},"total":1}')$q$, 'couldn''t be read');
@@ -78,13 +80,15 @@ __MIGRATION__
   j := public.agent_appraisal_plan_settle(sid, '{"sel":{"lim":1,"photosign":1},"total":1810,"prep":["Repaint the lounge"],"quoted":{"Repaint the lounge":1250,"gone":5}}', array[p1], pkg, null);
   CHECK('a list he hasn''t seen: nothing saved', j = '{"ok":false,"stale":"plans"}' and not exists (select 1 from public.appraisal_vendor_plans where snapshot_id = sid and email = 'from-tim'));
   j := public.agent_appraisal_plan_settle(sid, '{"sel":{"lim":1,"photosign":1},"total":1810,"prep":["Repaint the lounge"],"quoted":{"Repaint the lounge":1250,"gone":5}}', array[p1, p2], pkg, null); select id into tid from public.property_timelines where property_id = pid and closed_at is null;
-  CHECK('settled, with his quote', (j->>'ok')::boolean and (select plan->'quoted' = '{"Repaint the lounge":1250}' and email = 'from-tim' from public.appraisal_vendor_plans where id = (j->>'plan_id')::uuid));
+  CHECK('settled, with his quote', (j->>'ok')::boolean and (select plan->'quoted' = '{"Repaint the lounge":1250}' and created_at = (j->>'at')::timestamptz and email = 'from-tim' from public.appraisal_vendor_plans where id = (j->>'plan_id')::uuid));
   CHECK('it is the home''s package in Your campaign', (select campaign_package = pkg from public.property_timelines where id = tid) and j->'package' = pkg);
+  CHECK('agreed without his check of their lists: they stay on Home', (select count(*) = 2 from public.appraisal_events where snapshot_id = sid and kind = 'plan_built' and seen_at is null));
+  j := public.agent_appraisal_plan_settle(sid, '{"sel":{"lim":1,"photosign":1},"total":1810,"prep":["Repaint the lounge"],"quoted":{"Repaint the lounge":1250}}', array[p1, p2], pkg, null, true); CHECK('the same again after a lost answer: not newer', (j->>'ok')::boolean);
   CHECK('and off his list on Home', not exists (select 1 from public.appraisal_events where snapshot_id = sid and kind = 'plan_built' and seen_at is null));
   CHECK('their own lists stay as they sent them', (select count(*) = 2 from public.appraisal_vendor_plans where id in (p1, p2) and superseded_at is null));
   REFUSED('a quote that isn''t money', $q$select public.agent_appraisal_plan_settle('$q$ || sid || $q$', '{"sel":{"lim":1},"total":1,"quoted":{"lim":"lots"}}', '{}', '{}', null)$q$, 'amount in dollars');
   j := public.agent_appraisal_plan_settle(sid, '{"sel":{"lim":1},"total":425}', (select array_agg(id) from public.appraisal_vendor_plans where snapshot_id = sid and superseded_at is null), '{"pkg":null,"band":"tm_lo","items":{},"quoted":{},"extras":[],"override":""}', '{"pkg":"elite"}');
-  CHECK('the package changed since he looked: nothing saved', j->>'stale' = 'package' and j->'package' = pkg and (select campaign_package = pkg from public.property_timelines where id = tid) and (select count(*) = 1 from public.appraisal_vendor_plans where snapshot_id = sid and email = 'from-tim'));
+  CHECK('the package changed since he looked: nothing saved', j->>'stale' = 'package' and j->'package' = pkg and (select campaign_package = pkg from public.property_timelines where id = tid) and (select count(*) = 1 from public.appraisal_vendor_plans where snapshot_id = sid and email = 'from-tim' and superseded_at is null));
   perform set_config('request.jwt.claims', owner2, true); j := public.vendor_appraisal_plan(sid); CHECK('each seller sees what he settled, and only their own list', (j->'settled'->'quoted'->>'Repaint the lounge')::numeric = 1250 and j->>'settled_at' is not null and j->'mine'->'sel' = '{"lim":1,"photosign":1}' and position('rb-' in j::text) = 0);
 
   -- ── closed once the agreement is out ──
@@ -92,6 +96,9 @@ __MIGRATION__
   insert into public.agreements (property_id, status) values (pid, 'draft') returning id into ag; CHECK('a draft agreement closes nothing', not public.appraisal_plan_closed(pid));
   update public.agreements set status = 'sent' where id = ag; CHECK('sent: closed', public.appraisal_plan_closed(pid)); REFUSED('Tim, once it is out', $q$select public.agent_appraisal_plan_settle('$q$ || sid || $q$', '{"sel":{"lim":1},"total":1}', '{}', '{}', null)$q$, 'plan is closed');
   perform set_config('request.jwt.claims', owner1, true); REFUSED('a seller, once it is out', $q$select public.vendor_appraisal_plan_save('$q$ || sid || $q$', '{"sel":{"lim":1},"total":1}')$q$, 'can''t be changed here'); CHECK('and they are told', (public.vendor_appraisal_plan(sid)->>'closed')::boolean);
+
+  delete from public.agreements where id = ag; perform set_config('request.jwt.claims', agent, true);
+  update public.properties set cycle_at = clock_timestamp() + interval '1 second' where id = pid; REFUSED('settling it for the next owners', $q$select public.agent_appraisal_plan_settle('$q$ || sid || $q$', '{"sel":{"lim":1},"total":1}', '{}', '{}', null)$q$, 'earlier sale');
 
   -- ── the example pictures, and a copy sent now ──
   perform set_config('request.jwt.claims', agent, true);

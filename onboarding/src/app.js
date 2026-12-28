@@ -408,7 +408,7 @@
       const detail = i.group === 'trademe' ? i.desc : (i.desc || '');
       return { id, name: name + (i.qty ? ` × ${q}` : ''), detail, sup: i.sup || '', amount: Math.round(unit * q * 100) / 100, poa: !!i.poa && !num((camp.quoted || {})[id]) };
     });
-    (camp.extras || []).filter(x => x.name).forEach(x => lines.push({ id: 'x', name: x.name, detail: '', sup: x.sup || '', amount: num(x.price), poa: false }));
+    (camp.extras || []).filter(x => x.name).forEach(x => lines.push({ id: 'x', name: x.name, detail: '', sup: x.sup || '', amount: num(x.price), poa: !String(x.price == null ? '' : x.price).trim() }));   // 118: no price yet is a quote to come, never $0.00
     const itemsTotal = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
     const pkgMatch = !!(camp.pkg && PACKAGES[camp.pkg] && !(camp.extras || []).some(x => x.name) && sameItems(items, pkgItems(camp.pkg, camp.band || 'tm_mid')));
     let saving = 0;
@@ -4559,7 +4559,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const q = async p => { const { data, error } = await p; if (error) throw error; return data; }, pid = C.pid;
     const [T, L, ps, said, avs, ags, V, pri, pp] = await Promise.all([q(sb.rpc('agent_timeline_get', { p_property: pid })), q(sb.from('timeline_templates').select('*').order('position')),
       q(sb.from('properties').select('id,address,cycle_at').eq('id', pid)), q(sb.from('qa_answers').select('question_key,value,answered_at,source_ref').eq('source', 'appraisal_priorities').eq('property_id', pid).in('question_key', ['pri_date', 'pri_ready'])),
-      q(sb.from('appraisal_views').select('id,setup,fields,updated_at').eq('property_id', pid).order('updated_at', { ascending: false })), q(sb.from('agreements').select('id,status,created_at').eq('property_id', pid)),
+      q(sb.from('appraisal_views').select('id,status,setup,fields,updated_at').eq('property_id', pid).order('updated_at', { ascending: false })), q(sb.from('agreements').select('id,status,created_at').eq('property_id', pid)),
       q(sb.rpc('agent_campaign_show', { p_property: pid })), q(sb.from('appraisal_priorities').select('id,email,together,members').eq('property_id', pid)), q(sb.from('property_people').select('email,legal_name,pref_name,role').eq('property_id', pid).order('position'))]);
     const cy = ((ps || [])[0] || {}).cycle_at || '', round = (x, k) => !cy || String(x[k] || '') >= cy;   // this round of owners only
     C.T = T; C.L = L || []; C.V = V || {}; C.said = cpWhose(C, (said || []).filter(x => round(x, 'answered_at')), pri || [], pp || []); C.ap = (avs || []).filter(x => round(x, 'updated_at'))[0] || null; C.ags = (ags || []).filter(x => round(x, 'created_at') && !['ended', 'cancelled'].includes(x.status));
@@ -4706,7 +4706,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const fresh = k => Object.assign({ pkg: null, band: bandFor(r && r.high ? (num(r.low) + num(r.high)) / 2 || num(r.high) : ''), items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(k || {})));
     const K = CP_PK[C.pid] ||= { pid: C.pid, tid: C.T.timeline.id, pkg: fresh(k0), was: k0 || null, wait: false, bad: '', held: cpTim(C).extras_held || [] };
     body.innerHTML = `<section class="card"><h2>Marketing package</h2><p class="small" id="cpPkgState" role="status"></p><div id="cpPkg"></div></section>${C.o.present ? '' : '<div id="cpHeld"></div>'}
-      ${C.o.present ? '' : `<p class="small" id="cpPkgNote">${sent ? 'An agreement has already been sent or signed. It doesn\'t change with this.' : 'A new agreement for this home starts from this package, and you can still change it there.'}</p>`}`;
+      ${C.o.present ? '' : `<p class="small" id="cpPkgNote">${sent ? 'An agreement has already been sent or signed. It doesn\'t change with this.' : 'A new agreement for this home starts from this package, and you can still change it there.'} The $${LIM_IN_PACKAGE} LIM report isn't in this total: the agreement lists it on its own line.</p>${!sent && C.ap && C.ap.status === 'sent' ? `<p class="small" id="cpPkgShown">A change here doesn't reach the sellers' appraisal by itself. ${plink(`appraisals/${C.ap.id}/plan`, 'Check it and show them', 'btn link')}</p>` : ''}`}`;
     // 118: nothing chosen yet, and the appraisal recommends a plan: one tap starts from it
     const recK = !C.o.present && !K.was && !K.wait && PACKAGES[(((C.ap || {}).setup || {}).plan)] ? C.ap.setup.plan : '';
     if (recK) { body.querySelector('#cpPkg').insertAdjacentHTML('beforebegin', `<div class="toolbar" id="cpRec"><button class="btn ghost" type="button">Start with ${esc(PACKAGES[recK].name)}, as the appraisal recommends</button></div>`);
@@ -16917,9 +16917,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
     const paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); planBox(); };
     // 118: the marketing plan, chosen here with them: kept for the campaign, and on a sent appraisal settled for its sellers to see
-    const psd = present ? await apSentData(rec.id) : sd, psn = psd && psd.snaps[0] && psd.snaps[0].appraisal_id === rec.id ? psd.plans.find(p => p.email === 'from-tim') : null;
-    const pst = { settled: psn && psn.plan, settled_at: psn && psn.created_at, closed: okId(rec.property_id) ? await PLU.outFor(rec.property_id) : false }; if (!doc.isConnected) return;
-    const planBox = () => PLU.attach(Object.assign(apPlanParts(rec), { doc, mode: 'tim', key: 'own:' + rec.id, pics: PLU.examplesNow, st: pst, send: PLU.useNow(rec, psd) }));
+    const planBox = () => PLU.attach(Object.assign(apPlanParts(rec), { doc, mode: 'tim', key: 'own:' + rec.id, pics: PLU.examplesNow }, PLU.own(rec)));
     // 050: the closing panel's button, and 098 the question boxes. Presenting, he says once who is answering and every box saves for them, as
     // answered with Tim in person; on his own page there are no boxes (the set-up previews the questions)
     AP_PRI = present ? { mode: 'present', aid: rec.id, pid: rec.property_id, set: (rec.setup || {}).priorities, boxes: true } : { mode: 'own', pid: rec.property_id, set: (rec.setup || {}).priorities }; paint();
@@ -17512,18 +17510,19 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   }
 
   // 118: the marketing plan on page two: a seller builds theirs and sends it to Tim, and sees what he settled. Anyone it is shared with reads only.
-  // Drawn at once, and again when their list has been read; with no signal for that, what is on this device still opens
+  // The page is drawn at once; their list shows, and the builder opens, once it has been read (load), so nothing older is ever put over it
   function apVendorPlan(d, c, site) {
     if (APPR.sealedLook(c) < 16) return;
     const seller = (d.role || 'seller') === 'seller', sid = (d.newest && d.newest.snapshot_id) || d.snapshot_id, em = String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase(), doc = $('#apvDoc');
     const o = Object.assign(apPlanParts(c), { doc, mode: 'read', key: `${d.chain_id}:${em}`, pics: apPlanPics(c, apVendorLink(d.snapshot_id)), reach: apTimReach(site), st: {} });
     if (!seller || sid !== d.snapshot_id) return PLU.attach(o);   // on an earlier version too: their list is on the newest
-    Object.assign(o, { mode: 'vendor', st: { mine: d.plan || null, mine_at: d.sent_at }, send: async plan => {
-      const { data, error } = await sb.rpc('vendor_appraisal_plan_save', { p_snapshot: sid, p_plan: APL.toSave(plan) });
-      if (error || !data) return { ok: false, msg: netErr(error) ? '' : 'Not sent: ' + String((error && error.message) || 'please try again').replace(/\.?$/, '.') };
-      apNotify(data.event_id); return { ok: true, msg: 'Sent to Tim.', st: { mine: plan, mine_at: new Date().toISOString() } }; } });
+    Object.assign(o, { mode: 'vendor', load: async () => { const { data, error } = await sb.rpc('vendor_appraisal_plan', { p_snapshot: sid }); if (error || !data) throw error || new Error('No answer'); return data; },
+      send: async (plan, st) => {
+        const p = APL.toSave(plan), { data, error } = await sb.rpc('vendor_appraisal_plan_save', { p_snapshot: sid, p_plan: Object.assign({}, p, { was: st.mine_id || null }) });
+        if (error || !data) return { ok: false, msg: netErr(error) ? '' : 'Not sent: ' + String((error && error.message) || 'please try again').replace(/\.?$/, '.') };
+        if (data.stale) return { ok: false, stale: true, msg: 'Not sent: you sent a newer list from another device. What you ticked here is kept.' };
+        apNotify(data.event_id); return { ok: true, msg: 'Sent to Tim.', st: { mine: p, mine_id: data.plan_id, mine_at: data.at } }; } });
     PLU.attach(o);
-    (async () => { let st = null; try { const { data, error } = await sb.rpc('vendor_appraisal_plan', { p_snapshot: sid }); st = error ? null : data; } catch (_) { } if (!st || !doc.isConnected) return; Object.assign(o.st, st); if (!doc.querySelector('#aplBuild')) PLU.attach(o); })();
   }
 
   // the vendor's own page: the newest copy sent to them, behind their email sign-in

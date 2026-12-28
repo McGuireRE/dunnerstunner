@@ -59,7 +59,7 @@ begin
 end $$$f$;
   if md5((select prosrc from pg_proc where oid = 'public.vendor_appraisal_plan_save(uuid,jsonb)'::regprocedure)) <> '62298faf35cc2e6e8a1986162ddcda2c' then
     raise exception 'vendor_appraisal_plan_save did not come back as it was. Nothing was undone'; end if;
-  drop function public.agent_appraisal_plan_settle(uuid, jsonb, uuid[], jsonb, jsonb), public.vendor_appraisal_plan(uuid), public.appraisal_plan_clean(jsonb, jsonb, boolean), public.appraisal_plan_closed(uuid),
+  drop function public.agent_appraisal_plan_settle(uuid, jsonb, uuid[], jsonb, jsonb, boolean), public.vendor_appraisal_plan(uuid), public.appraisal_plan_clean(jsonb, jsonb, boolean), public.appraisal_plan_closed(uuid),
     public.agent_example_picture(text, text), public.example_kind_ok(text), public.ap_closer_button_16();
   alter table public.site_profile drop constraint site_profile_example_pictures_ok, drop column example_pictures;
 end $undo$;

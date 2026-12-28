@@ -4079,13 +4079,13 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   if(name==='agent_example_picture') return apExamplePic(a);   // 118
   if(name==='agent_appraisal_plan_settle'){ if(!isAgentMe()) return bad('Agent only'); const z=APS().find(x=>x.id===a.p_snapshot); if(!z||APS().some(x=>x.chain_id===z.chain_id&&x.version>z.version)) return bad('A newer version of this appraisal has been sent. Open it again, then settle the plan');
     if(apWithdrawn(z)) return bad('You have withdrawn this appraisal, so they can\'t see a plan on it'); if(apPlanClosed(z.property_id)) return bad('The agreement has gone to be signed, so the plan is closed. Change the marketing on the agreement');
-    const cl=apPlanClean(a.p_plan,z.content,true), cur=APP().filter(p=>p.chain_id===z.chain_id&&!p.superseded_at); if(cur.some(p=>!(a.p_seen||[]).includes(p.id))) return ok({ok:false,stale:'plans'});
+    const cl=apPlanClean(a.p_plan,z.content,true), cur=APP().filter(p=>p.chain_id===z.chain_id&&!p.superseded_at); hm=PT().find(x=>x.id===z.property_id)||{}; if(hm.cycle_at&&z.sent_at<hm.cycle_at) return bad('This appraisal was for an earlier sale of this home, so its plan isn\'t used for this one'); if(cur.some(p=>!(a.p_seen||[]).includes(p.id)&&!(p.email==='from-tim'&&apCanon(p.plan)===apCanon(cl)))) return ok({ok:false,stale:'plans'});
     const t=(DB.property_timelines||[]).find(x=>x.property_id===z.property_id&&!x.closed_at); if(!t) return bad('That home isn\'t here any more'); const c=v=>apCanon(v||null), np=JSON.parse(JSON.stringify(a.p_package));
     if(c(t.campaign_package)!==c(a.p_package_was)&&c(t.campaign_package)!==c(np)) return ok({ok:false,stale:'package',package:t.campaign_package||null});
     t.campaign_package=np; cur.filter(p=>p.email==='from-tim').forEach(p=>{ p.superseded_at=now(); }); const row={id:uid(),snapshot_id:z.id,chain_id:z.chain_id,property_id:z.property_id,email:'from-tim',user_id:S.user.id,plan:cl,created_at:stamp(),superseded_at:null}; APP().push(row);
-    APE().forEach(e=>{ if(e.chain_id===z.chain_id&&e.kind==='plan_built'&&!e.seen_at) e.seen_at=now(); }); save(); return ok({ok:true,plan_id:row.id,package:np}); }
+    if(a.p_checked) APE().forEach(e=>{ if(e.chain_id===z.chain_id&&e.kind==='plan_built'&&!e.seen_at) e.seen_at=now(); }); save(); return ok({ok:true,plan_id:row.id,at:row.created_at,package:np}); }
   if(name==='vendor_appraisal_plan'){ const z=APS().find(x=>x.id===a.p_snapshot); if(!z||!em||!apOwnerOk(z,em)||apWithdrawn(z)) return bad('Not found'); const g=x=>APP().find(p=>p.chain_id===z.chain_id&&p.email===x&&!p.superseded_at)||{}, m=g(em), t=g('from-tim');
-    return ok(JSON.parse(JSON.stringify({mine:m.plan||null,mine_at:m.created_at||null,settled:t.plan||null,settled_at:t.created_at||null,closed:apPlanClosed(z.property_id)}))); }
+    return ok(JSON.parse(JSON.stringify({mine:m.plan||null,mine_id:m.id||null,mine_at:m.created_at||null,settled_id:t.id||null,settled:t.plan||null,settled_at:t.created_at||null,closed:apPlanClosed(z.property_id)}))); }
   const s=APS().find(x=>x.id===a.p_snapshot); if(!s||apNewest(s.chain_id)!==s) return bad('Not found');
   if(name==='vendor_appraisal_proceed'){ const p=PT().find(x=>x.id===s.property_id)||{};
     let pl=(DB.prelistings||[]).filter(l=>l.property_id===s.property_id&&l.status!=='closed'&&(!p.cycle_at||l.created_at>=p.cycle_at)&&String(l.contact_email||'').toLowerCase()===em).sort((x,y)=>x.created_at<y.created_at?1:-1)[0];
@@ -4097,13 +4097,15 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     let ev=null; if(!APE().some(e=>e.chain_id===s.chain_id&&e.kind==='proceeded'&&e.actor===em)){ ev=APE().length+1; APE().push({id:ev,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,kind:'proceeded',actor:em,at:now(),detail:{prelisting_id:pl.id},notified_at:null,seen_at:null}); }
     save(); return ok({prelisting_id:pl.id,event_id:ev}); }
   if(name==='vendor_appraisal_plan_save'){ if(apPlanClosed(s.property_id)) return bad('Your agreement has been sent to be signed, so this list can\'t be changed here. '+(apTimReachM(sitePublic(siteRow()))||'Get in touch with Tim')+' to change it');   // 118
-    const plan=apPlanClean(a.p_plan,s.content,false);
+    const plan=apPlanClean(a.p_plan,s.content,false), was=APP().find(p=>p.chain_id===s.chain_id&&p.email===em&&!p.superseded_at);
+    if(was&&was.snapshot_id===s.id&&apCanon(was.plan)===apCanon(plan)){ const e0=APE().find(e=>e.snapshot_id===s.id&&e.kind==='plan_built'&&e.actor===em&&!e.notified_at); return ok({plan_id:was.id,event_id:e0?e0.id:null,at:was.created_at}); }
+    if('was' in a.p_plan&&(a.p_plan.was||null)!==(was?was.id:null)) return ok({stale:true});
     // one current plan per person per appraisal, at most 10 saves per person per version; Tim told once per person per copy
     const mine=APP().filter(p=>p.snapshot_id===s.id&&p.email===em); if(mine.length>=10) return bad('Your plan has been saved 10 times, which is as many as can be kept. '+(apTimReachM(sitePublic(siteRow()))||'Get in touch with Tim')+' to change it');
     mine.forEach(p=>{ if(!p.superseded_at) p.superseded_at=now(); });
     const row={id:uid(),snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,email:em,user_id:S.user.id,plan,created_at:stamp(),superseded_at:null}; APP().push(row);
     let ev=null; if(!APE().some(e=>e.snapshot_id===s.id&&e.kind==='plan_built'&&e.actor===em)){ ev=APE().length+1; APE().push({id:ev,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,kind:'plan_built',actor:em,at:now(),detail:{plan_id:row.id,total:plan.total},notified_at:null,seen_at:null}); }
-    save(); return ok({plan_id:row.id,event_id:ev}); }
+    save(); if(localStorage.getItem('mockDropPlanReply')==='1'){ localStorage.removeItem('mockDropPlanReply'); return netFail(); } return ok({plan_id:row.id,event_id:ev,at:row.created_at}); }
   }catch(e){ return bad(e.message); }
   return bad('unknown rpc '+name); }
 // the notify function's appraisal emails (mirrors fn/appraisal_notify_handler.ts): nothing is sent; each would-be email is in

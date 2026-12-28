@@ -88,7 +88,9 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   let tl = (await db(p)).property_timelines.find(t => t.property_id === P1); out.present = tl && tl.campaign_package;
   expect(tl && tl.campaign_package && tl.campaign_package.items.x_twilight === 1, 'kept as the home\'s package: ' + JSON.stringify(out.present));
   expect(/Your campaign starts from it/.test(await txt(p, '.apl-said')), 'and he is told');
-  await behind(p, `d.property_timelines.find(t => t.property_id === '${P1}').campaign_package = { pkg: 'elite', items: { photosign: 1 } };`); await build(p); await p.click('#aplSend'); await wait(p, 700);
+  await p.reload(); await wait(p, 2200); await page2(p); await wait(p, 300); expect(/^The plan so far/.test(await txt(p, '#aplSettled') || ''), 'opened again: what they agreed is still there: ' + await txt(p, '#aplSettled')); await build(p);
+  expect(await p.isChecked('[data-tick="x_twilight"]') && /This is your list so far/.test(await txt(p, '#aplBuild')), 'and the builder carries on from it');
+  await behind(p, `d.property_timelines.find(t => t.property_id === '${P1}').campaign_package = { pkg: 'elite', items: { photosign: 1 } };`); await p.click('#aplSend'); await wait(p, 700);
   expect(/^A plan has already been chosen for this home\. Tap again/.test(await txt(p, '#aplNote')), 'another package there: asked first: ' + await txt(p, '#aplNote'));
   await p.click('#aplSend'); await wait(p, 900); tl = (await db(p)).property_timelines.find(t => t.property_id === P1); expect(tl.campaign_package.items.x_twilight === 1, 'and a second tap does it');
   await signIn(p, TIM, draftDb);
@@ -135,6 +137,7 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   // a new list comes in meanwhile: nothing is settled over it
   await behind(p, `const o = d.appraisal_vendor_plans.find(x => x.email === '${OTHER}'); o.superseded_at = new Date().toISOString(); d.appraisal_vendor_plans.push(Object.assign({}, o, { id: 'newer', superseded_at: null, created_at: new Date().toISOString() }));`);
   await p.click('#aplSave'); await wait(p, 700); expect(/^Not saved: a new list has come in/.test(await txt(p, '#aplNote')), 'a newer list: ' + await txt(p, '#aplNote')); await p.click('#aplAgain'); await wait(p, 1200);
+  expect(!(await p.$('#aplList')) && (await txt(p, '[data-start="0"]')) === 'What you were part way through', 'he chooses where to start again'); await p.click('[data-start="0"]'); await wait(p, 300); expect((await p.inputValue('[data-quote="' + WORK + '"]')) === '1250', 'with what he had kept');
   // the campaign's package changed meanwhile: asked first
   await behind(p, `d.property_timelines.find(t => t.property_id === '${P1}').campaign_package = { pkg: 'elite', items: { photosign: 1 } };`); await p.click('#aplSave'); await wait(p, 700); expect(/^Not saved: the package in Your campaign has changed/.test(await txt(p, '#aplNote')), 'the campaign\'s package changed: ' + await txt(p, '#aplNote'));
   await p.click('#aplSave'); await wait(p, 1500); D = await db(p); const T = D.appraisal_vendor_plans.filter(x => x.email === 'from-tim'); out.settled = T.map(x => x.plan);
@@ -145,6 +148,20 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   await signIn(y, OWNER, D); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200); await page2(y); let s1 = await txt(y, '#aplSettled'); out.theirs = s1; await shotEl(y, '#aplSettled', 'seller_settled_390');
   expect(/Your plan, checked by Tim/.test(s1) && /Tim added: The Star, half page/.test(s1) && s1.includes(WORK) && !/Casey/.test(s1), 'what he added, and when: ' + s1);
   await signIn(z, OTHER, D); await z.goto(OB + '?appraisal=' + AV); await wait(z, 2200); await page2(z); s1 = await txt(z, '#aplSettled'); expect(/checked by Tim/.test(s1) && !/Robin/.test(s1), 'the other owner sees the one plan, with no names');
+
+  // ── 4b. a lost answer, a second device, a slow answer, a newer version ──
+  const mine = async q => (await db(q)).appraisal_vendor_plans.filter(x => x.email === OWNER && !x.superseded_at)[0];
+  await build(y); await tick(y, 'x_drone'); const n0 = (await db(y)).appraisal_vendor_plans.length; await y.evaluate(() => localStorage.setItem('mockDropPlanReply', '1')); await y.click('#aplSend'); await wait(y, 700); expect(/^Not sent: there's no signal/.test(await txt(y, '#aplNote')), 'the answer lost on its way back');
+  await y.click('#aplSend'); await wait(y, 900); expect((await db(y)).appraisal_vendor_plans.length === n0 + 1 && /^Your newer list/.test(await txt(y, '#aplMine') || ''), 'sent again: the same one, not a second: ' + await txt(y, '#aplNote'));
+  await build(y); await tick(y, 'x_section'); await behind(y, `const o = d.appraisal_vendor_plans.find(x => x.email === '${OWNER}' && !x.superseded_at); o.superseded_at = new Date().toISOString(); d.appraisal_vendor_plans.push(Object.assign({}, o, { id: 'other-device', superseded_at: null, created_at: new Date().toISOString(), plan: { base: 'digital', band: 'tm_mid', sel: { lim: 1, tv: 1 }, total: 999.5, on_request: 1 } }));`);
+  await y.click('#aplSend'); await wait(y, 700); expect(/^Not sent: you sent a newer list from another device/.test(await txt(y, '#aplNote')) && (await mine(y)).id === 'other-device', 'a newer one from another device is never replaced: ' + await txt(y, '#aplNote'));
+  await y.click('#aplAgain'); await wait(y, 900); expect(await y.isChecked('[data-tick="tv"]') && !(await y.isChecked('[data-tick="x_section"]')) && /\$999\.50/.test(await txt(y, '#aplMine')), 'it shows, at the total it was sent with: ' + await txt(y, '#aplMine'));
+  await y.click('#aplUse'); await wait(y, 300); expect(await y.isChecked('[data-tick="x_section"]') && !(await y.$('#aplLate')), 'and the ticks not sent can still be used'); await y.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('aplDraft:')).forEach(k => localStorage.removeItem(k)));
+  { const D2 = JSON.parse(JSON.stringify(await db(y))), s1 = D2.appraisal_snapshots[0], s2 = JSON.parse(JSON.stringify(s1)); Object.assign(s2, { id: '55555555-eeee-4eee-8eee-0000000000e6', version: 2 }); s2.content.version = 2; s2.content.sections.find(x => x.type === 'prep').items = [{ what: 'Repaint the kitchen', why: 'RB' }]; D2.appraisal_snapshots.push(s2);
+    D2.appraisal_vendor_plans = D2.appraisal_vendor_plans.filter(x => x.email === OWNER && x.plan.prep && x.plan.sel.x_twilight).slice(0, 1).map(x => Object.assign(x, { superseded_at: null })); await signIn(p, TIM, D2); await p.goto(PB + 'appraisals/' + AV + '/plan'); await wait(p, 1500);
+    expect(/Repaint the lounge isn't in the newest version of the appraisal, so it can't go in the plan/.test(await txt(p, '#aplCheck')) && !/quote/.test(await txt(p, '#aplTot')), 'work a newer version dropped is named, and not in the way: ' + await txt(p, '#aplTot'));
+    await behind(p, `d.property_timelines.find(t => t.property_id === '${P1}').campaign_package = null;`); await p.click('#aplSave'); await wait(p, 700); if (/changed since/.test(await txt(p, '#aplNote') || '')) { await p.click('#aplSave'); await wait(p, 900); }
+    out.v2 = (await db(p)).appraisal_vendor_plans.filter(x => x.email === 'from-tim').length; expect(out.v2 === 1, 'and it settles: ' + await txt(p, '#aplNote')); }
 
   // ── 5. the agreement is out: closed ──
   D.agreements.push({ id: 'AG1', property_id: P1, status: 'sent', terms: {}, created_at: new Date().toISOString(), updated_at: now }); await signIn(y, OWNER, D); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200); await page2(y);

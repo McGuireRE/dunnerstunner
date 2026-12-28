@@ -99,23 +99,29 @@ end $$;
 
 create or replace function public.vendor_appraisal_plan_save(p_snapshot uuid, p_plan jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare s public.appraisal_snapshots; em text := lower(coalesce(auth.jwt()->>'email', '')); pid uuid; ev bigint; clean jsonb;
+declare s public.appraisal_snapshots; em text := lower(coalesce(auth.jwt()->>'email', '')); pid uuid; ev bigint; clean jsonb; cur record; made timestamptz;
 begin
   if auth.uid() is null or em = '' then raise exception 'Not found'; end if;
   select * into s from public.appraisal_snapshots where id = p_snapshot;
   if not found or s.id is distinct from public.appraisal_vendor_newest(s.chain_id) then raise exception 'Not found'; end if;
-  if public.appraisal_plan_closed(s.property_id) then raise exception 'Your agreement has been sent to be signed, so this list can''t be changed here. %', coalesce(nullif(public.appraisal_tim_reach(public.site_profile_public()), ''), 'Get in touch with Tim') || ' to change it'; end if;
   clean := public.appraisal_plan_clean(p_plan, s.content, false);
   perform pg_advisory_xact_lock(hashtext('appraisal plan ' || s.chain_id::text));
+  if public.appraisal_plan_closed(s.property_id) then raise exception 'Your agreement has been sent to be signed, so this list can''t be changed here. %', coalesce(nullif(public.appraisal_tim_reach(public.site_profile_public()), ''), 'Get in touch with Tim') || ' to change it'; end if;
+  select id, plan, created_at into cur from public.appraisal_vendor_plans where chain_id = s.chain_id and email = em and superseded_at is null;
+  if cur.plan = clean and exists (select 1 from public.appraisal_vendor_plans where id = cur.id and snapshot_id = s.id) then
+    select e.id into ev from public.appraisal_events e where e.snapshot_id = s.id and e.kind = 'plan_built' and e.actor = em and e.notified_at is null;
+    return jsonb_build_object('plan_id', cur.id, 'event_id', ev, 'at', cur.created_at);
+  end if;
+  if p_plan ? 'was' and (p_plan->>'was') is distinct from cur.id::text then return jsonb_build_object('stale', true); end if;
   if (select count(*) from public.appraisal_vendor_plans where snapshot_id = s.id and email = em) >= 10 then
     raise exception '%', 'Your plan has been saved 10 times, which is as many as can be kept. '
       || coalesce(nullif(public.appraisal_tim_reach(public.site_profile_public()), ''), 'Get in touch with Tim') || ' to change it';
   end if;
   update public.appraisal_vendor_plans set superseded_at = now() where chain_id = s.chain_id and email = em and superseded_at is null;
-  insert into public.appraisal_vendor_plans (snapshot_id, chain_id, property_id, email, user_id, plan) values (s.id, s.chain_id, s.property_id, em, auth.uid(), clean) returning id into pid;
+  insert into public.appraisal_vendor_plans (snapshot_id, chain_id, property_id, email, user_id, plan) values (s.id, s.chain_id, s.property_id, em, auth.uid(), clean) returning id, created_at into pid, made;
   insert into public.appraisal_events (snapshot_id, chain_id, property_id, kind, actor, detail) values (s.id, s.chain_id, s.property_id, 'plan_built', em, jsonb_build_object('plan_id', pid, 'total', clean->'total'))
     on conflict (snapshot_id, actor) where kind = 'plan_built' do nothing returning id into ev;
-  return jsonb_build_object('plan_id', pid, 'event_id', ev);
+  return jsonb_build_object('plan_id', pid, 'event_id', ev, 'at', made);
 end $$;
 
 create function public.vendor_appraisal_plan(p_snapshot uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -123,31 +129,33 @@ declare s public.appraisal_snapshots; em text := lower(coalesce(auth.jwt()->>'em
 begin
   if auth.uid() is null or em = '' or not coalesce(public.appraisal_vendor_ok(p_snapshot), false) then raise exception 'Not found'; end if;
   select * into s from public.appraisal_snapshots where id = p_snapshot;
-  select plan, created_at into m from public.appraisal_vendor_plans where chain_id = s.chain_id and email = em and superseded_at is null;
-  select plan, created_at into t from public.appraisal_vendor_plans where chain_id = s.chain_id and email = 'from-tim' and superseded_at is null;
-  return jsonb_build_object('mine', m.plan, 'mine_at', m.created_at, 'settled', t.plan, 'settled_at', t.created_at, 'closed', public.appraisal_plan_closed(s.property_id));
+  select id, plan, created_at into m from public.appraisal_vendor_plans where chain_id = s.chain_id and email = em and superseded_at is null;
+  select id, plan, created_at into t from public.appraisal_vendor_plans where chain_id = s.chain_id and email = 'from-tim' and superseded_at is null;
+  return jsonb_build_object('mine', m.plan, 'mine_id', m.id, 'mine_at', m.created_at, 'settled', t.plan, 'settled_id', t.id, 'settled_at', t.created_at, 'closed', public.appraisal_plan_closed(s.property_id));
 end $$;
 
-create function public.agent_appraisal_plan_settle(p_snapshot uuid, p_plan jsonb, p_seen uuid[], p_package jsonb, p_package_was jsonb) returns jsonb
+create function public.agent_appraisal_plan_settle(p_snapshot uuid, p_plan jsonb, p_seen uuid[], p_package jsonb, p_package_was jsonb, p_checked boolean default false) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare s public.appraisal_snapshots; tid uuid; r jsonb; pid uuid; clean jsonb;
+declare s public.appraisal_snapshots; tid uuid; r jsonb; pid uuid; clean jsonb; made timestamptz;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into s from public.appraisal_snapshots where id = p_snapshot;
   if not found or exists (select 1 from public.appraisal_snapshots x where x.chain_id = s.chain_id and x.version > s.version) then raise exception 'A newer version of this appraisal has been sent. Open it again, then settle the plan'; end if;
   if public.appraisal_withdrawn(s.id) then raise exception 'You have withdrawn this appraisal, so they can''t see a plan on it'; end if;
-  if public.appraisal_plan_closed(s.property_id) then raise exception 'The agreement has gone to be signed, so the plan is closed. Change the marketing on the agreement'; end if;
+  if not public.timeline_in_cycle(s.property_id, s.sent_at) then raise exception 'This appraisal was for an earlier sale of this home, so its plan isn''t used for this one'; end if;
   clean := public.appraisal_plan_clean(p_plan, s.content, true);
   perform pg_advisory_xact_lock(hashtext('appraisal plan ' || s.chain_id::text));
-  if exists (select 1 from public.appraisal_vendor_plans p where p.chain_id = s.chain_id and p.superseded_at is null and not p.id = any (coalesce(p_seen, '{}'))) then return jsonb_build_object('ok', false, 'stale', 'plans'); end if;
+  if public.appraisal_plan_closed(s.property_id) then raise exception 'The agreement has gone to be signed, so the plan is closed. Change the marketing on the agreement'; end if;
+  if exists (select 1 from public.appraisal_vendor_plans p where p.chain_id = s.chain_id and p.superseded_at is null and not p.id = any (coalesce(p_seen, '{}'))
+      and not (p.email = 'from-tim' and p.plan = clean)) then return jsonb_build_object('ok', false, 'stale', 'plans'); end if;
   tid := public.timeline_start(s.property_id, coalesce(auth.jwt()->>'email', 'agent'));
   if tid is null then raise exception 'That home isn''t here any more'; end if;
   r := public.agent_campaign_package(tid, p_package, p_package_was);
   if not coalesce((r->>'ok')::boolean, false) then return jsonb_build_object('ok', false, 'stale', 'package', 'package', r->'package'); end if;
   update public.appraisal_vendor_plans set superseded_at = now() where chain_id = s.chain_id and email = 'from-tim' and superseded_at is null;
-  insert into public.appraisal_vendor_plans (snapshot_id, chain_id, property_id, email, user_id, plan) values (s.id, s.chain_id, s.property_id, 'from-tim', auth.uid(), clean) returning id into pid;
-  perform public.agent_appraisal_events_seen(array(select e.id from public.appraisal_events e where e.chain_id = s.chain_id and e.kind = 'plan_built' and e.seen_at is null));   -- his check is done
-  return jsonb_build_object('ok', true, 'plan_id', pid, 'package', r->'package');
+  insert into public.appraisal_vendor_plans (snapshot_id, chain_id, property_id, email, user_id, plan) values (s.id, s.chain_id, s.property_id, 'from-tim', auth.uid(), clean) returning id, created_at into pid, made;
+  if p_checked then perform public.agent_appraisal_events_seen(array(select e.id from public.appraisal_events e where e.chain_id = s.chain_id and e.kind = 'plan_built' and e.seen_at is null)); end if;   -- from his check of what they chose: done, and off Home
+  return jsonb_build_object('ok', true, 'plan_id', pid, 'at', made, 'package', r->'package');
 end $$;
 
 create function public.ap_closer_button_16() returns text language sql immutable set search_path = public as $$ select 'Let''s talk about next steps'::text $$;
@@ -169,8 +177,8 @@ do $x$ declare d text; begin
 end $x$;
 
 revoke all on function public.example_kind_ok(text), public.appraisal_plan_closed(uuid), public.appraisal_plan_clean(jsonb, jsonb, boolean), public.ap_closer_button_16() from public, anon, authenticated;
-revoke all on function public.agent_example_picture(text, text), public.vendor_appraisal_plan(uuid), public.agent_appraisal_plan_settle(uuid, jsonb, uuid[], jsonb, jsonb), public.vendor_appraisal_plan_save(uuid, jsonb) from public, anon;
-grant execute on function public.agent_example_picture(text, text), public.vendor_appraisal_plan(uuid), public.agent_appraisal_plan_settle(uuid, jsonb, uuid[], jsonb, jsonb), public.vendor_appraisal_plan_save(uuid, jsonb) to authenticated;
+revoke all on function public.agent_example_picture(text, text), public.vendor_appraisal_plan(uuid), public.agent_appraisal_plan_settle(uuid, jsonb, uuid[], jsonb, jsonb, boolean), public.vendor_appraisal_plan_save(uuid, jsonb) from public, anon;
+grant execute on function public.agent_example_picture(text, text), public.vendor_appraisal_plan(uuid), public.agent_appraisal_plan_settle(uuid, jsonb, uuid[], jsonb, jsonb, boolean), public.vendor_appraisal_plan_save(uuid, jsonb) to authenticated;
 
   -- ── what it leaves alone ──
   if coalesce(( b_views = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.appraisal_views q)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no appraisal changed'); end if;
@@ -195,6 +203,8 @@ grant execute on function public.agent_example_picture(text, text), public.vendo
   if coalesce(( e = '{"sel":{"lim":1,"x_twilight":1},"band":"tm_lo","base":"premium","total":3600.5,"on_request":1,"prep":["Repaint the lounge"]}'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('kept: only the keys a plan may hold, and never a seller''s own quote'); end if;
   if coalesce(( (j->>'event_id') is not null and (select count(*) = 1 from public.appraisal_events where chain_id = (select chain_id from public.appraisal_snapshots where id = sid) and kind = 'plan_built')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('Tim is told, once'); end if;
   j := public.vendor_appraisal_plan_save(sid, '{"sel":{"lim":1},"total":425}'); if coalesce(( (select superseded_at is not null from public.appraisal_vendor_plans where id = p1) and j->>'event_id' is null), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('changed: the first is kept as superseded'); end if; p1 := (j->>'plan_id')::uuid;
+  j := public.vendor_appraisal_plan_save(sid, '{"sel":{"lim":1},"total":425,"was":null}'); if coalesce(( (j->>'plan_id')::uuid = p1 and j->>'event_id' is not null), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same list again, its answer lost: the one that is there, and its email'); end if;
+  if coalesce(( public.vendor_appraisal_plan_save(sid, '{"sel":{"lim":1,"tv":1},"total":1,"was":null}') = '{"stale":true}' and (select superseded_at is null from public.appraisal_vendor_plans where id = p1)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an older page''s list never replaces it'); end if;
   begin execute  $q$select public.vendor_appraisal_plan_save('$q$ || sid || $q$', '{"sel":{"lim":1},"total":1,"prep":["Sell the car"]}')$q$; bad := bad || E'\n' || upper('work that isn''t in it') || ' WAS ALLOWED'; exception when others then if position('isn''t in this appraisal' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('work that isn''t in it') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   begin execute  $q$select public.vendor_appraisal_plan_save('$q$ || sid || $q$', '{"sel":{},"total":1}')$q$; bad := bad || E'\n' || upper('nothing chosen') || ' WAS ALLOWED'; exception when others then if position('at least one' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nothing chosen') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   begin execute  $q$select public.vendor_appraisal_plan_save('$q$ || sid || $q$', '{"sel":{"lim":1.5},"total":1}')$q$; bad := bad || E'\n' || upper('half an item') || ' WAS ALLOWED'; exception when others then if position('couldn''t be read' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('half an item') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
@@ -217,13 +227,15 @@ grant execute on function public.agent_example_picture(text, text), public.vendo
   j := public.agent_appraisal_plan_settle(sid, '{"sel":{"lim":1,"photosign":1},"total":1810,"prep":["Repaint the lounge"],"quoted":{"Repaint the lounge":1250,"gone":5}}', array[p1], pkg, null);
   if coalesce(( j = '{"ok":false,"stale":"plans"}' and not exists (select 1 from public.appraisal_vendor_plans where snapshot_id = sid and email = 'from-tim')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a list he hasn''t seen: nothing saved'); end if;
   j := public.agent_appraisal_plan_settle(sid, '{"sel":{"lim":1,"photosign":1},"total":1810,"prep":["Repaint the lounge"],"quoted":{"Repaint the lounge":1250,"gone":5}}', array[p1, p2], pkg, null); select id into tid from public.property_timelines where property_id = pid and closed_at is null;
-  if coalesce(( (j->>'ok')::boolean and (select plan->'quoted' = '{"Repaint the lounge":1250}' and email = 'from-tim' from public.appraisal_vendor_plans where id = (j->>'plan_id')::uuid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('settled, with his quote'); end if;
+  if coalesce(( (j->>'ok')::boolean and (select plan->'quoted' = '{"Repaint the lounge":1250}' and created_at = (j->>'at')::timestamptz and email = 'from-tim' from public.appraisal_vendor_plans where id = (j->>'plan_id')::uuid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('settled, with his quote'); end if;
   if coalesce(( (select campaign_package = pkg from public.property_timelines where id = tid) and j->'package' = pkg), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('it is the home''s package in Your campaign'); end if;
+  if coalesce(( (select count(*) = 2 from public.appraisal_events where snapshot_id = sid and kind = 'plan_built' and seen_at is null)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('agreed without his check of their lists: they stay on Home'); end if;
+  j := public.agent_appraisal_plan_settle(sid, '{"sel":{"lim":1,"photosign":1},"total":1810,"prep":["Repaint the lounge"],"quoted":{"Repaint the lounge":1250}}', array[p1, p2], pkg, null, true); if coalesce(( (j->>'ok')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same again after a lost answer: not newer'); end if;
   if coalesce(( not exists (select 1 from public.appraisal_events where snapshot_id = sid and kind = 'plan_built' and seen_at is null)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and off his list on Home'); end if;
   if coalesce(( (select count(*) = 2 from public.appraisal_vendor_plans where id in (p1, p2) and superseded_at is null)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('their own lists stay as they sent them'); end if;
   begin execute  $q$select public.agent_appraisal_plan_settle('$q$ || sid || $q$', '{"sel":{"lim":1},"total":1,"quoted":{"lim":"lots"}}', '{}', '{}', null)$q$; bad := bad || E'\n' || upper('a quote that isn''t money') || ' WAS ALLOWED'; exception when others then if position('amount in dollars' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a quote that isn''t money') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   j := public.agent_appraisal_plan_settle(sid, '{"sel":{"lim":1},"total":425}', (select array_agg(id) from public.appraisal_vendor_plans where snapshot_id = sid and superseded_at is null), '{"pkg":null,"band":"tm_lo","items":{},"quoted":{},"extras":[],"override":""}', '{"pkg":"elite"}');
-  if coalesce(( j->>'stale' = 'package' and j->'package' = pkg and (select campaign_package = pkg from public.property_timelines where id = tid) and (select count(*) = 1 from public.appraisal_vendor_plans where snapshot_id = sid and email = 'from-tim')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the package changed since he looked: nothing saved'); end if;
+  if coalesce(( j->>'stale' = 'package' and j->'package' = pkg and (select campaign_package = pkg from public.property_timelines where id = tid) and (select count(*) = 1 from public.appraisal_vendor_plans where snapshot_id = sid and email = 'from-tim' and superseded_at is null)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the package changed since he looked: nothing saved'); end if;
   perform set_config('request.jwt.claims', owner2, true); j := public.vendor_appraisal_plan(sid); if coalesce(( (j->'settled'->'quoted'->>'Repaint the lounge')::numeric = 1250 and j->>'settled_at' is not null and j->'mine'->'sel' = '{"lim":1,"photosign":1}' and position('rb-' in j::text) = 0), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('each seller sees what he settled, and only their own list'); end if;
 
   -- ── closed once the agreement is out ──
@@ -231,6 +243,9 @@ grant execute on function public.agent_example_picture(text, text), public.vendo
   insert into public.agreements (property_id, status) values (pid, 'draft') returning id into ag; if coalesce(( not public.appraisal_plan_closed(pid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a draft agreement closes nothing'); end if;
   update public.agreements set status = 'sent' where id = ag; if coalesce(( public.appraisal_plan_closed(pid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('sent: closed'); end if; begin execute  $q$select public.agent_appraisal_plan_settle('$q$ || sid || $q$', '{"sel":{"lim":1},"total":1}', '{}', '{}', null)$q$; bad := bad || E'\n' || upper('Tim, once it is out') || ' WAS ALLOWED'; exception when others then if position('plan is closed' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('Tim, once it is out') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   perform set_config('request.jwt.claims', owner1, true); begin execute  $q$select public.vendor_appraisal_plan_save('$q$ || sid || $q$', '{"sel":{"lim":1},"total":1}')$q$; bad := bad || E'\n' || upper('a seller, once it is out') || ' WAS ALLOWED'; exception when others then if position('can''t be changed here' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a seller, once it is out') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; if coalesce(( (public.vendor_appraisal_plan(sid)->>'closed')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and they are told'); end if;
+
+  delete from public.agreements where id = ag; perform set_config('request.jwt.claims', agent, true);
+  update public.properties set cycle_at = clock_timestamp() + interval '1 second' where id = pid; begin execute  $q$select public.agent_appraisal_plan_settle('$q$ || sid || $q$', '{"sel":{"lim":1},"total":1}', '{}', '{}', null)$q$; bad := bad || E'\n' || upper('settling it for the next owners') || ' WAS ALLOWED'; exception when others then if position('earlier sale' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('settling it for the next owners') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
 
   -- ── the example pictures, and a copy sent now ──
   perform set_config('request.jwt.claims', agent, true);
