@@ -7,6 +7,7 @@ do $t$
 declare n_ok int := 0; n int; b jsonb; bad text := ''; r jsonb; r2 jsonb; x text; fnn text; f0 jsonb; f1 jsonb; c0 text; p0 text; b0 text; t0 int; mig text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated', 'aal', 'aal2')::text;
   stranger text := '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","aal":"aal2"}';
+  dot uuid; eve uuid; p3 uuid; p4 uuid; l2 uuid; c2 uuid; was jsonb; was2 jsonb; now2 jsonb; links0 jsonb; row0 jsonb; k2 uuid := gen_random_uuid();
   mary uuid; ned uuid; p1 uuid; p2 uuid; l1 uuid; e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; e6 uuid; c1 uuid; m1 uuid; a1 uuid; old1 uuid; v1 uuid := gen_random_uuid(); v2 uuid := gen_random_uuid(); k uuid := gen_random_uuid();
   nz date := (now() at time zone 'Pacific/Auckland')::date; yd text := to_char((now() at time zone 'Pacific/Auckland')::date - 1, 'YYYY-MM-DD'); d3 text := to_char((now() at time zone 'Pacific/Auckland')::date - 3, 'YYYY-MM-DD'); add jsonb; sig0 text; s1 text;
 begin
@@ -20,24 +21,30 @@ __MIGRATION__
   $mig$;
 
   -- 0. it stops, and says why, when a function it replaces isn't the one it was written from
-  for fnn in select unnest(array['guard_diary_entry()', 'diary_basis(uuid)', 'diary_json(uuid,boolean)', 'agent_diary_list(jsonb)', 'agent_diary_account_approve(uuid)']) loop
+  for fnn in select unnest(array['guard_diary_entry()', 'diary_basis(uuid)', 'diary_json(uuid,boolean)', 'agent_diary_list(jsonb)', 'agent_diary_account_approve(uuid)', 'diary_ai_inputs(uuid)']) loop
     x := ''; begin execute 'alter function public.' || fnn || ' cost 77'; execute mig; raise exception 'it ran'; exception when others then x := sqlerrm; end;
     CHECK(x like 'A function this migration replaces has changed%', 'stops when ' || fnn || ' has changed');
   end loop;
+  -- and when the two it puts a line into have moved on, or the search isn't there yet
+  foreach fnn in array array['search_rows()|from public.crm_communications m)|from public.crm_communications  m)', 'agent_area_report_sent(uuid,text,boolean)|greatest(r.sent_prev, (|greatest( r.sent_prev, ('] loop
+    x := ''; begin execute replace(pg_get_functiondef(('public.' || split_part(fnn, '|', 1))::regprocedure), split_part(fnn, '|', 2), split_part(fnn, '|', 3)); execute mig; raise exception 'it ran'; exception when others then x := sqlerrm; end;
+    CHECK(x like 'A function this migration changes has changed%', 'stops when ' || split_part(fnn, '|', 1) || ' has changed');
+  end loop;
+  x := ''; begin execute 'alter function public.search_rows() rename to search_rows_rb'; execute mig; raise exception 'it ran'; exception when others then x := sqlerrm; end; CHECK(x like 'The search (114) goes live before%', 'stops when the search isn''t there');
   execute mig;
 
   -- 1. nothing already there changed: every entry as it was, open, and its account still good
-  CHECK(c0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'sealed_at' - 'sealed_by' - 'edited_at' - 'edited_visit')::text, ',' order by m.id), '')) from public.crm_communications m), 'every entry is as it was');
+  CHECK(c0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'sealed_at' - 'sealed_by' - 'edited_at' - 'edited_visit' - 'removed_at' - 'removed_by' - 'removed_kept')::text, ',' order by m.id), '')) from public.crm_communications m), 'every entry is as it was');
   CHECK(p0 = (select md5(coalesce(string_agg(to_jsonb(m)::text, ',' order by m.id), '')) from public.properties m), 'every property is as it was');
   CHECK((select count(*) from public.crm_communications where sealed_at is null and edited_at is null) = t0, 'every one is open');
   CHECK(b0 = (select md5(coalesce(string_agg(m.id || public.diary_basis(m.id), ',' order by m.id), '')) from public.crm_communications m), 'every print an account rests on is the same');
   select jsonb_object_agg(p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '')) into f1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
-  CHECK(f1 @> (f0 - '{guard_diary_entry(),"diary_basis(uuid)","diary_json(uuid,boolean)",agent_diary_list(jsonb),agent_diary_account_approve(uuid)}'::text[]), 'no other function changed');
-  CHECK((select bool_and(right(f1->>z, -32) = right(f0->>z, -32) and f1->>z <> f0->>z) from unnest(array['guard_diary_entry()', 'diary_basis(uuid)', 'diary_json(uuid,boolean)', 'agent_diary_list(jsonb)', 'agent_diary_account_approve(uuid)']) z), 'the five replaced keep who may call them');
-  CHECK((select count(*) from jsonb_object_keys(f1)) = (select count(*) from jsonb_object_keys(f0)) + 7, 'seven new functions');
+  CHECK(f1 @> (f0 - '{guard_diary_entry(),"diary_basis(uuid)","diary_json(uuid,boolean)",agent_diary_list(jsonb),agent_diary_account_approve(uuid),diary_ai_inputs(uuid),search_rows(),"agent_area_report_sent(uuid,text,boolean)"}'::text[]), 'no other function changed');
+  CHECK((select bool_and(right(f1->>z, -32) = right(f0->>z, -32) and f1->>z <> f0->>z) from unnest(array['guard_diary_entry()', 'diary_basis(uuid)', 'diary_json(uuid,boolean)', 'agent_diary_list(jsonb)', 'agent_diary_account_approve(uuid)', 'diary_ai_inputs(uuid)']) z), 'the six replaced keep who may call them');
+  CHECK((select count(*) from jsonb_object_keys(f1)) = (select count(*) from jsonb_object_keys(f0)) + 14, 'fourteen new functions');
 
   -- 2. who may do what
-  for fnn in select p.oid::regprocedure::text from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('diary_seen', 'diary_boxes', 'diary_open_count', 'agent_diary_edit', 'agent_diary_seal', 'agent_diary_seal_offers', 'agent_diary_seal_later') loop
+  for fnn in select p.oid::regprocedure::text from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('diary_seen', 'diary_boxes', 'diary_open_count', 'agent_diary_edit', 'agent_diary_seal', 'agent_diary_seal_offers', 'agent_diary_seal_later', 'diary_under', 'diary_last_touch', 'diary_not_removed', 'diary_link_back', 'diary_touches', 'agent_diary_delete', 'agent_diary_put_back') loop
     CHECK(not has_function_privilege('anon', fnn, 'execute') and not has_function_privilege('service_role', fnn, 'execute'), fnn || ' closed to a visitor and the service role');
     CHECK(has_function_privilege('authenticated', fnn, 'execute') = (fnn like 'agent\_%'), fnn || ' for the right role');
   end loop;
@@ -57,6 +64,8 @@ __MIGRATION__
   REFUSED(public.agent_diary_seal('[]'), 'Agent only', 'a stranger seals');
   REFUSED(public.agent_diary_seal_offers(), 'Agent only', 'a stranger is offered');
   REFUSED(public.agent_diary_seal_later(p1), 'Agent only', 'a stranger says not now');
+  REFUSED(public.agent_diary_delete(k, 'x'), 'Agent only', 'a stranger deletes');
+  REFUSED(public.agent_diary_put_back(k), 'Agent only', 'a stranger puts back');
   perform set_config('request.jwt.claims', agent, true);
 
   -- 3. saved is open: the words, how and when can change, and what was there is kept
@@ -257,6 +266,120 @@ __MIGRATION__
   r := public.agent_lead_touch(l1, '{"channel":"call","summary":"Rb a touch"}'); CHECK(r->>'sealed_at' is null and r->>'summary' = 'Rb a touch', 'a touch is an open entry');
   CHECK((public.agent_diary_edit((r->>'id')::uuid, '{"words":"Rb a touch, put right"}', '{"words":"Rb a touch"}', gen_random_uuid())->>'ok')::boolean, 'and can be put right');
   delete from public.crm_communication_links where contact_id = ned; update public.crm_communication_links set contact_id = ned where contact_id = mary; CHECK((public.agent_diary_get(e1))->>'sealed_at' is not null and (public.agent_diary_get(e1))->'tags' @> jsonb_build_array(jsonb_build_object('id', ned)), 'a person joined to another: the sealed entry follows, still sealed');
+  -- 12. deleting an open entry: as if it had never been written, everywhere; and put back, exactly as it was
+  insert into public.crm_contacts (kind, display_name, legal_name) values ('person', 'Rb Dot Sample', 'Rb Dot Sample') returning id into dot;
+  insert into public.crm_contacts (kind, display_name, legal_name) values ('person', 'Rb Eve Sample', 'Rb Eve Sample') returning id into eve;
+  insert into public.properties (address) values ('16 Rb Seal Road') returning id into p3;
+  insert into public.leads (kind, place, property_id, contact_id) values ('seller', '16 Rb Seal Road', p3, dot) returning id into l2;
+  r := public.agent_lead_touch(l2, '{"channel":"letter","summary":"Rb wrote to her","at":"2026-11-02"}'); e2 := (r->>'id')::uuid; x := (select last_contacted_at::text from public.crm_contacts where id = dot);
+  was := jsonb_build_array(public.agent_lead_get(l2), public.agent_person_get(dot) , public.agent_pipeline(), public.agent_people(), public.agent_home_ties(p3), public.agent_diary_list('{}'), (select count(*) from public.search_rows()), public.diary_open_count(p3));
+  r := public.agent_lead_touch(l2, '{"channel":"call"}'); e1 := (r->>'id')::uuid; update public.crm_contacts set updated_at = updated_at where id = dot;
+  now2 := jsonb_build_array(public.agent_lead_get(l2), public.agent_person_get(dot), public.agent_pipeline(), public.agent_people(), public.agent_home_ties(p3), public.agent_diary_list('{}'), (select count(*) from public.search_rows()), public.diary_open_count(p3));
+  CHECK((select last_contacted_at from public.crm_contacts where id = dot) = (select occurred_at from public.crm_communications where id = e1) and now2->0 <> was->0 and now2->1 <> was->1 and now2->5 <> was->5 and now2->6 <> was->6 and now2->7 <> was->7, 'a call tapped by mistake shows everywhere');
+  links0 := (select jsonb_agg(to_jsonb(z) order by z.id) from public.crm_communication_links z where z.communication_id = e1); row0 := (select to_jsonb(z) from public.crm_communications z where z.id = e1);
+  r := public.agent_diary_get(e1); CHECK((r->>'deletable')::boolean and r->>'deleted_at' is null, 'an open entry can be deleted');
+  r2 := public.agent_diary_delete(e1, md5('x')); CHECK(not (r2->>'deleted')::boolean and (r2->>'changed')::boolean and (select removed_at is null from public.crm_communications where id = e1), 'changed since he saw it: not deleted');
+  r2 := public.agent_diary_delete(e1, null); CHECK((r2->>'changed')::boolean, 'nor when it doesn''t say what he saw');
+  r2 := public.agent_diary_delete(e1, r->>'seen'); CHECK((r2->>'deleted')::boolean and r2->'entry'->>'deleted_at' is not null and not (r2->'entry'->>'editable')::boolean and not (r2->'entry'->>'deletable')::boolean and not (r2->'entry'->>'to_seal')::boolean and r2->'entry'->'tags' = r->'tags', 'deleted, and its own page still says who and where');
+  CHECK((select last_contacted_at::text from public.crm_contacts where id = dot) = x, 'last in touch is the letter again');
+  was2 := jsonb_build_array(public.agent_lead_get(l2), public.agent_person_get(dot), public.agent_pipeline(), public.agent_people(), public.agent_home_ties(p3), public.agent_diary_list('{}'), (select count(*) from public.search_rows()), public.diary_open_count(p3));
+  for n in 0 .. 7 loop
+    CHECK((case when n = 5 then (was2->n) - 'deleted' = (was->n) - 'deleted' else regexp_replace((was2->n)::text, '"updated_at": "[^"]*"', '', 'g') = regexp_replace((was->n)::text, '"updated_at": "[^"]*"', '', 'g') end), 'as if it was never tapped: ' || (array['the lead', 'the person', 'the pipeline', 'People', 'the home', 'the Diary', 'search', 'the open count'])[n + 1]);
+  end loop;
+  r := public.agent_diary_list('{"filter":"deleted"}'); CHECK((r->>'deleted')::int >= 1 and r->'entries' @> jsonb_build_array(jsonb_build_object('id', e1)) and not r->'entries' @> jsonb_build_array(jsonb_build_object('id', e2)), 'the list of deleted ones');
+  CHECK((public.agent_diary_list('{"filter":"deleted","q":"Rb Dot"}'))->'entries' @> jsonb_build_array(jsonb_build_object('id', e1)) and not (public.agent_diary_list('{"q":"Rb Dot"}'))->'entries' @> jsonb_build_array(jsonb_build_object('id', e1)), 'found by name there, and nowhere else');
+  -- nothing goes on it while it is deleted
+  REFUSED(public.agent_diary_edit(e1, '{"words":"x"}', '{"words":""}', v1), 'has been deleted', 'changing a deleted entry');
+  REFUSED(public.agent_diary_tags(e1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', eve))), 'has been deleted', 'tagging one');
+  REFUSED(public.agent_diary_answer(e1, gen_random_uuid(), '[{"question":"Who?","answer":"Eve"}]'), 'has been deleted', 'answering on one');
+  REFUSED(public.agent_diary_personal(e1, gen_random_uuid(), 'x'), 'has been deleted', 'a private note on one');
+  REFUSED(public.agent_diary_account_edit(e1, null, 'Rb x', md5('x')), 'has been deleted', 'an account of one');
+  REFUSED(public.diary_ai_inputs(e1), 'has been deleted', 'the AI reading one');
+  REFUSED(public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'note', 'words', 'x', 'corrects', e1)), 'has been deleted', 'correcting one');
+  r := public.agent_diary_seal(jsonb_build_array(jsonb_build_object('id', e1, 'seen', public.diary_seen(e1)))); CHECK((r->>'sealed')::int = 0 and r->'changed' = jsonb_build_array(e1), 'sealing one, from a page left open');
+  REFUSED_SQL(format('update public.crm_communications set summary = ''x'' where id = %L', e1), 'cannot be changed', 'the owner, a deleted entry''s words');
+  REFUSED_SQL(format('update public.crm_communications set removed_at = null, removed_by = null, removed_kept = null, summary = ''x'' where id = %L', e1), 'cannot be changed', 'the owner, putting it back with other words');
+  REFUSED_SQL(format('update public.crm_communications set removed_kept = ''{}'' where id = %L', e1), 'cannot be changed', 'the owner, what is kept to go back on');
+  REFUSED_SQL(format('update public.crm_communications set removed_at = null, removed_by = null, removed_kept = null, sealed_at = now(), sealed_by = ''x'' where id = %L', e1), 'cannot be changed', 'the owner, back and sealed at once');
+  REFUSED_SQL(format('delete from public.crm_communications where id = %L', e1), 'cannot be changed', 'the owner, dropping the row');
+  r2 := public.agent_diary_delete(e1, null); CHECK((r2->>'deleted')::boolean, 'the same tap twice is one');
+  -- back
+  r2 := public.agent_diary_put_back(e1); CHECK((r2->>'back')::boolean and r2->'entry'->>'deleted_at' is null, 'put back');
+  CHECK(links0 = (select jsonb_agg(to_jsonb(z) order by z.id) from public.crm_communication_links z where z.communication_id = e1) and row0 = (select to_jsonb(z) from public.crm_communications z where z.id = e1), 'to the letter');
+  was2 := jsonb_build_array(public.agent_lead_get(l2), public.agent_person_get(dot), public.agent_pipeline(), public.agent_people(), public.agent_home_ties(p3), public.agent_diary_list('{}'), (select count(*) from public.search_rows()), public.diary_open_count(p3));
+  CHECK(regexp_replace(was2::text, '"updated_at": "[^"]*"', '', 'g') = regexp_replace(now2::text, '"updated_at": "[^"]*"', '', 'g'), 'and everything shows it as it did');
+  r2 := public.agent_diary_put_back(e1); CHECK((r2->>'back')::boolean and (select count(*) from public.crm_communication_links where communication_id = e1) = jsonb_array_length(links0), 'twice is once');
+  -- the phone sends its first save again after he deleted it: it stays deleted
+  r := public.agent_diary_add(jsonb_build_object('client_key', k2, 'channel', 'call', 'words', 'Rb twice', 'tags', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', dot)))); r2 := public.agent_diary_delete((r->>'id')::uuid, r->>'seen');
+  r2 := public.agent_diary_add(jsonb_build_object('client_key', k2, 'channel', 'call', 'words', 'Rb twice', 'tags', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', dot)))); CHECK(r2->>'id' = r->>'id' and r2->>'deleted_at' is not null and (r2->>'existing')::boolean, 'a late resend of one he deleted doesn''t bring it back');
+
+  -- its corrections go and come back with it; one he deleted before stays deleted; the account knows
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'note', 'words', 'Rb corr one', 'corrects', e2)); c1 := (r->>'id')::uuid;
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'note', 'words', 'Rb corr two', 'corrects', e2)); c2 := (r->>'id')::uuid;
+  r := public.agent_diary_get(e2); s1 := r->>'seen'; b := r->'corrections';
+  r2 := public.agent_diary_delete(c1, (select z->>'seen' from jsonb_array_elements(b) z where z->>'id' = c1::text)); r := public.agent_diary_get(e2);
+  CHECK((r2->>'deleted')::boolean and jsonb_array_length(r->'corrections') = 1 and r->>'seen' <> s1 and jsonb_array_length((public.diary_ai_inputs(e2))->'corrections') = 1, 'a correction deleted on its own');
+  a1 := public.diary_account_save(e2, r->>'basis', 0, 'Rb account.', '[]', '[]', 'rb'); r := public.agent_diary_account_approve(a1);
+  a1 := public.diary_account_save(e2, r->>'basis', 1, 'Rb account again.', '[]', '[]', 'rb'); n := (public.agent_diary_list('{}')->>'to_approve')::int;
+  r2 := public.agent_diary_delete(e2, (public.agent_diary_get(e2))->>'seen'); CHECK((r2->>'deleted')::boolean and (select count(*) from public.crm_communications where id in (e2, c1, c2) and removed_at is not null) = 3 and jsonb_array_length(r2->'entry'->'corrections') = 1 and not exists (select 1 from public.crm_communication_links where communication_id in (e2, c1, c2)), 'an entry and the correction under it go together');
+  CHECK((public.agent_diary_list('{}')->>'to_approve')::int = n - 1 and not (public.agent_diary_list('{"filter":"to_approve"}'))->'entries' @> jsonb_build_array(jsonb_build_object('id', e2)), 'its account isn''t waiting for him');
+  REFUSED(public.agent_diary_account_approve(a1), 'has been deleted', 'approving the account of one');
+  r := public.agent_diary_list('{"filter":"deleted"}'); CHECK(r->'entries' @> jsonb_build_array(jsonb_build_object('id', e2)) and not r->'entries' @> jsonb_build_array(jsonb_build_object('id', c2)), 'listed once, with its correction under it');
+  REFUSED(public.agent_diary_put_back(c1), 'Put that back first', 'a correction whose entry is deleted');
+  r2 := public.agent_diary_put_back(e2); CHECK(jsonb_array_length(r2->'entry'->'corrections') = 1 and (select removed_at is not null from public.crm_communications where id = c1) and (select removed_at is null from public.crm_communications where id = c2), 'back with the one that went with it, not the one he deleted before');
+  CHECK((public.agent_diary_account_approve(a1))->>'approved_at' is not null, 'and its account stands');
+  r2 := public.agent_diary_put_back(c1); r := public.agent_diary_get(e2); CHECK(r->>'seen' = s1 and (r->>'approved_stale')::boolean, 'that one back too, and the approved account says so');
+  -- sealed: never
+  r2 := public.agent_diary_seal(jsonb_build_array(jsonb_build_object('id', c1, 'seen', public.diary_seen(c1)))); r := public.agent_diary_get(e2);
+  CHECK((r2->>'sealed')::int = 1 and not (r->>'deletable')::boolean, 'not one with a sealed correction'); REFUSED(public.agent_diary_delete(e2, r->>'seen'), 'A correction under this entry is sealed', 'deleting that');
+  REFUSED(public.agent_diary_delete(c1, public.diary_seen(c1)), 'This entry is sealed', 'deleting a sealed correction');
+  REFUSED_SQL(format('update public.crm_communications set removed_at = now(), removed_by = ''x'', removed_kept = ''{}'' where id = %L', c1), 'cannot be changed', 'the owner, deleting a sealed one');
+  insert into public.crm_communications (channel, direction, occurred_at, summary, source) values ('email', 'out', now(), 'Rb sent a report', 'area_report') returning id into e3;
+  r := public.agent_diary_get(e3); CHECK(not (r->>'deletable')::boolean, 'not a line the portal filed'); REFUSED(public.agent_diary_delete(e3, r->>'seen'), 'The portal filed this line', 'deleting that');
+  REFUSED(public.agent_diary_delete(gen_random_uuid(), 'x'), 'Entry not found', 'one that isn''t there'); REFUSED(public.agent_diary_put_back(gen_random_uuid()), 'Entry not found', 'putting back one that isn''t there');
+
+  -- its reminder: goes and comes back while it is still to do and as he wrote it; one done stays
+  add := jsonb_build_object('channel', 'call', 'words', 'Rb with a step', 'tags', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', dot), jsonb_build_object('kind', 'lead', 'id', l2)), 'step', jsonb_build_object('title', 'Rb send the letter', 'due_on', to_char(nz + 3, 'YYYY-MM-DD')));
+  r := public.agent_diary_add(add || jsonb_build_object('client_key', gen_random_uuid())); e4 := (r->>'id')::uuid; row0 := (select to_jsonb(t) from public.crm_tasks t where t.communication_id = e4);
+  r2 := public.agent_diary_delete(e4, r->>'seen'); CHECK(row0->>'lead_id' = l2::text and not exists (select 1 from public.crm_tasks where communication_id = e4), 'its reminder goes with it');
+  r2 := public.agent_diary_put_back(e4); CHECK((select to_jsonb(t) from public.crm_tasks t where t.communication_id = e4) = row0 and r2->'entry' = r - 'existing' - 'differs', 'and comes back, all of it');
+  r2 := public.agent_diary_delete(e4, r->>'seen'); insert into public.crm_tasks (title, due_at, lead_id, source) values ('Rb another step', now(), l2, 'lead');
+  r2 := public.agent_diary_put_back(e4); CHECK((select lead_id is null and contact_id = dot from public.crm_tasks where communication_id = e4), 'beside its entry, when the lead has another waiting by then');
+  update public.crm_tasks set done_at = now() where communication_id = e4; r2 := public.agent_diary_delete(e4, r->>'seen'); CHECK((select done_at is not null from public.crm_tasks where communication_id = e4), 'one done stays done');
+
+  -- what happened to its records while it was deleted: a person joined to another, a home gone for good
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb both', 'tags', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', dot), jsonb_build_object('kind', 'person', 'id', eve), jsonb_build_object('kind', 'property', 'id', p2)))); e5 := (r->>'id')::uuid;
+  insert into public.properties (address) values ('18 Rb Seal Road') returning id into p4; r := public.agent_diary_tags(e5, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', dot), jsonb_build_object('kind', 'person', 'id', eve), jsonb_build_object('kind', 'property', 'id', p4)));
+  r2 := public.agent_diary_delete(e5, r->>'seen');
+  update public.crm_contacts set archived_at = now(), custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('joined_to', dot) where id = eve; delete from public.properties where id = p4;
+  r2 := public.agent_diary_put_back(e5); CHECK((select count(*) from public.crm_communication_links where communication_id = e5 and contact_id = dot) = 1 and not exists (select 1 from public.crm_communication_links where communication_id = e5 and contact_id = eve), 'about the one the other was joined to, once');
+  CHECK(r2->'entry'->'tags' @> '[{"kind":"property","id":null,"label":"18 Rb Seal Road","removed":true}]', 'and a home gone for good leaves its name');
+
+  -- "last in touch" and an area report not sent after all: worked out from what stands, whatever was deleted, moved or put back in between
+  insert into public.crm_contacts (kind, display_name, legal_name) values ('person', 'Rb Gus Sample', 'Rb Gus Sample') returning id into ned;
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'letter', 'on', '2026-11-02', 'tags', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', ned)))); s1 := (r->>'happened_at');
+  for n in 1 .. 3 loop
+    r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'on', d3, 'tags', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', ned)))); e4 := (r->>'id')::uuid;
+    if n = 2 then r2 := public.agent_diary_delete(e4, r->>'seen'); end if;
+    insert into public.area_reports (contact_id, kind, status, started_from, slug, token_hash) values (ned, 'buyer', 'ready', 'person', 'rb-test-' || n, md5('rb' || n) || md5('rc' || n)) returning id into a1; perform public.agent_area_report_sent(a1, 'text', true);
+    CHECK((select last_contacted_at = (select sent_at from public.area_reports where id = a1) from public.crm_contacts where id = ned), 'a report sent is being in touch, ' || n);
+    if n = 1 then r2 := public.agent_diary_delete(e4, r->>'seen'); elsif n = 2 then r2 := public.agent_diary_put_back(e4); else r2 := public.agent_diary_edit(e4, jsonb_build_object('day', '2026-11-20'), jsonb_build_object('day', d3), v1); end if;
+    perform public.agent_area_report_sent(a1, null, false);
+    CHECK((select last_contacted_at from public.crm_contacts where id = ned) = case n when 1 then s1::timestamptz else (select occurred_at from public.crm_communications where id = e4) end, 'not sent after all: ' || (array['the letter, not the call he deleted', 'the call he put back', 'the call where he moved it to'])[n]);
+    if n = 2 then r2 := public.agent_diary_delete(e4, (public.agent_diary_get(e4))->>'seen'); end if;
+  end loop;
+  CHECK((select proacl::text from pg_proc where oid = 'public.agent_area_report_sent(uuid,text,boolean)'::regprocedure) is not distinct from nullif(substr(f0->>'agent_area_report_sent(uuid,text,boolean)', 33), '') and (select proacl::text from pg_proc where oid = 'public.search_rows()'::regprocedure) is not distinct from nullif(substr(f0->>'search_rows()', 33), ''), 'the two with a line put in keep who may call them');
+  -- tapped on the wrong person, the tag put right, then deleted: neither keeps it
+  insert into public.crm_contacts (kind, display_name, legal_name) values ('person', 'Rb Hal Sample', 'Rb Hal Sample') returning id into eve;
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'tags', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', eve)))); r := public.agent_diary_tags((r->>'id')::uuid, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', ned)));
+  r2 := public.agent_diary_delete((r->>'id')::uuid, r->>'seen'); CHECK((r2->>'deleted')::boolean and (select last_contacted_at is null from public.crm_contacts where id = eve), 'the wrong person isn''t left with the date of it');
+
+  -- a meeting saved with Contact chips: only the entry goes, and its one row comes back whole
+  r := public.agent_met_save(jsonb_build_object('client_key', 'rbdelmeeting1', 'how', 'Door knock', 'who', 'Neighbour', 'name', 'Rb Flo Sample', 'address', '20 Rb Seal Road', 'owns', true)); e3 := (r->>'id')::uuid; mary := (r->>'contact_id')::uuid; x := public.met_owned_at(mary, (r->>'property_id')::uuid)::text;
+  links0 := (select jsonb_agg(to_jsonb(z) order by z.id) from public.crm_communication_links z where z.communication_id = e3);
+  r2 := public.agent_diary_delete(e3, (public.agent_diary_get(e3))->>'seen'); CHECK((r2->>'deleted')::boolean and (select last_contacted_at is null and archived_at is null from public.crm_contacts where id = mary) and exists (select 1 from public.crm_property_links where contact_id = mary and role = 'owner' and is_current), 'a meeting: the person and their home stay');
+  r2 := public.agent_diary_put_back(e3); CHECK(links0 = (select jsonb_agg(to_jsonb(z) order by z.id) from public.crm_communication_links z where z.communication_id = e3) and public.met_owned_at(mary, (r->>'property_id')::uuid)::text = x, 'and back on its one row, with when they said they own it');
+
   CHECK(sig0 = (select count(*) || ':' || md5(coalesce(string_agg(snapshot_sha256, ',' order by id), '')) from public.signatures), 'no signature touched');
   raise exception 'ROLLBACK % passed%', n_ok, case when bad = '' then '' else ', FAILED:' || bad end;
 end $t$;

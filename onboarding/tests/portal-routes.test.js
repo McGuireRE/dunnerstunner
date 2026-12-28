@@ -246,8 +246,8 @@ const out = {}; const errs = [];
     await open(p, ''); await p.click('[data-phtile="start"]');
     // 059: the two Coming soon items sit in a fold at the foot of Start (no page of their own now), closed; the pills wrap with no sideways scroll
     expect(!!(await p.$('#pStart + #pSoon')) && !(await p.$eval('#pSoon', d => d.open)) && /Improvements and preparation assessment/.test(await p.textContent('#pSoon')) && /Desktop analysis/.test(await p.textContent('#pSoon')), `${scheme} Home: the Coming soon items in a closed fold under Start`);
-    // (Tim, 8 Dec 2026) Look up: Sales library first, then Lawyers and agents
-    await p.click('[data-phtile="look"]'); expect((await p.$$eval('#pLookUp .p-step a .ph-nm', l => l.map(x => x.textContent.trim()))).join('|') === 'Sales library|Lawyers and agents|Someone replied' && /Every sale on record/.test(await p.textContent('#pLookUp [data-look="sales"] small')) && (await p.$$('#pStart .p-step')).length === 7, `${scheme} Home: Look up, with the Sales library first`);
+    // (Tim, 8 Dec 2026) Look up: Sales library first, then Lawyers, agents and trades
+    await p.click('[data-phtile="look"]'); expect((await p.$$eval('#pLookUp .p-step a .ph-nm', l => l.map(x => x.textContent.trim()))).join('|') === 'Sales library|Lawyers, agents and trades|Someone replied' && /Every sale on record/.test(await p.textContent('#pLookUp [data-look="sales"] small')) && (await p.$$('#pStart .p-step')).length === 7, `${scheme} Home: Look up, with the Sales library first`);
     expect(await p.$$eval('#pLookUp .p-step', l => l.every(s => s.getBoundingClientRect().right <= 390)), `${scheme} Home: the Look up button sits inside the screen`);
     expect(!(await side(p)), `${scheme} Home: no sideways scroll at 390 px`);
     await p.click('[data-phtile="start"]');

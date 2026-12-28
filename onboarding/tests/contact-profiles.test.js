@@ -114,7 +114,7 @@ const seed = () => ({
       // (review 3) an emptied legal name would be filled again from the property file: refused in place, nothing changes
       await p.fill('#ppNLegal', ''); await p.click('#ppNSave'); await p.waitForTimeout(300);
       expect((await txt('#ppEd')).includes('Their legal name is on the property file for ' + PA + '. Change it to the right name instead of clearing it.') && (await db()).crm_contacts.find(x => x.id === 'C1').legal_name === 'Samuel Ritchie'
-        && !(await db()).crm_contact_changes, S + 'review 3: emptying the legal name of someone on a property file is refused in place, nothing changes: ' + await txt('#ppEd'));
+        && !((await db()).crm_contact_changes || []).length, S + 'review 3: emptying the legal name of someone on a property file is refused in place, nothing changes: ' + await txt('#ppEd'));
       expect(!(await side()), S + 'review 3: the refusal, no sideways scroll');
       await p.fill('#ppNLegal', 'Samuel James Ritchie'); await p.fill('#ppNPref', 'Sammy'); await p.fill('#ppNFirm', '');
       await p.click('#ppNSave');

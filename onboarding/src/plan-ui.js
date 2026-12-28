@@ -91,7 +91,8 @@
     function attach(o) {
       const box = o.doc && o.doc.querySelector('[data-plan-box]'); if (!box) return;
       const band = A.bandOf(o.ranges), prep = Array.from(new Set((o.prep || []).filter(Boolean))), st = o.st = o.st || {}, vendor = o.mode === 'vendor', read = () => o.mode === 'read' || !!st.closed;
-      const full = p => A.clean(p, band), known = p => usable(full(p), prep), newer = () => !!st.mine && (!st.settled || String(st.mine_at) > String(st.settled_at));
+      // the prices Tim has quoted count on any list opened here, for whatever of it is ticked: a seller's own list never holds them
+      const priced = p => Object.assign({}, p, { quoted: Object.assign({}, st.settled ? st.settled.quoted : st.quotes) }), full = p => priced(A.clean(p, band)), begin = k => priced(A.start(k, band)), known = p => usable(full(p), prep), newer = () => !!st.mine && (!st.settled || String(st.mine_at) > String(st.settled_at));
       const offered = (o.plans || []).filter(p => PACKAGES[p.key]).map(p => p.key), first = ((o.plans || []).find(p => p.rec && PACKAGES[p.key]) || {}).key || offered[0] || 'premium';
       box.innerHTML = '<div data-apl="says"></div><div data-apl="build" class="no-print"></div>'; const says = box.querySelector('[data-apl="says"]'), build = box.querySelector('[data-apl="build"]');
       function sayDraw(note) {
@@ -107,13 +108,14 @@
       // the list that was sent, still on this device because the answer was lost: it isn't an unsent one. Once Tim has settled a
       // plan since, the same ticks ask for something back, so they stay
       const tidy = () => { const d = store.get(o.key); if (d && newer() && sameList(known(d.plan), known(st.mine))) store.drop(o.key); };
-      const load = () => going = going || Promise.resolve().then(o.load).then(x => { ['mine', 'mine_id', 'mine_at', 'settled', 'settled_id', 'settled_at', 'closed', 'sofar', 'pkg'].forEach(k => { st[k] = x[k]; }); ready = true; tidy(); if (box.isConnected && says.isConnected) sayDraw(); }).finally(() => { going = null; });
+      const load = () => going = going || Promise.resolve().then(o.load).then(x => { ['mine', 'mine_id', 'mine_at', 'settled', 'settled_id', 'settled_at', 'closed', 'sofar', 'pkg', 'quotes'].forEach(k => { st[k] = x[k]; });   // quotes: the package's own, when it holds something this list can't, so ticks kept here keep their prices
+        ready = true; tidy(); if (box.isConnected && says.isConnected) sayDraw(); }).finally(() => { going = null; });
       async function open(key) {
         if (!ready) { build.innerHTML = '<section class="apv-card apl" id="aplBuild"><p id="aplWait" role="status" tabindex="-1">Getting your list...</p></section>'; build.scrollIntoView({ block: 'center' });
           let bad = null; try { await load(); } catch (e) { bad = e; } if (!build.isConnected || !build.querySelector('#aplWait')) return;
           if (!ready) { build.querySelector('.apl').innerHTML = `<p id="aplWait" role="status">Your list didn\'t open${!bad || H.netErr(bad) ? ': there\'s no signal' : ''}. Anything you ticked on this device is kept.</p><button type="button" class="apl-chip" id="aplRetry">Try again</button>`; build.querySelector('#aplRetry').addEventListener('click', () => open(key)); return; } }
         const ro = read(), had = ro ? null : store.get(o.key), mineKept = had && (had.tag || '') === tagOf(st) ? had.plan : null, late = had && !mineKept ? known(had.plan) : null;
-        const from = mineKept || (newer() ? st.mine : st.settled || st.mine), lateLost = late ? gone(full(had.plan), prep) : [], own = from ? known(from) : null, start = own && !(ro && PACKAGES[key]) ? own : A.start(PACKAGES[key] ? key : first, band), lost = own && start === own ? gone(full(from), prep) : [];
+        const from = mineKept || (newer() ? st.mine : st.settled || st.mine), lateLost = late ? gone(full(had.plan), prep) : [], own = from ? known(from) : null, start = own && !(ro && PACKAGES[key]) ? own : begin(PACKAGES[key] ? key : first), lost = own && start === own ? gone(full(from), prep) : [];
         const other = own && !ro && PACKAGES[key] && own.base !== key, h = ro ? `What's in ${PACKAGES[start.base] ? PACKAGES[start.base].name : 'it'}` : 'Build your own';
         build.innerHTML = `<section class="apv-card apl" id="aplBuild" aria-label="${esc(h)}"><h3 class="apv-h3" tabindex="-1">${esc(h)}</h3>
           ${ro ? '' : `<p>${own ? 'This is your list so far.' : `It starts with everything in the ${esc(PACKAGES[start.base].name)} plan.`} Tick what you'd like. The total changes as you go.</p>
@@ -124,7 +126,7 @@
         const tot = p => { const x = A.price(p), w = why(p, x); build.querySelector('#aplTot').innerHTML = `${totalHTML(x)}${w ? `<span class="small">${esc(w)}</span>` : ''}`; };
         ed = editor({ host: build.querySelector('#aplList'), plan: start, prep, pics: o.pics, ro, open: ['s1', 's2'], changed: p => { tot(p); store.put(o.key, p, tagOf(st)); say(''); } }); tot(start);
         const lead = t => { build.querySelector('.apl .apv-h3 + p').textContent = t + ' Tick what you\'d like. The total changes as you go.'; };
-        build.querySelectorAll('[data-from]').forEach(b => b.addEventListener('click', () => { ed.set(A.start(b.dataset.from, band)); lead(`It starts with everything in the ${PACKAGES[b.dataset.from].name} plan.`); }));
+        build.querySelectorAll('[data-from]').forEach(b => b.addEventListener('click', () => { ed.set(begin(b.dataset.from)); lead(`It starts with everything in the ${PACKAGES[b.dataset.from].name} plan.`); }));
         const u = build.querySelector('#aplUse'); if (u) u.addEventListener('click', () => { ed.set(late); lead('These are the ticks kept on this device.'); build.querySelector('#aplLate').remove(); const L = build.querySelector('#aplLateLost'), was = build.querySelector('#aplLost'); if (was) was.remove(); if (L) { L.textContent = goneText(lateLost); L.hidden = false; } build.querySelector('.apv-h3').focus({ preventScroll: true }); });
         const s = build.querySelector('#aplSend'); if (s) s.addEventListener('click', async () => {
           if (busy) return; busy = true; s.disabled = true; say(vendor ? 'Sending...' : 'Saving...'); const plan = ed.plan(); let r; try { r = await o.send(plan, st); } catch (e) { r = { ok: false, msg: H.netErr(e) ? '' : String((e && e.message) || '') }; } busy = false; if (!s.isConnected) return; s.disabled = false;
@@ -156,7 +158,7 @@
                 // pkg: the package, only when what shows is that package. The newest thing agreed shows: the package, when it has changed since he settled one
         const k = t.campaign_package || null, p = A.fromPackage(k, prep), kept = last && (!k || eq(k, A.toPackage(A.clean(last.plan))));
         if (last && (kept || !p)) return { settled: last.plan, settled_id: last.id, settled_at: last.created_at, closed, pkg: kept ? k : null };
-        return { settled: p && settledForm(p), settled_id: p ? JSON.stringify(canon(k)) : '', sofar: true, closed, pkg: p ? k : null }; };
+        return { settled: p && settledForm(p), quotes: k ? A.packageQuotes(k, prep) : {}, settled_id: p ? JSON.stringify(canon(k)) : '', sofar: true, closed, pkg: p ? k : null }; };
       const send = async (plan, st) => {
         if (!home) return { ok: false, msg: 'This appraisal isn\'t on a home\'s file yet, so there is nowhere to keep the plan. Your ticks are kept on this device.' };
         const ps = await H.must(sb.from('properties').select('id,cycle_at').eq('id', rec.property_id)), cyc = ((ps || [])[0] || {}).cycle_at; if (cyc && String(live() ? live().sent_at : rec.created_at) < String(cyc)) return { ok: false, msg: 'This appraisal was for an earlier sale of this home, so its plan isn\'t used for this one.' };

@@ -7,7 +7,7 @@ Not in this build: reports, the seal and sharing (pass 3), and a first visit fil
 
 ## Rules that never bend
 - (Changed by 116, Tim, 2:31pm 28 December 2026: see "Sealing by hand" at the end.) His words are open until he seals them, and what they said before is
-  always kept. Once he seals an entry nobody can change it, and a correction is a new entry. Where this plan says "locked", read "sealed".
+  always kept. Once he seals an entry nobody can change or delete it, and a correction is a new entry. Where this plan says "locked", read "sealed".
 - The AI never adds a fact. A gap is a question or a line that says it isn't recorded. Nothing the AI writes counts until he approves it.
 - Short notes file as written: never make him answer anything. Every question can be skipped.
 - Personal matters sit apart, never mentioned in the account, the list or the search.
@@ -109,6 +109,16 @@ stage. sealing should be offered once a property is transacted." By card, 2:45pm
   `/diary/seal/<home>` lists them, ticked unless one is also about another home. "Not now" is kept until the stage next changes, so once more at settlement.
 - An account rests on the words it was written from: change them and it says so, and can't be approved until it is looked at again.
 - What Tell Claude drafts is kept, not locked: same path, open like any other.
-- Left as it is: move a call made before an area report, then tap "Not sent after all" on the report, and "last in touch" goes back to the call's old day.
-- Tests: tests/seal-build.sh (the local copy, sl_tpl), seal-rollback.js and .sql (builds seal-practice.sql, which undoes itself), seal-race.js, seal.test.js.
+- Deleting. Tim, 9:16pm: "I also want to be able to delete entries if they are not sealed. I accidentally tapped "call" earlier." Delete is on every open
+  entry and correction, and asks first; beside an entry a one-tap chip has just made, "Undo" does it in one tap. It leaves every list, page, count, search
+  and account, "last in touch" goes back to the contact before, and its next step goes too if it is still to do. "Deleted entries" at the foot of the Diary
+  lists them, each with "Put it back", which puts everything back as it was. Not for a sealed entry, one with a sealed correction, or a line the portal
+  filed. A meeting's person, tags, home and lead stay, and photos stay with their files. While deleted, nothing can be added to it.
+  The row is never dropped (`removed_at`): its links come off into `removed_kept`, and nearly every reader finds an entry by its links. ANY NEW FUNCTION
+  THAT READS crm_communications WITHOUT ITS LINKS MUST LEAVE OUT ROWS WITH removed_at SET (corrections: use `diary_under`). The one
+  left alone: "Same person?" (101) still says which meeting the question came from, deleted or not.
+  Left as it is: a lead moved to another home's record while its entry is deleted, with someone else still at the old one: put back, the entry is on the old home.
+  And: the wrong person tapped, the tags put right, the day changed, then deleted: the wrong person keeps the first day as "last in touch".
+- "Not sent after all" on an area report works "last in touch" out from the entries that stand (116), not from what it remembered when it was sent.
+- Tests: tests/seal-build.sh (the local copy, sl_tpl), seal-rollback.js and .sql (builds seal-practice.sql, which undoes itself), seal-race.js, seal.test.js, diary-edit.test.js, diary-delete.test.js.
 - Go-live: 112 to 115 first, then 116, the page, then tell-claude (its wording only). Undo: the page back; the database can stay.

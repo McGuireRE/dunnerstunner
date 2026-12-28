@@ -12,7 +12,7 @@ const SLOW = () => { const f = window.createImageBitmap; window.createImageBitma
 const repo = p => p.evaluate(() => new Promise(res => { const r = indexedDB.open('mre-repo', 1); r.onupgradeneeded = () => r.result.createObjectStore('queue', { keyPath: 'key' }); r.onsuccess = () => { const q = r.result.transaction('queue').objectStore('queue').getAll(); q.onsuccess = () => { r.result.close(); res(q.result.map(x => ({ key: x.key, hold: x.hold }))); }; }; }));
 const mine = async k => (await k.db()).crm_communications.filter(m => !m.pre_diary);
 (async () => {
-  const b = await K.chromium.launch(), part = async (n, f) => { try { await f(); } catch (e) { errs.push(n + ' stopped: ' + e.message.slice(0, 500)); } };
+  const b = await K.chromium.launch(), part = async (n, f) => { if (process.argv[2] && !process.argv[2].split(',').includes(n)) return; try { await f(); } catch (e) { errs.push(n + ' stopped: ' + e.message.slice(0, 500)); } };
   const slow = async (o) => { const k = await K.kit(b, errs, o); await k.ctx.addInitScript(SLOW); await k.signIn(); return k; };
 
   // ── 1. a photo that takes its time ──
