@@ -26,6 +26,19 @@ Sits on ed8bf2c7 (parts 1 and 2, migration 118). Takes migration 119. Full revie
   Tim has ticked it. Never folded: the fee and its dollars, length and ending, two commissions, legal advice.
 - **Print**: the finished copy says "Agreed by tapping", the name and the time, where a signature would be (`fn/pdf.ts`, so a function deploy).
 
+## As built (look 17)
+- The code is the sign-in service's own six digits, emailed by `fn/notify.ts` (`ap_code`), up to six for each time Tim opens the page. In person it is
+  checked on a second client that is never kept.
+- The agreement stays a draft until the last owner taps, so nobody can read it, or the fee, from their own sign-in before then. Once one owner has
+  tapped the rest tap too: signing by hand is offered only before that, or after Tim ends the agreement and starts again.
+- `signup_seen` marks the terms, people and ticked summaries as shown. The tap is refused if any has changed, if the fee or legal choice differs, or if
+  either Real Estate Authority guide hadn't loaded. A later owner ticks for themselves that it all happened. A tap sent twice counts once (`signup_agreed`).
+- `signatures_tapped` refuses a signature that says it was tapped unless this page did it.
+- The closing button asks the four questions. Under it is the way into Your campaign: always while presenting, and on a seller's link once shared.
+- Checked: `tests/sign-up-rollback.sql` (107), `sign-up.test.js`, `signup-core.test.js`, `fee-core.test.js`, undone exactly. Reviewed independently five times.
+- Go-live: practice run `tests/sign-up-practice.sql`; 119 after 118; main straight after; then notify, the functions that make agreement PDFs, and
+  lawyer-view, pinned to the commit, each with the sign-in setting it had. Prove a real emailed code first: the check reads the sign-in's own time (`amr`).
+
 ## Order
 1. Fee rules (done), then the private setting and his step 7. 2. The request and who's there. 3. The lock and the page. 4. Terms and summaries.
 5. Tap, seal and print. 6. Kicker. 7. Whole practice run, reviews, pictures.

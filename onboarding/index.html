@@ -16086,7 +16086,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const ta = q('[data-sg-tickall]'); if (ta) ta.addEventListener('click', () => { host.querySelectorAll('[data-ack]').forEach(c => { c.checked = true; }); quiet(keep('acks', ticks())); });
       q('[data-guide]').addEventListener('change', () => quiet(keep('guide', guides())));
       const law = () => { host.querySelectorAll('[data-law]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.law === st.legal))); q('[data-sg-wait]').hidden = st.legal !== 'wait'; q('[data-sg-go]').hidden = st.legal === 'wait'; };
-      host.querySelectorAll('[data-law]').forEach(b => b.addEventListener('click', () => { st.legal = b.dataset.law === 'wait' && st.legal === 'wait' && fixed ? (a.legal || {}).choice : b.dataset.law; law(); if (st.legal !== 'wait') quiet(keep('legal', st.legal)); })); law(); if (H.rea) H.rea();
+      host.querySelectorAll('[data-law]').forEach(b => b.addEventListener('click', () => { st.legal = b.dataset.law === 'wait' && st.legal === 'wait' && fixed ? (a.legal || {}).choice : b.dataset.law; law(); note(''); if (st.legal !== 'wait') quiet(keep('legal', st.legal)); })); law(); if (H.rea) H.rea();
       const go = q('[data-sg-agree]');
       go.addEventListener('click', async () => {
         const left = acks.map((k, i) => i).filter(i => !ticks().includes(String(i)));
