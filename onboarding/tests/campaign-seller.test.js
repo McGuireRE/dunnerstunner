@@ -39,7 +39,7 @@ let X;
 
   // ── from their own list, and from the appraisal ──
   await o.goto(OB); await wait(o, 1800); out.home = await text(o, '#main'); expect(await has(o, '[data-opencp]') && await has(o, '[data-openap]'), 'their page lists the campaign with the appraisal: ' + out.home); await o.click('[data-opencp]'); await wait(o, 1200); expect(await has(o, '#cvPage'), 'and it opens');
-  await o.goto(OB); await wait(o, 1800); await o.click('[data-openap]'); await wait(o, 1800); await o.evaluate(() => document.querySelector('.apv-next button').click()); await o.click('.apv-cp-btn:not([data-apv-page])'); await wait(o, 1800); expect(await has(o, '#cvPage'), 'the closing button opens it now');
+  await o.goto(OB); await wait(o, 1800); await o.click('[data-openap]'); await wait(o, 1800); await o.evaluate(() => document.querySelector('.apv-next button').click()); await o.click('.apv-doc [data-plan-open]'); await wait(o, 1800); expect(await has(o, '#cvPage'), '"Let\'s plan your campaign" opens it now, under the fee discussion button');
 
   // ── D. comments ──
   await o.goto(LINK); await wait(o, 1800); await o.click('#cvPage [data-cpsay][data-title="First open home"]'); const id = await o.evaluate(() => document.querySelector('.cp-form textarea').id);

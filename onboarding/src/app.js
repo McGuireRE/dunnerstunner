@@ -4982,7 +4982,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (carry && carry.here && !carry.here()) return;   // he has moved on while the file opened
     T = { id, ag, c, an, people, CAMP, fromCamp, SCH, del: [], pads: {}, props, pick: null, preset: preset || null, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
     // 113: what he typed here that isn't saved yet, from this device
-    T.db = { config: ag.config || {}, answers: ag.answers || {}, address: id ? ag.address : '' }; T.dbPeople = id ? people.filter(p => p.id) : []; T.lawyer = false;
+    T.db = { config: ag.config || {}, answers: ag.answers || {}, address: id ? ag.address : '' }; T.dbPeople = id ? people.filter(p => p.id) : []; T.lawyer = false; T.seen = JSON.parse(JSON.stringify({ config: T.db.config, answers: T.db.answers, address: T.db.address, people: T.dbPeople }));
     if (PORTAL && id && !T.locked && ag.status === 'draft') { try { T.lawyer = ((await must(sb.from('lawyer_links').select('id').eq('agreement_id', id))) || []).length > 0; } catch (_) { T.lawyer = true; } }
     if (PORTAL && !T.locked) { T.db = JSON.parse(JSON.stringify(T.db)); T.dbPeople = T.dbPeople.map(p => Object.assign({}, p)); if (tAuto()) tPut(KEEP.peek('agr', id) || {}); else if (id) KEEP.hand('agr', 'agl', id);
       // what he typed before choosing the file is kept under it straight away, and wins over what he left on this page before
@@ -5035,7 +5035,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // carry: this page drawn again by the page itself, with something put in for him (a document's facts, the appraisal's link): that is a change too
     const same = T.page, drawn = T, carry = T.keepPage === same && !T.undone; T.keepPage = same; T.undone = false; const mine = () => T === drawn && T.page === same;
     if (tAuto()) { const read = () => { tCollect(); return agTerms(T.c, T.an, T.CAMP, T.SCH); };
-      KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), agRaw(T.db)), slot: '#tKeepSlot', area, top, at, read, carry, saved: (v, ks, srv, data) => { if (T === drawn) T.db = data.row; },
+      KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), agRaw(T.db)), slot: '#tKeepSlot', area, top, at, read, carry, saved: (v, ks, srv, data) => { if (T === drawn) { T.db = data.row; tSeen(data.row, ks); } },
         draw: () => { if (!mine()) return; const y = scrollY; tCollect(); tPut(KEEP.held('agr', T.id)); T.undone = true; tShow(same); scrollTo(0, y); } }); }
     { const read = () => { tCollect(); return tHere(); }, was = T.id ? Object.assign({ address: T.db.address || '', people: agPeople(T.dbPeople) }, tAuto() ? {} : agRaw(T.db)) : {};
       const put = T.put; T.put = null;
@@ -5059,7 +5059,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // it and never write it, so nothing here can be laid over what the owners settle. He changes it on the appraisal. Asked when the agreement opens and at each save
   async function tOffers(seal) {
     const was = T.offered, t = T; if (!PORTAL || !T.id || !okId(T.ag.property_id)) return;
-    try { const L = await must(sb.from('signup_offers').select('agreement_id').eq('agreement_id', T.id)), x = (L || []).length ? await SGU.onIt(T.ag.property_id) : null; if (t !== T) return; T.offered = x && x.id === T.id && x.fee.offers ? x.fee : null; if (was || T.offered) await tFeeIn([T.c, (T.db || {}).config]);
+    try { const L = await must(sb.from('signup_offers').select('agreement_id').eq('agreement_id', T.id)), x = (L || []).length ? await SGU.onIt(T.ag.property_id) : null; if (t !== T) return; T.offered = x && x.id === T.id && x.fee.offers ? x.fee : null; if (was || T.offered) await tFeeIn([T.c, (T.db || {}).config, (T.seen || {}).config]);
       if (T.offered) ['agr', 'agl'].forEach(k => KEEP.forget(k, T.id, window.FEE.KEYS.map(f => 'c:' + f))); } catch (e) { if (was || seal) throw e; }  // a fee typed here before they were offered isn't the fee now. Not known, once it was on: nothing is saved over it
   }
   // the fee on the agreement now, put into each of these in place of the one there
@@ -5067,6 +5067,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const tFeeIn = async L => tFeeAs((await must(sb.from('agreements').select('id,config').eq('id', T.id).single())).config, L);
   // the same terms or answers: whatever order the database keeps them in, and an empty box the same as none
   const tSame = (a, b) => { const K = window.KEEPC; a = a || {}; b = b || {}; return Object.keys(Object.assign({}, a, b)).every(k => K.same(a[k], b[k]) || (K.blank(a[k]) && K.blank(b[k]))); };
+  // T.seen is the agreement as this page has it: what it was opened on, and each part written from here since. A save's answer holds the whole agreement, so only the
+  // parts that were sent count: anything else in it that differs was changed elsewhere, and isn't on this page
+  const tSeen = (row, ks) => { const S = T.seen, cp = x => x === undefined ? undefined : JSON.parse(JSON.stringify(x)); if (!S) return;
+    ks.forEach(k => { if (k.startsWith('c:')) S.config[k.slice(2)] = cp(row.config[k.slice(2)]); else if (k.startsWith('a:')) S.answers[k.slice(2)] = cp(row.answers[k.slice(2)]); });
+    ['campaign', 'schedule'].forEach(k => { if (S.config[k] === undefined || ks.includes(k) || (k === 'campaign' && ks.includes('c:mktMode'))) S.config[k] = cp(row.config[k]); }); };
+  // is the agreement g, with these people, something other than this page has? signed: someone has signed it, so nothing at all may differ
+  function tMoved(g, L, row, signed) {
+    const S = T.seen, pg = (a, b) => tSame({ v: a }, { v: b }), off = (a, b, d) => !pg(a, b) && (signed || !pg(a, d)), skip = ['agent_notes', 'pkg', 'custom', 'sign', 'guide', 'acks', '_step'], low = (o, f) => f === 'email' ? String((o || {})[f] || '').toLowerCase() : (o || {})[f];
+    if (off(g.address, T.ag.address, S.address)) return true;
+    if (['config', 'answers'].some(f => { const a = g[f] || {}, b = row[f] || {}, d = S[f] || {}; return Object.keys(Object.assign({}, a, b, d)).some(k => !skip.includes(k) && off(a[k], b[k], d[k])); })) return true;
+    if (T.people.some(p => p.id && !L.some(x => x.id === p.id))) return true;
+    return L.some(x => { if (x.signed_at || T.del.includes(x.id)) return false; const p = T.people.find(y => y.id === x.id), s = S.people.find(y => y.id === x.id); return !p || ['legal_name', 'pref_name', 'email', 'phone'].some(f => !pg(low(x, f), low(p, f)) && !pg(low(x, f), low(s, f))); });
+  }
+  // the page takes the agreement as it is now. The ticks made here stay
+  function tTake(g, L) {
+    const cp = x => JSON.parse(JSON.stringify(x)), kept = {}; ['guide', 'acks', '_step'].forEach(k => { if (T.an[k] !== undefined) kept[k] = T.an[k]; });
+    T.c = cp(g.config || {}); T.an = Object.assign(cp(g.answers || {}), kept); T.ag.address = g.address || ''; T.people = cp(L); T.del = []; T.dbPeople = cp(L);
+    if (T.c.campaign) { T.CAMP = cp(T.c.campaign); delete T.CAMP.snapshot; } if (T.c.schedule) T.SCH = cp(T.c.schedule);
+    T.db = Object.assign({}, T.db, cp({ config: g.config || {}, answers: g.answers || {}, address: T.ag.address })); T.seen = cp({ config: g.config || {}, answers: g.answers || {}, address: T.ag.address, people: L });
+    if (PORTAL) KEEP.put('agl', T.id, cp(tHere()));
+  }
   async function tSave(seal) {
     if (!T.ag.address) return tErr('Add the property address first.');
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
@@ -5082,14 +5103,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const was = tLocalId();
       { const had = T.offered; await tOffers(seal); if ((had || T.offered) && row.config) tFeeAs(T.c, [row.config]); }
       if (T.id && (seal || (row.config && T.people.some(p => p.signed_at)))) {
-        const g = await must(sb.from('agreements').select('id,config,answers').eq('id', T.id).single()), L = await must(sb.from('agreement_people').select('id,signed_at').eq('agreement_id', T.id)), signed = L.some(p => p.signed_at);
+        const g = await must(sb.from('agreements').select('id,address,config,answers').eq('id', T.id).single()), L = await must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position')), signed = L.some(p => p.signed_at);
         row = { address: T.ag.address, config: tConfig(), answers: T.an };
         if ((g.config || {}).agent_notes === undefined) delete row.config.agent_notes; else row.config.agent_notes = g.config.agent_notes;   // his private notes are changed on the agreement's own page, never here
         if (seal) {   // nobody signs to anything but what the agreement says now. Changed elsewhere since this page opened, or someone has signed to other terms: the page is drawn again with the agreement's own
-          const D = T.db || {}, ticks = ['guide', 'acks', '_step'], pg = (a, b) => tSame({ v: a }, { v: b }), moved = ['config', 'answers'].some(f => { const a = g[f] || {}, b = row[f] || {}, d = D[f] || {}; return Object.keys(Object.assign({}, a, b, d)).some(k => k !== 'agent_notes' && !ticks.includes(k) && !pg(a[k], b[k]) && (signed || !pg(a[k], d[k]))); });
-          if (moved) { const kept = {}; ticks.forEach(k => { if (T.an[k] !== undefined) kept[k] = T.an[k]; }); const c = JSON.parse(JSON.stringify(g.config || {})); T.db = Object.assign({}, D, JSON.parse(JSON.stringify({ config: g.config || {}, answers: g.answers || {} }))); T.c = c; T.an = Object.assign(JSON.parse(JSON.stringify(g.answers || {})), kept);
-            if (c.campaign) { T.CAMP = JSON.parse(JSON.stringify(c.campaign)); delete T.CAMP.snapshot; } if (c.schedule) T.SCH = JSON.parse(JSON.stringify(c.schedule));
-            if (PORTAL) KEEP.put('agl', T.id, JSON.parse(JSON.stringify(tHere()))); tShow(2); return tErr('The agreement has changed since this page was opened. Go through it again before anyone signs.'); } }
+          if (tMoved(g, L, row, signed)) { tTake(g, L); tShow(2); return tErr('The agreement has changed since this page was opened. Go through it again before anyone signs.'); }
+          T.people = T.people.map(p => L.find(x => x.id === p.id && x.signed_at) || p); }
         // what the page filled in by itself (the usual answers) was never typed, so never saved: the first to sign here signs it, so it goes on the agreement now. Once someone has signed the terms are fixed,
         // so what is the same is not written again. A box empty here and not there at all in the database is no change
         ['config', 'answers'].forEach(f => { if (tSame(g[f], row[f])) delete row[f]; }); }
@@ -5111,7 +5130,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const fresh = await must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position'));
       T.people = fresh.length ? fresh : [{ legal_name: '', pref_name: '', email: '', phone: '' }];
       T.ag = Object.assign(T.ag, await must(sb.from('agreements').select('id,ref,status,legal,sent_at,property_id').eq('id', T.id).single()));
-      if (T.offered) await tFeeIn([T.c, (T.db || {}).config, row.config]);   // 119: an owner added, changed or taken off can put the fee they chose on the agreement, or take it off
+      T.seen = JSON.parse(JSON.stringify(Object.assign({ config: {}, answers: {} }, T.seen, row, { people: T.people.filter(p => p.id) })));
+      if (T.offered) await tFeeIn([T.c, (T.db || {}).config, row.config, T.seen.config]);   // 119: an owner added, changed or taken off can put the fee they chose on the agreement, or take it off
       if (PORTAL) { if (was !== T.id) KEEP.drop('agl', was); T.db = JSON.parse(JSON.stringify(Object.assign({}, T.db, row))); T.dbPeople = T.people.filter(p => p.id).map(p => Object.assign({}, p)); KEEP.put('agl', T.id, JSON.parse(JSON.stringify(tHere()))); KEEP.put('agr', T.id, {}); }
       // the portal: once the agreement has an id its address stops being a "new" one at once, so Back, Forward or a reload
       // can never open a blank and make a second draft
