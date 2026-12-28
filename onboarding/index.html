@@ -10440,7 +10440,7 @@ window.JOURNEY_MEDIA_HINTS = {
     }
     // which boxes a call that starts now will have saved, if it succeeds
     function covers(sent, p, quiet) {
-      const out = [], R = root(); if (quiet || (R && R.parentElement && R.parentElement.closest('[inert]'))) return out;   // nor does a page standing over this one save what is on it
+      const out = []; if (quiet || document.querySelector('.bd-over')) return out;   // nor does a page standing over this one (pageOver) save what is on it
       const last = Math.max(0, ...Array.from(recs.values(), r => r.at)), page = p && PAGE_SAVE.test(p.words), inPart = p && PART_SAVE.test(p.words);
       recs.forEach(r => {
         const el = here(r), v = el ? valueOf(el) : r.value, mineYet = !taken(r);
@@ -17425,7 +17425,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     IS_AGENT = false; setAgentNav();
     // the letter batches kept on this phone go whenever nobody is signed in, however that came about (not when the sign-in is still here and only the signal failed)
     if (PORTAL && !SESSION && !(got.error && offSession())) outForget();
-    if (!SESSION) { overClear(); JREADY = true; setAgentNav(); if (PORTAL) { viewLogin(); return LK.stop(); } pitchRoute() ? viewPitch() : viewLogin(); return LK.stop(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
+    if (!SESSION) { overClear(); if (PORTAL) openNone(); JREADY = true; setAgentNav(); if (PORTAL) { viewLogin(); return LK.stop(); } pitchRoute() ? viewPitch() : viewLogin(); return LK.stop(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
     let qlr = null; try { qlr = localStorage.getItem('qlReturn'); localStorage.removeItem('qlReturn'); } catch (_) { }
     if (qlr) { try { const u = new URL(qlr); if (u.origin === location.origin && u.pathname !== location.pathname) return location.replace(qlr); } catch (_) { } }
     if (LK.codeDue(SESSION)) return viewCode();   // 100: his account has a sign-in code and this sign-in hasn't given it. Read from the sign-in itself, so a vendor's path has no call and no wait
@@ -21004,7 +21004,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ($('.bd-over')) return; const from = document.activeElement, W = document.createElement('div'); W.id = o.id; W.className = 'bd-over'; W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-label', o.label);
     W.innerHTML = o.html; const kids = [...document.body.children].filter(x => !['SCRIPT', 'STYLE'].includes(x.tagName) && !x.inert && x.id !== 'toast'); kids.forEach(x => { x.inert = true; }); document.body.appendChild(W); document.documentElement.classList.add('bd-lock');
     let shut = false; const back = () => { if (!shut) finish(); };
-    const drop = () => { shut = true; OVER_DROP = null; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); }; OVER_DROP = drop;
+    const drop = () => { shut = true; OVER_DROP = null; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); if (PORTAL) mainUse(); document.documentElement.classList.remove('bd-lock'); }; OVER_DROP = drop;
     const finish = async () => { drop(); if (from && from.isConnected) from.focus({ preventScroll: true }); if (o.shut) await o.shut(); };
     try { history.pushState({ portal: CUR, bd: 1 }, '', location.href); } catch (_) { } window.addEventListener('popstate', back);
     let going = false; const close = () => { if (shut || going) return; if (history.state && history.state.bd) { going = true; history.back(); } else finish(); };   // a second tap on Done goes back no further
@@ -29267,8 +29267,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function portalOpen(path) {
     tlShowEnd();   // Show the campaign ends when an address opens, and only then
     // 113: what he typed on the page he leaves is sent as he goes, and the next page waits for it, as it may read the same record. Until it opens,
-    // nothing can be typed or tapped on the one he has left: it is no longer looked after
-    const M = main(), wait = portalOpen.wait = {}, free = () => { if (portalOpen.wait === wait) M.inert = false; }; M.inert = true;
+    // nothing can be typed or tapped on the one he has left: it is no longer looked after. Then the old page goes, before the next one reads anything
+    const wait = portalOpen.wait = {}, free = () => { if (portalOpen.wait === wait) { portalOpen.wait = null; mainUse(); } }; mainUse();
     const left = KEEP.leave(), hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
     const seq = ++NAV_SEQ; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
     { const cs = $('#capSent'); if (cs && cs.dataset.at !== path) cs.remove(); }   // "Saved to Leads" belonged to the page he was on
@@ -29276,20 +29276,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 060: opened with no signal: a page that needs the records says so in one line, and opens by itself when the signal returns
     OFF.needed = OFF.on && !offOk(path);
     if (OFF.needed) { free(); portalChrome(); return viewNeedsSignal(); }
-    const tok = {}; ROUTE_OPENING = tok;
-    // a tap while it waits doesn't call it off: only another page being opened does
-    try { portalChrome(); try { await left; } finally { free(); } if (seq !== NAV_SEQ) return; ROUTE_OPENING = tok;
+    const tok = {}, on = () => seq === NAV_SEQ && IS_AGENT && !!SESSION; ROUTE_OPENING = tok;
+    // a tap while it waits doesn't call it off: only another page being opened, or signing out, does
+    try { portalChrome(); try { await left; } finally { free(); } if (!on()) return; ROUTE_OPENING = tok;
+      main().innerHTML = '<div class="loading">Loading...</div>'; JDIRTY = false;
       // 058: every page of a property file in Removed (its agreement, its questions, a new check) shows the file's notice instead
       const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
-      if (pm && !OFF.on && (await propsGoneQuick()).has(pm[1]) && await propGoneShow(pm[1])) return;   // (060: opened with no signal, a First visit on the phone opens as it is)
+      if (pm && !OFF.on) { const gone = (await propsGoneQuick()).has(pm[1]); if (!on() || (gone && await propGoneShow(pm[1])) || !on()) return; }   // (060: opened with no signal, a First visit on the phone opens as it is)
       await hit[2](...hit[0].slice(1)); if (ROUTE_OPENING === tok || CUR === path) KEEP.wordsOpen(CUR); }
     catch (e) { console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing('This page didn\'t open. Check you have signal, then try again.'); }
     finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; dyMissing(); portalChrome(); }
   }
+  // the page can be used unless the next one is waiting to open, or a page stands over it (pageOver)
+  const mainUse = () => { main().inert = !!portalOpen.wait || !!$('.bd-over'); };
+  // nobody is signed in now: whatever page was opening is called off, so it never draws over the sign-in page
+  function openNone() { NAV_SEQ++; portalOpen.wait = null; mainUse(); }
   // leaving a page: the appointment saves what's typed (as the old top bar did); inspection answers are saved as they're tapped;
   // anything else typed and not saved asks first (the same warning vendors see)
   const SIG_UNSAVED = 'A signature has been drawn here but not saved. If you leave this page it will be lost. Leave anyway?';
   async function leaveOk(sigAsked) {
+    if (portalOpen.wait) return true;   // 113: he has left it already, and answered for what was on it: the next page is only waiting to open
     if (!sigAsked && $('#main .sig-wrap .unsaved') && !confirm(SIG_UNSAVED)) return false;
     if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address) && (!T.id || tAuto())) { try { tCollect(); if (await tSave()) JDIRTY = false; } catch (_) { } }   // 113: not one someone else can see (sent, or with a lawyer): that waits for his Save, and its words are kept
     if ($('#main .insp')) { try { inspFlush(); } catch (_) { } JDIRTY = false; }
@@ -33276,10 +33282,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const shelfErr = (e, what) => netErr(e) ? `${what} Check you have signal, then try again.` : ((e && e.message) || `${what} Try again.`);
   // a property file in Removed, opened from an old link: what happened to it, and Bring back while it can be
   async function propGoneShow(id) {
-    const s = (await shelfRows('property')).find(x => x.record_id === id && x.state === 'removed'); if (!s) return false;
+    const nav = NAV_SEQ, s = (await shelfRows('property')).find(x => x.record_id === id && x.state === 'removed'); if (nav !== NAV_SEQ) return true; if (!s) return false;   // he has moved on: nothing more is drawn for this one
     // 105: joined to another home (097): that home opens, at its own address
     if (shelfJoined(s) && CUR === 'properties/' + id) { let k = null; try { const { data, error } = await sb.rpc('agent_profile_kept', { p_kind: 'home', p_id: id }); if (!error) k = data; } catch (_) { }
-      if (CUR !== 'properties/' + id) return true; if (okId(k) && k !== id) { setAddr('properties/' + k, 'replace'); await RAW.viewProperty(k); return true; } }
+      if (nav !== NAV_SEQ || CUR !== 'properties/' + id) return true; if (okId(k) && k !== id) { setAddr('properties/' + k, 'replace'); await RAW.viewProperty(k); return true; } }
     header('Property file', '', 0); actions(false);
     const joined = shelfJoined(s), late = shelfDue(s) || !!joined;
     main().innerHTML = `<div class="view-pad" id="pfGone"><h1 translate="no">${esc(s.label || 'Property file')}</h1>

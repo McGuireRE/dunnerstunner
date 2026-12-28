@@ -13,6 +13,9 @@ const errs = [];
     try { await f(S); } catch (e) { errs.push(name + ' stopped: ' + String(e && e.message || e).slice(0, 300)); } await k.ctx.close();
   };
   const P = 'properties/' + ID.P12;
+  // a new appraisal, Back or Forward to an address (not a reload), and whether the page is shut to his taps
+  const setup = async k => (await k.rpc('agent_appraisal_create', { p_property: ID.P14, p_address: null, p_kind: 'standard' })).data.appraisal_id, shut = p => p.evaluate(() => document.getElementById('main').inert);
+  const goTo = (p, to) => p.evaluate(x => { history.pushState({ portal: x }, '', '/portal/' + x); dispatchEvent(new PopStateEvent('popstate', { state: { portal: x } })); }, to);
   const parts = [
     // the property page drawn again by a button on it, by Claude's Undo, and left for another page and back
     ['drawn again', async ({ k, p, expect, type, kept, open, val, asked, menu }) => {
@@ -268,6 +271,33 @@ const errs = [];
       await k.set({ mockSlowRpc: { agent_person_keep: 2000 } }); await p.fill('#ppMax', '650000'); await p.click('#ldTouchSum'); await p.keyboard.type('Keen on the garden'); await p.locator('#ldPage [data-dynote]').first().click(); await k.wait(300); await p.mouse.click(200, 400); await p.keyboard.type('x'); await k.wait(3500);
       expect(/^diary\/new/.test(await k.where()) && await p.locator('#dyWords').count() === 1 && await p.inputValue('#dyWords') === 'Keen on the garden', 'the Diary opens with the line: ' + await k.where()); expect(!Object.values((await kept())[at] || {}).includes('Keen on the garden'), 'and it is not left behind: ' + JSON.stringify(await kept()));
     }],
+    // the wait is over and the next page is still reading: the one he left has gone, so nothing can be typed into it
+    ['the page he left', async ({ k, p, expect }) => {
+      await k.signIn(K.seed()); await k.go('', 800); const id = await setup(k), at = `appraisals/${id}/setup`; await k.go(at, 2500); await k.set({ mockSlowRpc: { agent_appraisal_keep: 500 }, mockReadDelay: 'record_shelf:3000' });
+      const left = async to => { await p.click('#apsNote'); await p.keyboard.press('Control+End'); await p.keyboard.type(' Morning sun.'); const box = await p.locator('#apsNote').boundingBox(); await goTo(p, to); await k.wait(1300); await p.mouse.click(box.x + 40, box.y + 20); await p.keyboard.type('Nowhere');
+        expect(!(await p.locator('#apsPage').count()) && /Loading/.test(await k.text('#main')), to.split('/').pop() + ': the page he left has gone: ' + (await k.text('#main')).slice(0, 80)); await k.set({ mockReadDelay: null }); await p.waitForSelector('#main h1', { timeout: 15000 }); await k.wait(500); expect(!(await p.locator('#main .loading').count()) && !(await shut(p)), to.split('/').pop() + ' opens, and can be used'); };
+      await left('properties/' + ID.P14); expect(/Morning sun\.$/.test((await k.db()).appraisal_views.find(x => x.id === id).setup.note), 'what he typed first is saved'); await k.go(at, 2500); await k.set({ mockReadDelay: 'record_shelf:3000' }); await left(`appraisals/${id}/sections`);
+    }],
+    // Sign out while the next page waits, or reads: the sign-in page can be used, and nothing draws over it
+    ['signed out while it waits', async ({ k, p, expect }) => {
+      await k.signIn(K.seed()); await k.go('', 800); const id = await setup(k), login = () => p.locator('#main #loginEmail').count(); await k.go(`appraisals/${id}/setup`, 2500); await k.set({ mockSlowRpc: { agent_appraisal_keep: 2400 } });
+      await p.click('#apsNote'); await p.keyboard.type('Sun. '); await p.click('#pNav a[data-plink="people"]'); await k.wait(300); await p.evaluate(() => document.getElementById('signOut').click()); await k.wait(1200); if (await login()) expect(!(await shut(p)), 'the sign-in page can be used straight away'); await k.wait(4500);
+      expect(await login() === 1 && !(await shut(p)), 'People never draws over the sign-in page: ' + (await k.text('#main')).slice(0, 80));
+    }],
+    ['signed out while it reads', async ({ k, p, expect }) => {
+      await k.signIn(K.seed()); await k.go('people', 1500); await k.set({ mockReadDelay: 'record_shelf:3000' }); await goTo(p, P); await k.wait(300); await p.evaluate(() => document.getElementById('signOut').click()); await k.wait(7000); expect(await p.locator('#main #loginEmail').count() === 1, 'the property file never draws over the sign-in page: ' + (await k.text('#main')).slice(0, 80));
+    }],
+    // Search opened, or another page tapped, while the next page waits
+    ['search while it waits', async ({ k, p, expect }) => {
+      await k.signIn(K.seed()); await k.go('', 800); const id = await setup(k), at = `appraisals/${id}/setup`; await k.go(at, 2500); await k.set({ mockSlowRpc: { agent_appraisal_keep: 1800 } }); const leave = async t => { await p.click('#apsNote'); await p.keyboard.type(t); await p.click('#pNav a[data-plink="people"]'); await k.wait(200); };
+      await leave('Sun. '); await p.click('#hdrFind'); await p.waitForSelector('#srQ2'); await k.wait(3500); const has = await p.evaluate(() => document.activeElement.id); expect(await shut(p) && has === 'srQ2', 'People opens under Search, and doesn\'t take the cursor: ' + has); await p.click('[data-srdone]'); await k.wait(500); expect(!(await shut(p)) && await k.where() === 'people' && await p.locator('#main h1').count() > 0, 'and can be used once Search is closed: ' + await k.where());
+      await goTo(p, at); await k.wait(2500); await leave('Rain. '); await p.click('#hdrFind'); await p.waitForSelector('#srQ2'); await p.click('[data-srdone]'); await k.wait(300); expect(await shut(p) && await p.locator('#apsPage').count() === 1, 'Search closed again while it still waits: the page he left stays shut'); await k.wait(3000); expect(!(await shut(p)), 'until People opens');
+    }],
+    ['a second tap while it waits', async ({ k, p, expect, asked }) => {
+      await k.signIn(K.seed()); const at = 'people/' + ID.ARI; await k.go(at + '/goals/' + ID.LEAD, 3000); await require('./add-kit.js')(p, '#ppEdit'); await p.evaluate(() => { for (let e = document.querySelector('#ldTouchSum'); e; e = e.parentElement) if (e.tagName === 'DETAILS') e.open = true; });
+      await k.set({ mockSlowRpc: { agent_person_keep: 2000 } }); asked.length = 0; await p.fill('#ppMax', '650000'); await p.click('#ldTouchSum'); await p.keyboard.type('Keen on the garden'); await p.click('#pNav a[data-plink="appraisals"]'); await k.wait(300); await p.click('#pNav a[data-plink="properties"]'); await k.wait(4000);
+      expect(!asked.length && await k.where() === 'properties', 'nothing is asked, and it opens: ' + asked.join() + ' ' + await k.where()); expect(/Keen on the garden/.test(await p.evaluate(() => JSON.stringify(localStorage))), 'and the line is kept');
+    }],
     // the First visit keeps everything on the phone itself: nothing he has added there is "part way through"
     ['a first visit', async ({ k, p, expect, kept, menu }) => {
       await k.signIn(K.seed()); await k.go('processes/first-visit', 2000); await p.fill('#fvAddr', '99 Madeup Street, Testville'); await k.wait(600); await p.click('#fvStartAddr'); await k.wait(2500); const at = (await k.where()).replace(/\/(who|rooms|property)$/, '');
@@ -275,6 +305,6 @@ const errs = [];
       await k.go(at + '/property', 2000); await p.evaluate(() => { document.querySelectorAll('#main details').forEach(d => { d.open = true; }); }); const own = p.locator('[data-fvfact] [data-fvown-in]:visible').first(); await own.fill('Made up villa'); await k.wait(600); await own.locator('xpath=ancestor::*[contains(@class,"fv-own")][1]').locator('[data-fvown]').click(); await k.wait(2500);
       await menu(''); await k.wait(500); expect(!Object.keys(await kept()).length && !/Part way/.test(await k.text('#pKeep')), 'nothing waits: ' + JSON.stringify(await kept()));
     }]];
-  for (const l of [parts.slice(0, 4), parts.slice(4, 9), parts.slice(9, 14), parts.slice(14, 18), parts.slice(18, 22), parts.slice(22, 26), parts.slice(26, 30), parts.slice(30)]) await Promise.all(l.map(x => part(x[0], x[1])));
+  for (const l of [parts.slice(0, 4), parts.slice(4, 9), parts.slice(9, 14), parts.slice(14, 18), parts.slice(18, 22), parts.slice(22, 26), parts.slice(26, 30), parts.slice(30, 34), parts.slice(34)]) await Promise.all(l.map(x => part(x[0], x[1])));
   await b.close(); console.log(JSON.stringify({ errs }, null, 1)); if (errs.length) process.exit(1);
 })().catch(e => { console.log(JSON.stringify({ crashed: String(e && e.stack || e), errs: ['crashed'].concat(errs) }, null, 1)); process.exit(1); });
