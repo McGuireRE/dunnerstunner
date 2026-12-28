@@ -29,7 +29,7 @@ create table public.signup_opens (
   person_id uuid not null references public.agreement_people(id) on delete cascade, email text not null check (email = lower(btrim(email)) and length(email) between 3 and 254),
   mode text not null check (mode in ('distance', 'in_person')), fee jsonb not null check (jsonb_typeof(fee) = 'object'),
   opened_by text not null, opened_at timestamptz not null default now(), ends_at timestamptz not null, ended_at timestamptz, ended_why text,
-  first_read_at timestamptz, agreed_at timestamptz, check (ends_at > opened_at and ends_at <= opened_at + interval '1 hour'));
+  first_read_at timestamptz, agreed_at timestamptz, codes int not null default 0, code_at timestamptz, check (ends_at > opened_at and ends_at <= opened_at + interval '1 hour'));
 create unique index signup_opens_one on public.signup_opens (chain_id, email) where ended_at is null;
 create index signup_opens_agreement on public.signup_opens (agreement_id);
 alter table public.signup_settings enable row level security;
@@ -159,6 +159,21 @@ begin
   update public.signup_opens set ended_at = now(), ended_why = 'locked by Tim' where id = p_id and ended_at is null;
 end $$;
 
+-- the emailed code for one open page: asked for by that owner, or by Tim with them beside him. It gives the notify function who to send it to, a few times at
+-- most, and never the code: that is made by the sign-in service and goes in the email alone
+create function public.signup_code_claim(p_open uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare o public.signup_opens; nm text; adr text;
+begin
+  select * into o from public.signup_opens where id = p_open for update;
+  if o.id is null or auth.uid() is null or not (public.is_agent() or o.email = lower(coalesce(auth.jwt()->>'email', ''))) then raise exception 'Not found'; end if;
+  if o.ended_at is not null or o.ends_at <= now() then raise exception 'This page is locked'; end if;
+  if o.codes >= 6 then raise exception 'That''s a lot of codes. Ask Tim to open the page again'; end if;
+  if o.code_at > now() - interval '20 seconds' then raise exception 'A code has just gone. Give it a moment to arrive'; end if;
+  update public.signup_opens set codes = codes + 1, code_at = now() where id = o.id;
+  select coalesce(nullif(btrim(pr.pref_name), ''), split_part(btrim(pr.legal_name), ' ', 1)), ag.address into nm, adr from public.agreement_people pr join public.agreements ag on ag.id = pr.agreement_id where pr.id = o.person_id;
+  return jsonb_build_object('email', o.email, 'name', nm, 'address', adr);
+end $$;
+
 -- when this session last proved it holds its own email: the newest emailed code or link in it. A refreshed session keeps the first time
 create function public.signin_code_at() returns timestamptz language sql stable security definer set search_path = public as $$
   select max(to_timestamp((x->>'timestamp')::numeric)) from jsonb_array_elements(case when jsonb_typeof(auth.jwt()->'amr') = 'array' then auth.jwt()->'amr' else '[]'::jsonb end) x
@@ -174,9 +189,9 @@ create function public.signup_live(p_snapshot uuid, p_code boolean) returns publ
    limit 1 $$;
 
 -- ═══════════════ 5. the page, and what the seller ticks on it ═══════════════
--- { open, code } : is there a page open for them, and does it still want their code. Anyone else is told only that it is locked
+-- { open, id, code, ends_at }: is there a page open for them, and does it still want their code. Anyone else is told only that it is locked
 create function public.vendor_signup_state(p_snapshot uuid) returns jsonb language sql stable security definer set search_path = public as $$
-  select jsonb_build_object('open', o.id is not null, 'code', o.id is not null and (public.signup_live(p_snapshot, true)).id is null, 'ends_at', o.ends_at) from (select (public.signup_live(p_snapshot, false)).*) o $$;
+  select jsonb_build_object('open', o.id is not null, 'id', o.id, 'code', o.id is not null and (public.signup_live(p_snapshot, true)).id is null, 'ends_at', o.ends_at) from (select (public.signup_live(p_snapshot, false)).*) o $$;
 create function public.vendor_signup_read(p_snapshot uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare o public.signup_opens := public.signup_live(p_snapshot, true); ag public.agreements;
 begin
@@ -252,8 +267,8 @@ end $$;
 -- ═══════════════ 7. who may call what ═══════════════
 do $x$ declare f regprocedure; begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer',
-      'agent_signup_open', 'agent_signup_close', 'signin_code_at', 'signup_live', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree') loop
+      'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree') loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
-    if f::text ~ '^(public\.)?(agent|vendor)_' then execute format('grant execute on function %s to authenticated', f); end if;
+    if f::text ~ '^(public\.)?(agent_|vendor_|signup_code_claim)' then execute format('grant execute on function %s to authenticated', f); end if;
   end loop;
 end $x$;

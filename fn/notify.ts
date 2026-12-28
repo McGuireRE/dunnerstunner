@@ -45,6 +45,12 @@ const appraisalNotify = makeAppraisalNotify({
   },
   takeShareMail: async (id) => { const { data, error } = await admin().rpc("share_mail_take", { p_id: id }); return error ? null : data || null; },
   finishShareMail: async (id, ok, error) => { const r = await admin().rpc("share_mail_done", { p_id: id, p_ok: ok, p_error: error }); return !r.error && r.data === true; },
+  // 119: the sign-up page's code: the asker's own token says whose it is; the sign-in service makes it, and only its number is read
+  claimCode: async (authorization, id) => {
+    const uc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authorization } } });
+    const { data, error } = await uc.rpc("signup_code_claim", { p_open: id }); return error ? { error: error.message } : data || {};
+  },
+  makeCode: async (email) => { const { data, error } = await admin().auth.admin.generateLink({ type: "magiclink", email }); if (error) throw error; return String(data?.properties?.email_otp || ""); },
   // 052: the five-minute cron job's secret, read by the service role only
   cronSecret: async () => { const { data, error } = await admin().rpc("appraisal_cron_secret"); return error ? "" : String(data || ""); },
 });

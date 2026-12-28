@@ -40,7 +40,7 @@ __MIGRATION__
   CHECK('no sent copy changed', b_snaps = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_snapshots q));
   CHECK('no appraisal changed', b_views = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_views q));
   CHECK('no function that was there changed', b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer', 'agent_signup_open', 'agent_signup_close', 'signin_code_at', 'signup_live', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree')));
+    and p.proname not in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer', 'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree')));
   CHECK('no trigger changed', b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal));
   CHECK('no policy changed', b_pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public' and tablename not in ('signup_settings', 'agreement_summaries', 'signup_opens')));
   CHECK('nobody signed out can call any of it', not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like '%signup%' or p.proname like 'fee\_%' or p.proname in ('vendor_fee_ask', 'agent_fee_offer', 'signin_code_at', 'agent_agreement_summary')) and has_function_privilege('anon', p.oid, 'execute')));
@@ -76,7 +76,7 @@ __MIGRATION__
   CHECK('two yeses are not three', j->'yes' = 'false' and (select detail->'here' = '["rb-owner@example.com"]' from public.appraisal_events where id = (j->>'event_id')::bigint));
   CHECK('the same again is the same request', public.vendor_fee_ask(sid, '{"everyone":true,"choice":true,"ready":false,"here":["rb-owner@example.com"]}') = j);
   j := public.vendor_fee_ask(sid, '{"everyone":true,"choice":true,"ready":true,"yes":false}'); CHECK('three yeses', j->'yes' = 'true' and public.appraisal_event_mine((j->>'event_id')::bigint));
-  CHECK('three yeses open nothing', public.vendor_signup_state(sid) = '{"open":false,"code":false,"ends_at":null}');
+  CHECK('three yeses open nothing', public.vendor_signup_state(sid) = '{"open":false,"id":null,"code":false,"ends_at":null}');
   perform set_config('request.jwt.claims', stranger, true);
   REFUSED('someone it wasn''t sent to asks', format('select public.vendor_fee_ask(%L, %L)', sid, '{"everyone":true,"choice":true,"ready":true}'), 'Not found');
 
@@ -98,13 +98,19 @@ __MIGRATION__
   perform set_config('request.jwt.claims', (owner1::jsonb - 'amr')::text, true); REFUSED('no sign-in time at all', format('select public.vendor_signup_read(%L)', sid), 'locked');
   perform set_config('request.jwt.claims', replace(owner1, '"otp"', '"password"'), true); REFUSED('a password isn''t the emailed code', format('select public.vendor_signup_read(%L)', sid), 'locked');
   perform set_config('request.jwt.claims', owner2, true); CHECK('open for one owner is not open for another', public.vendor_signup_state(sid)->'open' = 'false'); REFUSED('the other owner reads it', format('select public.vendor_signup_read(%L)', sid), 'locked');
-  perform set_config('request.jwt.claims', stranger, true); CHECK('someone holding the link hears only that it is locked', public.vendor_signup_state(sid) = '{"open":false,"code":false,"ends_at":null}'); REFUSED('someone holding the link reads it', format('select public.vendor_signup_read(%L)', sid), 'locked');
+  perform set_config('request.jwt.claims', stranger, true); CHECK('someone holding the link hears only that it is locked', public.vendor_signup_state(sid) = '{"open":false,"id":null,"code":false,"ends_at":null}'); REFUSED('someone holding the link reads it', format('select public.vendor_signup_read(%L)', sid), 'locked');
+  REFUSED('someone holding the link asks for a code', format('select public.signup_code_claim(%L)', oid1), 'Not found');
+  perform set_config('request.jwt.claims', owner2, true); REFUSED('the other owner asks for this one''s code', format('select public.signup_code_claim(%L)', oid1), 'Not found');
+  perform set_config('request.jwt.claims', stale, true); CHECK('a code goes to that owner''s own email', public.signup_code_claim(oid1) = '{"email":"rb-owner@example.com","name":"Robin","address":"9 Rbhome Street, Rbvale"}');
+  REFUSED('two codes at once', format('select public.signup_code_claim(%L)', oid1), 'just gone');
+  update public.signup_opens set codes = 6, code_at = null where id = oid1; REFUSED('codes without end', format('select public.signup_code_claim(%L)', oid1), 'a lot of codes'); update public.signup_opens set codes = 0 where id = oid1;
+  perform set_config('request.jwt.claims', agent, true); CHECK('Tim asks for it when they are beside him', public.signup_code_claim(oid1)->>'email' = 'rb-owner@example.com');
   perform set_config('request.jwt.claims', owner1, true); j := public.vendor_signup_read(sid);
   CHECK('the page: the fee, the agreement, only the ticked summary, and never his private notes', j->'fee' = public.fee_pick(fee) and j->'agreement'->>'id' = ag::text and jsonb_array_length(j->'summaries') = 1 and j->'summaries'->0->>'gist' = 'RB ticked' and position('RB private' in j::text) = 0 and jsonb_array_length(j->'people') = 2);
   CHECK('nobody else''s email is on it', position('rb-other@example.com' in j::text) = 0);
   CHECK('a draft is still not theirs to open anywhere else', not exists (select 1 from public.claim_my_agreements()));
   perform set_config('request.jwt.claims', agent, true); perform public.agent_signup_close(oid1);
-  perform set_config('request.jwt.claims', owner1, true); REFUSED('locked by Tim', format('select public.vendor_signup_read(%L)', sid), 'locked');
+  perform set_config('request.jwt.claims', owner1, true); REFUSED('no code once it is locked', format('select public.signup_code_claim(%L)', oid1), 'locked'); REFUSED('locked by Tim', format('select public.vendor_signup_read(%L)', sid), 'locked');
   perform set_config('request.jwt.claims', agent, true); j := public.agent_signup_open(sid, ag, p1, 'distance', fee); oid1 := (j->>'id')::uuid; update public.signup_opens set opened_at = opened_at - interval '61 minutes', ends_at = ends_at - interval '61 minutes' where id = oid1;
   perform set_config('request.jwt.claims', owner1, true); REFUSED('after the hour', format('select public.vendor_signup_read(%L)', sid), 'locked');
   perform set_config('request.jwt.claims', agent, true); j := public.agent_signup_open(sid, ag, p1, 'distance', fee); CHECK('one open page for each person', (select count(*) = 1 from public.signup_opens where email = 'rb-owner@example.com' and ended_at is null));
