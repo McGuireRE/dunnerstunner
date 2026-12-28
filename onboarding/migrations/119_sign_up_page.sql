@@ -169,7 +169,7 @@ begin
   if o.id is null or auth.uid() is null or not (public.is_agent() or o.email = lower(coalesce(auth.jwt()->>'email', ''))) then raise exception 'Not found'; end if;
   if o.ended_at is not null or o.ends_at <= now() then raise exception 'This page is locked'; end if;
   if o.codes >= 6 then raise exception 'That''s a lot of codes. Ask Tim to open the page again'; end if;
-  if o.code_at > now() - interval '20 seconds' then raise exception 'A code has just gone. Give it a moment to arrive'; end if;
+  if o.code_at > now() - interval '20 seconds' then raise exception 'Please wait a few seconds, then try again'; end if;
   update public.signup_opens set codes = codes + 1, code_at = now() where id = o.id;
   select coalesce(nullif(btrim(pr.pref_name), ''), split_part(btrim(pr.legal_name), ' ', 1)), ag.address into nm, adr from public.agreement_people pr join public.agreements ag on ag.id = pr.agreement_id where pr.id = o.person_id;
   return jsonb_build_object('email', o.email, 'name', nm, 'address', adr);
@@ -196,13 +196,18 @@ create function public.vendor_signup_state(p_snapshot uuid) returns jsonb langua
   select jsonb_build_object('open', o.id is not null, 'id', o.id, 'code', o.id is not null and (public.signup_live(p_snapshot, true)).id is null, 'ends_at', o.ends_at,
     'names', case when coalesce(public.appraisal_vendor_ok(p_snapshot), false) then (select jsonb_agg(btrim(coalesce(r->>'name', '')) order by i) from public.appraisal_snapshots s, jsonb_array_elements(s.recipients) with ordinality as x(r, i) where s.id = p_snapshot) end)
     from (select (public.signup_live(p_snapshot, false)).*) o $$;
+-- the terms as they stand, in one short mark: the page gives back the mark it was shown, so nobody agrees to terms or summaries changed since. Not the ticks
+create function public.signup_seen(ag public.agreements) returns text language sql stable security definer set search_path = public as $$
+  select md5(jsonb_build_object('address', ag.address, 'version', ag.agreement_version, 'config', ag.config - 'agent_notes', 'answers', ag.answers - array['guide', 'acks'],
+    'people', (select jsonb_agg(jsonb_build_array(p.id, p.legal_name, lower(p.email)) order by p.position, p.id) from public.agreement_people p where p.agreement_id = ag.id),
+    'summaries', (select jsonb_agg(jsonb_build_array(x.part, x.gist, x.more) order by x.part) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null))::text) $$;
 create function public.vendor_signup_read(p_snapshot uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare o public.signup_opens := public.signup_live(p_snapshot, true); ag public.agreements;
 begin
   if o.id is null then raise exception 'This page is locked'; end if;
   update public.signup_opens set first_read_at = now() where id = o.id and first_read_at is null;
   select * into ag from public.agreements where id = o.agreement_id;
-  return jsonb_build_object('ends_at', o.ends_at, 'mode', o.mode, 'fee', o.fee, 'person_id', o.person_id, 'agreed', exists (select 1 from public.agreement_people where id = o.person_id and signed_at is not null),
+  return jsonb_build_object('ends_at', o.ends_at, 'mode', o.mode, 'fee', o.fee, 'seen', public.signup_seen(ag), 'person_id', o.person_id, 'agreed', exists (select 1 from public.agreement_people where id = o.person_id and signed_at is not null),
     'agreement', jsonb_build_object('id', ag.id, 'ref', ag.ref, 'address', ag.address, 'agreement_version', ag.agreement_version, 'config', ag.config - 'agent_notes', 'answers', ag.answers, 'legal', ag.legal),
     'people', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'legal_name', p.legal_name, 'pref_name', p.pref_name, 'agreed', p.signed_at is not null) order by p.position), '[]'::jsonb) from public.agreement_people p where p.agreement_id = ag.id and p.legal_name <> ''),
     'summaries', (select coalesce(jsonb_agg(jsonb_build_object('part', x.part, 'gist', x.gist, 'more', x.more) order by x.part), '[]'::jsonb) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null));
@@ -236,13 +241,21 @@ begin
   select * into ag from public.agreements where id = o.agreement_id for no key update;
   o := public.signup_live(p_snapshot, true); if o.id is null then raise exception 'This page is locked'; end if;   -- looked at again after any wait
   if public.fee_pick(p_fee) is distinct from o.fee then raise exception 'The fee has changed since this page was opened. Please look at it again'; end if;
+  if (p_shown->>'seen') is distinct from public.signup_seen(ag) then raise exception 'The agreement has changed since this page was opened. Please look at it again'; end if;
   if coalesce(ag.legal->>'choice', '') not in ('have', 'waive') then raise exception 'Please answer the legal advice question first'; end if;
   if jsonb_typeof(ag.answers->'guide') is distinct from 'array' or jsonb_typeof(ag.answers->'acks') is distinct from 'array' then raise exception 'Please go through each part of the agreement first'; end if;
   for k in select generate_series(0, 7)::text loop if not (ag.answers->'guide') ? k then raise exception 'Please go through each part of the agreement first'; end if; end loop;
   for k in select generate_series(0, 10)::text loop if not (ag.answers->'acks') ? k then raise exception 'Please tick each item before you agree'; end if; end loop;
   if jsonb_typeof(p_shown) is distinct from 'object' or btrim(coalesce(p_shown->>'button', '')) = '' or length(p_shown::text) > 400000 then raise exception 'That couldn''t be read. Please open the page again'; end if;
+  -- both of the Real Estate Authority's guides, and which edition of each: without that, nothing shows what they were given
+  for k in select unnest(array['agency', 'sale_purchase']) loop
+    if not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_shown->'rea_guides') = 'array' then p_shown->'rea_guides' else '[]'::jsonb end) g where g->>'guide' = k and btrim(coalesce(g->>'version', '')) <> '' and btrim(coalesce(g->>'file', '')) <> '') then
+      raise exception 'The Real Estate Authority''s guides didn''t load. Please open the page again'; end if;
+  end loop;
   select * into me from public.agreement_people where id = o.person_id;
   if me.signed_at is not null then raise exception 'You''ve already agreed'; end if;
+  -- after the first, the ticks are fixed, so each later owner says for themselves that it all happened
+  if exists (select 1 from public.agreement_people where agreement_id = ag.id and signed_at is not null) and (p_shown->'confirmed') is distinct from 'true'::jsonb then raise exception 'Please tick that these happened for you too'; end if;
   if me.user_id is not null and me.user_id <> auth.uid() then raise exception 'Signer not found'; end if;
   snap := (p_shown - array['signing_method', 'id_check', 'config', 'answers', 'legal', 'people', 'signer', 'agreement_version', 'agreement_ref', 'tap']) || jsonb_build_object(
     'agreement_version', ag.agreement_version, 'agreement_ref', ag.ref, 'config', ag.config - 'agent_notes', 'answers', ag.answers, 'legal', ag.legal,
@@ -251,7 +264,7 @@ begin
     'tap', jsonb_build_object('button', left(p_shown->>'button', 200), 'tapped_at', tapped, 'code_sent_by', 'email', 'code_used_at', public.signin_code_at(), 'opened_at', o.opened_at,
       'where', case o.mode when 'in_person' then 'With Tim, on his device' else 'From their own link' end, 'fee', o.fee,
       'summaries', (select coalesce(jsonb_agg(jsonb_build_object('part', x.part, 'gist', x.gist, 'more', x.more) order by x.part), '[]'::jsonb) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null)));
-  if ag.status = 'draft' then update public.agreements set status = 'sent', sent_at = coalesce(sent_at, now()) where id = ag.id; end if;
+  -- the agreement stays a draft until the last of them agrees: once it is 'sent', everyone on it can read it all, the fee too, from their own sign-in
   update public.agreement_people set user_id = auth.uid() where id = me.id and user_id is null;
   insert into public.signatures (agreement_id, person_id, signer_role, signer_name, image_path, snapshot, snapshot_sha256, user_agent)
     values (ag.id, me.id, 'client', me.legal_name, null, snap, encode(digest(snap::text, 'sha256'), 'hex'), left(p_user_agent, 1000));
@@ -261,7 +274,7 @@ begin
   select count(*) into remaining from public.agreement_people where agreement_id = ag.id and signed_at is null and legal_name <> '';
   if remaining = 0 then
     dl := public.cooling_off_deadline(tapped, coalesce((ag.config->>'approach') = 'unsolicited', false));
-    update public.agreements set status = 'signed', signed_at = tapped, cooling_off_until = dl where id = ag.id;
+    update public.agreements set status = 'signed', sent_at = coalesce(sent_at, now()), signed_at = tapped, cooling_off_until = dl where id = ag.id;
     perform public.log_event(ag.id, 'system', 'all_signed', jsonb_build_object('cooling_off_until', dl));
     update public.signup_opens set ended_at = now(), ended_why = 'agreed' where agreement_id = ag.id and ended_at is null;
   end if;
@@ -287,7 +300,7 @@ end $x$;
 -- ═══════════════ 8. who may call what ═══════════════
 do $x$ declare f regprocedure; begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer',
-      'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'ap_blurb_17') loop
+      'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'signup_seen', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'ap_blurb_17') loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     if f::text ~ '^(public\.)?(agent_|vendor_|signup_code_claim)' then execute format('grant execute on function %s to authenticated', f); end if;
   end loop;

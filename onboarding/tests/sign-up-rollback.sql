@@ -2,8 +2,8 @@
 -- runs the checks and then raises, which undoes it all. A line in CAPITALS means something was wrong. Invented homes, people and figures only; no email.
 do $t$
 declare bad text := ''; n_ok int := 0; j jsonb; td date := (now() at time zone 'Pacific/Auckland')::date; pid uuid; pid2 uuid; aid uuid; aid2 uuid; k text;  sid uuid; sid2 uuid; ag uuid; ag2 uuid; p1 uuid; p2 uuid; px uuid; oid1 uuid; snap jsonb; ts bigint; u uuid[];
-  agent text; owner1 text; owner2 text; stale text; stranger text; b_agr text; b_sig text; b_ev text; b_snaps text; b_funcs text; b_trg text; b_pol text; b_views text;
-  fee jsonb := '{"flat":"10,000","thr":"400000","aboveType":"pct","pct":"2","thr2":"600000","pct2":"1.5","min":"9000"}'; shown jsonb := '{"button":"I agree and sign","front_page":{"rb":"words"},"signing_method":"forged","config":{"flat":"1"},"tap":{"x":1}}';
+  agent text; owner1 text; owner2 text; seen text; stale text; stranger text; b_agr text; b_sig text; b_ev text; b_snaps text; b_funcs text; b_trg text; b_pol text; b_views text;
+  fee jsonb := '{"flat":"10,000","thr":"400000","aboveType":"pct","pct":"2","thr2":"600000","pct2":"1.5","min":"9000"}'; shown jsonb := '{"button":"I agree and sign","front_page":{"rb":"words"},"signing_method":"forged","config":{"flat":"1"},"tap":{"x":1},"rea_guides":[{"guide":"agency","version":"RB1","file":"a.pdf"},{"guide":"sale_purchase","version":"RB1","file":"b.pdf"}]}';
 begin
   ts := extract(epoch from now())::bigint;
   select array_agg(id) into u from (select id from auth.users order by id limit 2) q;
@@ -40,11 +40,11 @@ __MIGRATION__
   CHECK('no sent copy changed', b_snaps = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_snapshots q));
   CHECK('no appraisal changed', b_views = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_views q));
   CHECK('no function that was there changed', b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer', 'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'appraisal_snapshot_build', 'ap_blurb_17')));
+    and p.proname not in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer', 'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'signup_seen', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'appraisal_snapshot_build', 'ap_blurb_17')));
   CHECK('no trigger changed', b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal));
   CHECK('no policy changed', b_pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public' and tablename not in ('signup_settings', 'agreement_summaries', 'signup_opens')));
   CHECK('nobody signed out can call any of it', not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like '%signup%' or p.proname like 'fee\_%' or p.proname in ('vendor_fee_ask', 'agent_fee_offer', 'signin_code_at', 'agent_agreement_summary')) and has_function_privilege('anon', p.oid, 'execute')));
-  CHECK('the inner ones are for the database only', not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('signup_live', 'signin_code_at', 'fee_num', 'fee_missing', 'fee_pick') and has_function_privilege('authenticated', p.oid, 'execute')));
+  CHECK('the inner ones are for the database only', not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('signup_live', 'signup_seen', 'signin_code_at', 'fee_num', 'fee_missing', 'fee_pick') and has_function_privilege('authenticated', p.oid, 'execute')));
   CHECK('nobody writes the new tables by hand', not exists (select 1 from unnest(array['signup_settings', 'agreement_summaries', 'signup_opens']) t, unnest(array['insert', 'update', 'delete', 'truncate']) v, unnest(array['anon', 'authenticated']) r where has_table_privilege(r, 'public.' || t, v)) and not exists (select 1 from unnest(array['signup_settings', 'agreement_summaries', 'signup_opens']) t where has_table_privilege('anon', 'public.' || t, 'select')));
   CHECK('row security is on for each', (select bool_and(relrowsecurity) and count(*) = 3 from pg_class where oid in ('public.signup_settings'::regclass, 'public.agreement_summaries'::regclass, 'public.signup_opens'::regclass)));
 
@@ -104,7 +104,7 @@ __MIGRATION__
   REFUSED('someone holding the link asks for a code', format('select public.signup_code_claim(%L)', oid1), 'Not found');
   perform set_config('request.jwt.claims', owner2, true); REFUSED('the other owner asks for this one''s code', format('select public.signup_code_claim(%L)', oid1), 'Not found');
   perform set_config('request.jwt.claims', stale, true); CHECK('a code goes to that owner''s own email', public.signup_code_claim(oid1) = '{"email":"rb-owner@example.com","name":"Robin","address":"9 Rbhome Street, Rbvale"}');
-  REFUSED('two codes at once', format('select public.signup_code_claim(%L)', oid1), 'just gone');
+  REFUSED('two codes at once', format('select public.signup_code_claim(%L)', oid1), 'wait a few seconds');
   update public.signup_opens set codes = 6, code_at = null where id = oid1; REFUSED('codes without end', format('select public.signup_code_claim(%L)', oid1), 'a lot of codes'); update public.signup_opens set codes = 0 where id = oid1;
   perform set_config('request.jwt.claims', agent, true); CHECK('Tim asks for it when they are beside him', public.signup_code_claim(oid1)->>'email' = 'rb-owner@example.com');
   perform set_config('request.jwt.claims', owner1, true); j := public.vendor_signup_read(sid);
@@ -120,6 +120,9 @@ __MIGRATION__
   update public.agreements set config = config || fee where id = ag;
 
   -- ── agreeing ──
+  perform set_config('request.jwt.claims', owner1, true); seen := public.vendor_signup_read(sid)->>'seen';
+  REFUSED('agreed without the mark of what was shown', format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fee, shown, 'RB'), 'agreement has changed');
+  shown := shown || jsonb_build_object('seen', seen);
   REFUSED('agreed before the legal advice question', format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fee, shown, 'RB'), 'legal advice');
   perform public.vendor_signup_tick(sid, 'legal', '"waive"');
   REFUSED('agreed before the parts', format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fee, shown, 'RB'), 'each part');
@@ -130,8 +133,17 @@ __MIGRATION__
   perform public.vendor_signup_tick(sid, 'acks', '["0","1","2","3","4","5","6","7","8","9","10"]');
   REFUSED('agreed to another fee', format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fee || '{"flat":"1"}', shown, 'RB'), 'fee has changed');
   CHECK('nothing was signed or sent on the way', (select status = 'draft' from public.agreements where id = ag) and not exists (select 1 from public.signatures where agreement_id = ag));
+  REFUSED('one guide never loaded', format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fee, shown || '{"rea_guides":[{"guide":"agency","version":"RB1","file":"a.pdf"}]}', 'RB'), 'guides didn');
+  REFUSED('a guide with no edition', format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fee, shown || '{"rea_guides":[{"guide":"agency","version":"RB1","file":"a.pdf"},{"guide":"sale_purchase","version":" ","file":"b.pdf"}]}', 'RB'), 'guides didn');
+  update public.agreements set config = config || '{"ask":"1"}' where id = ag; REFUSED('a term changed since it was opened', format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fee, shown, 'RB'), 'agreement has changed'); update public.agreements set config = config - 'ask' where id = ag;
+  update public.agreement_summaries set gist = 'RB other' where gist = 'RB ticked'; REFUSED('a summary changed since it was opened', format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fee, shown, 'RB'), 'agreement has changed'); update public.agreement_summaries set gist = 'RB ticked' where gist = 'RB other';
+  update public.agreements set config = config || '{"agent_notes":"RB newer"}' where id = ag; CHECK('his private note isn''t a change to them', public.vendor_signup_read(sid)->>'seen' = seen);
   j := public.vendor_signup_agree(sid, fee, shown, 'RB device');
-  CHECK('one agreed, one to go', (j->>'remaining')::int = 1 and (select status = 'sent' and sent_at is not null from public.agreements where id = ag) and (select signed_at is not null and user_id = u[1] from public.agreement_people where id = p1) and (select signed_at is null from public.agreement_people where id = p2));
+  perform set_config('request.jwt.claims', owner2, true); perform public.claim_my_agreements(); execute 'set local role authenticated';
+  CHECK('the agreement stays shut to the next owner after the first agrees', not exists (select 1 from public.agreements where id = ag)); CHECK('so do its signatures', not exists (select 1 from public.signatures where agreement_id = ag)); CHECK('and its people', not exists (select 1 from public.agreement_people where agreement_id = ag));
+  execute 'reset role'; CHECK('and it isn''t theirs yet', (select user_id is null from public.agreement_people where id = p2)); REFUSED('nor by the other way of signing', format('select public.vendor_sign(%L, %L, %L, %L)', ag, 'x.png', '{}', 'RB'), 'Not your agreement');
+  perform set_config('request.jwt.claims', owner1, true);
+  CHECK('one agreed, one to go', (j->>'remaining')::int = 1 and (select status = 'draft' and sent_at is null and signed_at is null from public.agreements where id = ag) and (select signed_at is not null and user_id = u[1] from public.agreement_people where id = p1) and (select signed_at is null from public.agreement_people where id = p2));
   select snapshot into snap from public.signatures where agreement_id = ag;
   CHECK('sealed from the database, never from the page', snap->>'signing_method' = 'Agreed by tapping' and snap->'config'->>'flat' = '10,000' and not (snap->'config' ? 'agent_notes') and snap->'tap'->>'button' = 'I agree and sign' and not (snap->'tap' ? 'x') and snap->'tap'->>'code_sent_by' = 'email' and (snap->'tap'->>'code_used_at') is not null and snap->'front_page'->>'rb' = 'words' and jsonb_array_length(snap->'tap'->'summaries') = 1);
   CHECK('no drawing, and the seal matches', (select image_path is null and signer_name = 'Robin Rbowner' and snapshot_sha256 = encode(extensions.digest(snapshot::text, 'sha256'), 'hex') from public.signatures where agreement_id = ag));
@@ -140,8 +152,11 @@ __MIGRATION__
   REFUSED('a signature changed', format('update public.signatures set signer_name = %L where agreement_id = %L', 'x', ag), '');
   perform public.vendor_signup_tick(sid, 'legal', '"have"'); CHECK('the legal choice is fixed once anyone has agreed', (select legal->>'choice' = 'waive' from public.agreements where id = ag));
   perform set_config('request.jwt.claims', agent, true); perform public.agent_signup_open(sid, ag, p2, 'in_person', fee); REFUSED('opened for someone who has agreed', format('select public.agent_signup_open(%L, %L, %L, %L, %L)', sid, ag, p1, 'distance', fee), 'already signed');
-  perform set_config('request.jwt.claims', owner2, true); j := public.vendor_signup_agree(sid, fee, shown, 'RB device');
-  CHECK('everyone has agreed: signed, with its day to cool off', (j->>'remaining')::int = 0 and (j->>'cooling_off_until') is not null and (select status = 'signed' from public.agreements where id = ag) and not exists (select 1 from public.signup_opens where agreement_id = ag and ended_at is null));
+  perform set_config('request.jwt.claims', owner2, true); shown := shown || jsonb_build_object('seen', public.vendor_signup_read(sid)->>'seen');
+  REFUSED('the next owner leans on the first one''s ticks', format('select public.vendor_signup_agree(%L, %L, %L, %L)', sid, fee, shown, 'RB'), 'happened for you too');
+  j := public.vendor_signup_agree(sid, fee, shown || '{"confirmed":true}', 'RB device');
+  CHECK('everyone has agreed: signed, with its day to cool off', (j->>'remaining')::int = 0 and (j->>'cooling_off_until') is not null and (select status = 'signed' and sent_at is not null and signed_at is not null from public.agreements where id = ag) and not exists (select 1 from public.signup_opens where agreement_id = ag and ended_at is null));
+  CHECK('their own word is sealed with it', exists (select 1 from public.signatures where person_id = p2 and snapshot->'confirmed' = 'true'));
   CHECK('in person is said so', exists (select 1 from public.signatures where person_id = p2 and snapshot->'tap'->>'where' = 'With Tim, on his device'));
   perform set_config('request.jwt.claims', owner1, true); REFUSED('locked once it is signed', format('select public.vendor_signup_read(%L)', sid), 'locked');
   -- ── the fee never travels ──

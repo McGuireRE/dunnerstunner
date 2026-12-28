@@ -1312,7 +1312,7 @@
     const draw = () => { $('#buyers').innerHTML = buyers.map(buyerCard).join(''); $$('[data-rmb]').forEach(b => b.addEventListener('click', () => { buyers = readBuyers(); buyers.splice(+b.dataset.rmb, 1); draw(); })); };
     draw();
     $('#addBuyer').addEventListener('click', () => { buyers = readBuyers(); buyers.push({ name: '', phone: '', email: '', exclude: false }); draw(); });
-    const upd = () => { const p = num($('#cPrice').value); if (!p) { $('#cOut').textContent = '–'; $('#cOutGst').textContent = 'Enter a price'; return; } const c = commission(CFG, p); $('#cOut').textContent = money(r2(c)); $('#cOutGst').textContent = 'plus GST, ' + money(r2(c * 1.15)) + ' in total'; };
+    const upd = () => { const p = num($('#cPrice').value); if (!p) { $('#cOut').textContent = '–'; $('#cOutGst').textContent = 'Enter a price'; return; } const c = commission(CFG, p); $('#cOut').textContent = money(r2(c)); $('#cOutGst').textContent = 'plus GST, ' + money(window.FEE.shown(CFG, p).total) + ' in total'; };
     $('#cPrice').addEventListener('input', upd); upd();
   };
   NEXT[4] = async () => { const a = collect(); a.interested = readBuyers().filter(b => b.name || b.phone || b.email); if (a.interested.some(b => !b.name)) return err('Add a name for each interested buyer, or remove the empty one.'); ANS.interested = a.interested; if (a.prior === 'yes') { a.priorAgencies = readPrior($('#priorList')).filter(x => x.agency || x.agent || x.email || x.dated); const pe = priorCheck(a.priorAgencies); if (pe) return err(pe); a.priorAgencies = a.priorAgencies.filter(x => x.agency); ANS.priorAgencies = a.priorAgencies; } await saveAns(a); return true; };
@@ -5533,7 +5533,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     draw(said);
   }
   function tBind2() {
-    const calc = () => { const cfg = Object.assign({}, T.c); $$('[data-c]').forEach(el => { if (el.type === 'radio') { if (el.checked) cfg[el.dataset.c] = el.value; } else if (el.type !== 'checkbox') cfg[el.dataset.c] = el.value; }); const p = num($('#tCalc').value); if (!p || !num(cfg.flat)) { $('#tCalcOut').textContent = '–'; $('#tCalcGst').textContent = p ? 'Enter the fee' : 'Enter a price'; return; } const cm = commission(cfg, p); $('#tCalcOut').textContent = money(r2(cm)); $('#tCalcGst').textContent = 'plus GST, ' + money(r2(cm * 1.15)) + ' in total'; };
+    const calc = () => { const cfg = Object.assign({}, T.c); $$('[data-c]').forEach(el => { if (el.type === 'radio') { if (el.checked) cfg[el.dataset.c] = el.value; } else if (el.type !== 'checkbox') cfg[el.dataset.c] = el.value; }); const p = num($('#tCalc').value); if (!p || !num(cfg.flat)) { $('#tCalcOut').textContent = '–'; $('#tCalcGst').textContent = p ? 'Enter the fee' : 'Enter a price'; return; } const cm = commission(cfg, p); $('#tCalcOut').textContent = money(r2(cm)); $('#tCalcGst').textContent = 'plus GST, ' + money(window.FEE.shown(cfg, p).total) + ' in total'; };
     ['#tCalc', '#t_flat', '#t_thr', '#t_pct', '#t_aboveAmt', '#t_aboveType', '#t_thr2', '#t_pct2', '#t_min'].forEach(s => { const el = $(s); if (el) { el.addEventListener('input', calc); el.addEventListener('change', calc); } }); calc();
     wirePrior($('#tPrior'), $('#tAddPA'), T.an.priorAgencies);
     let buyers = (T.an.interested || []).slice();
@@ -5730,7 +5730,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const campBtn = cfg.campaign || cfg.schedule ? '<button class="btn ghost" type="button" id="campPdf">Campaign PDF</button>' : '';
     const plBtn = cfg.prelisting_id ? '<button class="btn ghost" type="button" id="plAns">Their answers before we met</button>' : '';
     const printBtn = '<button class="btn ghost" type="button" id="printBtn">Print this page</button>';
-    const canEnd = ['signed', 'countersigned', 'sent', 'parked'].includes(ag.status);
+    const canEnd = ['signed', 'countersigned', 'sent', 'parked'].includes(ag.status) || ag.status === 'draft' && people.some(p => p.signed_at);   // 119: a draft one owner has agreed to by tapping can only be ended, not changed
     const endBtn = canEnd ? '<button class="btn ghost" type="button" id="endBtn">End agency</button>' : '';
     const crOpen = creqs.filter(r => r.status !== 'processed').map(r => `<div class="card warnc no-print" data-cr="${r.id}"><h3>Request to cancel from ${esc(r.requested_by)}</h3>
         <p class="small">Sent ${esc(fmtDT(r.requested_at))}, ${r.within_cooling_off ? '<strong>within the cooling-off period</strong>' : 'after the cooling-off period'}. Call them on <strong>${esc(r.phone || 'their usual number')}</strong>.${r.reasons ? `<br>Their reasons: “${esc(r.reasons)}”` : '<br>No reasons given.'}</p>
@@ -13479,7 +13479,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const SGU = window.SIGNUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, okId, toast, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, when: t => fmtDT(t), clock: t => apTime(t), now: () => apTime(new Date()), version: AGREEMENT_VERSION, guide: () => GUIDE,
     pill: (a, l) => ADDER.pill(a, l), assets: () => new URL('assets/', PORTAL ? ONBOARDING_URL : location.href), openPage: (d, n, go) => APPR.openPage(d, n, go), sentData: id => apSentData(id, true), who: (snap, em) => apWho(snap, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), fnJson: (d, e) => fnJson(d, e),
     // the Real Estate Authority's guides, in before anything is ticked: which one each person was given is part of what they agree
-    guides: async () => { if (!Object.keys(GUIDES).length) await Promise.race([loadGuides(), new Promise(r => setTimeout(r, 4000))]); },
+    guides: async () => { if (!Object.keys(GUIDES).length) await Promise.race([loadGuides(), new Promise(r => setTimeout(r, 8000))]); }, guidesIn: () => !!(GUIDES.agency && GUIDES.sale_purchase),
     acks: cfg => acksList(cfg), rea: () => reaFill(), prior: an => priorList(an), priorText: an => priorText(an), extras: (id, an) => signExtras(id, an), ready: (ag, people) => tAgreementGap(ag, people),
     front: (ag, people) => frontOf({ c: ag.config || {}, an: ag.answers || {}, people, address: ag.address, legal: (ag.legal || {}).choice }), sellers: people => joinNames(people.map(p => p.legal_name)),
     noticeHTML: (ag, people) => { const who = agClient(people, ag.answers || {}); return priorList(ag.answers || {}).map(x => noticeHTML(ag.address, who, x)).join(''); }, notices: (ag, people) => noticeSnapshot(ag.address, agClient(people, ag.answers || {}), ag.answers || {}),
@@ -17588,7 +17588,9 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     const doc = $('#apvDoc'); if (!seller || (d.newest && d.newest.snapshot_id !== d.snapshot_id)) return;
     const sid = d.snapshot_id, last = SGU.vendor({ doc, sid, email: (SESSION && SESSION.user && SESSION.user.email) || '' });
     SGU.ask({ doc, names: last.names, reach: apTimReach(site, true),
-      send: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); return data; },
+      send: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); apPriMine({ sid }).finish(); return data; },
+      // Your campaign, once he has shared it with them (their answers' boxes know)
+      plan: async () => { for (let n = 0; n < 20; n++) { if (!doc.isConnected) return false; const X = AP_BOX; if (X && X.data) return okId(X.data.campaign); await new Promise(r => setTimeout(r, 500)); } return false; },
       proceed: async (b, say) => { b.disabled = true; let r = null, e = null; try { const x = await sb.rpc('vendor_appraisal_proceed', { p_snapshot: sid }); r = x.data; e = x.error; } catch (x) { e = x; }
         if (e || !r || !r.prelisting_id) { b.disabled = false; return say(netErr(e) ? 'No signal. Try again when you have signal.' : apTryAgain(site, 'That didn\'t open.')); } apNotify(r.event_id); return viewPrelisting(r.prelisting_id, true); } });
   }

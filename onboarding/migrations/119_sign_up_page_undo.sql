@@ -21,7 +21,7 @@ do $x$ declare d text; begin
     raise exception 'appraisal_snapshot_build has been changed again since 119. Nothing was undone: take its lines out by hand'; end if;
 end $x$;
 drop function public.ap_blurb_17();
-drop function public.vendor_signup_agree(uuid, jsonb, jsonb, text), public.vendor_signup_tick(uuid, text, jsonb), public.vendor_signup_read(uuid), public.vendor_signup_state(uuid), public.signup_live(uuid, boolean), public.signin_code_at(), public.signup_code_claim(uuid),
+drop function public.vendor_signup_agree(uuid, jsonb, jsonb, text), public.vendor_signup_tick(uuid, text, jsonb), public.vendor_signup_read(uuid), public.vendor_signup_state(uuid), public.signup_live(uuid, boolean), public.signup_seen(public.agreements), public.signin_code_at(), public.signup_code_claim(uuid),
   public.agent_signup_close(uuid), public.agent_signup_open(uuid, uuid, uuid, text, jsonb), public.agent_fee_offer(uuid, text), public.vendor_fee_ask(uuid, jsonb), public.agent_agreement_summary(text, int, text, text, boolean),
   public.agent_signup_settings_save(jsonb, jsonb), public.fee_pick(jsonb), public.fee_missing(jsonb), public.fee_num(jsonb);
 drop table public.signup_opens, public.agreement_summaries, public.signup_settings;
