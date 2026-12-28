@@ -6,7 +6,7 @@ const { chromium } = require('playwright'), path = require('path'), H = require(
 const errs = [], out = {}, SHOTS = process.env.SHOTS_DIR || '';
 const av = (id, property_id, address, extra) => Object.assign({ id, property_id, title: 'Market appraisal', address, prepared_for: '', status: 'draft', kind: 'standard', fields: {}, sections: [], setup: {}, private_notes: '', created_at: H.ago(9), updated_at: H.ago(4) }, extra);
 const seed = () => { const s = H.seed();
-  s.appraisal_views = [av('AV1', 'P1', '1 File Street, Mosgiel, Dunedin', { prepared_for: 'Dev Example', updated_at: H.ago(1) }), av('AV2', 'P2', '2 File Street, Mosgiel, Dunedin', { updated_at: H.ago(2) }), av('AV3', null, '', { updated_at: H.ago(3) }),
+  s.appraisal_views = [av('AV1', 'P1', '1 File Street, Mosgiel, Dunedin', { prepared_for: 'Dev Example', updated_at: H.ago(1), setup: { v: 1 } }), av('AV2', 'P2', '2 File Street, Mosgiel, Dunedin', { updated_at: H.ago(2) }), av('AV3', null, '', { updated_at: H.ago(3) }),
     av('AV4', 'P2', '2 File Street, Mosgiel, Dunedin'), av('AV9', 'P1', '1 File Street, Mosgiel, Dunedin', { status: 'sent' })];
   s.appraisal_snapshots = [{ id: 'S9', appraisal_id: 'AV9', chain_id: 'AV9', property_id: 'P1', version: 1, content: {}, paths: [], recipients: [], sent_at: H.ago(9), sealed_at: H.ago(9) }];
   s.agreements = [{ id: 'A1', ref: 'MRE-2026-1001', address: '1 File Street, Mosgiel, Dunedin', property_id: 'P1', status: 'countersigned', config: {}, answers: {}, legal: {}, created_at: H.ago(5), updated_at: H.ago(5) }];
@@ -42,7 +42,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     const n0 = await box('li[data-apvrow="AV2"]'); await p.click('[data-apvmore="AV1"]'); await T.wait(200); await shot('appraisals-more');
     const act = await box('#apvAct-AV1'), one = await box('li[data-apvrow="AV1"]'), two = await box('li[data-apvrow="AV2"]'), grid = await box('#apvRows');
     ok((await at()) === '/portal/appraisals' && act.t >= one.b && act.r - act.l >= grid.r - grid.l - 2 && two.t === one.t && two.l === n0.l && !(await T.side()), S + 'the actions open under the row: ' + JSON.stringify([one, two, act]));
-    ok((await T.all('#apvAct-AV1 .toolbar > *')).join('|') === 'Open|Present|Archive|Delete', S + 'its actions');
+    ok((await T.all('#apvAct-AV1 .toolbar > *')).join('|') === 'See their pages|Present|Archive|Delete', S + 'a draft\'s actions');
     await p.click('[data-apvmore="AV1"]'); await T.wait(100); ok(await p.$eval('#apvAct-AV1', x => x.hidden), S + 'and shut again');
     // a photo taken on a tile goes onto the home, and both its appraisals show it
     await p.setInputFiles('li[data-apvrow="AV2"] [data-homecam]', { name: 'front.png', mimeType: 'image/png', buffer: PNG }); await T.wait(2500);
@@ -53,7 +53,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     ok(JSON.stringify(await pics('#apvRows > li.lt')) === '{"AV9":"D7"}' && /Sent \d+/.test(await T.txt('li[data-apvrow="AV9"] .lt-by')) && (await T.txt('li[data-apvrow="AV9"] .lt-kind')) === 'Sent', S + 'the sent one: ' + await T.txt('li[data-apvrow="AV9"]'));
     await p.click('[data-apvtab="drafts"]'); await T.wait(500); await p.click('[data-apvmore="AV3"]'); await p.click('#apvAct-AV3 [data-apvdo="remove"]'); await T.wait(700); await p.click('[data-apvtab="removed"]'); await T.wait(500);
     ok((await p.$$('#apvRows tr')).length === 1 && !(await T.has('.lt')) && !(await T.side()), S + 'Removed stays plain rows');
-    await p.click('[data-apvtab="drafts"]'); await T.wait(600); await p.click('li[data-apvrow="AV1"] .lt-go'); await T.wait(700); ok((await at()) === '/portal/appraisals/AV1', S + 'a tap opens the appraisal');
+    await p.click('[data-apvtab="drafts"]'); await T.wait(600); await p.click('li[data-apvrow="AV1"] .lt-go'); await T.wait(700); ok((await at()) === '/portal/appraisals/AV1/steps' && (await T.has('#stHub')), S + 'a tap on a draft opens its steps (118)');
     await T.ctx.close();
   }));
   await b.close(); console.log(JSON.stringify({ out, errs }, null, 1));
