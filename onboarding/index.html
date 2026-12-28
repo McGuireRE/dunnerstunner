@@ -15333,12 +15333,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
     // ── the calls ──
     async function read() { try { const { data, error } = await sb.rpc('agent_professionals'); return error || !data || !Array.isArray(data.rows) ? { err: error || {} } : data; } catch (e) { return { err: e }; } }
-    async function row(cid) { try { const { data, error } = await sb.rpc('agent_professional', { p_contact: cid }); return error ? null : data; } catch (_) { return null; } }
-    const call = (btn, fn, args, busy) => H.leadCall(btn, fn, args, busy);
+    async function row(cid) { try { let r, s, n = 0; do { s = SAVED; r = await sb.rpc('agent_professional', { p_contact: cid }); } while (!r.error && s !== SAVED && ++n < 4); return r.error ? null : r.data; } catch (_) { return null; } }   // read again if something was saved meanwhile
+    const whyNot = (e, w = 'saved') => H.netErr(e) ? `Not ${w}. Check you have signal, then try again.` : ((e || {}).message || `Not ${w}. Try again.`) + (/[.!?]$/.test((e || {}).message || '.') ? '' : '.');
+    // a save. If it fails once its button has gone (the list drawn again, or he is on another page), the line at the foot says so. who: whose it was
+    async function call(btn, fn, args, who) { const at = H.at(), x = await H.leadCall(btn, fn, args); if (!x && (!btn.isConnected || H.at() !== at)) said(`${who ? nm(who) + ': ' : ''}${esc(whyNot(H.lastErr()))}`); return x; }
     // a call made from the line at the foot, which has no button of its own to speak under: true, or why not
-    async function quietly(fn, args) { let r; try { r = await sb.rpc(fn, args); } catch (e) { r = { error: e }; } return !r.error ? true : H.netErr(r.error) ? 'Not undone. Check you have signal, then try again.' : (r.error.message || 'Not undone. Try again.') + (/[.!?]$/.test(r.error.message || '.') ? '' : '.'); }
+    async function quietly(fn, args) { let r; try { r = await sb.rpc(fn, args); } catch (e) { r = { error: e }; } return !r.error ? true : whyNot(r.error, 'undone'); }
     // before: how they were, as the save gave it. after: what to draw again
-    const undoOf = (cid, before, after) => !before ? null : async () => { const ok = await quietly('agent_professional_save', { p_contact: cid, p: { undo: before } }); if (ok === true) await after(); return ok; };
+    const undoOf = (cid, before, after) => !before ? null : async () => { const ok = await quietly('agent_professional_save', { p_contact: cid, p: { undo: before } }); if (ok === true) { SAVED++; await after(); } return ok; };
 
     // ── a sheet over the page, for a question ──
     function sheet(title, body, wire) {
@@ -15355,8 +15357,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
     // ── a profile of their own, made the first time he stars them, adds a trade or writes something. Asked first who they may already be. Gives the
     //    database's answer, or null when nothing was made ──
+    const nameOf = (kind, id) => { const r = id && V.d && V.d.rows.find(x => x.kind === kind && regId(x) === id); return r ? name(r) : ''; };
     async function make(btn, kind, id, p) {
-      const at = H.at(), r = await call(btn, 'agent_professional_make', { p_kind: kind, p_register: id, p }); if (!r) return null;
+      const at = H.at(), r = await call(btn, 'agent_professional_make', { p_kind: kind, p_register: id, p }, p.name || p.business || nameOf(kind, id)); if (!r) return null;
       if (/^(ask|archived)$/.test(r.state) && (H.at() !== at || !btn.isConnected)) { said('Not saved yet: there is a question about who they are. Tap it again to answer.'); return null; }   // he has moved on: never over another page
       if (r.state === 'archived') return bringBack(r.contact_id, r.name, b => make(b, kind, id, p));
       if (r.state !== 'ask') return r;
@@ -15374,10 +15377,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     // more: words typed beside it that would go with the page
     async function star(btn, r, after, more) {
       const on = !r.starred; if (btn.disabled) return;
-      const x = mine(r) ? await call(btn, 'agent_professional_save', { p_contact: r.contact_id, p: { starred: on } }) : await make(btn, r.kind, regId(r), Object.assign({ starred: true }, more && more())); if (!x) return;
+      const x = mine(r) ? await call(btn, 'agent_professional_save', { p_contact: r.contact_id, p: { starred: on } }, name(r)) : await make(btn, r.kind, regId(r), Object.assign({ starred: true }, more && more())); if (!x) return;
       const cid = mine(r) ? r.contact_id : x.contact_id, back = async () => after({ row: await row(cid), contact_id: cid });
       // someone new here keeps the profile it made them: Undo takes only the star off
-      const undo = x.before ? undoOf(cid, x.before, back) : async () => { const ok = await quietly('agent_professional_save', { p_contact: cid, p: { starred: false } }); if (ok === true) await back(); return ok; };
+      const undo = x.before ? undoOf(cid, x.before, back) : async () => { const ok = await quietly('agent_professional_save', { p_contact: cid, p: { starred: false } }); if (ok === true) { SAVED++; await back(); } return ok; };
       await after(Object.assign({ contact_id: cid }, x)); said(on ? `${nm(name(r))} is starred. They come first now.` : `The star is off ${nm(name(r))}.`, undo);
     }
 
@@ -15437,7 +15440,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const ORD = {};
     async function place(kind, ids, how) {
       quiet(); const O = ORD[kind] ||= { busy: false }, now = P.reorder(V.d.rows, kind, ids), cids = L => L.map(k => (V.d.rows.find(r => r.key === k) || {}).contact_id).filter(okId);
-      const set = L => { SAVED++; L.forEach((k, i) => { const r = V.d.rows.find(x => x.key === k); if (r) r.position = i + 1; }); }, show = L => { set(L); if (here()) draw(); }; if (!O.busy) O.first = O.sure = P.reorder(V.d.rows, kind, []);
+      const set = L => { SAVED++; lay(kind, L); }, show = L => { set(L); if (here()) draw(); }; if (!O.busy) O.first = O.sure = P.reorder(V.d.rows, kind, []);
       set(now); draw(); const f = how && $(`[data-ord="${CSS.escape(how.key)}"] [data-mv="${how.by}"]`), g = f && f.disabled ? f.parentNode.querySelector('button:not([disabled])') : f; if (g) g.focus({ preventScroll: true });
       O.want = now; if (O.busy) return; O.busy = true; let ok = true;
       try { while (ok === true && O.want !== O.sure) { const L = O.want; ok = await quietly('agent_professional_order', { p_contacts: cids(L) }); if (ok === true) O.sure = L; } } finally { O.busy = false; }
@@ -15449,14 +15452,17 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     // the whole list, read again if something was saved while it was on its way. take: an older reading never replaces a newer one
     let SAVED = 0, READS = 0, TOOK = 0;
     async function fresh() { let d, s, me, n = 0; do { s = SAVED; me = ++READS; d = await read(); } while (!d.err && s !== SAVED && ++n < 4); d.seq = me; return d; }
-    const take = d => { if (d.err || d.seq < TOOK) return; TOOK = d.seq; V.d = d; };
+    // an order still on its way is laid over it again
+    const lay = (kind, L) => L.forEach((k, i) => { const r = V.d.rows.find(x => x.key === k); if (r) r.position = i + 1; });
+    const take = d => { if (d.err || d.seq < TOOK) return; TOOK = d.seq; V.d = d; Object.keys(ORD).forEach(k => { if (ORD[k].busy) lay(k, ORD[k].want); }); };
     async function again() { SAVED++; const d = await fresh(); take(d); if (!d.err && here()) draw(); }
     async function pics() {
       const ids = [...new Set((V.d ? V.d.rows : []).filter(mine).map(r => r.contact_id))]; if (!ids.length) { V.pics = { by: new Map(), circles: null }; return; }
       const [by, circles] = await Promise.all([H.picsLoad(ids, 'contact_id'), H.circles()]); V.pics = { by, circles }; if (!here()) return;
-      // the pictures came in after he had tapped something: only they change, so the same button by its place is the one he was on
-      const F = () => $$('#prosOut a, #prosOut button'), i = F().indexOf(document.activeElement); draw(); if (i >= 0 && F()[i]) F()[i].focus({ preventScroll: true });
+      calm();
     }
+    // drawn again under him (the pictures came in, or a save from another page landed): the same button by its place is the one he was on
+    function calm() { const F = () => $$('#prosOut a, #prosOut button'), i = F().indexOf(document.activeElement); draw(); if (i >= 0 && F()[i]) F()[i].focus({ preventScroll: true }); }
 
     // ── adding a trade ──
     let KEY = '', FOR = '';   // the page's own mark on exactly these words, so a tap sent twice never makes two, and changed words are never taken for the first ones
@@ -15480,9 +15486,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         const v = id => $('#' + id).value.replace(/\s+/g, ' ').trim(), trades = $$('[data-pt]:checked', box).map(x => x.dataset.pt).concat(v('paOther') || []);
         if (!v('paName') && !v('paBiz')) { atBtn(b, 'Add their name, or their business.', 'err'); return $('#paName').focus(); }
         if (!trades.length) return atBtn(b, 'Choose what they do.', 'err');
-        const p = { trades, starred: $('#paStar').checked }; [['name', 'paName'], ['business', 'paBiz'], ['phone', 'paPhone'], ['email', 'paEmail'], ['website', 'paWeb'], ['why', 'paWhy']].forEach(([k, id]) => { if (v(id)) p[k] = v(id); });
-        const words = JSON.stringify(p); if (!KEY || FOR !== words) { FOR = words; KEY = 'pros-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12)); } p.key = KEY;
-        const typed = () => JSON.stringify($$('input, textarea', box).map(i => i.type === 'checkbox' ? i.checked : i.value)), sent = typed(), x = await make(b, 'trade', null, p); if (!x) return; KEY = ''; const more = box.isConnected && typed() !== sent, had = x.before && x.before.now && Object.keys(x.before.now).some(k => JSON.stringify(x.before[k]) !== JSON.stringify(x.before.now[k])); const who = name(x.row || { name: p.name || p.business });
+        const form = () => { const p = { trades: $$('[data-pt]:checked', box).map(x => x.dataset.pt).concat(v('paOther') || []), starred: $('#paStar').checked }; [['name', 'paName'], ['business', 'paBiz'], ['phone', 'paPhone'], ['email', 'paEmail'], ['website', 'paWeb'], ['why', 'paWhy']].forEach(([k, id]) => { if (v(id)) p[k] = v(id); }); return p; };
+        const p = form(), words = JSON.stringify(p); if (!KEY || FOR !== words) { FOR = words; KEY = 'pros-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12)); } p.key = KEY;
+        const x = await make(b, 'trade', null, p); if (!x) return; KEY = ''; const more = box.isConnected && JSON.stringify(form()) !== words, had = x.before && x.before.now && Object.keys(x.before.now).some(k => JSON.stringify(x.before[k]) !== JSON.stringify(x.before.now[k])); const who = name(x.row || { name: p.name || p.business });
         if (!more) H.gone(box); await again();   // the list, with a trade of his own on it
         const note = `${nm(who)} is ${x.state !== 'there' ? 'added' : had ? 'here already, and updated' : 'on your list'}. ${plink('people/' + x.contact_id, 'Open their page')}`, undo = had ? undoOf(x.contact_id, x.before, again) : null;
         if (!here() || !box.isConnected) return said(note, undo); if (more) { atBtn(b, 'Added as it was when you tapped. What you have typed since is still here, not saved.', 'ok'); return said(note, undo); }
@@ -15498,11 +15504,37 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
           const x = await call(b, 'agent_trade_rename', { p_from: head, p_to: to }); if (!x) return; shut(x); V.only.trade = ''; await again();
           said(`${esc(head)} is ${esc(to)} now.`, async () => { const ok = await quietly('agent_trade_rename', { p_from: to, p_to: head }); if (ok === true) await again(); return ok; }); }); });
     }
-    // Yes or No to a speciality read from a firm's website
-    async function idea(b, yes, after) {
-      const id = yes ? b.dataset.ideayes : b.dataset.ideano, x = await call(b, 'agent_area_idea', { p_id: id, p_yes: yes }); if (!x) return;
-      await after(); said(yes ? 'Added to their specialities.' : 'Left off.', async () => { const ok = await quietly('agent_area_idea', { p_id: id, p_yes: null }); if (ok === true) await after(); return ok; });
+    // ── chips, tapped as fast as he likes. One run at a time for each person's list, kept here and not on the page, because the page is drawn again
+    //    part way: every tap shows at once and changes the one list, saves go one after another, and the page is drawn when nothing is left to save.
+    //    o: { now(): the list on the page, keep(list): the list as saved, draw(list), send(btn, list): its answer or null, undo(run), redraw, still(), who } ──
+    const RUNS = new Map();
+    function chips(key, o) {
+      const was = RUNS.get(key); if (was) { was.o = o; o.keep(was.sure); o.draw(was.cur); }   // drawn again, or come back to, part way
+      const run = async (b, change) => {
+        let K = RUNS.get(key); if (!K) { quiet(); RUNS.set(key, K = { o, base: o.now(), sure: o.now(), cur: o.now(), jobs: [], ideas: [], undrawn: false, no: '' }); }
+        change(K); K.b = b; K.o.draw(K.cur); if (K.busy) return; K.busy = true;
+        const failed = () => { K.no = whyNot(H.lastErr()); K.cur = K.sure; K.o.draw(K.cur); }, saved = () => { SAVED++; K.undrawn = true; K.no = ''; K.typed = null; K.o.keep(K.sure); };
+        try {
+          for (;;) {
+            if (K.jobs.length) { if (await K.jobs.shift()(K)) saved(); else K.no = whyNot(H.lastErr()); continue; }
+            if (K.cur !== K.sure) { const want = K.cur, x = await K.o.send(K.b, want); if (x) { K.sure = want; K.first = K.first || x; K.last = x; saved(); } else failed(); continue; }
+            if (!K.undrawn) break; K.undrawn = false; const no = K.no; await K.o.redraw(); K.no = K.no || no; if (K.cur === K.sure && !K.jobs.length && !K.undrawn) break;
+          }
+        } finally { RUNS.delete(key); }
+        const t = K.typed && K.no && K.o.still() && $('#' + K.typed[0]); if (t && !t.value) t.value = K.typed[1];   // a word he typed that didn't save goes back in its box
+        const any = K.first || K.ideas.length, by = K.o.still() ? '' : nm(K.o.who) + ': '; if (!any) return;   // nothing saved: the button has said why
+        said(K.no ? `${by}The last change isn't saved. ${esc(K.no)}` : by + (K.first ? 'Saved.' : K.ideas.some(x => x[1]) ? 'Added to their specialities.' : 'Left off.'), K.o.undo(K));
+      };
+      return { cur: () => (RUNS.get(key) || { cur: o.now() }).cur, tap: (b, L, typed) => { if (typed) { const e = $('#' + typed[0]); if (e) e.value = ''; } return run(b, K => { K.cur = L; K.typed = typed || K.typed; }); }, job: (b, f) => run(b, K => { K.jobs.push(f); }) };
     }
+    // a lawyer's specialities, from their page or from the ideas over the list: the same run
+    const areas = (r, o) => { const set = L => ({ p_kind: 'lawyer', p_id: r.lawyer_id, p_field: 'areas', p_value: L });
+      return chips('a:' + r.lawyer_id, Object.assign({ now: () => r.areas || [], keep: L => { r.areas = L; }, who: name(r), send: (b, L) => call(b, 'agent_directory_correct', set(L), name(r)),
+        undo: K => async () => { let ok = true; for (const [id] of K.ideas) if (ok === true) ok = await quietly('agent_area_idea', { p_id: id, p_yes: null }); if (ok === true && K.first) ok = await quietly('agent_directory_correct', set(K.base)); await K.o.redraw(); return ok; } }, o)); };
+    // Yes or No to a speciality read from a firm's website, in turn with the chips: a Yes adds to the list the next chip is saved with
+    const idea = (b, r, A) => { const yes = !!b.dataset.ideayes, id = b.dataset.ideayes || b.dataset.ideano, i = ideasOf(r).find(x => x.id === id); b.disabled = true;
+      return A.job(b, async K => { const x = await call(b, 'agent_area_idea', { p_id: id, p_yes: yes }, name(r)); if (!x) return false; K.ideas.push([id, yes]);
+        if (yes && i) { const plus = L => L.some(a => P.fold(a) === P.fold(i.area)) ? L : L.concat(i.area), one = K.cur === K.sure; K.sure = plus(K.sure); K.cur = one ? K.sure : plus(K.cur); } return true; }); };
 
     async function view(side) {
       const stay = !!$('#prosPage'); H.header('People', '', 0); H.actions(false); moved(); if (!stay || CARRY) V.q = CARRY; CARRY = ''; V.side = SIDES.some(s => s[0] === side) ? side : 'starred'; V.arrange = ''; LAST = V.side;
@@ -15521,7 +15553,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         if ((b = t('[data-arrange]'))) { V.arrange = V.arrange === b.dataset.arrange ? '' : b.dataset.arrange; const k = b.dataset.arrange; draw(); const f = $(`[data-arrange="${k}"]`); if (f) f.focus({ preventScroll: true }); return; }
         if ((b = t('[data-mv]'))) { const li = b.closest('[data-ord]'), ids = $$('[data-ord]', li.parentNode).map(x => x.dataset.ord), i = ids.indexOf(li.dataset.ord), j = i + +b.dataset.mv; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; return place(li.parentNode.dataset.kind, ids, { key: li.dataset.ord, by: b.dataset.mv }); }
         if ((b = t('[data-rename]'))) return rename(b.dataset.rename);
-        if ((b = t('[data-ideayes], [data-ideano]'))) return idea(b, !!b.dataset.ideayes, again); });
+        if ((b = t('[data-ideayes], [data-ideano]'))) { const id = b.dataset.ideayes || b.dataset.ideano, r = V.d.rows.find(x => (x.ideas || []).some(i => i.id === id)); return r && idea(b, r, areas(r, { draw: () => {}, still: here, redraw: again })); } });
       const at = H.at(), [d] = await Promise.all([fresh(), H.dncLoad()]); if (H.at() !== at || !here()) return;
       if (d.err) { if (!V.d) $('#prosOut').innerHTML = `<div class="card warnc tight" id="prosErr"><p class="small" style="margin:0">${H.netErr(d.err) ? 'The list didn\'t load. Check you have signal, then open this page again.' : 'The list didn\'t load. Try again in a moment.'}</p></div>`; return; }
       take(d); const add = $('#prosAdd'); if (!add.open) add.dispatchEvent(new Event('toggle')); $('#paTrades').innerHTML = pickHTML(tradeList(), $$('[data-pt]:checked', add).map(x => x.dataset.pt), 'data-pt'); draw(); pics();
@@ -15557,32 +15589,30 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const box = $('#ppPros'); if (!r || !box) return; const cid = c && c.id, on = (id, f) => { const b = $('#' + id); if (b) b.addEventListener('click', () => f(b)); };
       if (V.d) put({ row: r });
       // a reply that lands once he has gone somewhere else changes nothing on screen. The profile it made counts as here: Undo draws it again
-      const at = H.at(), still = () => H.at() === at, after = async x => { const to = !c && x && okId(x.contact_id) ? 'people/' + x.contact_id : ''; if (to) { if (still() || H.at() === to) await H.go(to, true); return; } if (still() || c) await redraw(); };
+      const at = H.at(), still = () => H.at() === at;
+      // a save landed. On one of the lists by now: the list shows it. redraw() itself does nothing once their page is left
+      const re = async o => { SAVED++; if (here()) return again(); if (still() || c) return redraw(o); };
+      const after = async x => { const to = !c && x && okId(x.contact_id) ? 'people/' + x.contact_id : ''; if (here()) return x && x.row && V.d ? calm() : again(); if (to) { if (still() || H.at() === to) await H.go(to, true); return; } if (still() || c) await redraw(); };
       const line = () => { const t = $('#pwT'), v = t && t.value.trim(); return !c && v && v !== (r.why || '') ? { why: v } : {}; };   // typed, not saved, on a page about to be left for their own
-      const save = async (b, p, msg) => { const x = c ? await call(b, 'agent_professional_save', { p_contact: cid, p }) : await make(b, r.kind, regId(r), p); if (!x) return; if (x.row && V.d) put(x); await after(x); said(msg, c ? undoOf(cid, x.before, redraw) : null); };
+      const save = async (b, p, msg) => { const x = c ? await call(b, 'agent_professional_save', { p_contact: cid, p }, name(r)) : await make(b, r.kind, regId(r), p); if (!x) return; if (x.row && V.d) put(x); await after(x); said(still() ? msg : `${nm(name(r))}: ${msg}`, c ? undoOf(cid, x.before, re) : null); };
       const st = $('[data-prostar]', box); if (st) st.addEventListener('click', () => star(st, r, async x => { if (V.d) put(x); await after(x); const n = $('#ppPros [data-prostar]'); if (n && document.activeElement === document.body) n.focus({ preventScroll: true }); }, line));
       on('prosSeen', b => save(b, { seen: true }, 'Marked as seen.'));
       on('pwSave', b => { const t = $('#pwT').value.trim(); if (t === (r.why || '')) return atBtn(b, 'Nothing changed.', 'ok'); return save(b, { why: t }, 'Saved.'); });
       on('prosReg', () => H.register(r.kind === 'lawyer' ? 'lawyers' : 'agents', regId(r)));
       on('prosOff', b => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = r.kind === 'trade' ? 'Tap again to take them off' : `Tap again: they aren't this ${r.kind}`; return; } return save(b, r.kind === 'trade' ? { off: true } : { apart: true }, r.kind === 'trade' ? 'They are off Trades. Their page and everything on it stays.' : 'Taken apart from the register. This page stays, and the ' + r.kind + ' is on the list on their own.'); });
-      // a trade: at least one, each saved as it is tapped
-      // chips, tapped as fast as he likes: each shows at once, one save at a time, always of the whole list as it is by then, and the page drawn again after the last
-      const f = P.fold, chips = (list, show, send, undo) => { let sure = list, busy = false, first = null, last = null; const K = { cur: list };
-        K.tap = async (b, L) => { K.cur = L; K.b = b; show(L); if (busy) return; busy = true;
-          try { while (K.cur !== sure) { const want = K.cur, x = await send(K.b, want); if (!x) { K.cur = sure; show(sure); return; } sure = want; first = first || x; last = x; if (x.row && V.d) put(x); if (K.cur === want) await redraw(); } } finally { busy = false; }
-          said('Saved.', undo(first, last)); }; return K; };
-      const T = chips(r.trades || [], L => $$('[data-trade]').forEach(b => b.setAttribute('aria-pressed', L.some(x => f(x) === f(b.dataset.trade)))), (b, L) => call(b, 'agent_professional_save', { p_contact: cid, p: { trades: L } }), (a, z) => undoOf(cid, Object.assign({}, a.before, { now: z.before.now }), redraw));
-      const trades = (b, L) => L.length ? T.tap(b, L) : atBtn(b, 'Keep at least one, or take them off Trades.', 'err');
-      $$('[data-trade]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.trade, has = T.cur.some(x => f(x) === f(t)); return trades(b, has ? T.cur.filter(x => f(x) !== f(t)) : T.cur.concat(t)); }));
-      on('ptAdd', b => { const t = $('#ptOther').value.replace(/\s+/g, ' ').trim(); return !t ? atBtn(b, 'Type what they do.', 'err') : T.cur.some(x => f(x) === f(t)) ? atBtn(b, 'That is there already.', 'ok') : trades(b, T.cur.concat(t)); });
-      // a lawyer's specialities are his correction of the register's (directory_corrections), so a refresh leaves them alone
-      const was = r.areas || [], set = L => ({ p_kind: 'lawyer', p_id: r.lawyer_id, p_field: 'areas', p_value: L }), under = (L, h) => L.some(a => f(P.heading(a)) === f(h));
-      const A = chips(was, L => $$('[data-spec]').forEach(b => { if (!b.title) b.setAttribute('aria-pressed', under(L, b.dataset.spec)); }), (b, L) => call(b, 'agent_directory_correct', set(L)), () => async () => { const ok = await quietly('agent_directory_correct', set(was)); if (ok === true) await redraw(); return ok; });
-      $$('[data-spec]').forEach(b => b.addEventListener('click', () => { const h = b.dataset.spec; return A.tap(b, under(A.cur, h) ? A.cur.filter(a => f(P.heading(a)) !== f(h)) : A.cur.concat(h)); }));
-      on('psAdd', b => { const t = $('#psOther').value.replace(/\s+/g, ' ').trim(); return !t ? atBtn(b, 'Type a speciality.', 'err') : A.cur.some(a => f(a) === f(t)) ? atBtn(b, 'That is there already.', 'ok') : A.tap(b, A.cur.concat(t)); });
+      // a trade: at least one, each saved as it is tapped. A lawyer's specialities are his correction of the register's (directory_corrections), so a refresh leaves them alone
+      const f = P.fold, has = (L, t) => L.some(x => f(x) === f(t)), T$ = $$('[data-trade]'), S$ = $$('[data-spec]');   // this drawing's own chips: never another person's
+      const T = chips('t:' + cid, { now: () => r.trades || [], keep: L => { r.trades = L; }, draw: L => T$.forEach(b => b.setAttribute('aria-pressed', has(L, b.dataset.trade))), still, who: name(r), redraw: re,
+        send: async (b, L) => { const x = await call(b, 'agent_professional_save', { p_contact: cid, p: { trades: L } }, name(r)); if (x && x.row) put(x); return x; }, undo: K => undoOf(cid, Object.assign({}, K.first.before, { now: K.last.before.now }), re) });
+      const trades = (b, L, typed) => L.length ? T.tap(b, L, typed) : atBtn(b, 'Keep at least one, or take them off Trades.', 'err');
+      T$.forEach(b => b.addEventListener('click', () => { const t = b.dataset.trade, L = T.cur(); return trades(b, has(L, t) ? L.filter(x => f(x) !== f(t)) : L.concat(t)); }));
+      on('ptAdd', b => { const t = $('#ptOther').value.replace(/\s+/g, ' ').trim(); return !t ? atBtn(b, 'Type what they do.', 'err') : has(T.cur(), t) ? atBtn(b, 'That is there already.', 'ok') : trades(b, T.cur().concat(t), ['ptOther', t]); });
+      const under = (L, h) => L.some(a => f(P.heading(a)) === f(h)), A = areas(r, { draw: L => S$.forEach(b => { if (!b.title) b.setAttribute('aria-pressed', under(L, b.dataset.spec)); }), still, redraw: re });
+      S$.forEach(b => b.addEventListener('click', () => { const h = b.dataset.spec, L = A.cur(); return A.tap(b, under(L, h) ? L.filter(a => f(P.heading(a)) !== f(h)) : L.concat(h)); }));
+      on('psAdd', b => { const t = $('#psOther').value.replace(/\s+/g, ' ').trim(); return !t ? atBtn(b, 'Type a speciality.', 'err') : has(A.cur(), t) ? atBtn(b, 'That is there already.', 'ok') : A.tap(b, A.cur().concat(t), ['psOther', t]); });
       [['ptOther', 'ptAdd'], ['psOther', 'psAdd']].forEach(([i, b]) => { const x = $('#' + i); if (x) x.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#' + b).click(); } }); });
-      $$('#prosIdeaL [data-ideayes], #prosIdeaL [data-ideano]').forEach(b => b.addEventListener('click', () => idea(b, !!b.dataset.ideayes, redraw)));
-      const own = async (b, p, msg) => { const x = await call(b, 'agent_details_set', { p_licensee: r.licensee_id, p }); if (!x) return; await redraw(c ? undefined : 'own'); said(msg, async () => { const ok = await quietly('agent_details_set', { p_licensee: r.licensee_id, p: { phone: x.before.phone, email: x.before.email } }); if (ok === true) await redraw(); return ok; }); };
+      $$('#prosIdeaL [data-ideayes], #prosIdeaL [data-ideano]').forEach(b => b.addEventListener('click', () => idea(b, r, A)));
+      const own = async (b, p, msg) => { const x = await call(b, 'agent_details_set', { p_licensee: r.licensee_id, p }, name(r)); if (!x) return; await re(c ? undefined : 'own'); said(still() ? msg : `${nm(name(r))}: ${msg}`, async () => { const ok = await quietly('agent_details_set', { p_licensee: r.licensee_id, p: { phone: x.before.phone, email: x.before.email } }); if (ok === true) await re(); return ok; }); };
       on('poSave', b => { const p = {}, ph = $('#poPhone').value.trim(), em = $('#poEmail').value.trim(); if (ph !== (r.phone || '')) p.phone = ph; if (em !== (r.email || '')) p.email = em; return Object.keys(p).length ? own(b, p, 'Saved as yours.') : atBtn(b, 'Nothing changed.', 'ok'); });
       on('poWeb', b => own(b, { phone: null, email: null }, 'Yours are taken off.'));
     }
@@ -29914,7 +29944,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 106: the circle and the header at the top of a person's and a property's page (profile-ui.js)
   const PFU = window.PROFILE({ $, $$, esc, sb, atBtn, toast, netErr, links: l => repoLinks(l), clipList: () => hlList(), play: root => abWireVideos(root), still: f => hlStillOf(f), add: (f, ctx) => rqAdd(f, ctx), settled: items => rqSettled(items), upload: (p, b, m, k) => rqUpload(p, b, m, k) });
   // 115: Professionals: lawyers, agents and recommended trades (pros-core.js, pros-ui.js)
-  const PRU = window.PROSUI({ $, $$, esc, sb, okId, atBtn, netErr, main, top, header, actions, qm, at: () => CUR, plink: (p, t, c) => plink(p, t, c), leadCall: (b, n, a, w) => leadCall(b, n, a, w), gone: el => TYPED.gone(el), missing: m => viewPortalMissing(m),
+  const PRU = window.PROSUI({ $, $$, esc, sb, okId, atBtn, netErr, main, top, header, actions, qm, at: () => CUR, plink: (p, t, c) => plink(p, t, c), leadCall: (b, n, a, w) => leadCall(b, n, a, w), lastErr: () => leadCall.last, gone: el => TYPED.gone(el), missing: m => viewPortalMissing(m),
     go: (p, instead) => { if (!instead) return portalNav(p); setAddr(p, 'replace'); return portalOpen(p); }, day: d => slShort(d), dncTag: id => dncTag(id), dncLoad: () => dncLoad(), dncMiss: () => dncMiss(), initials: t => TL.initials(t),
     picsLoad: (ids, col) => leadPicsLoad(ids, col), cardPic: l => leadCardPic(l), circles: () => PFU.circles(), picHTML: (d, own) => picHTML(d, own), thumbs: () => tileThumbs(), headHTML: o => PFU.headHTML(o),
     dial: t => dirDial(t), telHTML: t => dirTel(t), mailto: t => dirMailto(t), register: (list, id) => { DIR_AT = { list, id }; portalNav(list === 'agents' ? 'directory/agents' : 'directory'); } });

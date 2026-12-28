@@ -405,6 +405,9 @@ begin
   insert into public.crm_contacts (kind, display_name) values ('person', 'Qzother Record') returning id into t2; insert into public.crm_contact_methods (contact_id, kind, value, opted_out_at) values (t2, 'mobile', '021 999 7011', now()), (t2, 'email', 'bob.rbse@example.com', now());
   perform pg_temp.ck('search: closed on another record: not shown', pg_temp.lines(pg_temp.se('0219997011'), p3) is null and pg_temp.lines(pg_temp.se('bob.rbse'), p3) is null);
   update public.agencies set office = 'Qzbayside' where id = of1; r := pg_temp.se('qzbayside'); perform pg_temp.ck('search: an agent with a page, by their office', pg_temp.lines(r, p2) = 'pro/office=Qzbayside');
+  -- (second review) an agent with no page: a number closed on somebody else's record doesn't find them either
+  a2 := pg_temp.lic('Mo Qzlister', of1); perform public.agent_details_set(a2, '{"phone":"021 999 7012"}'); perform pg_temp.ck('search: an agent with no page, by an open number', pg_temp.se('0219997012')->'people'->>'n' = '1');
+  insert into public.crm_contact_methods (contact_id, kind, value, opted_out_at) values (t2, 'mobile', '021 999 7012', now()); perform pg_temp.ck('search: and not by a closed one', pg_temp.se('0219997012')->'people'->>'n' = '0' and pg_temp.se('mo qzlister')->'people'->>'n' = '1');
   -- a number that asked the texts to stop
   perform pg_temp.ck('no stop: Text is offered', pg_temp.row('a:' || a1)->>'no_text' = 'false'); perform public.text_stop_number(public.report_text_e164('021 999 7005'), 'reply', 'STOP');
   perform pg_temp.ck('a stop: it isn''t, on the list or their page', pg_temp.row('a:' || a1)->>'no_text' = 'true' and public.agent_professional(p2)->>'no_text' = 'true');
