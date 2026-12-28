@@ -268,6 +268,12 @@ const out = {}; const errs = [];
   process.stderr.write('step 4\n');
   A = await mk(390, 'light'); p = A.p; await signIn(p, PB); await open(p, 'properties'); await p.click('li[data-prop="P3"]'); await wait(p, 700);
   const unsavedMsg = /not saved yet/;
+  // 113: words the device can keep are kept, so nothing is asked and they are there on the way back (keep-tap.test.js)
+  await p.fill('#pfAddr', '9 Quiet Lane'); answer = false; asked = []; await p.click('#pNav a:has-text("Home")'); await wait(p, 900);
+  expect(!asked.length && (await at(p)) === '/portal/', 'menu: kept, so not asked: ' + JSON.stringify(asked)); await p.goBack(); await wait(p, 1500);
+  expect(!asked.length && (await p.inputValue('#pfAddr')) === '9 Quiet Lane', 'and put back'); await p.click('[data-kpdrop]'); await p.click('[data-kpdrop]'); await wait(p, 300);
+  // a browser that can't keep a copy asks, everywhere he can leave from
+  const noRoom = () => p.evaluate(() => { Storage.prototype.setItem = function () { throw new Error('full'); }; }); await noRoom();
   await p.fill('#pfAddr', '7 Quiet Lane, Dunedin North');
   answer = false; asked = [];
   await p.click('#pNav a:has-text("Home")'); await wait(p, 500);

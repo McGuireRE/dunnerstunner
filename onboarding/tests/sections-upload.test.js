@@ -101,8 +101,8 @@ const ONLY = process.argv.slice(2).filter(x => /^[a-e]$/.test(x)), run = x => !O
     expect(out.drafted === 'DRAFTED buyers|typed while it drafted', 'd: he stayed: the draft arrives, and his typing stays: ' + out.drafted); expect(!(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'd: no sideways scroll at 390 px'); await ctx.close();
   }
   if (run('e')) {
-    await go(); await slowly({ gate: [{ d: 1500 }] }); await nav(sect('TWO')); await wait(500); out.left = await p.evaluate(() => { const e = document.querySelector('#absPage'), t = document.querySelector('#absPrivate'); t.focus(); return [e.inert, getComputedStyle(e).pointerEvents, document.activeElement === t].join(); });
-    expect(await on('ONE') && out.left === 'true,none,false', 'e: he has left: the old screen is out of reach: ' + out.left); expect(await until(() => on('TWO')) && !(await p.$eval('#absPage', e => e.inert)), 'e: and the next one isn\'t');
+    await go(); await slowly({ gate: [{ d: 1500 }] }); await nav(sect('TWO')); await wait(500); out.left = await p.evaluate(() => [!!document.querySelector('#absPage, #absPrivate'), document.querySelector('#main').textContent.trim()].join());
+    expect(out.left === 'false,Loading...', 'e: he has left: the old screen has gone: ' + out.left); expect(await until(() => on('TWO')) && !(await p.$eval('#absPage', e => e.inert)), 'e: and the next one isn\'t');
     await nav(sect('ONE')); await until(() => on('ONE')); await nav('appraisals'); await until(async () => !(await p.$('#absPage'))); await slowly({ gate: [{ d: 900 }, { d: 1800 }] }); await nav(sect('ONE')); await wait(100); await nav(sect('TWO')); await wait(1300); out.late = await on('ONE'); expect(!out.late, 'e: the first, late, doesn\'t draw under the second\'s address'); expect(await until(() => on('TWO')) && await p.$eval('#absPrivate', e => e.value) === 'TWO notes', 'e: the second does'); await ctx.close();
   }
   await b.close(); out.errs = errs; console.log(JSON.stringify(out, null, 1));

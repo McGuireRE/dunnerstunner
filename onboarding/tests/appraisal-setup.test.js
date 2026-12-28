@@ -139,7 +139,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   out.badRange = await note(p, 'apsSave'); expect(/low figure must be below the high figure \(Your home\)/.test(out.badRange || '') && /\|err$/.test(out.badRange), 'low above high refused: ' + out.badRange);
   await p.fill('#apsLo0', ''); await p.click('#apsSave'); await wait(p, 300);
   out.noFig = await note(p, 'apsSave'); expect(/needs a low and a high figure/.test(out.noFig || ''), 'a missing figure refused: ' + out.noFig);
-  d = await db(p); expect(!(d.appraisal_views.find(r => r.id === fromProp.id).fields.ranges), 'nothing refused was saved');
+  d = await db(p); { const g = d.appraisal_views.find(r => r.id === fromProp.id); expect(JSON.stringify((g.fields.ranges || []).map(r => [r.low, r.high])) === '[[520000,575000]]', 'the last good range stands: ' + JSON.stringify(g.fields.ranges)); }   // 113: it saves as he types, and a range that can\'t be used isn\'t
   // "as is" or a fee in what Tim types: refused before it goes anywhere
   await p.fill('#apsLo0', '520000'); await p.fill('#apsNote', 'It will sell as is, quickly.'); await p.click('#apsSave'); await wait(p, 300);
   out.asIs = await note(p, 'apsSave'); expect(/current condition/.test(out.asIs || ''), '"as is" refused: ' + out.asIs);
@@ -158,8 +158,8 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(r.fields.ranges.length === 2 && r.fields.ranges[0].low === 520000 && r.fields.ranges[0].high === 575000 && r.fields.ranges[1].option === 'The back section' && r.fields.ranges[1].high === 180000, 'both ranges saved as Tim typed them: ' + JSON.stringify(r.fields.ranges));
   expect(r.setup.tabs.reinz === true && r.setup.tabs.relab === false && r.setup.campaign.kind === 'standard' && r.setup.method === 'deadline' && r.setup.plan === 'elite' && r.setup.basis === 'comparables' && r.setup.header === 'claude', 'the set-up saved: ' + JSON.stringify(out.savedRow.setup));
   expect(r.private_notes === 'Weak point: the invented sample roof needs work.' && r.prepared_for === 'Robin and Sam' && !!r.prepared_on, 'private notes, who it is for and the date saved');
-  const calls = await p.evaluate(() => JSON.parse(localStorage.getItem('mockApprCalls') || '[]').map(c => c.name));
-  expect(calls.filter(c => c === 'agent_appraisal_save').length === 1 && calls.includes('agent_appraisal_create'), 'only the good save reached the database: ' + calls);
+  const calls = await p.evaluate(() => JSON.parse(localStorage.getItem('mockApprCalls') || '[]'));
+  expect(calls.some(c => c.name === 'agent_appraisal_create') && calls.some(c => c.name === 'agent_appraisal_keep') && !calls.some(c => /as is, quickly|my fee is fair/.test(JSON.stringify(c.a))), 'words that can\'t go on an appraisal never leave the page: ' + calls.map(c => c.name));
   BLURB = await p.evaluate(() => window.APPR.CLOSER.feeBlurb);
   expect(!banned(JSON.stringify(r.sections)), 'nothing written says "as is", fee or commission (the panel\'s blurb apart, which names no figure)');
   expect(!/[0-9$%]/.test(BLURB), 'the panel\'s blurb holds no figure');

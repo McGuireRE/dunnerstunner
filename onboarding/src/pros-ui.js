@@ -37,7 +37,8 @@
     }
     const quiet = () => { const b = $('#prosSaid'); if (b) b.remove(); };
     // on every change of address: a line about another page goes, unless it is about the profile he was just taken to
-    const moved = () => { if ($('#prosSaid') && saidAt !== H.at()) quiet(); };
+    // arriving: another address is opening and the page he is on is still there. It is gone before the next one is drawn (113), so which it was is kept
+    let STAY = false; const moved = arriving => { if (arriving) STAY = !!$('#prosPage'); if ($('#prosSaid') && saidAt !== H.at()) quiet(); };
 
     // ── the calls ──
     async function read() { try { const { data, error } = await sb.rpc('agent_professionals'); return error || !data || !Array.isArray(data.rows) ? { err: error || {} } : data; } catch (e) { return { err: e }; } }
@@ -234,7 +235,7 @@
           if (i.value.replace(/\s+/g, ' ').trim() === t) i.value = ''; atBtn(b, `${w} is on your list.`, 'ok'); i.focus({ preventScroll: true }); }); });
     }
     function rename(head) {
-      return sheet('Rename a trade', `<label class="f" for="prNew">New name for ${esc(head)}</label><input type="text" id="prNew" maxlength="80" value="${esc(head)}" autocomplete="off"><p class="small">Changes it for everyone under it.</p><div class="toolbar"><button class="btn primary" type="button" id="prSave">Save</button></div>`, (d, shut) => {
+      return sheet('Rename a trade', `<div data-kpid="rename:${esc(P.fold(head))}" data-kpfor="${esc(head)}: its new name"><label class="f" for="prNew">New name for ${esc(head)}</label><input type="text" id="prNew" maxlength="80" value="${esc(head)}" autocomplete="off"></div><p class="small">Changes it for everyone under it.</p><div class="toolbar"><button class="btn primary" type="button" id="prSave">Save</button></div>`, (d, shut) => {
         const b = $('#prSave', d), i = $('#prNew', d); i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); b.click(); } });
         b.addEventListener('click', async () => { const to = i.value.replace(/\s+/g, ' ').trim(); if (!to) return atBtn(b, 'Type its new name.', 'err'); if (to === head) return shut(null);
           const x = await call(b, 'agent_trade_rename', { p_from: head, p_to: to }); if (!x) return; shut(x); V.only.trade = ''; await again();
@@ -287,7 +288,7 @@
     const idea = (b, r, A) => { b.disabled = true; return A.job(b, ideaJob(b, b.dataset.ideayes || b.dataset.ideano, !!b.dataset.ideayes, name(r))); };
 
     async function view(side) {
-      const stay = !!$('#prosPage'); H.header('People', '', 0); H.actions(false); moved(); if (!stay || CARRY) V.q = CARRY; CARRY = ''; V.side = SIDES.some(s => s[0] === side) ? side : 'starred'; V.arrange = ''; LAST = V.side;
+      const stay = STAY || !!$('#prosPage'); STAY = false; H.header('People', '', 0); H.actions(false); moved(); if (!stay || CARRY) V.q = CARRY; CARRY = ''; V.side = SIDES.some(s => s[0] === side) ? side : 'starred'; V.arrange = ''; LAST = V.side;
       const words = { starred: 'Name, business or speciality', lawyers: 'Name, firm or speciality', trades: 'Name, business or trade', agents: 'Name, agency or office' }[V.side];
       H.main().innerHTML = `<div class="view-pad" id="prosPage"><span class="agent-flag af-plain">Only you see this</span>
         <div class="add-head"><h1>People ${H.qm('The lawyers, agents and trades you know or recommend. Star the ones you recommend, and they come first under every heading. A tile opens their page, where you can add a photo, a header, notes and why you recommend them. Agents can\'t be starred: a competing agent isn\'t a recommendation.')}</h1>${window.ADDER.btn([['Someone you recommend', '#prosAdd', '#paName'], V.side === 'trades' && ['A category', '#prosCat']])}</div><button type="button" id="prosCat" hidden>Categories</button>${H.dncMiss()}
