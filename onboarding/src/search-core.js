@@ -14,9 +14,10 @@
     ['parade', 'pde'], ['square', 'sq'], ['close', 'cl'], ['esplanade', 'esp'], ['boulevard', 'blvd'], ['mount', 'mt'], ['heights', 'hts'], ['track', 'trk']];
   const stem = w => w.length > 3 && /(ch|sh|x|ss|zz)es$/.test(w) ? w.slice(0, -2) : w.length > 5 && /oes$/.test(w) ? w.slice(0, -2) : w.length > 3 && /[^sui]s$/.test(w) ? w.slice(0, -1) : w;
   const PHONE = /^(64|0)(2\d{7,9}|[34679]\d{7}|[58]0[08]\d{5,7})$/;   // typed beside a name, its pieces are one word (a date isn't one)
+  const DATE = /^\d{1,2}[ .-]\d{1,2}[ .-](19|20)\d\d(?!\d)/;
   // each word typed: { s: starts with, or [whole words it also is], d: digits of a phone }
   function words(q) {
-    const raw = String(q || '').slice(0, MAX), n = digits(raw), L = /^[0-9+() .-]+$/.test(raw.trim()) && n.length >= 5 ? [n] : fold(raw.replace(/\d[\d ().+-]*\d/g, m => { const d = digits(m); return PHONE.test(d) && !/^\d{1,2}[ .-]\d{1,2}[ .-](19|20)\d\d(?!\d)/.test(m) ? d : m; })).split(' ').filter(Boolean);
+    const raw = String(q || '').slice(0, MAX), n = digits(raw), L = /^[0-9+() .-]+$/.test(raw.trim()) && !DATE.test(raw.trim()) && n.length >= 5 ? [n] : fold(raw.replace(/\d[\d ().+-]*\d/g, m => { const d = digits(m); return PHONE.test(d) && !DATE.test(m) ? d : m; })).split(' ').filter(Boolean);
     return L.map(w => { if (/^\d{5,}$/.test(w)) return { d: /^64\d{5}/.test(w) ? [w, '0' + w.slice(2)] : /^0\d{4}/.test(w) ? [w, '64' + w.slice(1)] : [w] };
       return { s: stem(w), also: SHORT.filter(g => g.includes(w)).flat().filter(x => x !== w && !(w === 'street' && x === 'saint') && !(w === 'saint' && x === 'street')) }; });
   }

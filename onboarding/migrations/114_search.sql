@@ -26,7 +26,7 @@ declare w text; s text; c text; x text; alt text[]; out text[] := '{}'; ws text[
   long constant text[] := array['street', 'road', 'avenue', 'crescent', 'place', 'terrace', 'drive', 'lane', 'highway', 'court', 'grove', 'parade', 'square', 'close', 'esplanade', 'boulevard', 'mount', 'heights', 'track', 'saint'];
 begin
   -- a phone number and nothing else: one word, however it is spaced
-  if btrim(coalesce(p_q, '')) ~ '^[0-9+() .-]+$' and length(regexp_replace(p_q, '[^0-9]', '', 'g')) >= 5 then ws := array[regexp_replace(p_q, '[^0-9]', '', 'g')];
+  if btrim(coalesce(p_q, '')) ~ '^[0-9+() .-]+$' and btrim(p_q) !~ '^[0-9]{1,2}[ .-][0-9]{1,2}[ .-](19|20)[0-9]{2}\M' and length(regexp_replace(p_q, '[^0-9]', '', 'g')) >= 5 then ws := array[regexp_replace(p_q, '[^0-9]', '', 'g')];
   else
     -- a phone number typed beside a name: its pieces are one word
     s := p_q;
@@ -203,7 +203,7 @@ begin
     from public.property_documents d where d.archived_at is null and coalesce(d.kind, '') <> 'Offer'
       -- (words run together, as phones and scanners name files, are taken apart first: photoID, AMLform, ID2)
       and regexp_replace(regexp_replace(regexp_replace(concat_ws(' ', d.kind, d.title, d.name), '([[:lower:]])([[:upper:]])', '\1 \2', 'g'), '([[:upper:]])([[:upper:]][[:lower:]])', '\1 \2', 'g'), '[^[:alpha:]]+', ' ', 'g')
-        !~* '(\m(aml|cdd|i ?ds?|identity|identification|birth cert|birth certificate|proof of address|(customer|client) due diligence)\M|passport|licen[cs]e)'
+        !~* '(\m(aml|cdd|i ?ds?|identity|identification|(customer|client) due diligence)\M|\m(aml|cdd)|photo ?id|id ?card|birth ?cert|proof ?of ?address|driver ?s? ?lic|passport|licen[cs]e)'
       and concat_ws(' ', d.title, d.name) !~ '(AML|CDD|(^|[^A-Z])ID([^A-Z]|$))'
       and not (concat_ws(' ', d.title, d.name) ~* 'offer' and concat_ws(' ', d.title, d.name) ~ '[0-9]');
   -- an offer by who it is from or the address, and nothing else about it

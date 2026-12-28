@@ -21,13 +21,14 @@ Build only: live is READ ONLY for this job until Tim's own "ready" (practice run
 ## What stays out (Tim's yes to questions 3 and 4)
 - `diary_personal`: never read, not even to say that there is one.
 - ID and money-laundering checks (`aml_*`, `aml_*` columns, ID facts).
+  Files filed or named as an ID or AML record, and offers' files, are never found, whichever way the name is written.
 - Offer amounts, conditions and notes. An offer is found by its buyer's name or its address only, and the line says only "Offer from ...".
 - Commission and fees in an agreement: an agreement is found by its reference, its people or its address only.
 - Codes, tokens, hashes, signatures, web addresses inside data, ids and stored file paths. The wellbeing documents.
 - Anything in Removed, and joined records: a joined person's or home's words belong to the one kept.
 - Words inside PDFs and pictures. A file is found by its title or name.
 
-**Private pricing notes** (`appraisal_views.private_notes`, `appraisal_comps.private_note`) carry `private: true`. In a search of only one person or home they show as
+**Private pricing notes, private property notes and the first visit's "client heart"** (`appraisal_views.private_notes`, `appraisal_comps.private_note`) carry `private: true`. In a search of only one person or home they show as
 "1 private note, tap to show it, when nobody is looking"; the words are not on the page until he taps. In a search of everything they show as any other line.
 
 ## Where it looks
@@ -66,3 +67,9 @@ versions shows its newest that matches, once. One entry tagged to a person and a
 - `tests/search-core.test.js`, `tests/search.test.js` (the page, against mock.js), `tests/search-rollback.js` + `.sql` (local PostgreSQL: every place above found; every thing left
   out proved absent with a planted word; not signed in, not the agent, and the agent without the code all refused; nothing written), and `tests/search-practice.sql` for live, made to undo itself.
 - Undo: put the page back, then drop the functions 114 made (`tests/search-undo.sql`).
+
+## Going live (with its batch, after 111, 112 and 113)
+- Practice run on live, after Tim's "ready": `tests/search-practice.sql` in eight calls, each starting `set local qz.part = '1/8';` up to `'8/8'`. Each must say 0 WRONG; each undoes itself.
+- Then apply `migrations/114_search.sql`, then publish the page. No edge function. The migration must go on before the page.
+- Undo: put the page back, then `tests/search-undo.sql`.
+- Added since the drawing: notes Claude files (111) are searched while they stand; a lead Claude started and Tim took back is not.
