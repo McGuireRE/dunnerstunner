@@ -89,7 +89,7 @@ const STAND = `(() => { const make = window.supabase.createClient, K = 'sgstand'
   expect(await p.evaluate(() => [...document.querySelectorAll('[data-signup-box] [data-fee]')].every(i => i.value === '')) && !/\$900|\$1,000/.test(await txt(p, '[data-signup-box]')), 'the fee space starts empty: no figure of his shows'); await side(p, 'presenting');
 
   // sent to both
-  const seal = await p.evaluate(async ([av, a, c]) => { const x = await window.supabase.createClient('x', 'y').rpc('agent_appraisal_send', { p_id: av, p_emails: [a, c], p_subject: 'RB', p_body: 'Hello\n\n[the appraisal link]\n\nTim' }); return x.error ? x.error.message : 'ok'; }, [AV, ONE, TWO]); out.seal = seal;
+  const seal = await p.evaluate(async ([av, a, c]) => { const x = await window.supabase.createClient('x', 'y').rpc('agent_appraisal_send', { p_id: av, p_recipients: [a, c], p_subject: 'RB', p_body: 'Hello\n\n[the appraisal link]\n\nTim' }); return x.error ? x.error.message : 'ok'; }, [AV, ONE, TWO]); out.seal = seal;
   await edit(p, `(d.appraisal_snapshots || []).forEach(s => { s.content.look = 17; });`); expect(((await db(p)).appraisal_snapshots || []).length === 1, 'sent: ' + seal); expect(!JSON.stringify((await db(p)).appraisal_snapshots).includes('"fee":'), 'his fee is not in what they are sent');
   const SID = (await db(p)).appraisal_snapshots[0].id;
 

@@ -195,4 +195,14 @@ expect(!!m && JSON.stringify(new Function("return " + m![1])()) === JSON.stringi
 const ft = app.match(/const FORM_TEXT = (\{[\s\S]*?\n  \});/);
 expect(!!ft && JSON.stringify(new Function("return " + ft![1])()) === JSON.stringify(NEW.FORM_TEXT), "app and PDF form wording match");
 for (const f of ["onboarding/src/app.js", "fn/pdf.ts", "fn/pdfload.ts", "fn/notify.ts"]) expect(!Deno.readTextFileSync(root + "/" + f).includes("—"), `no em dashes in ${f}`);
+// 119: a second rate and a minimum print in section D and count in the example; agreed by tapping prints as that, with no drawn signature
+{
+  const cfg = Object.assign({}, config, { flat: "1000", thr: "100000", pct: "2", thr2: "600000", pct2: "1.5", min: "9000" });
+  const tapSig = (id: string, pid: string, name: string) => ({ ...sig(id, pid, name, "2026-11-02T02:00:00Z", { config: cfg, signing_method: "Agreed by tapping", tap: { button: "I'm Test, and I agree to this agreement", code_used_at: "2026-11-02T01:50:00Z", where: "From their own link" } }), image_path: null });
+  const t = (await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, config: cfg }, sigs: [tapSig("S1", "P1", "Jane Mary Smith"), oldSigs[1], agent], sigImages: { S2: png, S3: png } }), "tapped")).replace(/\s+/g, " ");
+  expect(t.includes("The 2% applies up to $600,000, then 1.5% on any portion above that. The fee is never less than $9,000."), "the second rate and the minimum are on the front page");
+  expect(t.includes("15,125.00"), "and in its example");
+  expect(t.includes("Agreed by tapping, 2 Nov 2026") && t.includes('Tapped: "I\'m Test, and I agree to this agreement". From their own link, after a code sent to that email address'), "agreed by tapping is said, on the front page and in the execution record");
+  expect(t.includes("Each client signed or agreed electronically") && (t.match(/Agreed by tapping/g) || []).length === 2, "only for the one who tapped");
+}
 console.log(JSON.stringify({ pagesBefore: await pages(before), pagesPhase2: n2, errs }, null, 1));

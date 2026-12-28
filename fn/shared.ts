@@ -1,6 +1,8 @@
 import nodemailer from "npm:nodemailer@6.9.16";
 import { Buffer } from "node:buffer";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+// the fee, worked out and worded in one place: the same file the pages use (119)
+import "../onboarding/src/fee-core.js";
 
 export const APP_URL = "https://packages.dunnerstunner.co.nz/onboarding/";
 export const TIM_EMAIL = "hello@timmcguire.co.nz";
@@ -49,7 +51,7 @@ export function frontPageTable(ag: any, people: any[]) {
   const rows: [string, string][] = [
     ["Client(s)", people.filter((p) => p.legal_name).map((p) => esc(p.legal_name)).join(" and ") + (a.capacity && a.capacity !== "Owners" && a.entity ? `, as ${esc(a.capacity.toLowerCase())} for ${esc(a.entity)}` : "")],
     ["Property", esc(ag.address)],
-    ["Commission", (c.aboveType === "none") ? `${money(num(c.flat))} flat fee, whatever the sale price, plus GST` : (c.aboveType === "amount") ? `${money(num(c.flat))} for a sale price up to ${money(num(c.thr))}, plus a further ${money(num(c.aboveAmt))} if the sale price is above that, plus GST` : `${money(num(c.flat))} for a sale price up to ${money(num(c.thr))}, plus ${esc(c.pct)}% of the portion above, plus GST`],
+    ["Commission", esc((globalThis as any).FEE.words(c))],
     ["Costs (incl GST)", esc(costs)],
     ["Appraisal", c.appr === "pending" ? "Not yet given. The agreement takes effect on receipt of a written appraisal, and the client may cancel within 2 working days of receiving it, at no cost." : `Given. Asking price or median appraised value ${money(num(c.ask))}`
       + (apprLinkOf(c) ? `<br>Written appraisal: <a href="${esc(apprLinkOf(c))}" style="color:#2B2A28;word-break:break-all">${esc(apprLinkOf(c))}</a>` : "")],
