@@ -50,7 +50,7 @@
     return { pkg: base ? plan.base : null, band: Object.keys(items).find(k => /^tm_/.test(k)) || plan.band, items, quoted: Object.fromEntries(Object.entries(plan.quoted || {}).filter(([k, v]) => I[k] && I[k].poa && items[k] && +v > 0).map(([k, v]) => [k, String(v)])),
       extras: (plan.prep || []).map(w => ({ name: w.slice(0, 120), price: +(plan.quoted || {})[w] > 0 ? String((plan.quoted || {})[w]) : '' })), override: '' }; }
   // an amount as he types one: "1,250" and "$450" are amounts, and "450 to 500" isn't one yet
-  const amount = v => { const t = String(v == null ? '' : v).replace(/[$,]/g, '').trim(); return /^\d+(\.\d+)?$/.test(t) ? +t : 0; };
+  const amount = v => { const t = String(v == null ? '' : v).replace(/[$,]/g, '').trim().replace(/^(\d{1,3})((?: \d{3})+)(?=\.|$)/, (m, a, b) => a + b.replace(/ /g, '')); return /^\d+\.?\d*$/.test(t) ? +t : 0; };
   // the prices in a package, by item, or by work in this appraisal
   function packageQuotes(k, prep) { const q = {}; Object.entries((k && k.quoted) || {}).forEach(([id, v]) => { if (amount(v) > 0) q[id] = amount(v); });
     ((k && k.extras) || []).forEach(x => { const w = x && (prep || []).find(y => y.slice(0, 120).trim() === String(x.name || '').trim()); if (w && amount(x.price) > 0) q[w] = amount(x.price); }); return q; }
@@ -67,6 +67,6 @@
   const PIC_OF = { photosign: 'photosign', stdsign: 'sign', pointers: 'pointers', brochures: 'brochure', flyers: 'flyer', tm_lo: 'trademe', tm_mid: 'trademe', tm_hi: 'trademe', audience: 'trademe', portals: 'realestate', rc_bronze: 'realestate', rc_silver: 'realestate', rc_gold: 'realestate', rc_plat: 'realestate', rc_dx: 'social',
     s1: 'social', s2: 'social', s3: 'social', star4: 'newspaper', star2: 'newspaper', starfull: 'newspaper', odt8: 'newspaper', odt4: 'newspaper', odt2: 'newspaper', odtfull: 'newspaper', community: 'newspaper', landing: 'webpage', tour3d: 'floorplan', rooms: 'floorplan', x_staging: 'staging', tv: 'tv',
     agentph: 'photos', m_launch: 'photos', x_extra10: 'photos', x_twilight: 'twilight', x_drone: 'drone', x_section: 'drone', m_pv: 'video', m_full: 'video', x_video: 'video', storyvideo: 'video' };
-  const api = { bandOf, planItems, start, set, open, unit, clean, diff, whole, price, name, title, toSave, toPackage, fromPackage, packageQuotes, PICS, PIC_OF };
+  const api = { bandOf, planItems, start, set, open, unit, clean, diff, whole, price, name, title, toSave, toPackage, fromPackage, packageQuotes, amount, PICS, PIC_OF };
   if (typeof window !== 'undefined') window.APL = api; if (typeof module !== 'undefined') module.exports = api;
 })();

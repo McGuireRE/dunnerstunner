@@ -15513,7 +15513,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     return { pkg: base ? plan.base : null, band: Object.keys(items).find(k => /^tm_/.test(k)) || plan.band, items, quoted: Object.fromEntries(Object.entries(plan.quoted || {}).filter(([k, v]) => I[k] && I[k].poa && items[k] && +v > 0).map(([k, v]) => [k, String(v)])),
       extras: (plan.prep || []).map(w => ({ name: w.slice(0, 120), price: +(plan.quoted || {})[w] > 0 ? String((plan.quoted || {})[w]) : '' })), override: '' }; }
   // an amount as he types one: "1,250" and "$450" are amounts, and "450 to 500" isn't one yet
-  const amount = v => { const t = String(v == null ? '' : v).replace(/[$,]/g, '').trim(); return /^\d+(\.\d+)?$/.test(t) ? +t : 0; };
+  const amount = v => { const t = String(v == null ? '' : v).replace(/[$,]/g, '').trim().replace(/^(\d{1,3})((?: \d{3})+)(?=\.|$)/, (m, a, b) => a + b.replace(/ /g, '')); return /^\d+\.?\d*$/.test(t) ? +t : 0; };
   // the prices in a package, by item, or by work in this appraisal
   function packageQuotes(k, prep) { const q = {}; Object.entries((k && k.quoted) || {}).forEach(([id, v]) => { if (amount(v) > 0) q[id] = amount(v); });
     ((k && k.extras) || []).forEach(x => { const w = x && (prep || []).find(y => y.slice(0, 120).trim() === String(x.name || '').trim()); if (w && amount(x.price) > 0) q[w] = amount(x.price); }); return q; }
@@ -15530,7 +15530,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   const PIC_OF = { photosign: 'photosign', stdsign: 'sign', pointers: 'pointers', brochures: 'brochure', flyers: 'flyer', tm_lo: 'trademe', tm_mid: 'trademe', tm_hi: 'trademe', audience: 'trademe', portals: 'realestate', rc_bronze: 'realestate', rc_silver: 'realestate', rc_gold: 'realestate', rc_plat: 'realestate', rc_dx: 'social',
     s1: 'social', s2: 'social', s3: 'social', star4: 'newspaper', star2: 'newspaper', starfull: 'newspaper', odt8: 'newspaper', odt4: 'newspaper', odt2: 'newspaper', odtfull: 'newspaper', community: 'newspaper', landing: 'webpage', tour3d: 'floorplan', rooms: 'floorplan', x_staging: 'staging', tv: 'tv',
     agentph: 'photos', m_launch: 'photos', x_extra10: 'photos', x_twilight: 'twilight', x_drone: 'drone', x_section: 'drone', m_pv: 'video', m_full: 'video', x_video: 'video', storyvideo: 'video' };
-  const api = { bandOf, planItems, start, set, open, unit, clean, diff, whole, price, name, title, toSave, toPackage, fromPackage, packageQuotes, PICS, PIC_OF };
+  const api = { bandOf, planItems, start, set, open, unit, clean, diff, whole, price, name, title, toSave, toPackage, fromPackage, packageQuotes, amount, PICS, PIC_OF };
   if (typeof window !== 'undefined') window.APL = api; if (typeof module !== 'undefined') module.exports = api;
 })();
 
@@ -15613,8 +15613,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const put = (p, focus) => { E.plan = p; redraw(focus); E.changed(p); };
       E.host.onchange = e => { const t = e.target; if (ro) return; if (t.dataset.tick) put(A.set(E.plan, t.dataset.tick, t.checked ? 1 : 0), `[data-tick="${t.dataset.tick}"]`);
         if (t.dataset.work) { const w = E.prep[+t.dataset.work], L = (E.plan.prep || []).filter(x => x !== w); put(Object.assign({}, E.plan, { prep: t.checked ? E.prep.filter(x => x === w || L.includes(x)) : L }), `[data-work="${t.dataset.work}"]`); }
-        if (t.dataset.quote) redraw(); };
-      E.host.oninput = e => { const t = e.target; if (!t.dataset.quote) return; const n = Math.round(parseFloat(t.value.replace(/[^0-9.]/g, '')) * 100) / 100, q = Object.assign({}, E.plan.quoted); if (n > 0 && n <= 1000000) q[t.dataset.quote] = n; else delete q[t.dataset.quote]; E.plan = Object.assign({}, E.plan, { quoted: q }); E.changed(E.plan); };
+        // "450 to 500" isn't an amount: what he typed stays, and it says so
+        if (t.dataset.quote) { if (t.value.trim() && !A.amount(t.value)) { t.setAttribute('aria-invalid', 'true'); t.closest('.apl-q').querySelector('span').textContent = 'One amount, please, such as 450'; } else redraw(); } };
+      E.host.oninput = e => { const t = e.target; if (!t.dataset.quote) return; const n = Math.round(A.amount(t.value) * 100) / 100, q = Object.assign({}, E.plan.quoted); if (n > 0 && n <= 1000000) q[t.dataset.quote] = n; else delete q[t.dataset.quote]; E.plan = Object.assign({}, E.plan, { quoted: q }); E.changed(E.plan); };
       E.host.onclick = e => { const s = e.target.closest('[data-step]'), p = e.target.closest('[data-pic]');
         if (s && !ro) { const id = s.closest('[data-item]').dataset.item; put(A.set(E.plan, id, (E.plan.sel[id] || 0) + +s.dataset.step), `[data-item="${id}"] [data-step="${s.dataset.step}"]`); }
         if (p) { const k = p.dataset.pic, n = A.PICS.find(x => x[0] === k)[1]; H.look({ items: [{ src: pics[k], alt: n, caption: `${n}: an example, not your home` }], label: 'An example', opener: p }); } };
@@ -15652,7 +15653,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         const other = own && !ro && PACKAGES[key] && own.base !== key, h = ro ? `What's in ${PACKAGES[start.base] ? PACKAGES[start.base].name : 'it'}` : 'Build your own';
         build.innerHTML = `<section class="apv-card apl" id="aplBuild" aria-label="${esc(h)}"><h3 class="apv-h3" tabindex="-1">${esc(h)}</h3>
           ${ro ? '' : `<p>${own ? 'This is your list so far.' : `It starts with everything in the ${esc(PACKAGES[start.base].name)} plan.`} Tick what you'd like. The total changes as you go.</p>
-          ${late ? '<p class="apv-note" id="aplLate">You ticked a different list on this device and didn\'t send it. <button type="button" class="apl-chip" id="aplUse">Use those ticks</button></p>' : ''}${lateLost.length ? '<p class="apv-note" id="aplLateLost" hidden></p>' : ''}${lost.length ? `<p class="apv-note" id="aplLost">${esc(goneText(lost))}</p>` : ''}
+          ${late ? '<p class="apv-note" id="aplLate">Different ticks are kept on this device. <button type="button" class="apl-chip" id="aplUse">Use those ticks</button></p>' : ''}${lateLost.length ? '<p class="apv-note" id="aplLateLost" hidden></p>' : ''}${lost.length ? `<p class="apv-note" id="aplLost">${esc(goneText(lost))}</p>` : ''}
           <div class="apl-from" role="group" aria-label="Start again from a plan"><span class="small">${own ? 'Start again from' : 'Start from'}</span>${(offered.length ? offered : Object.keys(PACKAGES)).map(k => `<button type="button" class="apl-chip" data-from="${k}">${esc(PACKAGES[k].name)}</button>`).join('')}</div>${other ? `<p class="apv-note">Your ticks are kept. To see the ${esc(PACKAGES[key].name)} plan instead, tap it above.</p>` : ''}`}
           <div id="aplList"></div><div class="apl-tot"><div id="aplTot" role="status"></div>${ro || !o.send ? '' : `<button type="button" class="apv-cp-btn" id="aplSend">${vendor ? 'Send my choice to Tim' : 'Use this plan'}</button>`}<p class="apl-note" id="aplNote" role="status"></p></div></section>`;
         const say = (t, k) => { const n = build.querySelector('#aplNote'); if (n) { n.textContent = t; n.dataset.kind = k || ''; } };
