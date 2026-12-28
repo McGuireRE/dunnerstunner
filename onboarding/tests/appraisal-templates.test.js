@@ -314,6 +314,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   expect((await picker()).on === hill0.id, 'no commas: Dalmore still suggests Pine Hill suburbs');
   await p.evaluate(id => document.querySelector(`input[name="apsTpl"][value="${id}"]`).click(), rest0.id);
   await click(p, '#apsNewAddr'); await wait(p, 1800);
+  await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500);
   expect(await p.evaluate(() => document.querySelector('#apsSuburb').value) === 'Dalmore', 'the set-up reads Dalmore from the address');
   await p.fill('#apsLo0', '700000'); await p.fill('#apsHi0', '760000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"]').click(); });
   await click(p, '#apsSave'); await wait(p, 1200);
