@@ -1,0 +1,39 @@
+# The appraisal's sign-up page (part 3 of the appraisal set-up): technical notes
+
+Approved to build as drawn (Tim, 8:47pm card and 9:23pm answer, 28 December 2026). Not a go-live. The plan document wins over this file.
+Sits on ed8bf2c7 (parts 1 and 2, migration 118). Takes migration 119. Full review and a practice run.
+
+## The shape
+- **One agreement, the one there is.** The sign-up page is a new way to read and agree to a home's ordinary agreement (`agreements`, still a
+  draft until someone signs). No second agreement, no second place for the fee: the fee typed there is the agreement's own `config`.
+- **Fee**: `src/fee-core.js` (built, tested). Today's figures and words come out exactly as they do now; a second rate and a minimum are new
+  keys in `config` (`thr2`, `pct2`, `min`). `commission` and `commText` in app.js, and the same line in `fn/shared.ts` and `fn/pdf.ts`, follow it.
+  Tim's usual figures live in a private setting only he can read, never in code, tests or a commit message.
+- **What he sets for one seller** is private set-up on the appraisal. The sealed copy is built from a list of what may be shown, so it stays out;
+  a test must prove no fee figure reaches `appraisal_snapshots`, a seller's read, or anyone it is shared with.
+- **The request**: the question engine (`qa-core.js`, `appraisal_priorities`). pri_deciders, pri_ready, pri_met_all and pri_preferred overlap with
+  the three rules: reuse them, never ask twice. A new event kind, told to Tim like the others.
+- **Who's there**: `property_people`, confirmed once. Title names only while he presents.
+- **Lock**: a row for one seller and one appraisal, an hour at most, ended by Tim's tap, by a newer version, by withdrawing, or once an agreement
+  is out to be signed. The database decides at every read and at the tap, never the page. A new table: it needs its Records map row first.
+- **The seller's own code**: sign-in already sends one to their own email. The page asks for a fresh one: the sign-in time in their session
+  (`amr`) must be after Tim unlocked it. No new code engine. In person the owner types theirs on Tim's device through a separate connection
+  that is never kept, so Tim stays signed in and the database sees the owner, not Tim. Both to be proved before anything is built on them.
+- **Tap to agree**: the same checks as `vendor_sign` (006): the 8 guide sections, the 11 acknowledgements, the legal advice choice, plus the fee
+  whole and unchanged since it was shown. Writes a `signatures` row with no drawing (`image_path` may be null) and the method, the button's
+  words, the summaries shown, the code's time and the device in the sealed `snapshot`. The drawn signature stays beside it.
+- **Folded terms**: gist, more, exact wording. The gist starts from `GUIDE`. Each summary belongs to one agreement version and shows only once
+  Tim has ticked it. Never folded: the fee and its dollars, length and ending, two commissions, legal advice.
+- **Print**: the finished copy says "Agreed by tapping", the name and the time, where a signature would be (`fn/pdf.ts`, so a function deploy).
+
+## Order
+1. Fee rules (done), then the private setting and his step 7. 2. The request and who's there. 3. The lock and the page. 4. Terms and summaries.
+5. Tap, seal and print. 6. Kicker. 7. Whole practice run, reviews, pictures.
+
+## Open
+- Kicker: is the part below the changeover a set amount or a percentage? Tim wants an example. Nothing of it is built until he answers.
+- The words a second rate and a minimum add to the agreement are new wording: show them to him before go-live.
+- The agreement says List Now can be paid in instalments, and page two follows List Now's website (one repayment). Page three puts both in front
+  of the same seller. Agreement wording never changes without his yes: ask, with suggested words.
+- `tests/mock.js`, the browser tests' stand-in database, is being left alone until Tim has said whether it may be changed. Part 3's browser tests
+  need the new functions in it. The database side is tested on a local copy meanwhile.
