@@ -4,7 +4,6 @@
 //   const SGU = window.SIGNUI(H)
 //     .feeBox(host, o)   the fee's boxes and what it comes to (what o holds is written above it). Returns { read() }
 //     .onIt(pid)         Promise of { id, fee } for the home's agreement, when a fee or { offers } is on it already, or null
-//     .onIt(pid)         Promise of { id, fee } for the home's agreement, when a fee or { offers } is on it already, or null
 //     .settings()        "Your usual fee and the summaries": his private usual figures, and the short summary of each part of the terms, for him to tick
 //     .usual()           Promise of his private figures: { usual: { aboveType, pct, min }, kicker: { low, high, from } }, both {} when there are none, or they can't be read
 //     .card(host, rec, sd)   his card on a sent appraisal: who asked, the fee, and opening the page for one owner at a distance
@@ -271,12 +270,12 @@
     // the fees they are choosing from, or null when there is just the one (signup_choices in the database): { offers, by: { person id: fee }, chosen: the one they have all chosen, or null }
     function offerOf(ag, people, r) {
       if (!r) return null; const by = Object.fromEntries(Object.entries(r.picks || {}).map(([k, v]) => [k, v.fee])), f = people.map(p => by[p.id]), chosen = f.length && f.every(x => x && F.same(x, f[0])) ? F.pick(f[0]) : null;
-      return F.missing(ag.config) || (chosen && F.same(ag.config, chosen)) ? { offers: r.offers.map(F.pick), by, chosen } : null;
+      return F.missing(ag.config) || r.offers.some(x => F.same(x, ag.config)) ? { offers: r.offers.map(F.pick), by, chosen } : null;
     }
     // what is on the agreement now, as he and they see it: one fee, or { offers }
     const nowOf = X => X.offer ? { offers: X.offer.offers } : F.pick(X.ag.config), onIt = async pid => { const X = await agreementOf(pid); return X.ag && (X.offer || !F.missing(X.ag.config)) ? { id: X.ag.id, fee: nowOf(X) } : null; };
     // the fee goes on the agreement, and nowhere else, or the fees to choose from beside it. The database refuses it if the agreement was changed since this page read it
-    const feeRpc = name => async (ag, fee) => { const r = await sb.rpc(name, { p_agreement: ag.id, p_seen: ag.updated_at, p_fee: F.pick(fee) }); if (r.error) throw r.error; return r.data; }, putFee = feeRpc('agent_fee_set'), putChosen = feeRpc('agent_fee_together');
+    const feeRpc = name => async (ag, fee, more) => { const r = await sb.rpc(name, { p_agreement: ag.id, p_seen: ag.updated_at, p_fee: F.pick(fee), ...more }); if (r.error) throw r.error; return r.data; }, putFee = feeRpc('agent_fee_set'), putChosen = feeRpc('agent_fee_together');
     // the fee worked out beforehand: the agreement's own once it is whole. Until then step 7's, or his usual one, but anything he has already put on the
     // agreement itself, its shape or its minimum, comes first (a blank agreement says 'pct' by itself, so that alone isn't his choice)
     const began = c => ['whole', 'none', 'split', 'amount'].includes((c || {}).aboveType);
@@ -344,7 +343,7 @@
         if (fb) { const s1 = F.list(set)[0], f = feeBox(fb, { id: 'sgp', fee: { aboveType: F.type(s1) === 'pct' && !s1.flat ? 'whole' : F.type(s1) }, least: s1.min, quiet: true, ranges: (rec.fields || {}).ranges }), b = fc.querySelector('[data-sg-put]'); b.addEventListener('click', () => { const v = f.read(), m = F.missing(v); if (m) return say(fc, `Fill in ${m} first.`); change(fc, b, async () => { await putFee(ag, v); markShown(ag, v); }); }); }
         const hd = fc.querySelector('[data-sg-hide]'), ch = fc.querySelector('[data-sg-change]'); if (hd) hd.addEventListener('click', () => { typing = false; markShown(ag, null); draw(X, sums, text, snap); });
         if (ch) ch.addEventListener('click', () => { typing = true; draw(X, sums, text, snap); const i = box.querySelector('[data-fee]'); if (i) i.focus(); });
-        fc.querySelectorAll('[data-sg-choose]').forEach(b => b.addEventListener('click', async () => { const n = fc.querySelector('[data-sg-choice]'), all = fc.querySelectorAll('[data-sg-choose]'); all.forEach(x => { x.disabled = true; }); n.textContent = 'Saving...'; try { await putChosen(ag, offer.offers[+b.dataset.sgChoose]); } catch (e) { all.forEach(x => { x.disabled = false; }); n.textContent = nosignal(e, 'Not saved.'); n.scrollIntoView({ block: 'center' }); return; } if (!live()) return; await load(); const w = box.querySelector('[data-sg-choice]'); if (w) w.scrollIntoView({ block: 'center' }); }));
+        fc.querySelectorAll('[data-sg-choose]').forEach(b => b.addEventListener('click', async () => { const n = fc.querySelector('[data-sg-choice]'), all = fc.querySelectorAll('[data-sg-choose]'); all.forEach(x => { x.disabled = true; }); n.textContent = 'Saving...'; try { await putChosen(ag, offer.offers[+b.dataset.sgChoose], { p_sure: b.dataset.sure === '1' }); } catch (e) { all.forEach(x => { x.disabled = false; x.dataset.sure = x === b && /Tap again if/.test(String(e.message)) ? '1' : ''; }); n.textContent = nosignal(e, 'Not saved.'); n.scrollIntoView({ block: 'center' }); return; } if (!live()) return; await load(); const w = box.querySelector('[data-sg-choice]'); if (w) w.scrollIntoView({ block: 'center' }); }));
         box.querySelectorAll('[data-turn-go]').forEach(b => b.addEventListener('click', () => turn(b.closest('[data-turn]'), people.find(p => p.id === b.dataset.turnGo), X, snap, text, sums)));
       }
       // one owner's turn: their code, on a second connection that is never kept, so he stays signed in and the database hears from them, not him

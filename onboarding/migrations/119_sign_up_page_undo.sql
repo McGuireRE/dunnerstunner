@@ -27,10 +27,11 @@ do $x$ declare d text; begin
   execute replace(replace(d, 'Have you spoken to all the agents you plan to?', 'Have you met with everyone you planned to?'), 'Still one or two to go', 'Still one or two to see');
 end $x$;
 drop function public.ap_blurb_17();
+drop trigger agreements_offers on public.agreements; drop trigger agreement_people_offers on public.agreement_people; drop function public.signup_offers_hold(), public.signup_people_moved(), public.signup_unsettled(public.agreements);
 drop trigger signatures_tapped on public.signatures; drop function public.guard_tapped_signature();
-drop function public.vendor_fee_choose(uuid, jsonb), public.agent_fee_together(uuid, timestamptz, jsonb), public.agent_fee_set(uuid, timestamptz, jsonb), public.signup_settle(uuid), public.vendor_signup_agree(uuid, jsonb, jsonb, text), public.vendor_signup_tick(uuid, text, jsonb), public.vendor_signup_read(uuid), public.vendor_signup_state(uuid), public.signup_live(uuid, boolean), public.signup_seen(public.agreements), public.signup_agreed(uuid), public.signup_choices(public.agreements), public.signup_chosen(uuid), public.signin_code_at(), public.signup_code_claim(uuid),
+drop function public.vendor_fee_choose(uuid, jsonb), public.agent_fee_together(uuid, timestamptz, jsonb, boolean), public.agent_fee_set(uuid, timestamptz, jsonb), public.signup_settle(uuid), public.vendor_signup_agree(uuid, jsonb, jsonb, text), public.vendor_signup_tick(uuid, text, jsonb), public.vendor_signup_read(uuid), public.vendor_signup_state(uuid), public.signup_live(uuid, boolean), public.signup_seen(public.agreements), public.signup_agreed(uuid), public.signup_choices(public.agreements), public.signup_chosen(uuid), public.signin_code_at(), public.signup_code_claim(uuid),
   public.agent_signup_close(uuid), public.agent_signup_open(uuid, uuid, uuid, text, jsonb), public.agent_fee_offer(uuid, text), public.vendor_fee_ask(uuid, jsonb), public.agent_agreement_summary(text, int, text, text, boolean),
-  public.agent_signup_settings_save(jsonb, jsonb), public.fee_put(jsonb, jsonb), public.fee_pick(jsonb), public.fee_missing(jsonb), public.fee_num(jsonb);
+  public.agent_signup_settings_save(jsonb, jsonb), public.fee_offered(jsonb, jsonb), public.fee_put(jsonb, jsonb), public.fee_pick(jsonb), public.fee_missing(jsonb), public.fee_num(jsonb);
 drop table public.signup_offers, public.signup_opens, public.agreement_summaries, public.signup_settings;
 alter table public.appraisal_events drop constraint appraisal_events_kind_check;
 alter table public.appraisal_events add constraint appraisal_events_kind_check check (kind in ('sent', 'opened', 'proceeded', 'plan_built', 'update_asked', 'expiry_done', 'shared', 'share_stopped', 'change_asked', 'withdrawn', 'answer_changed'));
