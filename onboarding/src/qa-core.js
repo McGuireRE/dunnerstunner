@@ -36,7 +36,7 @@
     { key: 'pri_most_or_sooner', text: 'Which matters more to you: walking away with the most in your hand, or having the property sold and off your hands sooner?', type: 'choice', choices: ['The most in my hand', 'Sold and off my hands sooner', 'A bit of both'], counts: 'none' },
     { key: 'pri_other_props', text: 'Do you have any other properties you\'re planning to sell now or soon?', type: 'choice', choices: ['Yes', 'No', 'Maybe'], counts: 'none' },
     { key: 'pri_ready', text: 'Once you\'ve chosen your agent, are you ready to get started straight away?', type: 'choice', choices: ['Yes', 'Within a few weeks', 'Not sure yet'], counts: 'time' },
-    { key: 'pri_met_all', text: 'Have you met with everyone you planned to?', type: 'choice', choices: ['Yes', 'Still one or two to see'], counts: 'none' },
+    { key: 'pri_met_all', text: 'Have you spoken to all the agents you plan to?', type: 'choice', choices: ['Yes', 'Still one or two to go'], counts: 'none' },
     { key: 'pri_deciders', text: 'Is anyone else part of deciding who to list with?', type: 'choice', choices: ['Yes', 'No'], counts: 'none' },
     { key: 'pri_preferred', text: 'If every agent charged the same, who would you most like to work with?', type: 'text', counts: 'none' },
   ].map(q => Object.assign({ choices: [], tick: '', help: '', off: false }, q));
@@ -67,6 +67,10 @@
     }
     return o;
   }
+  // Tim, 7:49am, 29 December 2026: "it just isn't clear quite what that is asking". A draft or a template still holding the question exactly as it was takes the
+  // new words; one he has worded himself keeps his. Never used on a set already sent
+  const OLD_MET = JSON.stringify(['Have you met with everyone you planned to?', ['Yes', 'Still one or two to see']]);
+  const newer = set => Object.assign({}, set, { qs: (set.qs || []).map(q => q.key === 'pri_met_all' && JSON.stringify([q.text, q.choices]) === OLD_MET ? Object.assign({}, q, (({ text, choices }) => ({ text, choices }))(STANDARD().find(x => x.key === q.key))) : q) });
   const shownQs = set => (set && set.qs || []).filter(q => !q.off);
   // what an answer to q may hold (050 vendor_priorities_save checks the same); returns the value or null when there is nothing in it
   function answerOf(q, v) {
@@ -351,6 +355,6 @@
     box.querySelector('#qaBody').innerHTML = ''; box.querySelector('.qa-title').textContent = '';   // no question or name stays behind
     if (!quiet && s.opener && s.opener.focus && document.contains(s.opener)) s.opener.focus({ preventScroll: true });
   }
-  window.QA = { STANDARD, STD_KEYS, TYPES, TYPE_NAMES, COUNTS, COUNT_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, DEFAULT_TITLE, DEFAULT_PREAMBLE, DEFAULT_THANKS, DEFAULT_TICK, OTHER_AGENTS_NOTE, LOCKED_TEXT,
+  window.QA = { STANDARD, newer, STD_KEYS, TYPES, TYPE_NAMES, COUNTS, COUNT_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, DEFAULT_TITLE, DEFAULT_PREAMBLE, DEFAULT_THANKS, DEFAULT_TICK, OTHER_AGENTS_NOTE, LOCKED_TEXT,
     TOGETHER, TOGETHER_NAME, keyOk, newKey, priSet, shownQs, answerOf, answerWords, PLACES, placeOf, placesOf, boxes, longDay, triangle, triangleLine, triangleSvg, money, open, close, get isOpen() { return !!st; } };
 })();

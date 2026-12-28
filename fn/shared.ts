@@ -52,6 +52,7 @@ export function frontPageTable(ag: any, people: any[]) {
     ["Client(s)", people.filter((p) => p.legal_name).map((p) => esc(p.legal_name)).join(" and ") + (a.capacity && a.capacity !== "Owners" && a.entity ? `, as ${esc(a.capacity.toLowerCase())} for ${esc(a.entity)}` : "")],
     ["Property", esc(ag.address)],
     ["Commission", esc((globalThis as any).FEE.words(c))],
+    ...((globalThis as any).FEE.least(c) ? [["Minimum fee", esc((globalThis as any).FEE.least(c))] as [string, string]] : []),
     ["Costs (incl GST)", esc(costs)],
     ["Appraisal", c.appr === "pending" ? "Not yet given. The agreement takes effect on receipt of a written appraisal, and the client may cancel within 2 working days of receiving it, at no cost." : `Given. Asking price or median appraised value ${money(num(c.ask))}`
       + (apprLinkOf(c) ? `<br>Written appraisal: <a href="${esc(apprLinkOf(c))}" style="color:#2B2A28;word-break:break-all">${esc(apprLinkOf(c))}</a>` : "")],

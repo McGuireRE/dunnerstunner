@@ -54,6 +54,13 @@ __MIGRATION__
     and public.fee_missing('{"flat":"1","thr":"2","aboveType":"amount"}') = 'the amount above that price' and public.fee_missing(fee - 'pct2') = 'the second rate' and public.fee_missing(fee - 'thr2') = 'the price the second rate starts at' and public.fee_missing(fee || '{"thr2":"300000"}') = 'a second price above the first');
   CHECK('odd figures are read, never an error', public.fee_num('"$1,250.50"') = 1250.50 and public.fee_num('"1.2.3"') = 1.2 and public.fee_num('"."') = 0 and public.fee_num('"abc"') = 0 and public.fee_num('7') = 7 and public.fee_num(null) = 0);
 
+  -- the shapes with no set amount in them: a percentage of the whole price, and the kicker's two rows
+  CHECK('a percentage of the whole price', public.fee_missing('{"aboveType":"whole","pct":"3"}') is null and public.fee_missing('{"aboveType":"whole","flat":"900"}') = 'the percentage');
+  CHECK('the kicker needs all three', public.fee_missing('{"aboveType":"split","pct":"1","thr":"400,000","pct2":"9"}') is null and public.fee_missing('{"aboveType":"split","thr":"1","pct2":"9"}') = 'the first percentage'
+    and public.fee_missing('{"aboveType":"split","pct":"1","pct2":"9"}') = 'the price it goes up to' and public.fee_missing('{"aboveType":"split","pct":"1","thr":"4"}') = 'the second percentage');
+  CHECK('the question about other agents, reworded: only what a set with no list of its own starts with', (select q->>'text' = 'Have you spoken to all the agents you plan to?' and q->'choices' = '["Yes","Still one or two to go"]' from jsonb_array_elements(public.ap_pri_set(null)->'qs') q where q->>'key' = 'pri_met_all')
+    and jsonb_array_length(public.ap_pri_set(null)->'qs') = 9 and public.ap_pri_set('{"qs":[{"key":"pri_met_all","text":"RB as sent","type":"choice","choices":["Yes","RB no"]}]}')->'qs'->0->>'text' = 'RB as sent');
+
   -- ── Tim's own figures and summaries ──
   perform set_config('request.jwt.claims', owner1, true);
   REFUSED('a seller saves his figures', $q$select public.agent_signup_settings_save('{}', '{}')$q$, 'Agent only');
@@ -64,8 +71,8 @@ __MIGRATION__
   CHECK('a seller reads no figure, summary or unlock', (select count(*) from public.signup_settings) = 0 and (select count(*) from public.agreement_summaries) = 0 and (select count(*) from public.signup_opens) = 0);
   execute 'reset role';
   perform set_config('request.jwt.claims', agent, true);
-  perform public.agent_signup_settings_save(fee || '{"thr2":" "}', '{"from":"90","warn":"12"}');
-  CHECK('his figures are kept, blanks left out', (select usual = public.fee_pick(fee - 'thr2') and kicker->>'from' = '90' from public.signup_settings));
+  perform public.agent_signup_settings_save(fee || '{"thr2":" "}', '{"low":"1","high":"9","from":"80"}');
+  CHECK('his figures are kept, blanks left out', (select usual = public.fee_pick(fee - 'thr2') and kicker = '{"low":"1","high":"9","from":"80"}' from public.signup_settings));
   REFUSED('a field that isn''t a figure of the fee', $q$select public.agent_signup_settings_save('{"flat":"1","note":"x"}', '{}')$q$, 'couldn''t be read');
   perform public.agent_agreement_summary((select agreement_version from public.agreements where id = ag), 0, 'RB ticked', 'RB more', true); perform public.agent_agreement_summary((select agreement_version from public.agreements where id = ag), 1, 'RB not ticked', '', false);
 

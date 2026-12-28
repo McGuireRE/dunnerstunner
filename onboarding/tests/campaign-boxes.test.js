@@ -16,7 +16,7 @@ const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB,
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 2200);
   expect(!(await has(p, '.qa-box')) && await has(p, '#apTimRead'), 'his own page: no boxes, and his read under the closing panel');
   expect(/Only you see this/.test(await text(p, '#apTimRead')) && await p.evaluate(() => !!(document.querySelector('#apvDoc').compareDocumentPosition(document.querySelector('#apTimRead')) & 4)), 'the read comes after the appraisal');
-  expect(await text(p, '.apv-cp .apv-cp-btn') === 'Request a fee discussion' && await text(p, '[data-plan-open]') === 'Let\'s plan your campaign', 'the button\'s new words (119), and the way into Your campaign under it');
+  expect(await text(p, '.apv-cp .apv-cp-btn') === 'Request a fee discussion' && await text(p, '#apOwnPlan') === 'Open Your campaign', 'the button\'s new words (119), and the way into Your campaign under it');
 
   // ── A. presenting ──
   await p.goto(PB + 'appraisals/' + AV + '/present'); await wait(p, 2200);
@@ -42,10 +42,10 @@ const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB,
   // Change: someone else
   await p.click('[data-qa-box="close"] [data-qb-turn]'); await wait(p, 300); await p.click('[data-qa-box="close"] [data-qb-who="' + OWNER + '"]'); await wait(p);
   expect(await p.evaluate(() => document.querySelector('#qb_pri_prompt_t').value) === '' && /Answering: Alex/.test(await text(p, '[data-qa-box="heard"]')), 'Alex alone starts with none of the shared answers');
-  await chip(p, 'pri_met_all', 'Still one or two to see'); await wait(p); L = await answers(p); expect(new Set(L.map(a => a.source_ref)).size === 2, 'and is saved apart');
+  await chip(p, 'pri_met_all', 'Still one or two to go'); await wait(p); L = await answers(p); expect(new Set(L.map(a => a.source_ref)).size === 2, 'and is saved apart');
   // his read, only on his own say
   await p.click('#apReadGo'); await wait(p, 900);
-  out.read = await text(p, '#apReadOver'); expect(/Anyone else deciding: Yes\. CM our lawyer too/.test(out.read) && /Met everyone they planned to: Still one or two to see/.test(out.read) && /Suggested/.test(out.read), 'his read: who else decides, who they have met, the corners: ' + out.read.slice(0, 260));
+  out.read = await text(p, '#apReadOver'); expect(/Anyone else deciding: Yes\. CM our lawyer too/.test(out.read) && /Spoken to all the agents they plan to: Still one or two to go/.test(out.read) && /Suggested/.test(out.read), 'his read: who else decides, who they have met, the corners: ' + out.read.slice(0, 260));
   await shot(p, '#apReadOver', 'read_390_light'); await p.click('#apReadDone'); await wait(p); expect(!(await has(p, '#apReadOver')) && !(await has(p, '#apTimRead')), 'closed, it is gone from the page');
   // print and the sealed copy never carry a box
   await p.emulateMedia({ media: 'print' }); expect(await p.evaluate(() => [...document.querySelectorAll('.qa-box')].every(b => getComputedStyle(b).display === 'none')), 'never in print'); await p.emulateMedia({ media: null });
@@ -56,12 +56,14 @@ const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB,
 
   // ── C. the seller's own link ──
   await K.send(p); let d = await db(p); const S = d.appraisal_snapshots[0], raw = JSON.stringify(S.content);
-  expect(S.content.look === 16 && !/CM closer to family|What's prompting|pri_/.test(raw), 'sealed at look 16 (118) with no question and no answer in it');
+  expect(S.content.look === 17 && !/CM closer to family|What's prompting|pri_/.test(raw), 'sealed at look 17 (119) with no question and no answer in it');
+  // 119: at look 17 this button asks for a fee discussion (sign-up.test.js). What follows is a copy sent before that, which keeps what it did
+  await edit(p, 'd.appraisal_snapshots[0].content.look = 16;'); d = await db(p);
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 2200); expect((await boxes(p)).length === 4 && /Nothing you enter here is saved/.test(await text(p, '[data-qa-box="heard"]')), 'his look at a sent copy shows the boxes, saving nothing');
   await p.evaluate(() => document.querySelector('.apv-next button').click()); await p.click('.apv-cp-btn:not([data-apv-page])'); await wait(p, 300); expect(/^They see "/.test(await text(p, '.apv-cp-act + .btn-note, .apv-cp .btn-note')), 'and its button says what they get');
   const V = await X.mk(390); await signIn(V.p, CO, await db(p)); await V.p.goto(OB + '?appraisal=' + AV); await wait(V.p, 2500);
   expect((await boxes(V.p)).length === 4 && await V.p.evaluate(() => document.querySelector('#qb_pri_prompt_t').value) === 'CM closer to family' && !(await has(V.p, '#apTimRead, #apReadGo, #apPri')), 'Sam\'s link: the boxes, with the answers given together');
-  expect(!JSON.stringify(await V.p.evaluate(() => document.body.textContent)).includes('Still one or two to see') || await V.p.evaluate(() => [...document.querySelectorAll('[data-qb="pri_met_all"] .qa-chip')].every(x => x.getAttribute('aria-checked') === 'false')), 'and none of what Alex answered alone');
+  expect(!JSON.stringify(await V.p.evaluate(() => document.body.textContent)).includes('Still one or two to go') || await V.p.evaluate(() => [...document.querySelectorAll('[data-qb="pri_met_all"] .qa-chip')].every(x => x.getAttribute('aria-checked') === 'false')), 'and none of what Alex answered alone');
   await shot(V.p, '[data-qa-box="campaign"]', 'box_seller_390_light');
   await V.p.fill('[data-qb="pri_preferred"] textarea', 'CM someone we trust'); await V.p.locator('[data-qb="pri_preferred"] textarea').blur(); await wait(V.p);
   expect(!(await evs(V.p)).length, 'a first answer is not a change');

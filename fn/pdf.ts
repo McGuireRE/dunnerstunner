@@ -593,7 +593,11 @@ export async function buildNoticePdf(inp: PdfInput, n: any): Promise<Uint8Array>
 
 // The Vendor Guide and the Complaints procedure, appended to agreements on the phase 2 format.
 // The Vendor Guide states the administration fee: the agreement's own figure (default $575 including GST)
+// and, for the shapes of fee with no set amount and a percentage above it (119), says how this one works instead of the tiered one's line
+const TIERED = /It's tiered: below a set sale price.*?plus a percentage of the amount above it\./;
 function guideFee(t: string, c: any) {
+  const how = ({ whole: "It's a percentage of the sale price.", none: "It's one set amount, whatever the sale price.", split: "It's one percentage up to a set sale price, and another percentage on any part of the price above it." } as Record<string, string>)[c.aboveType];
+  if (how) t = t.replace(TIERED, how + (num(c.min) ? " It's never less than the minimum fee, whatever the sale price." : ""));
   const adm = c.adminOn === false ? 0 : (c.admin === undefined || c.admin === "" ? 575 : num(c.admin));
   if (adm) return t.replace("a $575 administration fee", `a ${money(adm)} administration fee`);
   return t.replace(" and a $575 administration fee (including GST); the administration fee covers our AML/CFT identity checks and other onboarding work, is payable on signing, and applies whether or not the property sells.", "; no administration fee applies to your agreement.");

@@ -67,7 +67,11 @@ create function public.fee_num(v jsonb) returns numeric language sql immutable s
   select coalesce(substring(regexp_replace(coalesce(v #>> '{}', ''), '[^0-9.]', '', 'g') from '^([0-9]+\.?[0-9]*|\.[0-9]+)')::numeric, 0) $$;
 create function public.fee_missing(f jsonb) returns text language sql immutable set search_path = public as $$
   select case
-    when jsonb_typeof(f) is distinct from 'object' or public.fee_num(f->'flat') = 0 then 'the fee'
+    when jsonb_typeof(f) is distinct from 'object' then 'the fee'
+    when f->>'aboveType' = 'whole' then case when public.fee_num(f->'pct') = 0 then 'the percentage' end          -- a rate on the whole price
+    when f->>'aboveType' = 'split' then case when public.fee_num(f->'pct') = 0 then 'the first percentage'        -- the kicker: one rate up to a price, another above it
+      when public.fee_num(f->'thr') = 0 then 'the price it goes up to' when public.fee_num(f->'pct2') = 0 then 'the second percentage' end
+    when public.fee_num(f->'flat') = 0 then 'the fee'
     when f->>'aboveType' = 'none' then null
     when public.fee_num(f->'thr') = 0 then 'the price it covers'
     when f->>'aboveType' = 'amount' then case when public.fee_num(f->'aboveAmt') = 0 then 'the amount above that price' end
@@ -84,9 +88,9 @@ declare k text; at timestamptz;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if jsonb_typeof(p_usual) is distinct from 'object' or jsonb_typeof(p_kicker) is distinct from 'object' then raise exception 'Those figures couldn''t be read'; end if;
-  if coalesce(p_usual->>'aboveType', 'pct') not in ('pct', 'amount', 'none') then raise exception 'Those figures couldn''t be read'; end if;
+  if coalesce(p_usual->>'aboveType', 'pct') not in ('pct', 'amount', 'none', 'whole', 'split') then raise exception 'Those figures couldn''t be read'; end if;
   for k in select jsonb_object_keys(p_usual) loop if k not in ('flat', 'thr', 'aboveType', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min') or length(p_usual->>k) > 20 then raise exception 'Those figures couldn''t be read'; end if; end loop;
-  for k in select jsonb_object_keys(p_kicker) loop if k not in ('from', 'warn') or length(p_kicker->>k) > 20 then raise exception 'Those figures couldn''t be read'; end if; end loop;
+  for k in select jsonb_object_keys(p_kicker) loop if k not in ('low', 'high', 'from') or length(p_kicker->>k) > 20 then raise exception 'Those figures couldn''t be read'; end if; end loop;
   update public.signup_settings set usual = public.fee_pick(p_usual), kicker = p_kicker, updated_by = auth.jwt()->>'email', updated_at = now() where id returning updated_at into at;
   return at;
 end $$;
@@ -301,6 +305,12 @@ do $x$ declare d text; begin
   if md5((select prosrc from pg_proc where oid = 'public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure)) <> '2595d33b193e104d7ca52486103f9c41' then raise exception '119: appraisal_snapshot_build did not come out as written'; end if;
 end $x$;
 
+do $x$ declare d text; begin
+  d := pg_get_functiondef('public.ap_pri_set(jsonb)'::regprocedure);
+  if (length(d) - length(replace(d, 'Have you met with everyone you planned to?', ''))) <> length('Have you met with everyone you planned to?') or position('Still one or two to see' in d) = 0 then raise exception '119: ap_pri_set is not as expected'; end if;
+  execute replace(replace(d, 'Have you met with everyone you planned to?', 'Have you spoken to all the agents you plan to?'), 'Still one or two to see', 'Still one or two to go');
+end $x$;
+
 do $x$ declare f regprocedure; begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer',
       'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'signup_seen', 'signup_agreed', 'guard_tapped_signature', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'ap_blurb_17') loop
@@ -330,6 +340,13 @@ end $x$;
     and public.fee_missing('{"flat":"1","thr":"2","aboveType":"amount"}') = 'the amount above that price' and public.fee_missing(fee - 'pct2') = 'the second rate' and public.fee_missing(fee - 'thr2') = 'the price the second rate starts at' and public.fee_missing(fee || '{"thr2":"300000"}') = 'a second price above the first'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('what is missing, in words'); end if;
   if coalesce(( public.fee_num('"$1,250.50"') = 1250.50 and public.fee_num('"1.2.3"') = 1.2 and public.fee_num('"."') = 0 and public.fee_num('"abc"') = 0 and public.fee_num('7') = 7 and public.fee_num(null) = 0), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('odd figures are read, never an error'); end if;
 
+  -- the shapes with no set amount in them: a percentage of the whole price, and the kicker's two rows
+  if coalesce(( public.fee_missing('{"aboveType":"whole","pct":"3"}') is null and public.fee_missing('{"aboveType":"whole","flat":"900"}') = 'the percentage'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a percentage of the whole price'); end if;
+  if coalesce(( public.fee_missing('{"aboveType":"split","pct":"1","thr":"400,000","pct2":"9"}') is null and public.fee_missing('{"aboveType":"split","thr":"1","pct2":"9"}') = 'the first percentage'
+    and public.fee_missing('{"aboveType":"split","pct":"1","pct2":"9"}') = 'the price it goes up to' and public.fee_missing('{"aboveType":"split","pct":"1","thr":"4"}') = 'the second percentage'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the kicker needs all three'); end if;
+  if coalesce(( (select q->>'text' = 'Have you spoken to all the agents you plan to?' and q->'choices' = '["Yes","Still one or two to go"]' from jsonb_array_elements(public.ap_pri_set(null)->'qs') q where q->>'key' = 'pri_met_all')
+    and jsonb_array_length(public.ap_pri_set(null)->'qs') = 9 and public.ap_pri_set('{"qs":[{"key":"pri_met_all","text":"RB as sent","type":"choice","choices":["Yes","RB no"]}]}')->'qs'->0->>'text' = 'RB as sent'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the question about other agents, reworded: only what a set with no list of its own starts with'); end if;
+
   -- ── Tim's own figures and summaries ──
   perform set_config('request.jwt.claims', owner1, true);
   begin execute  $q$select public.agent_signup_settings_save('{}', '{}')$q$; bad := bad || E'\n' || upper('a seller saves his figures') || ' WAS ALLOWED'; exception when others then if position('Agent only' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a seller saves his figures') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
@@ -340,8 +357,8 @@ end $x$;
   if coalesce(( (select count(*) from public.signup_settings) = 0 and (select count(*) from public.agreement_summaries) = 0 and (select count(*) from public.signup_opens) = 0), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a seller reads no figure, summary or unlock'); end if;
   execute 'reset role';
   perform set_config('request.jwt.claims', agent, true);
-  perform public.agent_signup_settings_save(fee || '{"thr2":" "}', '{"from":"90","warn":"12"}');
-  if coalesce(( (select usual = public.fee_pick(fee - 'thr2') and kicker->>'from' = '90' from public.signup_settings)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('his figures are kept, blanks left out'); end if;
+  perform public.agent_signup_settings_save(fee || '{"thr2":" "}', '{"low":"1","high":"9","from":"80"}');
+  if coalesce(( (select usual = public.fee_pick(fee - 'thr2') and kicker = '{"low":"1","high":"9","from":"80"}' from public.signup_settings)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('his figures are kept, blanks left out'); end if;
   begin execute  $q$select public.agent_signup_settings_save('{"flat":"1","note":"x"}', '{}')$q$; bad := bad || E'\n' || upper('a field that isn''t a figure of the fee') || ' WAS ALLOWED'; exception when others then if position('couldn''t be read' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a field that isn''t a figure of the fee') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   perform public.agent_agreement_summary((select agreement_version from public.agreements where id = ag), 0, 'RB ticked', 'RB more', true); perform public.agent_agreement_summary((select agreement_version from public.agreements where id = ag), 1, 'RB not ticked', '', false);
 

@@ -19,7 +19,12 @@ await go(); await p.click('#navDash'); await p.waitForTimeout(500); await p.clic
 await p.click('#newVar'); await p.waitForTimeout(400);
 out.h1=await p.textContent('h1');
 await tick('[data-vk="reviewUntil"]'); await p.click('[data-vext="90"]'); out.review=await p.inputValue('#vReview');
-await tick('[data-vk="commission"]'); await p.fill('#vPct','3.25');
+await tick('[data-vk="commission"]');
+{ const sh=async v=>p.click(`label:has(input[name="vAbove"][value="${v}"])`), boxes=()=>p.$$eval('#vFeeBoxes [data-vfee]',L=>L.map(i=>i.dataset.vfee+'='+i.value).join());   // 119: each shape has its own boxes
+  await sh('split'); out.kicker=await boxes(); if(out.kicker!=='pct=,thr=250000,pct2=,min=') errs.push('the kicker\'s boxes: '+out.kicker);
+  await p.fill('#vPct','2'); await p.click('#next'); await p.waitForTimeout(200); out.half=await p.textContent('.err'); if(!/the second percentage/.test(out.half)) errs.push('half a kicker goes no further: '+out.half);
+  await sh('whole'); if(await boxes()!=='pct=,min=') errs.push('one percentage: '+await boxes()); await sh('pct'); await p.fill('#vFlat','10000'); await p.fill('#vThr','250000'); }
+await p.fill('#vPct','3.25');
 await tick('[data-vk="marketing"]'); await p.fill('#vMktDesc','Two more weeks of social media advertising'); await p.fill('#vMktAmt','450');
 await p.fill('#vReason','More time to reach the right buyer');
 await p.screenshot({path:require('path').join(__dirname,'out','v1_edit.png'),fullPage:true});

@@ -33,6 +33,8 @@
   const near = n => Math.round(n / 5000) * 5000;
   const prices = ranges => { const R = (ranges || []).filter(r => r && +r.low > 0 && +r.high > 0); if (!R.length) return []; const lo = Math.min(...R.map(r => +r.low)), hi = Math.max(...R.map(r => +r.high));
     return [near(lo * 0.85), lo, hi, near(hi * 1.1)].filter((p, i, a) => a.indexOf(p) === i); };
-  const API = { WHEN, NOT_YET, RULES, missing, says, PARTS, clausesOf, titleOf, clauseWords, draftOf, prices };
+  // the whole of his range, every option in it: { lo, hi }, or null before there is one
+  const span = ranges => { const R = (ranges || []).filter(r => r && +r.low > 0 && +r.high > 0); return R.length ? { lo: Math.min(...R.map(r => +r.low)), hi: Math.max(...R.map(r => +r.high)) } : null; };
+  const API = { WHEN, NOT_YET, RULES, missing, says, PARTS, clausesOf, titleOf, clauseWords, draftOf, prices, span };
   root.SGN = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

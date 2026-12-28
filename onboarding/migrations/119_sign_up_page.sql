@@ -3,6 +3,7 @@
 -- all three, in order", 8:58pm sign "through tapping a button", 9:01pm to 9:09pm (the fee), 9:23pm (his answers). Notes: SIGNUP-PLAN.md.
 -- NOT applied. Tests: tests/sign-up-rollback.js. Undo: 119_sign_up_page_undo.sql.
 --
+-- One question in the standard Your priorities set is worded again (Tim, 7:49am, 29 December 2026; section 8): only what a set with no list of its own starts with.
 -- Nothing here changes a stored row, or how an agreement is signed by hand (006, 007).
 --   signup_settings       one row, Tim's alone: his usual fee and the kicker's starting figures. No figure is in this file: he types them in the portal
 --   agreement_summaries   the short summary of each part of one agreement version. A seller sees one only once Tim has ticked it
@@ -77,7 +78,7 @@ begin
   if jsonb_typeof(p_usual) is distinct from 'object' or jsonb_typeof(p_kicker) is distinct from 'object' then raise exception 'Those figures couldn''t be read'; end if;
   if coalesce(p_usual->>'aboveType', 'pct') not in ('pct', 'amount', 'none', 'whole', 'split') then raise exception 'Those figures couldn''t be read'; end if;
   for k in select jsonb_object_keys(p_usual) loop if k not in ('flat', 'thr', 'aboveType', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min') or length(p_usual->>k) > 20 then raise exception 'Those figures couldn''t be read'; end if; end loop;
-  for k in select jsonb_object_keys(p_kicker) loop if k not in ('from', 'warn') or length(p_kicker->>k) > 20 then raise exception 'Those figures couldn''t be read'; end if; end loop;
+  for k in select jsonb_object_keys(p_kicker) loop if k not in ('low', 'high', 'from') or length(p_kicker->>k) > 20 then raise exception 'Those figures couldn''t be read'; end if; end loop;
   update public.signup_settings set usual = public.fee_pick(p_usual), kicker = p_kicker, updated_by = auth.jwt()->>'email', updated_at = now() where id returning updated_at into at;
   return at;
 end $$;
@@ -325,7 +326,14 @@ do $x$ declare d text; begin
   if md5((select prosrc from pg_proc where oid = 'public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure)) <> '2595d33b193e104d7ca52486103f9c41' then raise exception '119: appraisal_snapshot_build did not come out as written'; end if;
 end $x$;
 
--- ═══════════════ 8. who may call what ═══════════════
+-- ═══════════════ 8. the question about other agents, in clearer words (src/qa-core.js has the same) ═══════════════
+do $x$ declare d text; begin
+  d := pg_get_functiondef('public.ap_pri_set(jsonb)'::regprocedure);
+  if (length(d) - length(replace(d, 'Have you met with everyone you planned to?', ''))) <> length('Have you met with everyone you planned to?') or position('Still one or two to see' in d) = 0 then raise exception '119: ap_pri_set is not as expected'; end if;
+  execute replace(replace(d, 'Have you met with everyone you planned to?', 'Have you spoken to all the agents you plan to?'), 'Still one or two to see', 'Still one or two to go');
+end $x$;
+
+-- ═══════════════ 9. who may call what ═══════════════
 do $x$ declare f regprocedure; begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fee_num', 'fee_missing', 'fee_pick', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer',
       'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'signup_seen', 'signup_agreed', 'guard_tapped_signature', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'ap_blurb_17') loop

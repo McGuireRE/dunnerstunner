@@ -2003,6 +2003,25 @@ html.qa-on { overflow: hidden; }
 .sg-rows li > span:last-child { text-align: right; font-weight: 600; }
 .sg-acts { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 12px 0; }
 .sg-fee { min-width: 0; }
+.apl-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.sg-k { display: grid; grid-template-columns: 1fr 1.5fr; gap: 12px; align-items: end; }
+.sg-k > strong { padding-bottom: 12px; }
+.sg-fee .card.note { margin: 10px 0; }
+/* the kicker's graph and table (fee-graph.js) */
+.fg { --fg-fee: #c23a25; --fg-keep: #2a6fb0; margin: 12px 0; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fg { --fg-fee: #e2553c; --fg-keep: #4a90d9; } }
+:root[data-theme="dark"] .fg { --fg-fee: #e2553c; --fg-keep: #4a90d9; }
+.fg svg { display: block; width: 100%; max-width: 480px; height: auto; touch-action: pan-y; cursor: ew-resize; }
+.fg text { font: 12.5px var(--body); fill: var(--muted); font-variant-numeric: tabular-nums; }
+.fg .fg-k { font-weight: 600; font-size: 13.5px; fill: var(--ink); }
+.fg-r { fill: var(--line); opacity: .4; } .fg-g { stroke: var(--line); } .fg-c { stroke: var(--ink); stroke-dasharray: 3 4; } .fg-p { stroke: var(--muted); }
+.fg-a { fill: var(--fg-fee); opacity: .16; } .fg-b { fill: var(--fg-fee); opacity: .42; }
+polyline.fg-l { fill: none; stroke-width: 2.5; stroke: var(--fg-fee); } polyline.fg-keep { stroke: var(--fg-keep); }
+circle.fg-fee { fill: var(--fg-fee); stroke: var(--surface); stroke-width: 2; } circle.fg-keep { fill: var(--fg-keep); stroke: var(--surface); stroke-width: 2; }
+.fg-t { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.fg-t th, .fg-t td { padding: 9px 6px; text-align: right; border-bottom: 1px solid var(--line); font-weight: 400; vertical-align: top; }
+.fg-t th:first-child { text-align: left; } .fg-t td { font-weight: 600; } .fg-t th span { display: block; font-size: 13px; color: var(--muted); }
+.fg-in { background: var(--accent-soft); } .fg-sw { display: inline-block; width: 16px; height: 12px; margin-right: 6px; border-radius: 3px; border: 1px solid var(--line); }
 .sg-facts { margin: 0 0 8px; }
 .sg-facts > div { display: grid; grid-template-columns: minmax(96px, 30%) 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .sg-facts dt { color: var(--muted); }
@@ -10777,7 +10796,7 @@ window.JOURNEY_MEDIA_HINTS = {
     { key: 'pri_most_or_sooner', text: 'Which matters more to you: walking away with the most in your hand, or having the property sold and off your hands sooner?', type: 'choice', choices: ['The most in my hand', 'Sold and off my hands sooner', 'A bit of both'], counts: 'none' },
     { key: 'pri_other_props', text: 'Do you have any other properties you\'re planning to sell now or soon?', type: 'choice', choices: ['Yes', 'No', 'Maybe'], counts: 'none' },
     { key: 'pri_ready', text: 'Once you\'ve chosen your agent, are you ready to get started straight away?', type: 'choice', choices: ['Yes', 'Within a few weeks', 'Not sure yet'], counts: 'time' },
-    { key: 'pri_met_all', text: 'Have you met with everyone you planned to?', type: 'choice', choices: ['Yes', 'Still one or two to see'], counts: 'none' },
+    { key: 'pri_met_all', text: 'Have you spoken to all the agents you plan to?', type: 'choice', choices: ['Yes', 'Still one or two to go'], counts: 'none' },
     { key: 'pri_deciders', text: 'Is anyone else part of deciding who to list with?', type: 'choice', choices: ['Yes', 'No'], counts: 'none' },
     { key: 'pri_preferred', text: 'If every agent charged the same, who would you most like to work with?', type: 'text', counts: 'none' },
   ].map(q => Object.assign({ choices: [], tick: '', help: '', off: false }, q));
@@ -10808,6 +10827,10 @@ window.JOURNEY_MEDIA_HINTS = {
     }
     return o;
   }
+  // Tim, 7:49am, 29 December 2026: "it just isn't clear quite what that is asking". A draft or a template still holding the question exactly as it was takes the
+  // new words; one he has worded himself keeps his. Never used on a set already sent
+  const OLD_MET = JSON.stringify(['Have you met with everyone you planned to?', ['Yes', 'Still one or two to see']]);
+  const newer = set => Object.assign({}, set, { qs: (set.qs || []).map(q => q.key === 'pri_met_all' && JSON.stringify([q.text, q.choices]) === OLD_MET ? Object.assign({}, q, (({ text, choices }) => ({ text, choices }))(STANDARD().find(x => x.key === q.key))) : q) });
   const shownQs = set => (set && set.qs || []).filter(q => !q.off);
   // what an answer to q may hold (050 vendor_priorities_save checks the same); returns the value or null when there is nothing in it
   function answerOf(q, v) {
@@ -11092,7 +11115,7 @@ window.JOURNEY_MEDIA_HINTS = {
     box.querySelector('#qaBody').innerHTML = ''; box.querySelector('.qa-title').textContent = '';   // no question or name stays behind
     if (!quiet && s.opener && s.opener.focus && document.contains(s.opener)) s.opener.focus({ preventScroll: true });
   }
-  window.QA = { STANDARD, STD_KEYS, TYPES, TYPE_NAMES, COUNTS, COUNT_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, DEFAULT_TITLE, DEFAULT_PREAMBLE, DEFAULT_THANKS, DEFAULT_TICK, OTHER_AGENTS_NOTE, LOCKED_TEXT,
+  window.QA = { STANDARD, newer, STD_KEYS, TYPES, TYPE_NAMES, COUNTS, COUNT_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, DEFAULT_TITLE, DEFAULT_PREAMBLE, DEFAULT_THANKS, DEFAULT_TICK, OTHER_AGENTS_NOTE, LOCKED_TEXT,
     TOGETHER, TOGETHER_NAME, keyOk, newKey, priSet, shownQs, answerOf, answerWords, PLACES, placeOf, placesOf, boxes, longDay, triangle, triangleLine, triangleSvg, money, open, close, get isOpen() { return !!st; } };
 })();
 
@@ -15899,14 +15922,20 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 //   flat, thr (up to this price), aboveType: 'pct' | 'amount' | 'none', pct (of the part above thr), aboveAmt
 // and may now hold (Tim, 9:01pm 28 December 2026: "not always linear", with a minimum):
 //   thr2, pct2   a second rate, on the part above a second price       min   the least it comes to. Every figure is before GST
+// and, since 29 December 2026 (Tim, 7:24am and 7:31am), two shapes with no set amount in them:
+//   'whole'   pct of the whole sale price
+//   'split'   pct up to thr, and pct2 of the part above it: the kicker, in two rows
+// The minimum is its own term (Tim, 7:40am: "stated as a terms and condition and not part of the statement of the fee"): words() leaves it out and
+// least() says it, so a page that shows one shows both. full() is the two together, for anywhere with room for only one line
 (function (root) {
   'use strict';
   const num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.]/g, '')) || 0, cents = n => Math.round(n * 100) / 100, GST = 0.15;
   const money = n => '$' + Number(n).toLocaleString('en-NZ', Number.isInteger(n) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const type = f => ['pct', 'amount', 'none'].includes(f && f.aboveType) ? f.aboveType : 'pct', second = f => type(f) === 'pct' && num(f.thr2) > 0 && num(f.pct2) > 0;
+  const type = f => ['pct', 'amount', 'none', 'whole', 'split'].includes(f && f.aboveType) ? f.aboveType : 'pct', second = f => type(f) === 'pct' && num(f.thr2) > 0 && num(f.pct2) > 0;
   // before GST, at a sale price
   function at(f, price) {
-    const p = num(price), flat = num(f.flat), thr = num(f.thr), t = type(f); let fee = flat;
+    const p = num(price), flat = num(f.flat), thr = num(f.thr), t = type(f); if (t === 'whole' || t === 'split') return cents(Math.max(t === 'whole' ? p * num(f.pct) / 100 : Math.min(p, thr) * num(f.pct) / 100 + Math.max(0, p - thr) * num(f.pct2) / 100, num(f.min)));
+    let fee = flat;
     if (t === 'amount' && p > thr) fee += num(f.aboveAmt);
     if (t === 'pct' && p > thr) { const top = second(f) ? Math.max(thr, Math.min(p, num(f.thr2))) : p; fee += (top - thr) * num(f.pct) / 100 + (p - top) * num(f.pct2) / 100; }
     return cents(Math.max(fee, num(f.min)));
@@ -15915,19 +15944,73 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   const shown = (f, price) => { const p = num(price), fee = at(f, p), gst = cents(fee * GST); return { price: p, fee, gst, total: cents(fee + gst), keep: cents(p - fee - gst) }; };
   // what is still missing before anyone can be shown it, or agree to it, in words; '' when it is whole
   function missing(f) {
-    const t = type(f || {}); if (!f || !num(f.flat)) return 'the fee'; if (t === 'none') return ''; if (!num(f.thr)) return 'the price it covers'; if (t === 'amount') return num(f.aboveAmt) ? '' : 'the amount above that price'; if (!num(f.pct)) return 'the rate above that price';
+    const t = type(f || {}); if (t === 'whole') return num(f.pct) ? '' : 'the percentage';
+    if (t === 'split') return !num(f.pct) ? 'the first percentage' : !num(f.thr) ? 'the price it goes up to' : num(f.pct2) ? '' : 'the second percentage';
+    if (!f || !num(f.flat)) return 'the fee'; if (t === 'none') return ''; if (!num(f.thr)) return 'the price it covers'; if (t === 'amount') return num(f.aboveAmt) ? '' : 'the amount above that price'; if (!num(f.pct)) return 'the rate above that price';
     const a = num(f.thr2) > 0, b = num(f.pct2) > 0; return a === b ? a && num(f.thr2) <= num(f.thr) ? 'a second price above the first' : '' : a ? 'the second rate' : 'the price the second rate starts at';
   }
   // an agreement with neither a second rate nor a minimum reads exactly as it always has
   function words(f) {
-    const t = type(f), m = num(f.min) ? `, with a minimum of ${money(num(f.min))}` : ''; if (t === 'none') return `${money(num(f.flat))} flat fee, whatever the sale price${m}, plus GST`;
-    const base = `${money(num(f.flat))} for a sale price up to ${money(num(f.thr))}`; if (t === 'amount') return `${base}, plus a further ${money(num(f.aboveAmt))} if the sale price is above that${m}, plus GST`;
-    return second(f) ? `${base}, plus ${num(f.pct)}% of the portion from there to ${money(num(f.thr2))}, plus ${num(f.pct2)}% of the portion above ${money(num(f.thr2))}${m}, plus GST` : `${base}, plus ${f.pct}% of the portion above${m}, plus GST`;
+    const t = type(f); if (t === 'none') return `${money(num(f.flat))} flat fee, whatever the sale price, plus GST`; if (t === 'whole') return `${num(f.pct)}% of the sale price, plus GST`;
+    if (t === 'split') return `${num(f.pct)}% of the first ${money(num(f.thr))} of the sale price, plus ${num(f.pct2)}% of any part above ${money(num(f.thr))}, plus GST`;
+    const base = `${money(num(f.flat))} for a sale price up to ${money(num(f.thr))}`; if (t === 'amount') return `${base}, plus a further ${money(num(f.aboveAmt))} if the sale price is above that, plus GST`;
+    return second(f) ? `${base}, plus ${num(f.pct)}% of the portion from there to ${money(num(f.thr2))}, plus ${num(f.pct2)}% of the portion above ${money(num(f.thr2))}, plus GST` : `${base}, plus ${f.pct}% of the portion above, plus GST`;
   }
+  const least = f => num(f && f.min) ? `The fee is never less than ${money(num(f.min))}, plus GST, whatever the sale price` : '', full = f => words(f) + (least(f) ? `. ${least(f)}` : '');
   const KEYS = ['flat', 'thr', 'aboveType', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min'];
   // only the fee's own figures, in a fixed order: two fees are the same when these are
   const pick = f => Object.fromEntries(KEYS.filter(k => f && f[k] != null && String(f[k]).trim() !== '').map(k => [k, String(f[k]).trim()])), same = (a, b) => JSON.stringify(pick(a)) === JSON.stringify(pick(b));
-  const API = { at, shown, missing, words, pick, same, KEYS }; root.FEE = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  const API = { at, shown, missing, words, least, full, type, pick, same, KEYS }; root.FEE = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+// The kicker drawn (Tim, 7:24am and 7:45am, 29 December 2026: "a line graph illustration showing 2 lines - what they get, and my fee", with "the base fee
+// as part of the graph", and the table's rows "in the appraisal range" highlighted). Two plots over the same sale prices, each on its own dollars, because
+// a fee is too small to see beside a price: what the sellers keep, and the whole fee, its first part in a lighter shade than the climb above it.
+//   FEEG.html(fee, { lo, hi }, own)   the graph, what it says at one price, and the table. own: Tim's own page ("they"), otherwise the sellers' ("you")
+//   FEEG.wire(host)                   sliding along the graph, or the left and right keys, moves the price
+// Every figure comes from fee-core.js. No figure of Tim's is here
+(function (root) {
+  'use strict';
+  const F = root.FEE || (typeof require === 'function' ? require('./fee-core.js') : null), num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.]/g, '')) || 0;
+  const W = 332, H = 372, L = 58, R = 10, A = [26, 128], B = [182, 322];
+  const cash = n => '$' + Math.round(n).toLocaleString('en-NZ'), brief = v => !v ? '$0' : v >= 1e6 ? '$' + v / 1e6 + 'm' : '$' + (v / 1e3).toLocaleString('en-NZ') + 'k';
+  const step = (span, most) => { for (let p = 1; p < 1e9; p *= 10) for (const m of [1, 2, 2.5, 5]) if (span / (m * p * 100) <= most) return m * p * 100; return 1e11; };
+  // the prices drawn: from below the amount, to above the range and the amount both, whatever is typed
+  function frame(f, r) {
+    const cut = num(f.thr), lo = r && r.lo > 0 ? r.lo : cut, hi = r && r.hi >= lo ? r.hi : lo, from = Math.floor(Math.min(cut, lo) * 0.9 / 10000) * 10000, gap = Math.max(hi - lo, Math.round(cut * 0.05 / 10000) * 10000, 10000);
+    return { cut, lo, hi, from: Math.max(0, from), to: Math.max(hi, cut) + gap, range: !!(r && r.lo > 0 && r.hi >= r.lo) };
+  }
+  const say = (f, X, p, own) => { const s = F.shown(f, p), b = F.at(f, X.cut); return `At <strong>${cash(p)}</strong> the whole fee is <strong>${cash(s.fee)}</strong> plus GST${p > X.cut && s.fee > b ? `: ${cash(b)} up to ${cash(X.cut)}, then ${cash(s.fee - b)} on the part above` : ''}. ${own ? 'They keep' : 'You keep'} <strong>${cash(s.keep)}</strong>.`; };
+  function svg(f, X, at, own) {
+    const { cut, lo, hi, from, to } = X, fee = p => F.at(f, p), keep = p => F.shown(f, p).keep, x = p => +(L + (p - from) / (to - from) * (W - L - R)).toFixed(1), p = Math.min(to, Math.max(from, at)), least = num(f.min), base = fee(cut);
+    // where the minimum stops counting: a corner in both lines
+    const r1 = num(f.pct), r2 = num(f.pct2), raw = cut * r1 / 100, bite = !least ? 0 : raw < least ? cut + (least - raw) / r2 * 100 : r1 ? least / r1 * 100 : 0, pts = [...new Set([from, cut, bite, to])].filter(q => q >= from && q <= to).sort((a, b) => a - b);
+    const s1 = step(keep(to) - keep(from), 2.6), a0 = Math.floor(keep(from) / s1) * s1, a1 = Math.ceil(keep(to) / s1) * s1, s2 = step(fee(to), 3.4), b1 = Math.ceil(fee(to) / s2) * s2, ya = v => +(A[1] - (v - a0) / (a1 - a0) * (A[1] - A[0])).toFixed(1), yb = v => +(B[1] - v / b1 * (B[1] - B[0])).toFixed(1);
+    const t = (X1, Y, an, s, c) => `<text x="${X1}" y="${Y}" text-anchor="${an}"${c ? ` class="${c}"` : ''}>${s}</text>`, line = (g, y, q) => q.map(z => x(z) + ',' + y(g(z))).join(' '); let s = '';
+    if (X.range) s += `<rect class="fg-r" x="${x(lo)}" y="${A[0]}" width="${Math.max(1, x(hi) - x(lo))}" height="${B[1] - A[0]}"/>`;
+    s += t(L, 14, 'start', own ? 'What they keep' : 'What you keep', 'fg-k') + t(L, B[0] - 13, 'start', own ? 'Your whole fee, plus GST' : 'The whole fee, plus GST', 'fg-k');
+    for (let v = a0; v <= a1; v += s1) s += `<path class="fg-g" d="M${L} ${ya(v)}H${W - R}"/>` + t(L - 7, ya(v) + 5, 'end', brief(v)); for (let v = 0; v <= b1; v += s2) s += `<path class="fg-g" d="M${L} ${yb(v)}H${W - R}"/>` + t(L - 7, yb(v) + 5, 'end', brief(v));
+    s += `<polygon class="fg-a" points="${x(from)},${yb(0)} ${line(z => Math.min(fee(z), base), yb, pts)} ${x(to)},${yb(0)}"/><polygon class="fg-b" points="${x(cut)},${yb(base)} ${line(fee, yb, pts.filter(z => z >= cut))} ${x(to)},${yb(base)}"/>`;
+    const xs = step(to - from, 3.2); for (let v = Math.ceil(from / xs) * xs; v <= to; v += xs) s += t(x(v), B[1] + 19, x(v) > W - 32 ? 'end' : x(v) < L + 18 ? 'start' : 'middle', brief(v)); s += t((L + W) / 2, H - 6, 'middle', 'Sale price');
+    s += `<path class="fg-c" d="M${x(cut)} ${B[0]}V${B[1]}"/><path class="fg-p" d="M${x(p)} ${A[0]}V${A[1]}M${x(p)} ${B[0]}V${B[1]}"/><polyline class="fg-l fg-keep" points="${line(keep, ya, pts)}"/><polyline class="fg-l fg-fee" points="${line(fee, yb, pts)}"/>`;
+    [[keep, ya, 'fg-keep', A[0]], [fee, yb, 'fg-fee', B[0]]].forEach(([g, y, c, top]) => [lo, p].filter((q, i, z) => z.indexOf(q) === i && (q === p || (X.range && Math.abs(x(q) - x(p)) > 26))).forEach(q => { const e = x(q) > (L + W) / 2 - 20;
+      s += `<circle class="${c}" cx="${x(q)}" cy="${y(g(q))}" r="5"/>` + (q === p ? t(x(q) + (e ? -8 : 8), Math.max(y(g(q)) - (e ? 9 : 16), top + 15), e ? 'end' : 'start', cash(g(q)), 'fg-k') : t(x(q), y(g(q)) + 21, 'middle', cash(g(q)), 'fg-k')); }));
+    return s;
+  }
+  function html(f, r, own) {
+    if (F.type(f) !== 'split' || F.missing(f)) return ''; const X = frame(f, r), at = X.hi, mid = Math.round((X.lo + X.hi) / 2), rows = [...new Map([[mid, X.range && X.hi > X.lo ? 'middle' : ''], [X.cut, 'your amount'], [X.lo, X.range ? 'low' : 'your amount'], [X.hi, X.range ? 'high' : 'your amount'], [X.to, 'above']])].sort((a, b) => a[0] - b[0]);
+    if (!own) rows.forEach(w => { if (w[1] === 'your amount') w[1] = 'changes here'; });
+    return `<div class="fg" data-fg='${JSON.stringify({ f: F.pick(f), r: X.range ? { lo: X.lo, hi: X.hi } : null, own: !!own }).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/'/g, '&#39;')}'><svg viewBox="0 0 ${W} ${H}" role="slider" tabindex="0" aria-label="The sale price on the graph" aria-valuemin="${X.from}" aria-valuemax="${X.to}" aria-valuenow="${at}" aria-valuetext="${say(f, X, at, own).replace(/<[^>]+>/g, '')}">${svg(f, X, at, own)}</svg><p class="small" data-fg-say>${say(f, X, at, own)}</p><p class="small no-print">${X.range ? 'The grey band is the appraisal range. ' : ''}Slide along the graph to change the price.</p>
+      <table class="fg-t"><thead><tr><th scope="col">Sells for</th><th scope="col">Fee + GST</th><th scope="col">${own ? 'They keep' : 'You keep'}</th></tr></thead><tbody>${rows.map(([p, w]) => { const s = F.shown(f, p); return `<tr${X.range && p >= X.lo && p <= X.hi ? ' class="fg-in"' : ''}><th scope="row">${cash(p)}${w ? `<span>${w}</span>` : ''}</th><td>${cash(s.fee)}</td><td>${cash(s.keep)}</td></tr>`; }).join('')}</tbody></table>
+      <p class="small">${X.range ? '<span class="fg-in fg-sw"></span>Shaded rows are inside the appraisal range. ' : ''}What ${own ? 'they' : 'you'} keep is after the fee and its GST, before marketing, ${own ? 'their' : 'your'} lawyer and any mortgage.</p></div>`;
+  }
+  function wire(host) {
+    host.querySelectorAll('[data-fg]').forEach(b => { if (b.dataset.fgOn) return; b.dataset.fgOn = '1'; const d = JSON.parse(b.dataset.fg), X = frame(d.f, d.r), g = b.querySelector('svg'), out = b.querySelector('[data-fg-say]'); let at = X.hi;
+      const put = p => { at = Math.min(X.to, Math.max(X.from, Math.round(p / 1000) * 1000)); g.innerHTML = svg(d.f, X, at, d.own); out.innerHTML = say(d.f, X, at, d.own); g.setAttribute('aria-valuenow', at); g.setAttribute('aria-valuetext', out.textContent); };
+      const move = e => { const q = g.getBoundingClientRect(); put(X.from + ((e.clientX - q.left) / q.width * W - L) / (W - L - R) * (X.to - X.from)); };
+      g.addEventListener('pointerdown', move); g.addEventListener('pointermove', move); g.addEventListener('keydown', e => { const k = { ArrowLeft: -5000, ArrowDown: -5000, ArrowRight: 5000, ArrowUp: 5000 }[e.key]; if (k) { e.preventDefault(); put(at + k); } }); });
+  }
+  const API = { html, wire, frame }; root.FEEG = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -15967,7 +16050,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   const near = n => Math.round(n / 5000) * 5000;
   const prices = ranges => { const R = (ranges || []).filter(r => r && +r.low > 0 && +r.high > 0); if (!R.length) return []; const lo = Math.min(...R.map(r => +r.low)), hi = Math.max(...R.map(r => +r.high));
     return [near(lo * 0.85), lo, hi, near(hi * 1.1)].filter((p, i, a) => a.indexOf(p) === i); };
-  const API = { WHEN, NOT_YET, RULES, missing, says, PARTS, clausesOf, titleOf, clauseWords, draftOf, prices };
+  // the whole of his range, every option in it: { lo, hi }, or null before there is one
+  const span = ranges => { const R = (ranges || []).filter(r => r && +r.low > 0 && +r.high > 0); return R.length ? { lo: Math.min(...R.map(r => +r.low)), hi: Math.max(...R.map(r => +r.high)) } : null; };
+  const API = { WHEN, NOT_YET, RULES, missing, says, PARTS, clausesOf, titleOf, clauseWords, draftOf, prices, span };
   root.SGN = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -15977,9 +16062,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 // typed in while he sits with them). The rules and words are signup-core.js's (SGN), the fee's figures fee-core.js's (FEE), and the agreement is
 // the home's ordinary one: its own draft, its own fee, the same checks as signing by hand. The database decides who may see any of it, every time.
 //   const SGU = window.SIGNUI(H)
-//     .feeBox(host, o)   the fee's boxes and what it comes to. o: { id, fee, prices, changed(fee) }. Returns { read() }
+//     .feeBox(host, o)   the fee's boxes and what it comes to (what o holds is written above it). Returns { read() }
 //     .settings()        "Your usual fee and the summaries": his private usual figures, and the short summary of each part of the terms, for him to tick
-//     .usual()           Promise of his usual figures ({} when there are none, or they can't be read)
+//     .usual()           Promise of his private figures: { usual: { aboveType, pct, min }, kicker: { low, high, from } }, both {} when there are none, or they can't be read
 //     .card(host, rec, sd)   his card on a sent appraisal: who asked, the fee, and opening the page for one owner at a distance
 //     .present(rec, o)   the page while he presents: his fee typed in there, the terms, and each owner's own code and tap. o: { doc, names }
 //     .vendor(o)         a seller's own link: locked until he opens it. o: { doc, sid, d, c, ranges, reach }
@@ -15992,28 +16077,46 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const nosignal = (e, t) => H.netErr(e) ? `${t} There's no signal. Try again when you have it.` : `${t} ${said(e)}`;
 
     /* ── the fee's boxes: his alone, on every page that has them ── */
-    // every figure can be changed for one seller, below the usual one too, and nothing blocks it
+    // Three shapes (Tim, 7:24am, 29 December 2026): a percentage, a fixed amount, and the kicker in two rows. Each fills itself in from his private
+    // settings, and every figure can be changed for one seller, under his usual minimum too: that says so, to him alone, and blocks nothing.
+    // An agreement already holding the older shape (a fee, then a rate above a price) keeps it as a fourth.
+    //   o: { id, fee, ranges, changed(fee), quiet, usual, kicker }   his own screens: usual and kicker are what usual() gives
+    //      { id, fee: { aboveType }, ranges, quiet, least }          in front of the sellers: that one shape, empty, and nothing about the others. least: the minimum set beforehand
+    const HAS = { whole: ['pct'], none: ['flat'], split: ['pct', 'thr', 'pct2'], amount: ['flat', 'thr', 'aboveAmt'], pct: ['flat', 'thr', 'pct', 'thr2', 'pct2'] }, SHAPES = [['whole', 'Percentage'], ['none', 'Fixed amount'], ['split', 'Two part kicker']];
+    const n$ = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.]/g, '')) || 0, comma = n => n > 0 ? Math.round(n).toLocaleString('en-NZ') : '';
     function feeBox(host, o) {
-      let f = Object.assign({ aboveType: 'pct' }, F.pick(o.fee)); const id = k => `${o.id}_${k}`;
-      let two = +String(f.thr2 || '').replace(/[^0-9.]/g, '') > 0 || !!f.pct2, least = !!f.min;
-      const box = (k, label, ph) => `<div><label class="f" for="${id(k)}">${label}</label><input type="text" id="${id(k)}" data-fee="${k}" inputmode="decimal" maxlength="20" autocomplete="off" placeholder="${ph}" value="${esc(f[k] || '')}"${o.quiet ? ' data-nodirty' : ''}></div>`;
-      const read = () => { host.querySelectorAll('[data-fee]').forEach(i => { f[i.dataset.fee] = i.value.trim(); }); const g = Object.assign({}, f); if (g.aboveType === 'none') ['thr', 'pct', 'aboveAmt', 'thr2', 'pct2'].forEach(k => delete g[k]); else if (g.aboveType === 'amount') ['pct', 'thr2', 'pct2'].forEach(k => delete g[k]); else { delete g.aboveAmt; if (!two) { delete g.thr2; delete g.pct2; } } if (!least) delete g.min; return F.pick(g); };
-      const comes = () => { const g = read(), miss = F.missing(g), at = host.querySelector('[data-fee-out]'), P = (o.prices && o.prices.length ? o.prices : [500000, 750000, 1200000]);
-        at.innerHTML = miss ? `<p class="small">${has(g) ? `Still to fill in: ${esc(miss)}.` : 'Fill these in to see what it comes to at a few sale prices.'}</p>` : `<p class="small" style="margin:0 0 4px"><strong>What it comes to</strong></p><ul class="sg-rows">${P.map(p => `<li><span>${cash(p)} sale</span><span>${cash(F.at(g, p))} + GST</span></li>`).join('')}</ul>`; };
+      const own = !!o.usual, U = o.usual || {}, K = o.kicker || {}, R = S.span(o.ranges), id = k => `${o.id}_${k}`, clean = g => Object.fromEntries(Object.entries(g).filter(([, v]) => v !== ''));
+      let f = Object.assign({}, F.pick(o.fee)); if (!f.aboveType) f.aboveType = f.flat || f.thr ? 'pct' : 'whole'; const old = ['pct', 'amount'].includes(f.aboveType) ? f.aboveType : '';
+      const fixed = () => R && n$(U.pct) ? comma((R.lo + R.hi) / 2 * n$(U.pct) / 100) : '', cut = () => R && n$(K.from) ? comma(Math.round(R.lo * n$(K.from) / 100 / 1000) * 1000) : '';
+      const auto = t => clean(Object.assign({ aboveType: t }, t === 'whole' ? { pct: U.pct || '' } : t === 'none' ? { flat: fixed() } : t === 'split' ? { pct: K.low || '', thr: cut(), pct2: K.high || '' } : {}));
+      let two = f.aboveType === 'pct' && !!(n$(f.thr2) || f.pct2); const kept = {};
+      const box = (k, label, sf) => `<div><label class="f" for="${id(k)}">${label}</label><input type="text" id="${id(k)}" data-fee="${k}" inputmode="decimal" maxlength="20" autocomplete="off" placeholder="${sf || '$'}" value="${esc(f[k] || '')}"${o.quiet ? ' data-nodirty' : ''}></div>`;
+      const read = () => { host.querySelectorAll('[data-fee]').forEach(i => { f[i.dataset.fee] = i.value.trim(); }); const t = f.aboveType, g = { aboveType: t }; HAS[t].concat('min').forEach(k => { if (!two && (k === 'thr2' || (k === 'pct2' && t === 'pct'))) return; g[k] = f[k]; }); if (!own) g.min = o.least || ''; return F.pick(g); };
+      const comes = () => { const g = read(), miss = F.missing(g), t = g.aboveType, at = host.querySelector('[data-fee-out]'), P = S.prices(o.ranges), ps = P.length ? P : [500000, 750000, 1200000], w = host.querySelector('[data-fee-warn]'), ov = host.querySelector('[data-fee-over]');
+        if (ov) ov.textContent = n$(g.thr) ? `over ${cash(n$(g.thr))}` : 'over that amount';
+        if (w) { const m = n$(g.min), low = m < n$(U.min); w.hidden = !low; w.textContent = low ? `${m ? `${cash(m)} is under` : 'With no minimum, this can go under'} your usual ${cash(n$(U.min))} minimum. It's for this seller only, and only you see this warning.` : ''; }
+        if (miss) { at.innerHTML = `<p class="small">${has(g) ? `Still to fill in: ${esc(miss)}.` : own ? 'Fill this in to see what it comes to at a few sale prices.' : ''}</p>`; return; }
+        const rows = `<p class="small" style="margin:0 0 4px"><strong>What it comes to</strong></p><ul class="sg-rows">${ps.map(p => `<li><span>${cash(p)} sale</span><span>${cash(F.at(g, p))} + GST</span></li>`).join('')}</ul>`, top = R ? R.hi : 0;
+        const made = own && t === 'none' && fixed() ? n$(g.flat) === n$(fixed()) ? `Filled in for you: ${n$(U.pct)}% of ${cash((R.lo + R.hi) / 2)}, the middle of your range.` : `${n$(U.pct)}% of the middle of your range would be $${fixed()}.` : own && t === 'split' && top && n$(U.pct) ? `At your usual ${n$(U.pct)}%, the fee at ${cash(top)} would be ${cash(F.at({ aboveType: 'whole', pct: U.pct, min: g.min }, top))}.` : '';
+        at.innerHTML = (t === 'split' ? window.FEEG.html(g, R, own) : rows) + (made ? `<p class="small" data-fee-made>${esc(made)}</p>` : '') + (own ? `<p class="small">The agreement says: ${esc(F.words(g))}.${F.least(g) ? ` Then, as its own term: ${esc(F.least(g))}.` : ''}</p>` : ''); window.FEEG.wire(at); };
       const draw = focus => {
-        const flat = f.aboveType === 'none', amt = f.aboveType === 'amount';
-        host.innerHTML = `<div class="sg-fee"><div class="${flat ? '' : 'row2'}">${box('flat', flat ? 'The fee' : 'Fee', '$')}${flat ? '' : box('thr', 'For a price up to', '$')}</div>${flat ? '' : amt ? box('aboveAmt', 'Then, above that price, a further', '$') : box('pct', 'Then, percentage of the part above that', 'For example 2')}
-          ${flat || amt || !two ? '' : `<div class="row2">${box('thr2', 'Up to', '$')}${box('pct2', 'Then, percentage above that', 'For example 1.5')}</div>`}${least ? box('min', 'Never less than', '$') : ''}
-          <div class="sg-acts">${flat || amt ? `<button type="button" class="btn link" data-fee-do="pct">Use a rate above a price instead</button>` : `${two ? '<button type="button" class="btn link" data-fee-do="one">Take the second rate off</button>' : H.pill('data-fee-do="two"', 'Add another rate')}<button type="button" class="btn link" data-fee-do="flat">Use one flat fee instead</button>`}</div><div data-fee-out role="status"></div></div>`;
-        host.querySelectorAll('[data-fee]').forEach(i => i.addEventListener('input', () => { comes(); if (o.changed) o.changed(read()); }));
-        host.querySelectorAll('[data-fee-do]').forEach(b => b.addEventListener('click', () => { read(); const d = b.dataset.feeDo; if (d === 'two') two = true; if (d === 'one') two = false; if (d === 'flat') f.aboveType = 'none'; if (d === 'pct') f.aboveType = 'pct'; draw(d === 'two' ? 'thr2' : d === 'one' ? 'pct' : 'flat'); if (o.changed) o.changed(read()); host.dispatchEvent(new Event('change', { bubbles: true })); }));
+        const t = f.aboveType, opts = SHAPES.concat(old ? [[old, 'A fee, then more above a price']] : []);
+        host.innerHTML = `<div class="sg-fee">${own ? `<div class="apl-from" role="group" aria-label="How the fee works">${opts.map(([k, w]) => `<button type="button" class="apl-chip" data-fee-shape="${k}" aria-pressed="${k === t}">${w}</button>`).join('')}</div>` : ''}
+          ${t === 'whole' ? box('pct', 'Percentage of the sale price', '%') : t === 'none' ? box('flat', 'One set amount') : t === 'split' ? `<div class="sg-k">${box('pct', 'First, percentage', '%')}${box('thr', 'Up to')}</div><div class="sg-k">${box('pct2', 'Then, percentage', '%')}<strong data-fee-over></strong></div>` : `<div class="row2">${box('flat', 'Fee')}${box('thr', 'For a price up to')}</div>${t === 'amount' ? box('aboveAmt', 'Then, above that price, a further') : box('pct', 'Then, percentage of the part above that', '%')}${t === 'pct' && two ? `<div class="row2">${box('thr2', 'Up to')}${box('pct2', 'Then, percentage above that', '%')}</div>` : ''}`}
+          ${t === 'pct' ? `<div class="sg-acts">${two ? '<button type="button" class="btn link" data-fee-do="one">Take the second rate off</button>' : H.pill('data-fee-do="two"', 'Add another rate')}</div>` : ''}${own ? `${box('min', 'Never less than')}<p class="card note tight" data-fee-warn role="status" hidden></p>` : ''}<div data-fee-out role="status"></div></div>`;
+        const told = () => { if (o.changed) o.changed(read()); };
+        host.querySelectorAll('[data-fee]').forEach(i => i.addEventListener('input', () => { comes(); told(); }));
+        const turn = to => { told(); draw(to); host.dispatchEvent(new Event('change', { bubbles: true })); };
+        host.querySelectorAll('[data-fee-do]').forEach(b => b.addEventListener('click', () => { read(); two = b.dataset.feeDo === 'two'; turn(two ? 'thr2' : 'pct'); }));
+        // each shape keeps what was typed in it while the page is open; the minimum is the same for all of them
+        host.querySelectorAll('[data-fee-shape]').forEach(b => b.addEventListener('click', () => { const to = b.dataset.feeShape; if (to === f.aboveType) return; const g = read(), least = f.min || ''; kept[f.aboveType] = g; f = Object.assign({}, kept[to] || auto(to), { min: least }); two = to === 'pct' && !!(n$(f.thr2) || f.pct2); turn(); const c = host.querySelector(`[data-fee-shape="${to}"]`); if (c) c.focus(); }));
         comes(); if (focus) { const i = host.querySelector(`[data-fee="${focus}"]`); if (i) i.focus(); }
       };
       draw(); return { read };
     }
     let USUAL = null;
     async function usualRead() { const d = await H.must(sb.from('signup_settings').select('*')); const r = Array.isArray(d) ? d[0] : d; return { usual: F.pick((r || {}).usual || {}), kicker: (r || {}).kicker || {} }; }
-    const usual = async () => { try { USUAL = (await usualRead()).usual; } catch (_) { USUAL = USUAL || {}; } return USUAL; };
+    const usual = async () => { try { USUAL = await usualRead(); } catch (_) { USUAL = USUAL || { usual: {}, kicker: {} }; } return USUAL; };
 
     /* ── the agreement's own words ── */
     const TEXT = {};
@@ -16027,15 +16130,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       let U, rows, text = null, bad = null; try { [U, rows, text] = await Promise.all([usualRead(), H.must(sb.from('agreement_summaries').select('*').eq('agreement_version', ver)), textOf(ver)]); } catch (e) { bad = e; } if (seq !== H.seq()) return;
       if (bad || !text) { H.main().innerHTML = `<div class="view-pad" id="sgSet">${flag}<h1>This didn't open</h1><p class="lede">${H.netErr(bad) ? 'This needs signal. Try again when you have it.' : 'Try again.'}</p></div>`; return H.top(); }
       const G = H.guide(), had = n => (rows || []).find(r => r.part === n), ticked = () => (rows || []).filter(r => r.checked_at).length;
+      const ub = (k, label, sf, v) => `<div><label class="f" for="sgu_${k}">${label}</label><input type="text" id="sgu_${k}" data-usual="${k}" inputmode="decimal" maxlength="20" autocomplete="off" placeholder="${sf}" value="${esc(v || '')}" data-nodirty></div>`;
       H.main().innerHTML = `<div class="view-pad" id="sgSet">${flag}<h1>Your usual fee</h1><p class="lede">Each new appraisal starts with these, in step 7, and you can change any of them for one seller. Before GST.</p>
-        <section class="card"><div id="sgUsual"></div><p class="small" id="sgUsualNote" role="status"></p></section>
+        <section class="card" id="sgUsual"><div class="row2">${ub('pct', 'Percentage of the sale price', '%', U.usual.pct)}${ub('min', 'Never less than', '$', U.usual.min)}</div><p class="small">A fixed amount starts as this percentage of the middle of the appraisal range. The minimum counts for all three.</p>
+          <h3>Two part kicker</h3><div class="row2">${ub('low', 'First, percentage', '%', U.kicker.low)}${ub('from', 'Up to, as a percentage of the bottom of the range', '%', U.kicker.from)}</div>${ub('high', 'Then, percentage above that', '%', U.kicker.high)}<p class="small" id="sgUsualNote" role="status"></p></section>
         <h2 id="sgSumH">The agreement, in short</h2><p class="small">What sellers read on the last page, before they open the exact wording. They see a summary only once you've ticked it. One you haven't ticked shows the exact wording alone. These belong to agreement ${esc(ver.split('-')[0])}. <strong id="sgCount">${ticked()} of ${S.PARTS.length} ticked.</strong></p>
         ${S.PARTS.map(p => { const r = had(p.n), d = r || S.draftOf(p, G); return `<section class="card sg-sum" data-sum="${p.n}"><h3>${esc(S.titleOf(p, text))}</h3><p class="small">${esc(S.clauseWords(p))}</p><label class="f" for="sgG${p.n}">In one line</label><textarea id="sgG${p.n}" data-gist rows="2" maxlength="400" data-nodirty>${esc(d.gist)}</textarea><label class="f" for="sgM${p.n}">More <span class="opt">(each line is its own point)</span></label><textarea id="sgM${p.n}" data-more rows="4" maxlength="4000" data-nodirty>${esc(d.more)}</textarea>
           <details class="sg-fold"><summary>The exact wording</summary><div class="sg-exact">${exact(p, text)}</div></details><label class="aps-show"><input type="checkbox" data-ok data-nodirty${r && r.checked_at ? ' checked' : ''}> I've checked this. Sellers can see it.</label><p class="small" data-note role="status">${r && r.checked_at ? `Ticked ${esc(H.when(r.checked_at))}` : r ? 'Not ticked' : p.n < 8 ? 'A draft, from your plain-English guide' : 'A draft. Check it against the exact wording.'}</p></section>`; }).join('')}</div>`;
-      let t = null, going = Promise.resolve(), last = JSON.stringify(U.usual);
-      const save = () => { clearTimeout(t); going = going.then(async () => { const v = box.read(), s = JSON.stringify(v), n = $('#sgUsualNote'); if (s === last || !n) return; n.textContent = 'Saving...'; let e = null; try { e = (await sb.rpc('agent_signup_settings_save', { p_usual: v, p_kicker: U.kicker })).error; } catch (x) { e = x; }
+      let t = null, going = Promise.resolve(), last = '';
+      const typed = () => { const v = k => $(`#sgu_${k}`).value.trim(), only = L => Object.fromEntries(L.map(k => [k, v(k)]).filter(x => x[1])); return { usual: F.pick(Object.assign({ aboveType: 'whole' }, only(['pct', 'min']))), kicker: only(['low', 'high', 'from']) }; }; last = JSON.stringify(typed());
+      const save = () => { clearTimeout(t); going = going.then(async () => { const n = $('#sgUsualNote'); if (!n) return; const v = typed(), s = JSON.stringify(v); if (s === last) return; n.textContent = 'Saving...'; let e = null; try { e = (await sb.rpc('agent_signup_settings_save', { p_usual: v.usual, p_kicker: v.kicker })).error; } catch (x) { e = x; }
         if (e) { n.textContent = nosignal(e, 'Not saved yet.'); n.dataset.kind = 'err'; return; } last = s; USUAL = v; n.dataset.kind = ''; n.textContent = `Saved ${H.now()}`; }); return going; };
-      const box = feeBox($('#sgUsual'), { id: 'sgu', fee: U.usual, quiet: true, changed: () => { clearTimeout(t); t = setTimeout(save, 900); } }); $('#sgUsual').addEventListener('change', save);
+      $('#sgUsual').addEventListener('input', () => { clearTimeout(t); t = setTimeout(save, 900); }); $('#sgUsual').addEventListener('change', save);
       $$('.sg-sum').forEach(c => { const n = +c.dataset.sum, g = c.querySelector('[data-gist]'), m = c.querySelector('[data-more]'), ok = c.querySelector('[data-ok]'), note = c.querySelector('[data-note]');
         const put = async () => { if (!g.value.trim()) { ok.checked = false; note.textContent = 'Write the one line first.'; return; } note.textContent = 'Saving...'; const want = ok.checked; let e = null, r = null; try { const x = await sb.rpc('agent_agreement_summary', { p_version: ver, p_part: n, p_gist: g.value, p_more: m.value, p_checked: want }); e = x.error; r = x.data; } catch (x) { e = x; }
           if (e || !r) { note.textContent = nosignal(e, 'Not saved yet.'); note.dataset.kind = 'err'; if (want) ok.checked = false; return; } rows = (rows || []).filter(x => x.part !== n).concat(r); note.dataset.kind = ''; note.textContent = r.checked_at ? `Ticked ${H.now()}. Sellers can see it.` : `Saved ${H.now()}. Not ticked, so sellers don't see it.`; $('#sgCount').textContent = `${ticked()} of ${S.PARTS.length} ticked.`; };
@@ -16047,7 +16153,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     /* ── the page itself, the same for a seller and while he presents. V: what vendor_signup_read gives. text: the agreement's wording ── */
     // the price the dollars are shown at: the one on the agreement's own front page
     const atPrice = V => parseFloat(String(V.agreement.config.ask || '').replace(/[^0-9.]/g, '')) || 0;
-    const feeWords = V => { const c = V.agreement.config, x = F.shown(c, atPrice(V)); return `<p data-fee-words>${esc(F.words(c))}.</p>${x.price ? `<p data-fee-dollars>At a sale price of ${cash(x.price)}, that's <strong>${cash(x.fee)} plus GST</strong>, or ${cash(x.total)} in total.</p>` : ''}<p class="apv-note">You only pay it once a sale is unconditional.</p>`; };
+    const feeWords = V => { const c = V.agreement.config, x = F.shown(c, atPrice(V)), R = S.span(V.ranges), k = F.type(c) === 'split' && !F.missing(c); return `<p data-fee-words>${esc(F.words(c))}.</p>${x.price ? `<p data-fee-dollars>At a sale price of ${cash(x.price)}, that's <strong>${cash(x.fee)} plus GST</strong>, or ${cash(x.total)} in total.</p>` : ''}${k ? `<h4 class="sg-law">What that means in dollars</h4>${window.FEEG.html(c, R)}<div class="card note tight" data-kicker-note><p style="margin:0"><strong>Please know this before you agree</strong></p><p style="margin:4px 0 0">Tim earns more once your home sells above ${cash(n$(c.thr))}, and he set that amount himself. Look at the sales behind his range, and get another appraisal first if you'd like one.</p></div>${R ? '<button type="button" class="btn ghost no-print" data-sg-sales>See the sales behind the range</button>' : ''}` : ''}<p class="apv-note">You only pay it once a sale is unconditional.</p>`; };
+    // its own term, never part of the fee's sentence, and never folded away (Tim, 7:40am, 29 December 2026)
+    const leastCard = V => { const l = F.least(V.agreement.config); return l ? `<section class="apv-card" data-fee-least><h3 class="apv-h3">Minimum fee</h3><p>${esc(l)}.</p></section>` : ''; };
     const facts = V => { const a = V.agreement, p = H.front(a, V.people), an = a.answers || {}, R = [['Selling', p.property], ['Owners', p.client], ['Starts', p.starts], ['Costs', p.costs], ['GST registered', p.gst], p.condition ? ['Condition', p.condition] : null, H.prior(an).length ? ['Another agency', H.priorText(an)] : null,
       ['The home', [an.pBed && `${an.pBed} bed`, an.pBath && `${an.pBath} bath`, String(an.pType || '').toLowerCase()].filter(Boolean).join(', ')], ['Visits', `McGuire present at every visit, ${!an.vNotice || an.vNotice === 'Same day is fine' ? 'and same day notice is fine' : `with ${an.vNotice} notice`}`]].filter(x => x && x[1]);
       return `<dl class="sg-facts">${R.map(([k, v]) => `<div><dt>${k}</dt><dd>${['Selling', 'Owners', 'Another agency'].includes(k) ? nm(v) : esc(v)}</dd></div>`).join('')}</dl><p class="apv-note">Marketing and other costs are separate from commission, and are invoiced through List Now.</p>`; };
@@ -16057,6 +16165,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       return `<details class="sg-fold" data-part="${p.n}"><summary><span><strong>${esc(S.titleOf(p, text))}</strong>${s ? `<span class="small">${esc(s.gist)}</span>` : `<span class="small">${esc(S.clauseWords(p))}</span>`}</span></summary>${s ? `${more.length ? `<ul>${more.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}<details class="sg-fold sg-in"><summary>The exact wording, ${esc(S.clauseWords(p).toLowerCase())}</summary>${full}</details>` : full}</details>`; }).join('')}</div>
       <div class="toolbar no-print"><button type="button" class="btn ghost" data-sg-all>Open all</button><button type="button" class="btn ghost" data-sg-print>Print it all</button></div>`;
     function foldWire(host) {
+      window.FEEG.wire(host); const sales = host.querySelector('[data-sg-sales]'), doc = host.closest('.apv-doc'); if (sales) sales.addEventListener('click', () => { const t = doc && doc.querySelector('.apv-pagetab[data-apv-page="1"]'); if (t) t.click(); });
       const all = host.querySelector('[data-sg-all]'), D = () => [...host.querySelectorAll('.sg-terms details')];
       if (all) all.addEventListener('click', () => { const open = D().some(d => !d.open); D().forEach(d => { d.open = open; }); all.textContent = open ? 'Close all' : 'Open all'; });
       const pr = host.querySelector('[data-sg-print]'); if (pr) pr.addEventListener('click', () => { D().forEach(d => { d.open = true; }); if (all) all.textContent = 'Close all'; const r = document.documentElement; r.classList.add('sg-print'); const off = () => { r.classList.remove('sg-print'); window.removeEventListener('afterprint', off); }; window.addEventListener('afterprint', off); window.print(); });
@@ -16144,9 +16253,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       async function page() {
         let V = null, text = null, bad = null; try { const { data, error } = await sb.rpc('vendor_signup_read', { p_snapshot: o.sid }); if (error) throw error; V = data; [text] = await Promise.all([textOf(V.agreement.agreement_version), H.guides()]); if (!H.guidesIn()) throw new Error('Failed to fetch the guides'); } catch (e) { bad = e; } if (!alive()) return;
         if (bad || !V || !text) { mode = 'wait'; box.innerHTML = `<div class="apv-card"><h3 class="apv-h3">This didn't open</h3><p>${H.netErr(bad) ? 'Check you have signal, then try again.' : 'Try again. If it still doesn\'t open, tell Tim.'}</p><button type="button" class="apv-cp-btn" data-sg-retry>Try again</button></div>`; box.querySelector('[data-sg-retry]').addEventListener('click', () => look(true)); return; }
-        V.shown_at = new Date().toISOString();
+        V.shown_at = new Date().toISOString(); V.ranges = o.ranges;
         if (V.agreed) { mode = 'agreed'; box.innerHTML = agreedHTML(V); return; }
-        mode = 'page'; box.innerHTML = `<p class="apl-said">Open for you until ${esc(H.clock(V.ends_at))}, while you're talking with Tim.</p><p>Everything in one place, ready to agree when you are.</p><section class="apv-card"><h3 class="apv-h3">At a glance</h3>${facts(V)}</section><section class="apv-card" data-sg-fee><h3 class="apv-h3">Commission</h3>${feeWords(V)}</section>${length(V)}${TWO}${folds(V, text)}<div data-sg-turn class="no-print"></div>`;
+        mode = 'page'; box.innerHTML = `<p class="apl-said">Open for you until ${esc(H.clock(V.ends_at))}, while you're talking with Tim.</p><p>Everything in one place, ready to agree when you are.</p><section class="apv-card"><h3 class="apv-h3">At a glance</h3>${facts(V)}</section><section class="apv-card" data-sg-fee><h3 class="apv-h3">Commission</h3>${feeWords(V)}</section>${leastCard(V)}${length(V)}${TWO}${folds(V, text)}<div data-sg-turn class="no-print"></div>`;
         foldWire(box); agreePart({ host: box.querySelector('[data-sg-turn]'), V, text, db: sb, sid: o.sid, again: () => look(true), done: r => { mode = 'agreed'; box.innerHTML = agreedHTML(V, r); const h = box.querySelector('h3'); h.focus(); h.scrollIntoView({ block: 'center' }); } });
       }
       // asked again while they're on it, so it opens as he taps, and locks when it should. The database refuses everything on its own anyway
@@ -16214,22 +16323,22 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       if (bad) { host.innerHTML = `${head}<p class="small">${H.netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t load. Open the page again.'}</p>`; return; }
       const { ag, people } = X, asks = []; sd.evs.filter(e => e.kind === 'fee_asked').forEach(e => { if (!asks.some(a => a.actor === e.actor)) asks.push(e); }); const offered = (em, at) => sd.evs.find(e => e.kind === 'fee_offered' && (e.detail || {}).to === em && e.at > at);
       const isOpen = p => (opens || []).find(x => x.person_id === p.id && ag && x.agreement_id === ag.id && x.snapshot_id === snap.id && new Date(x.ends_at) > Date.now()), agreed = people.some(p => p.signed_at), out = ag && ['signed', 'countersigned'].includes(ag.status);
-      const cfg = (ag && ag.config) || {}, own = !F.missing(cfg), gap = ag && !out ? gapOf(ag, people) : '', notReady = gap || (ag && !own ? 'fee' : ''), set = has((rec.setup || {}).fee) ? rec.setup.fee : null, start = own ? cfg : set || U || {}, R = S.prices((rec.fields || {}).ranges);
+      const cfg = (ag && ag.config) || {}, own = !F.missing(cfg), gap = ag && !out ? gapOf(ag, people) : '', notReady = gap || (ag && !own ? 'fee' : ''), set = has((rec.setup || {}).fee) ? rec.setup.fee : null, start = own ? cfg : set || U.usual, R = (rec.fields || {}).ranges;
       host.innerHTML = `${head}<p class="small">It stays locked unless you're presenting, or you open it here for one owner while you're on a call with them.</p>
         ${asks.map(e => { const d = e.detail || {}, who = H.who(snap, e.actor), of = offered(e.actor, e.at); return `<div class="card note tight" data-ask="${esc(e.id)}"><p style="margin:0"><strong>${nm(who)} asked for a fee discussion</strong>, ${esc(H.when(e.at))}</p><p class="small" style="margin:4px 0 0">${esc(S.says(d))}${d.when ? ` On the market: ${esc(String(d.when).toLowerCase())}.` : ''}${d.other ? ` Also deciding: ${nm(d.other)}.` : ''}${d.sample ? ' They\'d like the sample agreement for their lawyer first.' : ''}</p>${d.yes ? '' : of ? `<p class="small" style="margin:4px 0 0">You offered a fee chat yourself, ${esc(H.when(of.at))}.</p>` : `<p class="small" style="margin:4px 0 0">They got your note about when you go through it.</p><button type="button" class="btn ghost" data-offer="${esc(e.actor)}">Offer a fee chat anyway</button>`}</div>`; }).join('')}
         ${!ag ? `<p>There's no agreement for this home yet. The last page shows the home's own draft agreement, so start that first.</p><div class="toolbar">${agLink(rec, null, 'Start the agreement', 'btn primary')}</div>`
           : out ? `<p>The agreement is ${ag.status === 'signed' ? 'signed by everyone, and waiting for you' : 'signed'}.</p><div class="toolbar">${H.plink(`properties/${rec.property_id}/agreement/${ag.id}`, 'Open the agreement', 'btn ghost')}</div>`
-          : `<h3>Your fee for them</h3>${agreed ? `<p>${esc(F.words(cfg))}.</p><p class="small">Someone has agreed, so the fee is fixed. To change it, end this agreement on its own page, choose Same owners on the property's page, then start a new one.</p>` : `<p class="small">${own ? 'This is on the agreement now.' : set ? 'From step 7. It isn\'t on the agreement yet.' : has(start) ? `From ${H.plink('settings/fee', 'your usual fee', 'btn link')}. It isn't on the agreement yet.` : `Set ${H.plink('settings/fee', 'your usual fee', 'btn link')} once, and it fills in here.`}</p><div data-sg-feebox></div><div class="toolbar"><button type="button" class="btn ${own ? 'ghost' : 'primary'}" data-sg-put>Put it on the agreement</button></div><p class="small" data-sg-putnote role="status"></p>`}
+          : `<h3>Your fee for them</h3>${agreed ? `<p>${esc(F.full(cfg))}.</p><p class="small">Someone has agreed, so the fee is fixed. To change it, end this agreement on its own page, choose Same owners on the property's page, then start a new one.</p>` : `<p class="small">${own ? 'This is on the agreement now.' : set ? 'From step 7. It isn\'t on the agreement yet.' : has(start) ? `From ${H.plink('settings/fee', 'your usual fee', 'btn link')}. It isn't on the agreement yet.` : `Set ${H.plink('settings/fee', 'your usual fee', 'btn link')} once, and it fills in here.`}</p><div data-sg-feebox></div><div class="toolbar"><button type="button" class="btn ${own ? 'ghost' : 'primary'}" data-sg-put>Put it on the agreement</button></div><p class="small" data-sg-putnote role="status"></p>`}
           <h3>Open it for one owner</h3>${notReady && !gap ? '<p class="small" data-sg-notready>Put your fee on the agreement first.</p>' : gap ? `<p class="small" data-sg-notready>The agreement needs a little more first: ${esc(gap.charAt(0).toLowerCase() + gap.slice(1))}</p><div class="toolbar">${agLink(rec, ag, 'Finish the agreement')}</div>` : `<p class="small">A code goes to that owner's own email, so a passed on link won't open it. It locks itself after an hour.</p>`}
           ${people.map(p => { const o = isOpen(p), em = String(p.email || '').trim(); return `<div class="sg-owner" data-owner="${esc(p.id)}"><span><strong>${nm(p.legal_name)}</strong><span class="small">${p.signed_at ? `Agreed ${esc(H.when(p.signed_at))}` : o ? `Open until ${esc(H.clock(o.ends_at))}. ${o.first_read_at ? `They opened it at ${esc(H.clock(o.first_read_at))}.` : o.code_at ? 'Their code has been sent.' : 'They haven\'t opened it yet.'}` : em ? 'Locked' : 'Add their email to the agreement first'}</span></span>${p.signed_at ? '' : o ? `<button type="button" class="btn ghost" data-lock="${esc(o.id)}">Lock it now</button>` : em ? `<button type="button" class="btn primary" data-unlock="${esc(p.id)}"${notReady ? ' disabled' : ''}>Open it for ${nm(first(p))}</button>` : ''}</div>`; }).join('')}<p class="small" data-sg-onote role="status"></p>
           <p class="small">Once someone has seen your fee they can remember it or take a picture. Locking the page can't undo that.</p>`}`;
       const say = (sel, t, k) => { const n = host.querySelector(sel); if (n) { n.textContent = t; n.dataset.kind = k || ''; } }, again = async () => { let s = sd; try { s = await H.sentData(rec.id); } catch (_) { } if (live()) await card(host, rec, s); };
-      const fb = host.querySelector('[data-sg-feebox]'), box = fb && feeBox(fb, { id: 'sgc', fee: start, prices: R, changed: () => say('[data-sg-putnote]', '') });
-      const put = host.querySelector('[data-sg-put]'); if (put) put.addEventListener('click', async () => { const f = box.read(), m = F.missing(f); if (m) return say('[data-sg-putnote]', `Fill in ${m} first.`, 'err'); put.disabled = true; say('[data-sg-putnote]', 'Saving...'); try { await putFee(ag, f); } catch (e) { put.disabled = false; return say('[data-sg-putnote]', nosignal(e, 'Not saved.'), 'err'); } await again(); if (live()) say('[data-sg-putnote]', `On the agreement now: ${F.words(f)}.${(opens || []).length ? ' Anyone who had the page open needs it opened again.' : ''}`); });
+      const fb = host.querySelector('[data-sg-feebox]'), box = fb && feeBox(fb, { id: 'sgc', fee: start, usual: U.usual, kicker: U.kicker, ranges: R, changed: () => say('[data-sg-putnote]', '') });
+      const put = host.querySelector('[data-sg-put]'); if (put) put.addEventListener('click', async () => { const f = box.read(), m = F.missing(f); if (m) return say('[data-sg-putnote]', `Fill in ${m} first.`, 'err'); put.disabled = true; say('[data-sg-putnote]', 'Saving...'); try { await putFee(ag, f); } catch (e) { put.disabled = false; return say('[data-sg-putnote]', nosignal(e, 'Not saved.'), 'err'); } await again(); if (live()) say('[data-sg-putnote]', `On the agreement now: ${F.full(f)}.${(opens || []).length ? ' Anyone who had the page open needs it opened again.' : ''}`); });
       host.querySelectorAll('[data-unlock]').forEach(b => b.addEventListener('click', async () => {
         // what is typed and not on the agreement yet would not be what they see: say so, and open nothing
         if (box && !same(box.read(), cfg)) return say('[data-sg-onote]', 'The fee above isn\'t on the agreement yet. Tap "Put it on the agreement" first, so they see the fee you talked about.', 'err');
-        const p = people.find(x => x.id === b.dataset.unlock); if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = `Yes, show ${first(p)} this fee`; return say('[data-sg-onote]', `${first(p)} will see: ${F.words(cfg)}. Tap again to open it.`); }
+        const p = people.find(x => x.id === b.dataset.unlock); if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = `Yes, show ${first(p)} this fee`; return say('[data-sg-onote]', `${first(p)} will see: ${F.full(cfg)}. Tap again to open it.`); }
         b.disabled = true; say('[data-sg-onote]', 'Opening...'); let e = null; try { e = (await sb.rpc('agent_signup_open', { p_snapshot: snap.id, p_agreement: ag.id, p_person: p.id, p_mode: 'distance', p_fee: F.pick(cfg) })).error; } catch (x) { e = x; } if (e) { b.disabled = false; return say('[data-sg-onote]', nosignal(e, 'Not opened.'), 'err'); } await again(); if (live()) say('[data-sg-onote]', `Open for ${first(p)}. On their own link, they tap "The finer details" and we email them a code.`); }));
       host.querySelectorAll('[data-lock]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; let e = null; try { e = (await sb.rpc('agent_signup_close', { p_id: b.dataset.lock })).error; } catch (x) { e = x; } if (e) { b.disabled = false; return say('[data-sg-onote]', nosignal(e, 'Not locked.'), 'err'); } await again(); if (live()) say('[data-sg-onote]', 'Locked.'); }));
       host.querySelectorAll('[data-offer]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; let e = null; try { e = (await sb.rpc('agent_fee_offer', { p_snapshot: snap.id, p_email: b.dataset.offer })).error; } catch (x) { e = x; } if (e) { b.disabled = false; return H.toast(nosignal(e, 'Not saved.'), 'err'); } H.toast('Noted. Nothing has been sent, so give them a call.'); await again(); }));
@@ -16237,27 +16346,27 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
     /* ── presenting: the same page on his own device ── */
     function present(rec, o) {
-      const doc = o.doc.querySelector('.apv-doc'), box = doc && doc.querySelector('[data-signup-box]'); if (!box) return; const live = () => box.isConnected; let drawn = false;
+      const doc = o.doc.querySelector('.apv-doc'), box = doc && doc.querySelector('[data-signup-box]'); if (!box) return; const live = () => box.isConnected; let drawn = false, set = {};   // set: the fee worked out beforehand. Its shape and its minimum come from there
       const typedKey = id => 'sgTyped:' + id, typed = ag => { try { return sessionStorage.getItem(typedKey(ag.id)) === JSON.stringify(F.pick(ag.config)); } catch (_) { return false; } }, markTyped = ag => { try { sessionStorage.setItem(typedKey(ag.id), JSON.stringify(F.pick(ag.config))); } catch (_) { } };
       async function load() {
-        let X, snaps, sums, text, bad = null;
-        try { if (!H.okId(rec.property_id)) throw new Error('home'); X = await agreementOf(rec.property_id); snaps = X.ag ? (await H.sentData(rec.id)) : null; if (X.ag) { [sums, text] = await Promise.all([H.must(sb.from('agreement_summaries').select('*').eq('agreement_version', X.ag.agreement_version)), textOf(X.ag.agreement_version), H.guides()]); if (!H.guidesIn()) throw new Error('Failed to fetch the guides'); } } catch (e) { bad = e; }
+        let X, snaps, sums, text, bad = null, U = null;
+        try { if (!H.okId(rec.property_id)) throw new Error('home'); X = await agreementOf(rec.property_id); snaps = X.ag ? (await H.sentData(rec.id)) : null; if (X.ag && F.missing(X.ag.config) && !has((rec.setup || {}).fee)) U = (await usualRead()).usual; if (X.ag) { [sums, text] = await Promise.all([H.must(sb.from('agreement_summaries').select('*').eq('agreement_version', X.ag.agreement_version)), textOf(X.ag.agreement_version), H.guides()]); if (!H.guidesIn()) throw new Error('Failed to fetch the guides'); } } catch (e) { bad = e; }
         if (!live()) return; if (bad || !X.ag || !text) { box.innerHTML = `<div class="apv-card"><h3 class="apv-h3">${X && !X.ag ? 'The agreement comes next' : 'This didn\'t open'}</h3><p>${X && !X.ag ? 'Tim starts your agreement, then you go through it together here.' : H.netErr(bad) ? 'This needs signal. Try again when you have it.' : 'Try again in a moment.'}</p>${X && !X.ag ? agLink(rec, null, 'Start the agreement') : '<button type="button" class="btn ghost" data-sg-retry>Try again</button>'}</div>`; const r = box.querySelector('[data-sg-retry]'); if (r) r.addEventListener('click', load); return; }
-        const s0 = snaps.snaps[0], snap = s0 && s0.appraisal_id === rec.id && !H.withdrawn(snaps, s0) ? s0 : null; draw(X.ag, X.people, (sums || []).filter(x => x.checked_at), text, snap);
+        const s0 = snaps.snaps[0], snap = s0 && s0.appraisal_id === rec.id && !H.withdrawn(snaps, s0) ? s0 : null; set = has(X.ag.config) && !F.missing(X.ag.config) ? F.pick(X.ag.config) : has((rec.setup || {}).fee) ? rec.setup.fee : U || {}; draw(X.ag, X.people, (sums || []).filter(x => x.checked_at), text, snap);
       }
       function draw(ag, people, sums, text, snap) {
-        const agreed = people.some(p => p.signed_at), on = (typed(ag) || agreed) && !F.missing(ag.config), V = { agreement: ag, people: people.map(p => ({ id: p.id, legal_name: p.legal_name, pref_name: p.pref_name, agreed: !!p.signed_at })), summaries: sums }, gap = gapOf(ag, people), out = ['signed', 'countersigned'].includes(ag.status);
+        const agreed = people.some(p => p.signed_at), on = (typed(ag) || agreed) && !F.missing(ag.config), V = { agreement: ag, ranges: (rec.fields || {}).ranges, people: people.map(p => ({ id: p.id, legal_name: p.legal_name, pref_name: p.pref_name, agreed: !!p.signed_at })), summaries: sums }, gap = gapOf(ag, people), out = ['signed', 'countersigned'].includes(ag.status);
         const blank = Object.assign({}, V, { agreement: Object.assign({}, ag, { config: Object.assign({}, ag.config) }) });
         box.innerHTML = `<p>Everything in one place, ready to agree when you are.</p><section class="apv-card"><h3 class="apv-h3">At a glance</h3>${facts(blank)}</section>
           <section class="apv-card" data-sg-fee><h3 class="apv-h3">Commission</h3>${on ? `${feeWords(V)}${agreed ? '' : '<button type="button" class="btn link no-print" data-sg-change>Change it</button>'}` : '<p>Tim talks this through with you, then types it here.</p><div data-sg-feebox></div><button type="button" class="apv-cp-btn" data-sg-put>Put it in the agreement</button><p data-sg-note role="status"></p>'}</section>
-          ${length(V)}${TWO}${folds(V, text)}<div data-sg-owners class="no-print">${out ? '<section class="apv-card"><h3 class="apv-h3">Everyone has agreed</h3><p>You each get your own copy by email, and Tim signs next.</p></section>' : !on ? '<p class="apv-note">Nobody can agree until Tim has filled in the fee.</p>' : gap ? `<section class="apv-card"><h3 class="apv-h3">Nearly there</h3><p>Tim has a little more to fill in on the agreement: ${esc(gap.charAt(0).toLowerCase() + gap.slice(1))}</p>${agLink(rec, ag, 'Fill it in')}</section>`
+          ${on ? leastCard(V) : ''}${length(V)}${TWO}${folds(V, text)}<div data-sg-owners class="no-print">${out ? '<section class="apv-card"><h3 class="apv-h3">Everyone has agreed</h3><p>You each get your own copy by email, and Tim signs next.</p></section>' : !on ? '<p class="apv-note">Nobody can agree until Tim has filled in the fee.</p>' : gap ? `<section class="apv-card"><h3 class="apv-h3">Nearly there</h3><p>Tim has a little more to fill in on the agreement: ${esc(gap.charAt(0).toLowerCase() + gap.slice(1))}</p>${agLink(rec, ag, 'Fill it in')}</section>`
             : !snap ? `<section class="apv-card"><h3 class="apv-h3">One thing first</h3><p>Each of you needs Tim's appraisal in writing before you agree. Once it's sent, you can agree here.</p>${H.plink(`appraisals/${rec.id}/send`, 'Send the appraisal', 'btn ghost')}</section>`
             : people.map(p => `<section class="apv-card sg-turn" data-turn="${esc(p.id)}"><h3 class="apv-h3">${nm(p.legal_name)}</h3>${p.signed_at ? `<p class="sg-ok">Agreed, ${esc(H.when(p.signed_at))}</p>` : String(p.email || '').trim() ? `<p>A code goes to ${nm(first(p))}'s own email. ${nm(first(p))} types it here, then goes through the last few points and taps to agree.</p><button type="button" class="apv-cp-btn" data-turn-go="${esc(p.id)}">Email ${nm(first(p))} a code</button><p data-sg-note role="status"></p>` : `<p>Tim needs ${nm(first(p))}'s email on the agreement first.</p>${agLink(rec, ag, 'Add it')}`}</section>`).join('') + (agreed ? '' : `<p class="apv-note">Rather sign by hand? ${H.plink(`properties/${rec.property_id}/agreement/${ag.id}/edit/3`, 'Sign on the agreement instead', 'btn link')}</p>`)}</div>`;
         foldWire(box); const say = (h, t) => { const n = h && h.querySelector('[data-sg-note]'); if (n) n.textContent = t; };
         const fc = box.querySelector('[data-sg-fee]'), fb = fc.querySelector('[data-sg-feebox]');
         // the space starts empty, always: no usual figure, and nothing already on the agreement, ever shows here
-        if (fb) { const f = feeBox(fb, { id: 'sgp', fee: {}, quiet: true, prices: S.prices((rec.fields || {}).ranges) }), b = fc.querySelector('[data-sg-put]'); b.addEventListener('click', async () => { const v = f.read(), m = F.missing(v); if (m) return say(fc, `Fill in ${m} first.`); b.disabled = true; say(fc, 'Saving...'); let row; try { row = await putFee(ag, v); } catch (e) { b.disabled = false; return say(fc, nosignal(e, 'Not saved.')); } markTyped(row); if (!live()) return; draw(row, people, sums, text, snap); const w = box.querySelector('[data-fee-words]'); if (w) w.scrollIntoView({ block: 'center' }); }); }
-        const ch = box.querySelector('[data-sg-change]'); if (ch) ch.addEventListener('click', () => { try { sessionStorage.removeItem(typedKey(ag.id)); } catch (_) { } draw(ag, people, sums, text, snap); const i = box.querySelector('[data-fee="flat"]'); if (i) i.focus(); });
+        if (fb) { const f = feeBox(fb, { id: 'sgp', fee: { aboveType: F.type(set) === 'pct' && !set.flat ? 'whole' : F.type(set) }, least: F.pick(set).min, quiet: true, ranges: (rec.fields || {}).ranges }), b = fc.querySelector('[data-sg-put]'); b.addEventListener('click', async () => { const v = f.read(), m = F.missing(v); if (m) return say(fc, `Fill in ${m} first.`); b.disabled = true; say(fc, 'Saving...'); let row; try { row = await putFee(ag, v); } catch (e) { b.disabled = false; return say(fc, nosignal(e, 'Not saved.')); } markTyped(row); if (!live()) return; draw(row, people, sums, text, snap); const w = box.querySelector('[data-fee-words]'); if (w) w.scrollIntoView({ block: 'center' }); }); }
+        const ch = box.querySelector('[data-sg-change]'); if (ch) ch.addEventListener('click', () => { try { sessionStorage.removeItem(typedKey(ag.id)); } catch (_) { } draw(ag, people, sums, text, snap); const i = box.querySelector('[data-fee]'); if (i) i.focus(); });
         box.querySelectorAll('[data-turn-go]').forEach(b => b.addEventListener('click', () => turn(b.closest('[data-turn]'), people.find(p => p.id === b.dataset.turnGo), ag, snap, text, sums, people)));
       }
       // one owner's turn: their code, on a second connection that is never kept, so he stays signed in and the database hears from them, not him
@@ -18689,7 +18798,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   const joinNames = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
   const aboveType = cfg => cfg.aboveType || 'pct';
   // 119: worked out in one place, with a second rate and a minimum where there is one (fee-core.js)
-  const commission = (cfg, p) => window.FEE.at(cfg, p), commText = cfg => window.FEE.words(cfg);
+  const commission = (cfg, p) => window.FEE.at(cfg, p), commText = cfg => window.FEE.full(cfg);   // with the minimum, which is its own term, never dropped
   const limAmt = (cfg = CFG) => cfg.limOn === false ? 0 : (cfg.lim === undefined || cfg.lim === '' ? 425 : num(cfg.lim));
   const adminAmt = (cfg = CFG) => cfg.adminOn === false ? 0 : (cfg.admin === undefined || cfg.admin === '' ? 575 : num(cfg.admin));
   function pkgOf(cfg) { const [name, amt] = String(cfg.pkg || 'Later|0').split('|'); return { name, amt: name === 'Custom' ? num(cfg.custom) : +amt, label: name === 'Campaign' ? ((cfg.campaign && cfg.campaign.snapshot && cfg.campaign.snapshot.title) || 'Marketing campaign') : name === 'Custom' ? 'Custom campaign' : name + ' package' }; }
@@ -19588,8 +19697,8 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     ${pending ? '<div class="card warnc"><h3>Conditional on your written appraisal</h3><p class="small" style="margin:0">You\'re listing before I\'ve given you a written appraisal. This agreement only takes effect once you\'ve received it, and nothing is marketed or spent before then. If the appraisal changes your mind, you can cancel within 2 working days of receiving it, at no cost.</p></div>' : ''}
     <h2>Commission</h2><p class="clause">Page 1, section D and clause 5</p>
     <div class="card"><div class="prefill">As agreed with Tim, and entered by him</div>
-      <table class="sum">${aboveType(CFG) === 'none' ? `<tr><td>Flat fee, whatever the sale price</td><td class="money">${money(num(CFG.flat))}</td></tr>` : `<tr><td>Fee for a sale price up to ${money(num(CFG.thr))}</td><td class="money">${money(num(CFG.flat))}</td></tr>
-      <tr><td>Plus, ${aboveType(CFG) === 'amount' ? 'if the sale price is above ' + money(num(CFG.thr)) : 'on the part of the price above ' + money(num(CFG.thr))}</td><td class="money">${aboveType(CFG) === 'amount' ? money(num(CFG.aboveAmt)) : esc(CFG.pct) + '%'}</td></tr>${aboveType(CFG) === 'pct' && num(CFG.thr2) && num(CFG.pct2) ? `<tr><td>Then, on the part of the price above ${money(num(CFG.thr2))}</td><td class="money">${esc(CFG.pct2)}%</td></tr>` : ''}`}${num(CFG.min) ? `<tr><td>Never less than</td><td class="money">${money(num(CFG.min))}</td></tr>` : ''}<tr><td>GST</td><td>Added on top</td></tr></table>
+      <table class="sum">${aboveType(CFG) === 'whole' ? `<tr><td>On the whole sale price</td><td class="money">${esc(CFG.pct)}%</td></tr>` : aboveType(CFG) === 'split' ? `<tr><td>On the first ${money(num(CFG.thr))} of the sale price</td><td class="money">${esc(CFG.pct)}%</td></tr><tr><td>Then, on any part above ${money(num(CFG.thr))}</td><td class="money">${esc(CFG.pct2)}%</td></tr>` : aboveType(CFG) === 'none' ?`<tr><td>Flat fee, whatever the sale price</td><td class="money">${money(num(CFG.flat))}</td></tr>` : `<tr><td>Fee for a sale price up to ${money(num(CFG.thr))}</td><td class="money">${money(num(CFG.flat))}</td></tr>
+      <tr><td>Plus, ${aboveType(CFG) === 'amount' ? 'if the sale price is above ' + money(num(CFG.thr)) : 'on the part of the price above ' + money(num(CFG.thr))}</td><td class="money">${aboveType(CFG) === 'amount' ? money(num(CFG.aboveAmt)) : esc(CFG.pct) + '%'}</td></tr>${aboveType(CFG) === 'pct' && num(CFG.thr2) && num(CFG.pct2) ? `<tr><td>Then, on the part of the price above ${money(num(CFG.thr2))}</td><td class="money">${esc(CFG.pct2)}%</td></tr>` : ''}`}${num(CFG.min) ? `<tr><td>Minimum fee, whatever the sale price</td><td class="money">${money(num(CFG.min))}</td></tr>` : ''}<tr><td>GST</td><td>Added on top</td></tr></table>
       <p class="small" style="margin:14px 0 6px">Try a sale price to see the commission:</p>
       <div class="row2"><div><label class="f" for="cPrice" style="margin-top:0">Sale price</label><input type="text" id="cPrice" inputmode="numeric" value="${pending ? '' : num(CFG.ask).toLocaleString('en-NZ')}"></div>
       <div><div class="small" style="margin-bottom:6px;font-weight:500;color:var(--ink)">Commission</div><div class="big money" id="cOut"></div><div class="small" id="cOutGst"></div></div></div>
@@ -23412,9 +23521,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (c.appr !== 'pending' && !num(c.ask)) return 'Add the asking price or appraised value, or choose "Not yet" for the appraisal.';
     }
     if (p === 1) {
-      const at = aboveType(c);
-      if (!num(c.flat) || (at !== 'none' && !num(c.thr)) || (at === 'pct' && !num(c.pct)) || (at === 'amount' && !num(c.aboveAmt))) return 'Fill in the commission you agreed.';
-      { const m = window.FEE.missing(c); if (m) return `Fill in the commission you agreed: ${m}.`; }   // 119: a second rate needs both its price and its percentage
+      { const m = window.FEE.missing(c); if (m) return `Fill in the commission you agreed: ${m}.`; }   // 119: every shape of fee, and a second rate needs both its price and its percentage
       if ((an.interested || []).some(b => !b.name)) return 'Add a name for each interested buyer, or remove the empty one.';
       if (an.prior === 'yes') { const pe = priorCheck(an.priorAgencies); if (pe) return pe; }
     }
@@ -23782,16 +23889,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   /* page 2 */
+  // each shape of fee and its boxes, for the agreement and for a variation (119). An older set fee keeps its own two shapes
+  const FEE_BOXES = (() => { const set = [['flat', 'Set fee, plus GST'], ['thr', 'For a sale price up to']], min = ['min', 'Never less than, plus GST <span class="opt">(optional)</span>']; return {
+    whole: [['pct', 'Percentage of the sale price'], min], none: [['flat', 'Set amount, plus GST'], min], split: [['pct', 'First, percentage'], ['thr', 'Up to a sale price of'], ['pct2', 'Then, percentage above that'], min],
+    pct: [...set, ['pct', 'Plus, percentage of the part above that'], ['thr2', 'Up to a price of <span class="opt">(only with a second rate)</span>'], ['pct2', 'Then, percentage above that'], min], amount: [...set, ['aboveAmt', 'Plus, a set amount above that price'], min] }; })();
+  // changing the shape lets go of the figures that mean something else in the new one
+  const feeReshape = (c, to) => { ['pct', 'aboveAmt', 'thr2', 'pct2', ...(FEE_BOXES[to].some(b => b[0] === 'flat') ? [] : ['flat']), ...(FEE_BOXES[to].some(b => b[0] === 'thr') ? [] : ['thr'])].forEach(k => { delete c[k]; }); c.aboveType = to; return c; };
+  const tFeeBoxes = () => `<div class="row2">${FEE_BOXES[aboveType(T.c)].map(([k, l]) => TF.text('c', k, l, { im: 'decimal', ...(k === 'thr' && aboveType(T.c) !== 'split' ? { d: '250000' } : {}) })).join('')}</div>`;
   function tPage2() {
     const pend = T.c.appr === 'pending';
     return `<h1>Discussion</h1>${impFlagsHTML()}
       <p class="lede">The fee, the extras and the marketing. Agree these together, then fill them in.</p>
       <h2>Commission</h2><p class="small"><span class="clause">Page 1, section D and clause 5</span></p>
-      <div class="row2">${TF.text('c', 'flat', 'Flat fee', { im: 'numeric' })}${TF.text('c', 'thr', 'For a sale price up to', { im: 'numeric', d: '250000' })}</div>
-      ${TF.select('c', 'aboveType', 'Above that price', [['pct', 'Plus a percentage of the portion above'], ['amount', 'Plus a fixed dollar amount'], ['none', 'Nothing more: flat fee at any price']], 'pct')}
-      <div data-treveal="c:aboveType:pct">${TF.text('c', 'pct', 'Percentage', { im: 'decimal' })}</div>
-      <div data-treveal="c:aboveType:amount">${TF.text('c', 'aboveAmt', 'Fixed amount, excl GST', { im: 'numeric' })}</div>
-      <details class="sg-fold" id="tFeeMore"${['thr2', 'pct2', 'min'].some(k => num(T.c[k])) ? ' open' : ''}><summary>A second rate, or a minimum</summary><div data-treveal="c:aboveType:pct"><div class="row2">${TF.text('c', 'thr2', 'Up to a price of', { im: 'numeric' })}${TF.text('c', 'pct2', 'Then, percentage above that', { im: 'decimal' })}</div></div>${TF.text('c', 'min', 'Never less than, excl GST', { im: 'numeric' })}</details>
+      <div id="tFeeBoxes">${tFeeBoxes()}</div>
+      <details class="sg-fold" id="tFeeHow"><summary>Change how the fee works</summary>${TF.select('c', 'aboveType', 'The fee is', [['whole', 'A percentage of the sale price'], ['none', 'One set amount, at any price'], ['split', 'One percentage up to a price, and another above it'], ['pct', 'A set fee up to a price, plus a percentage above it'], ['amount', 'A set fee up to a price, plus a set amount above it']], 'pct')}</details>
       <div class="card tight" style="margin-top:14px"><div class="row2"><div><label class="f" for="tCalc" style="margin-top:0">Try a sale price</label><input type="text" id="tCalc" inputmode="numeric" value="${pend ? '' : num(T.c.ask).toLocaleString('en-NZ')}"></div>
         <div><div class="small" style="margin-bottom:6px;font-weight:500;color:var(--ink)">Commission</div><div class="big money" id="tCalcOut">–</div><div class="small" id="tCalcGst"></div></div></div>
         <p class="small" style="margin:10px 0 0">Only payable once a sale is unconditional.</p></div>
@@ -23843,8 +23954,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     draw(said);
   }
   function tBind2() {
-    const calc = () => { const cfg = Object.assign({}, T.c); $$('[data-c]').forEach(el => { if (el.type === 'radio') { if (el.checked) cfg[el.dataset.c] = el.value; } else if (el.type !== 'checkbox') cfg[el.dataset.c] = el.value; }); const p = num($('#tCalc').value); if (!p || !num(cfg.flat)) { $('#tCalcOut').textContent = '–'; $('#tCalcGst').textContent = p ? 'Enter the fee' : 'Enter a price'; return; } const cm = commission(cfg, p); $('#tCalcOut').textContent = money(r2(cm)); $('#tCalcGst').textContent = 'plus GST, ' + money(window.FEE.shown(cfg, p).total) + ' in total'; };
-    ['#tCalc', '#t_flat', '#t_thr', '#t_pct', '#t_aboveAmt', '#t_aboveType', '#t_thr2', '#t_pct2', '#t_min'].forEach(s => { const el = $(s); if (el) { el.addEventListener('input', calc); el.addEventListener('change', calc); } }); calc();
+    const calc = () => { const cfg = Object.assign({}, T.c); $$('[data-c]').forEach(el => { if (el.type === 'radio') { if (el.checked) cfg[el.dataset.c] = el.value; } else if (el.type !== 'checkbox') cfg[el.dataset.c] = el.value; }); const p = num($('#tCalc').value); if (!p || window.FEE.missing(cfg)) { $('#tCalcOut').textContent = '–'; $('#tCalcGst').textContent = p ? 'Enter the fee' : 'Enter a price'; return; } const cm = commission(cfg, p); $('#tCalcOut').textContent = money(r2(cm)); $('#tCalcGst').textContent = 'plus GST, ' + money(window.FEE.shown(cfg, p).total) + ' in total'; };
+    ['#tCalc', '#tFeeBoxes'].forEach(s => { $(s).addEventListener('input', calc); $(s).addEventListener('change', calc); }); calc();
+    $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; $$('#tFeeBoxes [data-c]').forEach(i => { T.c[i.dataset.c] = i.value.trim(); }); feeReshape(T.c, to); $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); });
     wirePrior($('#tPrior'), $('#tAddPA'), T.an.priorAgencies);
     let buyers = (T.an.interested || []).slice();
     const readB = () => $$('#tBuyers .buyer').map(cd => ({ name: $('[data-b=name]', cd).value.trim(), phone: $('[data-b=phone]', cd).value.trim(), email: $('[data-b=email]', cd).value.trim(), exclude: $('[data-b=exclude]', cd).checked }));
@@ -25821,7 +25933,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const vr = vars.find(v => v.id === vid);
     if (!vr || vr.status !== 'draft') return viewAgentDetail(agId);
     const given = appraisalGiven(await must(sb.from('agreement_events').select('kind,detail,at').eq('agreement_id', agId).eq('kind', 'appraisal_given')));
-    const cur = currentTerms(ag, vars, given), ch = vr.changes || {}, com = Object.assign({}, cur, ch.commission || {});
+    const cur = currentTerms(ag, vars, given), ch = vr.changes || {}, com = Object.assign({}, cur, ch.commission || {}), vFee = window.FEE.pick(com);
+    const vFeeBoxes = () => FEE_BOXES[aboveType(vFee)].map(([k, l]) => { const id = 'v' + k[0].toUpperCase() + k.slice(1); return `<div><label class="f" for="${id}">${l}</label><input type="text" id="${id}" data-vfee="${k}" inputmode="decimal" value="${esc(vFee[k] || '')}"></div>`; }).join('');
     const on = k => k === 'method' ? ch.method !== undefined : !!ch[k];
     const sec = (k, title, desc, body) => `<div class="card"><label class="choice cb" style="margin:0"><input type="checkbox" data-vk="${k}" ${on(k) ? 'checked' : ''}><span class="mark"></span><span><span class="ct">${title}</span><span class="cd">${desc}</span></span></label><div data-vbody="${k}" ${on(k) ? '' : 'hidden'} style="margin-top:10px">${body}</div></div>`;
     const methods = ['', 'Auction', 'Tender', 'Deadline sale', 'Price by negotiation', 'Fixed price', 'Expressions of interest', 'Timed sale', 'Ballot'];
@@ -25832,10 +25945,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar" style="margin:0 0 6px">${[30, 60, 90].map(n => `<button class="btn ghost" type="button" data-vext="${n}">Add ${n} days</button>`).join('')}</div>
         <label class="f" for="vReview">New review date</label><input type="date" id="vReview" value="${esc(ch.reviewUntil || '')}">`)}
       ${sec('commission', 'Change the commission', `Now: ${esc(commText(cur))}`, `
-        <div class="choices">${[['pct', 'Flat fee, plus a percentage above a threshold'], ['amount', 'Flat fee, plus a set amount above a threshold'], ['none', 'Flat fee only']].map(([val, t]) => `<label class="choice"><input type="radio" name="vAbove" value="${val}" ${aboveType(com) === val ? 'checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span></span></label>`).join('')}</div>
-        <div class="row2 stack"><div><label class="f" for="vFlat">Flat fee (plus GST)</label><input type="text" id="vFlat" inputmode="numeric" value="${esc(com.flat || '')}"></div><div data-vab="pct amount"><label class="f" for="vThr">Threshold</label><input type="text" id="vThr" inputmode="numeric" value="${esc(com.thr || '')}"></div></div>
-        <div class="row2 stack"><div data-vab="pct"><label class="f" for="vPct">Percentage above the threshold</label><input type="text" id="vPct" inputmode="decimal" value="${esc(com.pct || '')}"></div><div data-vab="amount"><label class="f" for="vAboveAmt">Set amount above the threshold</label><input type="text" id="vAboveAmt" inputmode="numeric" value="${esc(com.aboveAmt || '')}"></div></div>
-        ${num(cur.pct2) ? `<div class="row2 stack" data-vab="pct"><div><label class="f" for="vThr2">Up to a price of</label><input type="text" id="vThr2" inputmode="numeric" value="${esc(com.thr2 || '')}"></div><div><label class="f" for="vPct2">Then, percentage above that</label><input type="text" id="vPct2" inputmode="decimal" value="${esc(com.pct2 || '')}"></div></div>` : ''}${num(cur.min) ? `<label class="f" for="vMin">Never less than (plus GST)</label><input type="text" id="vMin" inputmode="numeric" value="${esc(com.min || '')}">` : ''}`)}
+        <div class="choices">${[['whole', 'A percentage of the sale price'], ['none', 'One set amount, at any price'], ['split', 'One percentage up to a price, and another above it'], ['pct', 'A set fee, plus a percentage above a price'], ['amount', 'A set fee, plus a set amount above a price']].map(([val, t]) => `<label class="choice"><input type="radio" name="vAbove" value="${val}" ${aboveType(com) === val ? 'checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span></span></label>`).join('')}</div>
+        <div class="row2 stack" id="vFeeBoxes">${vFeeBoxes()}</div>`)}
       ${sec('ask', 'Change the price', `The asking price or appraised value used for the commission example. Now: ${num(cur.ask) ? money(num(cur.ask)) : 'not set'}`, `
         <label class="f" for="vAsk">New price</label><input type="text" id="vAsk" inputmode="numeric" value="${esc(ch.ask || '')}">`)}
       ${sec('method', 'Change the method of sale', `Now: ${esc(methodText(cur))}`, `
@@ -25848,18 +25959,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <label class="f" for="vReason">Reason <span class="opt">(optional, shown on the variation)</span></label><input type="text" id="vReason" value="${esc(vr.reason || '')}" placeholder="For example: more time to reach the right buyer">
       <div class="err"></div></div>`;
     $$('[data-vk]').forEach(cb => cb.addEventListener('change', () => { $(`[data-vbody="${cb.dataset.vk}"]`).hidden = !cb.checked; }));
-    const abUpd = () => { const t = ($('input[name="vAbove"]:checked') || {}).value || 'pct'; $$('[data-vab]').forEach(el => el.hidden = !el.dataset.vab.split(' ').includes(t)); };
-    $$('input[name="vAbove"]').forEach(r => r.addEventListener('change', abUpd)); abUpd();
+    const vFeeRead = () => { $$('#vFeeBoxes [data-vfee]').forEach(i => { vFee[i.dataset.vfee] = i.value.trim(); }); return vFee; };
+    $$('input[name="vAbove"]').forEach(r => r.addEventListener('change', () => { feeReshape(vFeeRead(), r.value); $('#vFeeBoxes').innerHTML = vFeeBoxes(); }));
     $$('[data-vext]').forEach(b => b.addEventListener('click', () => { if (cur.reviewUntil) $('#vReview').value = addDays(cur.reviewUntil, +b.dataset.vext); }));
     const read = () => {
       const c2 = {}, picked = k => $(`[data-vk="${k}"]`).checked;
       if (picked('reviewUntil')) { const d = $('#vReview').value; if (!d) return 'Choose the new review date.'; if (cur.reviewUntil && d <= cur.reviewUntil) return 'The new review date needs to be after the current one.'; c2.reviewUntil = d; }
       if (picked('commission')) {
-        const t = ($('input[name="vAbove"]:checked') || {}).value || 'pct', cm = { aboveType: t, flat: $('#vFlat').value.trim(), thr: t === 'none' ? '' : $('#vThr').value.trim(), pct: t === 'pct' ? $('#vPct').value.trim() : '', aboveAmt: t === 'amount' ? $('#vAboveAmt').value.trim() : '' };
-        // 119: the second rate and the minimum are changed, or cleared, with the rest, so nothing old is left behind the new commission
-        if (num(cur.pct2)) { cm.thr2 = t === 'pct' ? $('#vThr2').value.trim() : ''; cm.pct2 = t === 'pct' ? $('#vPct2').value.trim() : ''; } if (num(cur.min)) cm.min = $('#vMin').value.trim();
+        // 119: every figure is written, a blank one as blank, so nothing old is left behind the new commission. The three newer ones only where either has them
+        const v = vFeeRead(), t = aboveType(v), has = k => FEE_BOXES[t].some(b => b[0] === k) && v[k] ? v[k] : '', cm = { aboveType: t };
+        ['flat', 'thr', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min'].forEach((k, i) => { if (i < 4 || has(k) || num(cur[k])) cm[k] = has(k); });
         { const m = window.FEE.missing(cm); if (m) return `Fill in the new commission: ${m}.`; }
-        if (!num(cm.flat) || (t !== 'none' && !num(cm.thr)) || (t === 'pct' && !num(cm.pct)) || (t === 'amount' && !num(cm.aboveAmt))) return 'Fill in the new commission.';
         if (commText(cm) === commText(cur)) return 'The new commission is the same as now. Untick it, or change it.';
         c2.commission = cm;
       }
@@ -31849,7 +31959,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       words: AF('The headings and standard wording'), dalmore: AF('Mention where you live', v => v === false ? 'Not mentioned' : 'Mentioned'), docs: AF('Key documents', v => (v || []).map(d => d.title).join(', ')), closer: AF('The closing panel'), priorities: AF('Your priorities') };
     KEEP.kind('appr', { check: apsKeepCheck(false), send: (id, s) => apsKeepSend(id, s, false), fields: Object.assign({ tabs: AF('The tabs you have open', v => Object.keys(v || {}).filter(k => v[k]).join(', ') || 'None'), preparedFor: AF('Prepared for'), suburb: AF('The suburb'), suburbLink: AF('Your link to this suburb'),
       ranges: AF('Your range', l => (l || []).map(r => `${r.option || 'A part'}: ${dollar(r.low)} to ${dollar(r.high)}`).join('\n'), { type: 'fig' }), campaign: AF('The campaign length', c => c && c.kind === 'weeks' ? c.weeks + ' weeks' : (APS_CAMPAIGN.find(x => x[0] === (c || {}).kind) || [])[1] || ''),
-      methodText: AF('How you\'d sell it', 0, WB), startDate: AF('The proposed start date'), private_notes: AF('Private notes', 0, WB), fee: AF('Your fee', v => window.FEE.missing(v) ? KEEP_SAY(v) : window.FEE.words(v)) }, both) });
+      methodText: AF('How you\'d sell it', 0, WB), startDate: AF('The proposed start date'), private_notes: AF('Private notes', 0, WB), fee: AF('Your fee', v => window.FEE.missing(v) ? KEEP_SAY(v) : window.FEE.full(v)) }, both) });
     // a draft agreement: the agreement's own words for the ones he is likeliest to change on two devices
     { const N = { 'c:ask': 'The price for the commission example', 'c:flat': 'The commission', 'c:thr': 'The commission', 'c:pct': 'The commission', 'c:aboveAmt': 'The commission', 'c:start': 'The commencement date', 'c:method': 'The method of sale', 'c:title': 'The title reference', 'c:owners': 'The registered owners', campaign: 'The marketing campaign', schedule: 'The steps', address: 'The address', people: 'Who\'s selling', 'a:pLove': 'What buyers will love' }, 
         // these go when he leaves the box, never half typed: the figures, and what the property's own file takes from the agreement
@@ -35694,7 +35804,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <label class="f" for="apsDocUrlT">Its title</label><input type="text" id="apsDocUrlT" maxlength="${APPR.DOC_TITLE_MAX}" data-nodirty><div class="toolbar"><button class="btn ghost" type="button" id="apsDocLinkAdd">Add the link</button></div></div>`; };
     // 050: the closing panel's words, and the Your priorities editor (the question set, as the seller will see it)
     const CW = APPR.closerOf(S);
-    let pri = JSON.parse(JSON.stringify(QA.priSet(S.priorities)));
+    let pri = JSON.parse(JSON.stringify(QA.newer(QA.priSet(S.priorities))));
     const priOpt = (v, list, names) => list.map(k => `<option value="${k}"${v === k ? ' selected' : ''}>${esc(names[k])}</option>`).join('');
     const priHTML = () => pri.qs.length ? pri.qs.map((q, i) => { const locked = QA.LOCKED_TEXT.includes(q.key);
       return `<div class="card tight aps-pri${q.off ? ' off' : ''}" data-pri-i="${i}" data-pri-key="${esc(q.key)}"><p class="small" style="margin:0 0 4px"><strong>Question ${i + 1}</strong>${q.off ? ' <span class="pill">Switched off</span>' : ''}</p>
@@ -35888,10 +35998,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const readCloser = () => ({ heading: $('#apsCloseHeading').value.replace(/\s+/g, ' ').trim(), feeBlurb: $('#apsCloseBlurb').value.trim(), button: $('#apsCloseButton').value.replace(/\s+/g, ' ').trim(), signoff: $('#apsCloseSignoff').value.replace(/\s+/g, ' ').trim() });
     // 119: his fee for these sellers. Not touched, it follows his usual one, and nothing is kept here
     let feeSet = tpl || !S.fee ? null : window.FEE.pick(S.fee);
-    const drawFee = (f, focus) => { const h = $('#apsFee'); if (!h) return; SGU.feeBox(h, { id: 'apsF', fee: f, prices: window.SGN.prices(apsRanges((rec.fields || {}).ranges)), changed: v => { feeSet = v; feeNote(); } }); feeNote(); };
+    let feeUsual = { usual: {}, kicker: {} };
+    const drawFee = f => { const h = $('#apsFee'); if (!h) return; SGU.feeBox(h, { id: 'apsF', fee: f || feeUsual.usual, usual: feeUsual.usual, kicker: feeUsual.kicker, ranges: apsRanges((rec.fields || {}).ranges), changed: v => { feeSet = v; feeNote(); } }); feeNote(); };
     const feeNote = () => { const n = $('#apsFeeNote'); if (!n) return; const link = plink('settings/fee', 'your usual fee', 'btn link'); n.innerHTML = feeSet ? `Set for this home. <button type="button" class="btn link" id="apsFeeUsual">Go back to your usual fee</button>` : `This is ${link}. Change anything here and it's for this home only.`;
-      const b = $('#apsFeeUsual'); if (b) b.addEventListener('click', async () => { feeSet = null; drawFee((await SGU.usual()) || {}); $('#apsFee').dispatchEvent(new Event('change', { bubbles: true })); }); };
-    if (!tpl) { if (feeSet) drawFee(feeSet); else SGU.usual().then(u => { if (!feeSet) drawFee(u || {}); }); }
+      const b = $('#apsFeeUsual'); if (b) b.addEventListener('click', async () => { feeSet = null; feeUsual = await SGU.usual(); drawFee(); $('#apsFee').dispatchEvent(new Event('change', { bubbles: true })); }); };
+    if (!tpl) SGU.usual().then(u => { feeUsual = u; drawFee(feeSet); });
     // the set-up's own parts this screen writes, for an appraisal and a template alike
     const readCommon =() => { readShow(); readDocs(); readPri(); const w = {}; ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { w[k] = $('#apsW_' + k).value.replace(/\s+/g, ' ').trim(); });
       w.methodsBlurb = $('#apsW_methodsBlurb').value.replace(/\s+/g, ' ').trim(); w.closing = $('#apsW_closing').value.trim();
@@ -37066,7 +37177,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
       pick: async w => { const { data, error } = await sb.rpc('agent_priorities_together_read', { p_appraisal: c.aid, p_who: w }); if (error || !data) throw priFail(error, 'open'); return data; } },
     save: async (k, v, w) => { let e = null; try { const r = await sb.rpc('agent_priorities_in_person_save', { p_appraisal: c.aid, p_who: w, p_key: k, p_value: v }); e = r.error; } catch (x) { e = x; } return priSaid(e, 'The'); },
     finish: async w => { try { await sb.rpc('agent_priorities_in_person_finish', { p_appraisal: c.aid, p_who: w }); } catch (_) { } return { ok: true }; } });
-  const PRI_QUIET = [['pri_met_all', 'Met everyone they planned to'], ['pri_deciders', 'Anyone else deciding'], ['pri_preferred', 'Who they\'d most like to work with'], ['pri_other_props', 'Other properties to sell']];
+  const PRI_QUIET = [['pri_met_all', 'Spoken to all the agents they plan to'], ['pri_deciders', 'Anyone else deciding'], ['pri_preferred', 'Who they\'d most like to work with'], ['pri_other_props', 'Other properties to sell']];
   const PRI_SRC = { questionnaire: 'Their answer before you met', appointment_confirmation: 'Their appointment confirmation', quiet_list_seller_form: 'Their Quiet List form', heard: 'What I heard from you (ticked)', in_person: 'What they told you in person' };
   // everyone's answers on this appraisal: { chain, rows, ans, who(email, row) }, or null when they couldn't be read
   async function apPriLoad(rec, sd) {
@@ -37093,13 +37204,13 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     try { ({ error } = await sb.rpc('agent_priorities_corner', { p_id: c.dataset.priId, p_corner: c.dataset.priCorner, p_on: c.checked })); } catch (x) { error = x; } c.disabled = false;
     if (error) { c.checked = !c.checked; return toast(netErr(error) ? 'Not saved: no signal.' : error.message, 'err'); } again(); }));
   /* 098: his read of where they're at, under the closing panel on his own page only (presenting, on his own say, over the page): the three
-     corners, who else decides and whether they've met everyone. The same records and ticks as the Your priorities card. */
+     corners, who else decides and whether they've spoken to every agent. The same records and ticks as the Your priorities card. */
   async function apRead(host, rec, sd) {
     const P = await apPriLoad(rec, sd); if (!host.isConnected) return;
     const said = (A, k, l) => `<li><strong>${l}:</strong> ${A[k] ? esc(QA.answerWords(A[k])) : 'not said yet'}</li>`;
     const f = host.contains(document.activeElement) && document.activeElement.dataset.priCorner ? `[data-pri-corner="${document.activeElement.dataset.priCorner}"][data-pri-id="${CSS.escape(document.activeElement.dataset.priId)}"]` : '';
     host.innerHTML = `${host.tagName === 'SECTION' ? '<h2>Your read</h2>' : ''}<p class="small">Only you see this. ${P.rows.length ? 'Tick a corner when you\'re satisfied it\'s there.' : 'Nothing answered yet: this fills in as they answer.'}</p>${P.rows.map(r => { const A = {}; P.ans.filter(a => a.source_ref === r.id).forEach(a => { A[a.question_key] = a.value; });
-      return `<div data-read-row="${esc(r.id)}"><h3 style="margin:12px 0 2px" translate="no">${esc(P.who(r.email, r))}</h3><ul class="ap-pri-quiet small">${said(A, 'pri_deciders', 'Anyone else deciding')}${said(A, 'pri_met_all', 'Met everyone they planned to')}</ul>${apPriTri(rec, r, apPriSet(rec, r), A)}</div>`; }).join('<hr class="soft" style="margin:12px 0">')}`;
+      return `<div data-read-row="${esc(r.id)}"><h3 style="margin:12px 0 2px" translate="no">${esc(P.who(r.email, r))}</h3><ul class="ap-pri-quiet small">${said(A, 'pri_deciders', 'Anyone else deciding')}${said(A, 'pri_met_all', 'Spoken to all the agents they plan to')}</ul>${apPriTri(rec, r, apPriSet(rec, r), A)}</div>`; }).join('<hr class="soft" style="margin:12px 0">')}`;
     if (f && host.querySelector(f)) host.querySelector(f).focus({ preventScroll: true }); apPriTicks(host, () => { apRead(host, rec, sd); if ($('#apPri')) apPriCard(rec, sd); });
   }
   async function apPriCard(rec, sd) {

@@ -35,7 +35,16 @@ Sits on ed8bf2c7 (parts 1 and 2, migration 118). Takes migration 119. Full revie
   either Real Estate Authority guide hadn't loaded. A later owner ticks for themselves that it all happened. A tap sent twice counts once (`signup_agreed`).
 - `signatures_tapped` refuses a signature that says it was tapped unless this page did it.
 - The closing button asks the four questions. Under it is the way into Your campaign: always while presenting, and on a seller's link once shared.
-- Checked: `tests/sign-up-rollback.sql` (107), `sign-up.test.js`, `signup-core.test.js`, `fee-core.test.js`, undone exactly. Reviewed independently five times.
+- **Three shapes of fee** (Tim, 7:24am to 7:45am, 29 December 2026): `aboveType` `whole` (a percentage of the whole price), `none` (one set amount) and
+  `split` (the kicker: one percentage up to a price, another above it), beside the two older ones. `FEE.words` says the fee, `FEE.least` the minimum as
+  its own term, `FEE.full` both; anywhere with one line uses `full`, so the minimum is never dropped. His figures come from `signup_settings`
+  (`usual`: pct, min; `kicker`: low, high, from). `src/fee-graph.js` draws the kicker: what they keep, and the whole fee with its first part in it.
+- `feeBox` with `usual` is his own (all three shapes, filled in, the warning under his minimum). Without it, it is the space in front of the sellers: the one
+  shape set beforehand, empty, no word of the others, and the minimum set beforehand goes on with it, shown as its own card.
+- The PDF's guide ("not part of the agreement") says how the fee works for the shapes that aren't tiered. Waits on Tim's yes to its words.
+- Not built, waiting on Tim: offering more than one, the sellers choosing, and "Show the fee" in place of typing it.
+- Your priorities: the question about other agents is reworded (`QA.newer` for drafts and templates; 119's section 8 for the standard set). Sent copies keep theirs.
+- Checked: `tests/sign-up-rollback.sql` (109), `sign-up.test.js`, `signup-core.test.js`, `fee-core.test.js`, undone exactly. Reviewed independently five times.
 - Go-live: practice run `tests/sign-up-practice.sql`; 119 after 118; main straight after; then notify, the functions that make agreement PDFs, and
   lawyer-view, pinned to the commit, each with the sign-in setting it had. Prove a real emailed code first: the check reads the sign-in's own time (`amr`).
 

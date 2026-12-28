@@ -49,7 +49,11 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
 (async () => {
   // ── the shared rules: the drawing's standard set is the one the database seeds and cleans to ──
   const W = {}; new Function('window', fs.readFileSync(path.join(__dirname, '..', 'src', 'qa-core.js'), 'utf8'))(W); const Q = W.QA;
-  const stdSql = JSON.parse(/std constant jsonb := '(.*?)'::jsonb;/.exec(mig)[1].replace(/''/g, "'"));
+  // 119 words one of the nine again: the function there, with that change made to it
+  const m119 = fs.readFileSync(path.join(__dirname, '..', 'migrations', '119_sign_up_page.sql'), 'utf8'), re = /execute replace\(replace\(d, '(.*?)', '(.*?)'\), '(.*?)', '(.*?)'\);/.exec(m119);
+  const stdSql = JSON.parse(/std constant jsonb := '(.*?)'::jsonb;/.exec(mig)[1].replace(/''/g, "'").replace(re[1], re[2]).replace(re[3], re[4]));
+  { const old = Q.priSet({ qs: Q.STANDARD().map(q => q.key === 'pri_met_all' ? Object.assign({}, q, { text: re[1], choices: ['Yes', re[3]] }) : q) }), own = Q.priSet({ qs: old.qs.map(q => q.key === 'pri_met_all' ? Object.assign({}, q, { text: 'RB his own words' }) : q) });
+    expect(JSON.stringify(Q.newer(old)) === JSON.stringify(Q.priSet({ qs: Q.STANDARD() })) && Q.newer(own).qs.some(q => q.text === 'RB his own words'), 'a draft holding the old question takes the new one; his own words stay'); }
   expect(JSON.stringify(stdSql) === JSON.stringify(Q.STANDARD()), 'the database\'s standard nine are qa-core\'s, word for word');
   expect(mig.includes(Q.DEFAULT_PREAMBLE.replace(/'/g, "''")) && mig.includes(Q.DEFAULT_THANKS) && !/commission precisely/.test(mig + fs.readFileSync(path.join(__dirname, '..', 'src', 'qa-core.js'), 'utf8')), 'the opening line and thank-you are the same; "work out the commission precisely" is gone everywhere');
   expect(!/commission/i.test(Q.DEFAULT_PREAMBLE) && !/fee/i.test(Q.DEFAULT_THANKS) && /well looked after/.test(Q.DEFAULT_PREAMBLE), 'the opening line promises nothing about commission; the thank-you nothing about fees: ' + Q.DEFAULT_PREAMBLE);

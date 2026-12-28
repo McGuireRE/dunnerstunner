@@ -20,6 +20,11 @@ do $x$ declare d text; begin
   if md5((select prosrc from pg_proc where oid = 'public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure)) <> 'f2aacb7e39f4f21212bc91007cc75ef0' then
     raise exception 'appraisal_snapshot_build has been changed again since 119. Nothing was undone: take its lines out by hand'; end if;
 end $x$;
+do $x$ declare d text; begin
+  d := pg_get_functiondef('public.ap_pri_set(jsonb)'::regprocedure);
+  if (length(d) - length(replace(d, 'Have you spoken to all the agents you plan to?', ''))) <> length('Have you spoken to all the agents you plan to?') or position('Still one or two to go' in d) = 0 then raise exception '119: ap_pri_set is not as expected. Nothing was undone: take its new question out by hand'; end if;
+  execute replace(replace(d, 'Have you spoken to all the agents you plan to?', 'Have you met with everyone you planned to?'), 'Still one or two to go', 'Still one or two to see');
+end $x$;
 drop function public.ap_blurb_17();
 drop trigger signatures_tapped on public.signatures; drop function public.guard_tapped_signature();
 drop function public.vendor_signup_agree(uuid, jsonb, jsonb, text), public.vendor_signup_tick(uuid, text, jsonb), public.vendor_signup_read(uuid), public.vendor_signup_state(uuid), public.signup_live(uuid, boolean), public.signup_seen(public.agreements), public.signup_agreed(uuid), public.signin_code_at(), public.signup_code_claim(uuid),

@@ -9,5 +9,5 @@ expect(JSON.stringify(S.PARTS.map(p => p.n).sort((a, b) => a - b)) === JSON.stri
 S.PARTS.filter(p => p.n > 7).forEach(p => expect(S.draftOf(p, []).gist && S.draftOf(p, []).more, 'part ' + p.n + ' starts with a draft'));
 expect(S.says({ yes: true }) === 'Ready on all counts.' && S.says({ everyone: true, choice: false, ready: false }) === 'Not yet, because they\'re still choosing an agent and they\'re not ready to sign that day.', 'why it isn\'t time');
 expect(JSON.stringify(S.prices([{ low: 500000, high: 600000 }])) === '[425000,500000,600000,660000]' && !S.prices([]).length, 'the prices the fee is shown at');
-['signup-core.js', 'signup-ui.js', 'fee-core.js'].forEach(f => expect(!fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').includes('\u2014'), 'no em dash in ' + f));
+['signup-core.js', 'signup-ui.js', 'fee-core.js', 'fee-graph.js'].forEach(f => expect(!fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').includes('\u2014'), 'no em dash in ' + f));
 console.log(JSON.stringify({ errs }, null, 1)); process.exit(errs.length ? 1 : 0);
