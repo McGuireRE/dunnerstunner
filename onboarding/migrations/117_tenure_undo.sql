@@ -2,8 +2,9 @@
 -- back to the text they had, checked; then 117's own functions, triggers and columns go, and with them every tenure looked up or tapped since (the
 -- sellers' own, on the property profile, is not touched).
 -- Once an appraisal has been SENT with 117 live (look 15), the old page draws that copy at look 1, so the sellers would see it change. This then stops.
--- Keep the page's drawing instead (src/appraisal-core.js, the .apv-ten styles and the sellers' tap listener in app.js, look 15), take only the
--- "Tenure of this home" block and its look-up out of app.js, publish that, and add, in the same call and before this block:
+-- Instead of the old page: keep src/appraisal-core.js (it draws look 15) but take 'title_type' out of its YOURS_KEYS, so drafts have no Tenure row; keep the
+-- .apv-ten styles and the sellers' tap listener in app.js; take the "Tenure of this home" block and its look-up out of app.js. Publish that, put the old
+-- doc-prefill back as above (it asks for the columns by name), then run this with, in the same call and before the block:
 --   set local app.tenure_undo = 'the page still draws look 15';
 do $undo$   -- one statement, so all of it happens or none of it
 declare d text;
@@ -33,7 +34,7 @@ begin
   drop trigger market_sales_tenure on public.market_sales;
   drop trigger for_sale_homes_s_tenure on public.for_sale_homes;
   drop function public.agent_comp_tenure(uuid, text, text, text, text), public.appraisal_comp_tenure(), public.tenure_address_moved(), public.tenure_known(text, text, uuid, uuid),
-    public.tenure_give(text, text, uuid, uuid, text, text, boolean), public.tenure_same_home(text, text, text, text);
+    public.tenure_give(text, text, uuid, uuid, text, text, boolean), public.tenure_same_home(text, text, text, text), public.tenure_key(text, text);
   alter table public.market_sales drop column tenure, drop column tenure_source;
   alter table public.for_sale_homes drop column tenure, drop column tenure_source;
   alter table public.appraisal_comps drop column tenure, drop column tenure_source;

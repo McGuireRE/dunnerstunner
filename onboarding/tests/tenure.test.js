@@ -131,6 +131,18 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   await pick(p, S1, 'Unit title', 2200); await p.evaluate(() => localStorage.removeItem('mockReadDelay')); expect(!!(await p.$('#cmpEditor')), 'drawn again with the form open');
   expect((await cmpOf(p, S1)).tenure === 'Unit title' && /Unit title\*/.test((await block(p, S1)).chips), 'Edit, then a tap before it is drawn: shown as saved: ' + (await block(p, S1)).chips);
   await openComps(p); await pick(p, S1, 'Cross-lease');
+  // (e4) a tick and a tenure tapped straight after it: saved in that order, and the page agrees with the database
+  await edit(p, `const c = d.appraisal_comps.find(c => c.id === '${S1}'); c.compare_text = 'Yours is also freehold, which buyers often prefer.'; c.compare_ticked = false;`); await openComps(p);
+  await p.evaluate(id => { localStorage.setItem('mockCompDelay', '900'); document.getElementById('cmpTick-' + id).click(); document.querySelector(`#cmpTen-${id} [data-ten-pick="Freehold"]`).click(); }, S1); await wait(p, 2800);
+  await p.evaluate(() => localStorage.removeItem('mockCompDelay')); c1 = await cmpOf(p, S1);
+  expect(c1.tenure === 'Freehold' && c1.compare_ticked === false && !(await p.evaluate(id => document.getElementById('cmpTick-' + id).checked, S1)), 'ticked, then the tenure tapped: unticked in both: ' + JSON.stringify([c1.tenure, c1.compare_ticked]));
+  // (e5) the same home on another of his drafts: put right there too, its wording unticked, and he is told here
+  await edit(p, `const c = d.appraisal_comps.find(c => c.id === '${S1}'); d.appraisal_views.push(Object.assign({}, d.appraisal_views[0], { id: '11111111-aaaa-4aaa-8aaa-0000000000f9', address: '7 Other Road, Saint Clair' }));
+    d.appraisal_comps.push(Object.assign({}, c, { id: '33333333-cccc-4ccc-8ccc-0000000000f9', appraisal_id: '11111111-aaaa-4aaa-8aaa-0000000000f9', compare_ticked: true }));
+    c.compare_text = 'This home is much like yours, with a little less room.'; c.compare_ticked = true;`);
+  await openComps(p); await pick(p, S1, 'Cross-lease', 600); const oth = await cmpOf(p, '33333333-cccc-4ccc-8ccc-0000000000f9');
+  expect(oth.tenure === 'Cross-lease' && !oth.compare_ticked && (await block(p, S1)).src === 'Saved. The wording for this home mentions tenure on your appraisal for 7 Other Road, Saint Clair, so it is unticked there. Read it again there, then tick it.', 'and he is told where: ' + (await block(p, S1)).src);
+  await edit(p, `d.appraisal_views = d.appraisal_views.filter(v => v.id === '${AV}'); d.appraisal_comps = d.appraisal_comps.filter(c => c.appraisal_id === '${AV}');`);
   // (f) a hidden one isn't asked about; the one with no tenure on their file says where to add it
   await edit(p, `const c = d.appraisal_comps.find(c => c.id === '${S3}'); c.tenure = c.tenure_source = null; c.shown = false; d.property_profile = [];`);
   await openComps(p); expect((await asked(p)) === '', 'a hidden one isn\'t asked about: ' + await asked(p));

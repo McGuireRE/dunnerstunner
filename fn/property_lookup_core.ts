@@ -379,6 +379,14 @@ const sameNumber = (typed: string, matched: string) => { const n = /^\W*(?:(?:fl
 // 117: how a home is owned, from the title types LINZ holds at its point. One of ours only when every title there says the same: a
 // supplementary record sheet goes with a unit title. Anything else (no title type, a life estate, a gazette notice, two kinds) is for Tim to say.
 const LINZ_TENURE: Record<string, string> = { "freehold": "Freehold", "cross lease": "Cross-lease", "unit": "Unit title", "leasehold": "Leasehold" };
+// what an address says beyond its flat, house number, street and towns: words before the number, a range of numbers, a flat, level or number after the street
+export function partOf(address: string): string {
+  let s = String(address || "").toLowerCase().replace(/\s+/g, " ").trim(); const u = parseUnit(s);
+  if (u) s = s.slice(s.search(new RegExp(`\\b${u.number.toLowerCase()}\\b(?!\\s*[/,])`)));
+  const at = s.search(/\d/), front = at > 0 ? s.slice(0, at) : "", range = (/^\d+[a-z]?\s*[-\u2013&+]\s*\d+[a-z]?/.exec(s.slice(Math.max(at, 0))) || [""])[0].replace(/\s+/g, "");
+  const back = (s.slice(Math.max(at, 0)).replace(/\s\d{4}$/, "").match(/\b(flat|unit|apartment|apt|villa|level|floor|block|rear|front|upstairs|downstairs|upper|lower)\b\.?\s*[0-9a-z]{0,3}\b|,[^,]*\d[^,]*/g) || []).join(" ");
+  return at < 0 ? s : [front, range, back].map((x) => x.trim()).filter(Boolean).join(" ");
+}
 export function tenureFrom(rows: any[]): { tenure: string | null; why: string } {
   const types = Array.from(new Set((rows || []).map((r) => str(r?.title_type).toLowerCase())));
   if (!types.length) return { tenure: null, why: "none" };
@@ -508,13 +516,14 @@ export async function lookup(input: LookupInput, deps: Deps) {
   }
 
   // 117: only how the land at this point is owned, from LINZ: that one field is all it asks for. A flat or unit typed must be the flat or unit
-  // matched, and the other way round; anything else written before the house number ("Villa 5, 14 ...") was not matched, so it is his to say
+  // matched, and the other way round. Anything else that says part of a place, before or after the street ("Villa 5, 14 ...", "14 ... Road, Flat 2",
+  // "14-16 ..."), and that the matched address doesn't say too, was not matched: his to say
   if (input.tenureOnly) {
     const a = parseUnit(asked), b = parseUnit(matched), url = pointQuery(LINZ, "LINZ_NZ_Property_Boundaries/FeatureServer/0", x, y, wkid, "title_type"), r = await get(url);
     const cut = r.ok && r.data?.exceededTransferLimit === true, t = r.ok && !cut ? tenureFrom(attrs(r.data)) : null;
     track("linz_boundaries", "LINZ property boundaries", url, r, r.ok ? !!(t && t.tenure) : null);
     if (!r.ok) return { status: r.error === "timeout" ? "slow" : "unavailable", ...base, sources, values, links, info };
-    const same = (a ? a.unit : "") === (b ? b.unit : "") && (!!a || /^\d/.test(asked)), sure = same && !!t && !!t.tenure;
+    const same = (a ? a.unit : "") === (b ? b.unit : "") && partOf(asked) === partOf(matched), sure = same && !!t && !!t.tenure;
     return { status: "ok", ...base, matched_address: matched, tenure: sure ? t!.tenure : null, why: sure ? "" : !same ? "unit" : cut ? "mixed" : t!.why, sources, values, links, info };
   }
   if (input.pointOnly) return { status: "ok", ...base, matched_address: matched, score, point: { x, y, wkid }, sources, values, links, info };

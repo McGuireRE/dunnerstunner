@@ -40,7 +40,7 @@ begin
     and (select md5(coalesce(string_agg((to_jsonb(q) - 'tenure' - 'tenure_source')::text, '|' order by q.id), '')) from public.for_sale_homes q) = b_homes);
   CHECK('no other function, policy or trigger changed',
     (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-       and p.proname not in ('ap_subject', 'agent_appraisal_new_version', 'appraisal_snapshot_build', 'agent_comp_tenure', 'appraisal_comp_tenure', 'tenure_address_moved', 'tenure_same_home', 'tenure_known', 'tenure_give')) = b_funcs
+       and p.proname not in ('ap_subject', 'agent_appraisal_new_version', 'appraisal_snapshot_build', 'agent_comp_tenure', 'appraisal_comp_tenure', 'tenure_address_moved', 'tenure_same_home', 'tenure_known', 'tenure_give', 'tenure_key')) = b_funcs
     and (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) from pg_policies q) = b_pol
     and (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal and tgname not in ('appraisal_comps_c_tenure', 'market_sales_tenure', 'for_sale_homes_s_tenure')) = b_trg);
   CHECK('who may call what', has_function_privilege('authenticated', 'public.agent_comp_tenure(uuid,text,text,text,text)', 'execute') and not has_function_privilege('anon', 'public.agent_comp_tenure(uuid,text,text,text,text)', 'execute')
@@ -138,6 +138,36 @@ begin
   insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price) values (aid2, 26, 'context', '16 Rbsixteen St', 'Rbvale', 640000) returning id into c5;
   j := public.agent_comp_tenure(c4, 'Cross-lease'); CHECK('neither in a list: his tap still reaches his other draft', (select tenure = 'Cross-lease' and tenure_source = 'tim' from public.appraisal_comps where id = c5));
   delete from public.appraisal_comps where id in (c4, c5);
+  -- tapped wrong, then put right: his other draft follows, both times; one he tapped differently there stays
+  c4 := (public.agent_comp_from_sale(aid2, s2)->>'id')::uuid; c5 := (public.agent_comp_from_sale(nid, s2)->>'id')::uuid;
+  j := public.agent_comp_tenure(c4, 'Leasehold'); j := public.agent_comp_tenure(c4, 'Freehold');
+  CHECK('put right: the other draft follows', (select tenure = 'Freehold' and tenure_source = 'tim' from public.appraisal_comps where id = c5) and (select tenure = 'Freehold' from public.market_sales where id = s2));
+  j := public.agent_comp_tenure(c5, 'Cross-lease'); j := public.agent_comp_tenure(c5, 'Unit title'); update public.appraisal_comps set tenure = 'Leasehold' where id = c4; j := public.agent_comp_tenure(c5, 'Freehold');
+  CHECK('a different answer tapped there stays', (select tenure = 'Leasehold' from public.appraisal_comps where id = c4)); delete from public.appraisal_comps where id in (c4, c5);
+  -- the same home on an appraisal already sent: the tap saves, and the sent one is left alone
+  insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price) values (nid, 27, 'context', '12 Sample Street', 'Rbvale', 600000) returning id into c4;
+  j := public.agent_comp_tenure(c4, 'Unit title'); CHECK('the same home on a sent appraisal is left alone', (j->>'kept')::boolean and (select tenure is null and tenure_source is null from public.appraisal_comps where id = c0)); delete from public.appraisal_comps where id = c4;
+  -- his word comes before the land records', wherever each is; and one sold under a slightly different address (matched by its listing) is still one home
+  insert into public.market_sales (address, suburb, sold_on, price, source, tenure, tenure_source) values ('18 Rbeighteen Street', 'Rbvale', td - 400, 500000, 'reinz', 'Unit title', 'tim');
+  insert into public.market_sales (address, suburb, sold_on, price, source, tenure, tenure_source) values ('18 Rbeighteen Street', 'Rbvale', td - 3, 640000, 'reinz', 'Freehold', 'linz') returning id into s2;
+  c4 := (public.agent_comp_from_sale(nid, s2)->>'id')::uuid; CHECK('his word first, wherever it is', (select tenure = 'Unit title' and tenure_source = 'tim' from public.appraisal_comps where id = c4)); delete from public.appraisal_comps where id = c4;
+  insert into public.for_sale_homes (address, suburb, status, method, price, listed_on, source, listing_id) values ('19 Rbnineteen Street', 'Rbvale', 'for_sale', 'Asking price', 700000, td - 20, 'tim', 'RBL-19') returning id into h1;
+  insert into public.market_sales (address, suburb, sold_on, price, source, listing_id) values ('19A Rbnineteen Street', 'Rbvale', td, 705000, 'reinz', 'RBL-19') returning id into s2;
+  CHECK('set up: sold as another address', (select sale_id = s2 from public.for_sale_homes where id = h1));
+  insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price, for_sale_id) values (nid, 28, 'context', '19 Rbnineteen Street', 'Rbvale', 700000, h1) returning id into c4;
+  j := public.agent_comp_tenure(c4, 'Cross-lease'); CHECK('a tap reaches the sale it was sold as', (select tenure = 'Cross-lease' and tenure_source = 'tim' from public.market_sales where id = s2));
+  delete from public.appraisal_comps where id = c4; update public.for_sale_homes set tenure = null, tenure_source = null where id = h1;
+  insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price, for_sale_id) values (nid, 28, 'context', '19 Rbnineteen Street', 'Rbvale', 700000, h1) returning id into c4;
+  CHECK('and is read back from it', (select tenure = 'Cross-lease' and tenure_source = 'tim' from public.appraisal_comps where id = c4)); delete from public.appraisal_comps where id = c4;
+  -- an address put right keeps his tap on this comparable, and doesn't write it on the other address's sale
+  insert into public.market_sales (address, suburb, sold_on, price, source, tenure, tenure_source) values ('41 Rbex Street', 'Rbvale', td - 3, 640000, 'reinz', 'Freehold', 'linz') returning id into s2;
+  insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price) values (nid, 29, 'context', '14 Rbex Street', 'Rbvale', 640000) returning id into c4; j := public.agent_comp_tenure(c4, 'Cross-lease');
+  update public.appraisal_comps set address = '41 Rbex Street' where id = c4; CHECK('an address put right writes nothing on that home', (select tenure = 'Cross-lease' from public.appraisal_comps where id = c4) and (select tenure = 'Freehold' and tenure_source = 'linz' from public.market_sales where id = s2));
+  delete from public.appraisal_comps where id = c4;
+  CHECK('a flat, level or number the key leaves out: never the same home', not exists (select 1 from (values ('Apartment 5, Level 2, 14 Rbex Street', 'Apartment 5, Level 2, 20 Rbother Road'), ('Unit 3, Rbcourt, 14 Rbex Street', 'Unit 3, Rbcourt, 20 Rbother Road'), ('Flat 2, Rear, 14 Rbex Street', 'Flat 2, Rear, 20 Rbother Road'),
+      ('1st Floor, 14 Rbex Street', '1st Floor, 20 Rbother Road'), ('14 Rbex Street, Flat 2', '14 Rbex Street, Flat 3'), ('14 Rbex Street, Flat 2', '14 Rbex Street'), ('14 Rbex Street, 2', '14 Rbex Street'), ('14 Rbex Street', '16 Rbex Street'), ('14 Rbex Street Flat 2', '14 Rbex Street')) q(a, b) where public.tenure_same_home(a, 'Rbvale', b, 'Rbvale'))
+    and public.tenure_same_home('14 Rbex Street, Rbvale 9012', 'Rbvale', '14 Rbex St', 'Rbvale') and public.tenure_same_home('Lot 3, 14 Rbex Street', 'Rbvale', 'Lot 3 14 Rbex St', 'Rbvale') and public.tenure_same_home('Lot 3 Rbex Street', 'Rbvale', 'Lot 3 Rbex St', 'Rbvale')
+    and public.tenure_same_home('2/14 Rbex Street', 'Rbvale', 'Unit 2, 14 Rbex Street, Rbvale', 'Rbvale') and not public.tenure_same_home('14 Rbex Street', 'Rbvale', '14 Rbex Street', 'Rbother'));
   -- an address read without its number is only ever the same home word for word
   CHECK('two villas with one number in two places are two homes', not public.tenure_same_home('Villa 5, 14 Rbex Street', 'Rbvale', 'Villa 5, 20 Rbother Road', 'Rbvale') and public.tenure_same_home('Villa 5, 14 Rbex Street', 'Rbvale', 'villa 5,  14 Rbex Street', 'Rbvale')
     and public.tenure_same_home('Flat 2, 14 Rbex Street', 'Rbvale', '2/14 Rbex St', 'Rbvale') and not public.tenure_same_home('14 Rbex Street', 'Rbvale', '2/14 Rbex Street', 'Rbvale') and not public.tenure_same_home(null, null, null, null));
@@ -145,6 +175,13 @@ begin
   insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price, sold_on, tenure, tenure_source, compare_text, compare_ticked) values (nid, 25, 'context', '11 Rbten Street', 'Rbvale', 640000, td - 6, 'Cross-lease', 'linz', 'Much alike. Yours is also freehold, which buyers often prefer.', true) returning id into c4;
   CHECK('kept ticked to start with', (select compare_ticked from public.appraisal_comps where id = c4)); j := public.agent_comp_tenure(c4, 'Cross-lease'); CHECK('the same again: still ticked', (j->>'compare_ticked')::boolean);
   j := public.agent_comp_tenure(c4, 'Freehold'); CHECK('changed: unticked, and the page is told', not (j->>'compare_ticked')::boolean and (select not compare_ticked and compare_text like 'Much alike.%' from public.appraisal_comps where id = c4));
+  -- on his other draft: unticked there, and he is told which; the first answer for a home, and words ticked in the same save, never take a tick off
+  insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price, tenure, tenure_source, compare_text, compare_ticked) values (aid2, 25, 'context', '11 Rbten Street', 'Rbvale', 640000, 'Freehold', 'linz', 'Yours is also freehold, which buyers often prefer.', true) returning id into c5;
+  CHECK('his other draft starts ticked', (select tenure = 'Freehold' and compare_ticked from public.appraisal_comps where id = c5)); j := public.agent_comp_tenure(c4, 'Unit title');
+  CHECK('unticked there, and he is told where', (select not compare_ticked and tenure = 'Unit title' from public.appraisal_comps where id = c5) and j->'unticked_on' = '["9 Rbhome Street, Rbvale"]');
+  update public.appraisal_comps set tenure = 'Freehold', compare_text = 'Yours is on a cross-lease. RB words.', compare_ticked = true where id = c5; CHECK('ticked in the same save: his tick stands', (select compare_ticked from public.appraisal_comps where id = c5)); delete from public.appraisal_comps where id = c5;
+  insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price, compare_text, compare_ticked) values (aid2, 25, 'context', '21 Rbtwentyone Street', 'Rbvale', 640000, 'This home is a cross-lease and yours is freehold.', true) returning id into c5;
+  j := public.agent_comp_tenure(c5, 'Cross-lease', 'linz', '21 Rbtwentyone Street', 'Rbvale'); CHECK('the first answer never unticks', (j->>'compare_ticked')::boolean and j->>'tenure' = 'Cross-lease'); delete from public.appraisal_comps where id = c5;
   update public.appraisal_comps set compare_text = 'This home is much like yours. RB words.', compare_ticked = true where id = c4; j := public.agent_comp_tenure(c4, 'Cross-lease'); CHECK('other wording keeps its tick', (j->>'compare_ticked')::boolean);
   delete from public.appraisal_comps where id = c4;
 
