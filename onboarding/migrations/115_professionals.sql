@@ -34,6 +34,7 @@ do $x$ begin
   if to_regprocedure('public.directory_lawyers_read(boolean)') is null or to_regprocedure('public.double_known(text)') is null or to_regprocedure('public.contact_take(uuid,boolean,uuid[],uuid[],text,uuid[],uuid[])') is null then
     raise exception 'STOPPED: the directory (081), the check for doubles (097) and contact profiles (072) go live before this one'; end if;
   if to_regprocedure('public.agent_search(text,jsonb)') is null then raise exception 'STOPPED: one search bar (114) goes live before this one'; end if;
+  if to_regprocedure('public.contact_card_public()') is null then raise exception 'STOPPED: the small bundle (112) goes live before this one: it wouldn''t go on after it'; end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = 'public.person_join_carry(uuid,uuid)'::regprocedure) <> '908ad2c9ade412cf5e93d2276f169340' then
     raise exception 'STOPPED: person_join_carry is not the function 115 was written from. Read it again and put 115''s marked line into it'; end if;
 end $x$;
@@ -253,10 +254,14 @@ language sql stable security definer set search_path = public as $$
       'gone', false, 'find', concat_ws(' ', w.every, w.why))
     from w where cardinality(w.trades) > 0
 $$;
+-- a number that asked the texts to stop (071): the page offers no Text for it
+create function public.professional_no_text(p_phone text) returns boolean language sql stable security definer set search_path = public as $$
+  select case when public.crm_norm_value('mobile', p_phone) like '02%' then public.text_stopped(public.report_text_e164(p_phone)) else false end
+$$;
 create function public.agent_professionals() returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
-  return jsonb_build_object('rows', (select coalesce(jsonb_agg(r order by r->>'name', r->>'key'), '[]'::jsonb) from public.professional_rows() r),
+  return jsonb_build_object('rows', (select coalesce(jsonb_agg(r || jsonb_build_object('no_text', public.professional_no_text(r->>'phone')) order by r->>'name', r->>'key'), '[]'::jsonb) from public.professional_rows() r),
     'trades', (select coalesce(jsonb_agg(jsonb_build_object('item', t.item, 'hidden', t.hidden) order by t.id), '[]'::jsonb) from public.tap_list_extras t where t.list = 'trades' and t.archived_at is null),
     'read', (select coalesce(jsonb_object_agg(q.list, q.d), '{}'::jsonb) from (select d.list, max(d.gathered_on) d from public.directory_runs d group by d.list) q));
 end $$;
@@ -265,7 +270,7 @@ create function public.agent_professional(p_contact uuid) returns jsonb language
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_contact is null then return null; end if;
-  return (select r from public.professional_rows(p_contact) r limit 1);
+  return (select r || jsonb_build_object('no_text', public.professional_no_text(r->>'phone')) from public.professional_rows(p_contact) r limit 1);
 end $$;
 
 -- ═══════════════ making a profile ═══════════════
@@ -774,16 +779,19 @@ create function public.professional_brief(p_contact uuid) returns text language 
       else array_to_string(w.trades, ', ') end
     from public.professionals w where w.contact_id = p_contact
 $$;
--- the lines they are found by: a lawyer's specialities, his line on them, and the phone or email that isn't on their own profile already (never one of
--- somebody not to be contacted)
+-- the lines they are found by: the name the register has, when it isn't the one on their profile, an agent's office, a lawyer's specialities, his line on
+-- them, and the phone or email that isn't on their profile already (never a closed one, nor one of somebody not to be contacted: as professional_rows)
 create function public.professional_lines() returns table (cid uuid, a text, t text) language sql stable security definer set search_path = public as $$
-  with w as (select x.contact_id, x.why, x.dnc, l.v lv, d.own_phone, d.own_email, case when d.agency_id is not distinct from a.agency_id then d.phone end phone, case when d.agency_id is not distinct from a.agency_id then d.email end email
-      from (select z.* , public.professional_no(c.id, c.status) dnc from public.professionals z join public.crm_contacts c on c.id = z.contact_id) x left join lateral (select public.directory_shown('lawyer', y.id, public.directory_raw(y))->'v' v from public.lawyers y where y.id = x.lawyer_id) l on true
-      left join public.licensees a on a.id = x.licensee_id left join public.licensee_details d on d.licensee_id = x.licensee_id)
+  with sh as materialized (select public.professional_shut() v),
+  w as (select x.contact_id, x.why, x.dnc, x.nm, coalesce(l.v->>'name', public.directory_shown('licensee', a.id, public.directory_raw(a))->'v'->>'name') reg, public.directory_shown('agency', g.id, public.directory_raw(g))->'v'->>'office' office, l.v lv, d.own_phone, d.own_email, case when d.agency_id is not distinct from a.agency_id then d.phone end phone, case when d.agency_id is not distinct from a.agency_id then d.email end email
+      from (select z.*, public.contact_who(c) nm, public.professional_no(c.id, c.status) dnc from public.professionals z join public.crm_contacts c on c.id = z.contact_id) x left join lateral (select public.directory_shown('lawyer', y.id, public.directory_raw(y))->'v' v from public.lawyers y where y.id = x.lawyer_id) l on true
+      left join public.licensees a on a.id = x.licensee_id left join public.agencies g on g.id = a.agency_id left join public.licensee_details d on d.licensee_id = x.licensee_id)
   select w.contact_id, 'why', w.why from w where w.why <> ''
+  union all select w.contact_id, 'name', w.reg from w where coalesce(w.reg, '') <> '' and public.directory_fold(w.reg) <> public.directory_fold(w.nm)
+  union all select w.contact_id, 'office', w.office from w where coalesce(w.office, '') <> ''
   union all select w.contact_id, 'lawyer', string_agg(e.v, ', ' order by e.n) from w cross join lateral jsonb_array_elements_text(case when jsonb_typeof(w.lv->'areas') = 'array' then w.lv->'areas' else '[]'::jsonb end) with ordinality e(v, n) group by w.contact_id
   union all select r.contact_id, r.a, r.t from (select w.contact_id, w.dnc, 'phone' a, coalesce(w.lv->>'phone', w.own_phone, w.phone) t from w union all select w.contact_id, w.dnc, 'email', coalesce(w.lv->>'email', w.own_email, w.email) from w) r
-   where not r.dnc and coalesce(r.t, '') <> '' and not exists (select 1 from public.crm_contact_methods m where m.contact_id = r.contact_id and m.value_norm = public.crm_norm_value(r.a, r.t))
+   where not r.dnc and public.professional_open(r.t, (select sh.v from sh)) <> '' and not exists (select 1 from public.crm_contact_methods m where m.contact_id = r.contact_id and m.value_norm = public.crm_norm_value(r.a, r.t))
 $$;
 -- 114's own two functions, each piece put where it stands once in the text that is there now; it stops if it can't find a place. tests/professionals-undo.sql
 -- puts the same pieces back
@@ -812,7 +820,7 @@ revoke all on function public.professional_kind(public.professionals), public.pr
   public.professional_rows(uuid), public.professional_maybe(text, text, text, text, text), public.professional_put(uuid, jsonb), public.professional_join(uuid, uuid),
   public.professional_join_no(uuid, uuid), public.professional_join_says(uuid, uuid), public.professional_regrow(text, uuid, uuid), public.professional_open(text, text[]), public.professional_shut(),
   public.professional_no(uuid, text), public.professional_lists(jsonb, text), public.professional_before(jsonb, uuid), public.professional_said(jsonb), public.professional_ungrow(text, uuid, uuid, jsonb), public.professional_uncopy(uuid, text[]), public.professional_left(public.professionals),
-  public.professional_brief(uuid), public.professional_lines(), public.professional_search_text(text, boolean) from public, anon, authenticated, service_role;
+  public.professional_no_text(text), public.professional_brief(uuid), public.professional_lines(), public.professional_search_text(text, boolean) from public, anon, authenticated, service_role;
 revoke all on function public.agent_professionals(), public.agent_professional(uuid), public.agent_professional_make(text, uuid, jsonb), public.agent_professional_save(uuid, jsonb), public.agent_professional_order(uuid[]), public.agent_trade_rename(text, text),
   public.agent_details_file(jsonb), public.agent_details_set(uuid, jsonb), public.agent_area_ideas_file(jsonb), public.agent_area_idea(uuid, boolean), public.agent_professional_site(text, boolean, date, text) from public, anon;
 grant execute on function public.agent_professionals(), public.agent_professional(uuid), public.agent_professional_make(text, uuid, jsonb), public.agent_professional_save(uuid, jsonb), public.agent_professional_order(uuid[]), public.agent_trade_rename(text, text),

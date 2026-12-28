@@ -24,6 +24,7 @@ const hit = q => R.filter(r => P.finds(q, r)).map(r => r.key).join('');
 expect(hit('relationship') === 'be' && hit('family') === 'be', 'either word finds them: ' + hit('relationship') + ' ' + hit('family'));
 expect(hit('hana') === 'h' && hit('rb paint') === 'p' && hit('5550101') === 'p' && hit('021 555') === 'p', 'macrons, part words and digits');
 expect(hit('') === R.map(r => r.key).join('') && hit('zzz') === '' && hit('...') === '', 'nothing typed keeps everyone; marks alone find no one');
+expect(['021 555 0201', '+64 21 555 0201', '0064215550201'.slice(2)].every(q => P.finds(q, { name: 'A', kind: 'trade', find: '021 555 0201' }) && P.finds(q, { name: 'A', kind: 'trade', find: '+64 21 555 0201' })) && !P.finds('021 555 0202', { name: 'A', kind: 'trade', find: '+64 21 555 0201' }), 'a number with or without +64');
 expect(!P.onPeople({ professional: true, relationship: 'contact' }) && P.onPeople({ professional: true, homes: [{}] }) && P.onPeople({ professional: true, relationship: 'lead' }) && P.onPeople({ relationship: 'contact' }), 'a professional who is also a client is on both sides');
 expect(P.reorder(R, 'lawyer', ['e', 'f']).join('') === 'efb', 'a drag under one heading leaves the rest in place');
 expect(P.reorder(R, 'lawyer', ['b', 'e']).join('') === 'fbe' && P.reorder(R, 'lawyer', ['zz', 'b']).join('') === 'feb', 'the ones not on screen keep theirs, and a stranger is ignored');

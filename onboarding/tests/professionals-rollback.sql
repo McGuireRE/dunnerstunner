@@ -397,6 +397,17 @@ begin
   a2 := pg_temp.lic('Lou Qzlister', of1); insert into public.licensee_details (licensee_id, agency_id, phone, page_url, read_on) values (a2, of1, '021 999 7006', 'https://rbse.example.com/lou', td); perform pg_temp.ck('search: and by the one read for them', pg_temp.se('0219997006')->'people'->>'n' = '1');
   update public.licensees set agency_id = of2 where id = a2; perform pg_temp.ck('search: not by one from an agency they have left', pg_temp.se('0219997006')->'people'->>'n' = '0');
   p2 := pg_temp.mk('agent', a1, '{}'); r := pg_temp.se('qzlister'); perform pg_temp.ck('search: an agent with a page', r->'total'->>'p' = '1' and r->'found'->0->>'sub' like 'Agent, %' and r->'people'->>'n' = '1' and pg_temp.se('0219997005')->'people'->>'n' = '0' and pg_temp.se('0219997005')->'total'->>'p' = '1');
+  -- (review) by the register's own name for them, by their office, and never a closed number
+  perform public.agent_directory_refresh(jsonb_build_object('format', 'mre.directory/1', 'list', 'lawyers', 'source', 'nzls', 'full', false, 'gathered_on', td, 'rows', jsonb_build_array(jsonb_build_object('name', 'Robert Qzshort', 'firm', 'Qzfirmly Law', 'email', 'bob.rbse@example.com', 'phone', '021 999 7011'))));
+  select id into l2 from public.lawyers where name = 'Robert Qzshort'; insert into public.crm_contacts (kind, display_name) values ('person', 'Bob Qzshort') returning id into p3; perform public.agent_professional_make('lawyer', l2, jsonb_build_object('contact', p3));
+  r := pg_temp.se('robert qzshort'); perform pg_temp.ck('search: by the name the register has', r->'total'->>'p' = '1' and r->'found'->0->>'id' = p3::text and pg_temp.lines(r, p3) = 'pro/name=Robert Qzshort' and r->'people'->>'n' = '0');
+  delete from public.crm_contact_methods where contact_id = p3; perform pg_temp.ck('search: their open number', pg_temp.lines(pg_temp.se('0219997011'), p3) = 'pro/phone=021 999 7011');
+  insert into public.crm_contacts (kind, display_name) values ('person', 'Qzother Record') returning id into t2; insert into public.crm_contact_methods (contact_id, kind, value, opted_out_at) values (t2, 'mobile', '021 999 7011', now()), (t2, 'email', 'bob.rbse@example.com', now());
+  perform pg_temp.ck('search: closed on another record: not shown', pg_temp.lines(pg_temp.se('0219997011'), p3) is null and pg_temp.lines(pg_temp.se('bob.rbse'), p3) is null);
+  update public.agencies set office = 'Qzbayside' where id = of1; r := pg_temp.se('qzbayside'); perform pg_temp.ck('search: an agent with a page, by their office', pg_temp.lines(r, p2) = 'pro/office=Qzbayside');
+  -- a number that asked the texts to stop
+  perform pg_temp.ck('no stop: Text is offered', pg_temp.row('a:' || a1)->>'no_text' = 'false'); perform public.text_stop_number(public.report_text_e164('021 999 7005'), 'reply', 'STOP');
+  perform pg_temp.ck('a stop: it isn''t, on the list or their page', pg_temp.row('a:' || a1)->>'no_text' = 'true' and public.agent_professional(p2)->>'no_text' = 'true');
   perform pg_temp.ck('search: nobody else is a professional', public.professional_brief(gen_random_uuid()) is null);
 
   select count(*), array_agg(k order by k) filter (where not ok) into n, bad from prres;

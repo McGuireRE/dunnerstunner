@@ -42,7 +42,7 @@
   const PLAIN = { notes: 'Your notes', claude: 'Your note, filed by Claude', tag: 'Tag', met: 'How you met', want: 'What they want', aka: 'Also known as', title: 'Owners on the title', check: 'Disclosures check, your notes', file: 'File', offer: 'Offer', pricing: 'Appraisal, your pricing notes' };
   const LEAD = { said: 'What tipped you off', notes: 'Lead notes', place: 'Lead, where', told: 'Lead, told by', signs: 'Lead, what you saw', closed: 'Lead, why it closed' };
   const THEIRS = { questionnaire: 'Questions before we meet', appraisal_priorities: 'Your priorities', appointment_confirmation: 'Before you met', seller_profile: 'Seller profile', quiet_list_seller_form: 'The Quiet List', quiet_list_listing: 'The Quiet List' };
-  const PRO = { lawyer: 'Their specialities', agent: 'Agent', trade: 'What they do', phone: 'Phone', email: 'Email', why: 'Why you recommend them' };   // 115: somebody in Professionals
+  const PRO = { lawyer: 'Their specialities', agent: 'Agent', trade: 'What they do', phone: 'Phone', email: 'Email', why: 'Why you recommend them', name: 'On the register as', office: 'Office' };   // 115: somebody in Professionals
   const and = L => L.length < 2 ? L.join('') : L.slice(0, -1).join(', ') + ' and ' + L[L.length - 1];
   const long = t => { const x = String(t || '').trim(); return x.length > 90 ? x.slice(0, 88).replace(/\s\S*$/, '') + '...' : x; };
   function label(l, how) {

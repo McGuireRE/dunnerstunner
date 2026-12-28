@@ -64,7 +64,8 @@
     // ── a profile of their own, made the first time he stars them, adds a trade or writes something. Asked first who they may already be. Gives the
     //    database's answer, or null when nothing was made ──
     async function make(btn, kind, id, p) {
-      const r = await call(btn, 'agent_professional_make', { p_kind: kind, p_register: id, p }); if (!r) return null;
+      const at = H.at(), r = await call(btn, 'agent_professional_make', { p_kind: kind, p_register: id, p }); if (!r) return null;
+      if (/^(ask|archived)$/.test(r.state) && (H.at() !== at || !btn.isConnected)) { said('Not saved yet: there is a question about who they are. Tap it again to answer.'); return null; }   // he has moved on: never over another page
       if (r.state === 'archived') return bringBack(r.contact_id, r.name, b => make(b, kind, id, p));
       if (r.state !== 'ask') return r;
       atBtn(btn, ''); const REL = { lead: 'Lead', contact: 'Contact', client: 'Client', customer: 'Customer' };
@@ -78,9 +79,10 @@
       const b = $('#prosBack', d); b.addEventListener('click', async () => { if (!await call(b, 'agent_person_restore', { p_contact: cid })) return; const x = await then(b); if (x) shut(x); }); });
 
     // the star, from a tile or a profile. after(answer): draw it
-    async function star(btn, r, after) {
+    // more: words typed beside it that would go with the page
+    async function star(btn, r, after, more) {
       const on = !r.starred; if (btn.disabled) return;
-      const x = mine(r) ? await call(btn, 'agent_professional_save', { p_contact: r.contact_id, p: { starred: on } }) : await make(btn, r.kind, regId(r), { starred: true }); if (!x) return;
+      const x = mine(r) ? await call(btn, 'agent_professional_save', { p_contact: r.contact_id, p: { starred: on } }) : await make(btn, r.kind, regId(r), Object.assign({ starred: true }, more && more())); if (!x) return;
       const cid = mine(r) ? r.contact_id : x.contact_id, back = async () => after({ row: await row(cid), contact_id: cid });
       // someone new here keeps the profile it made them: Undo takes only the star off
       const undo = x.before ? undoOf(cid, x.before, back) : async () => { const ok = await quietly('agent_professional_save', { p_contact: cid, p: { starred: false } }); if (ok === true) await back(); return ok; };
@@ -139,17 +141,24 @@
       const ul = $('#prosOrd'); if (!ul) return; const kind = ul.dataset.kind;
       window.DRAGORD.attach(ul, { item: '[data-ord]', onPreview: els => els.forEach((e, i) => { const n = e.querySelector('.ord-n'); if (n) n.textContent = i + 1; }), onOrder: ids => place(kind, ids) });
     }
+    // one save at a time, always of the order as it is by then; if one doesn't save, back to the last that did
+    const ORD = {};
     async function place(kind, ids, how) {
-      const D = V.d, was = P.reorder(D.rows, kind, []), now = P.reorder(D.rows, kind, ids), cids = L => L.map(k => (D.rows.find(r => r.key === k) || {}).contact_id).filter(okId);
-      const set = L => L.forEach((k, i) => { const r = D.rows.find(x => x.key === k); if (r) r.position = i + 1; });
+      quiet(); const O = ORD[kind] ||= { busy: false }, now = P.reorder(V.d.rows, kind, ids), cids = L => L.map(k => (V.d.rows.find(r => r.key === k) || {}).contact_id).filter(okId);
+      const set = L => { SAVED++; L.forEach((k, i) => { const r = V.d.rows.find(x => x.key === k); if (r) r.position = i + 1; }); }, show = L => { set(L); if (here()) draw(); }; if (!O.busy) O.first = O.sure = P.reorder(V.d.rows, kind, []);
       set(now); draw(); const f = how && $(`[data-ord="${CSS.escape(how.key)}"] [data-mv="${how.by}"]`), g = f && f.disabled ? f.parentNode.querySelector('button:not([disabled])') : f; if (g) g.focus({ preventScroll: true });
-      const ok = await quietly('agent_professional_order', { p_contacts: cids(now) });
-      if (ok !== true) { set(was); draw(); return said(esc(String(ok).replace('undone', 'saved'))); }
-      said('Order saved.', async () => { const back = await quietly('agent_professional_order', { p_contacts: cids(was) }); if (back === true) { set(was); draw(); } return back; });
+      O.want = now; if (O.busy) return; O.busy = true; let ok = true;
+      try { while (ok === true && O.want !== O.sure) { const L = O.want; ok = await quietly('agent_professional_order', { p_contacts: cids(L) }); if (ok === true) O.sure = L; } } finally { O.busy = false; }
+      const was = O.first, last = O.sure; if (ok !== true) { show(last); return said(esc(String(ok).replace('undone', 'saved'))); }
+      SAVED++; said('Order saved.', async () => { const back = await quietly('agent_professional_order', { p_contacts: cids(was) }); if (back === true) show(was); return back; });
     }
     // one row as the database has it now, in place of what the page had
-    function put(x) { const D = V.d; if (!D) return; const cid = x.contact_id || (x.row || {}).contact_id, i = D.rows.findIndex(r => (x.row && r.key === x.row.key) || (cid && r.contact_id === cid)); if (x.row) { if (i < 0) D.rows.push(x.row); else D.rows[i] = x.row; } else if (i >= 0) D.rows.splice(i, 1); }
-    async function again() { const d = await read(); if (!d.err) { V.d = d; if (here()) draw(); } }
+    function put(x) { SAVED++; const D = V.d; if (!D) return; const cid = x.contact_id || (x.row || {}).contact_id, i = D.rows.findIndex(r => (x.row && r.key === x.row.key) || (cid && r.contact_id === cid)); if (x.row) { if (i < 0) D.rows.push(x.row); else D.rows[i] = x.row; } else if (i >= 0) D.rows.splice(i, 1); }
+    // the whole list, read again if something was saved while it was on its way. take: an older reading never replaces a newer one
+    let SAVED = 0, READS = 0, TOOK = 0;
+    async function fresh() { let d, s, me, n = 0; do { s = SAVED; me = ++READS; d = await read(); } while (!d.err && s !== SAVED && ++n < 4); d.seq = me; return d; }
+    const take = d => { if (d.err || d.seq < TOOK) return; TOOK = d.seq; V.d = d; };
+    async function again() { SAVED++; const d = await fresh(); take(d); if (!d.err && here()) draw(); }
     async function pics() {
       const ids = [...new Set((V.d ? V.d.rows : []).filter(mine).map(r => r.contact_id))]; if (!ids.length) { V.pics = { by: new Map(), circles: null }; return; }
       const [by, circles] = await Promise.all([H.picsLoad(ids, 'contact_id'), H.circles()]); V.pics = { by, circles }; if (!here()) return;
@@ -158,7 +167,7 @@
     }
 
     // ── adding a trade ──
-    let KEY = '';   // the page's own mark on this one, so a tap sent twice never makes two
+    let KEY = '', FOR = '';   // the page's own mark on exactly these words, so a tap sent twice never makes two, and changed words are never taken for the first ones
     const tradeList = () => { const X = (V.d && V.d.trades) || [], off = new Set(X.filter(t => t.hidden).map(t => P.fold(t.item))), seen = new Set();
       return P.TRADES.filter(t => !off.has(P.fold(t))).concat(X.filter(t => !t.hidden).map(t => t.item), ((V.d && V.d.rows) || []).flatMap(r => r.trades || [])).filter(t => P.fold(t) && !seen.has(P.fold(t)) && seen.add(P.fold(t))); };
     const pickHTML = (list, on, attr) => list.map(t => `<label class="chip"><input type="checkbox" ${attr}="${esc(t)}"${on.some(x => P.fold(x) === P.fold(t)) ? ' checked' : ''}>${esc(t)}</label>`).join('');
@@ -179,13 +188,15 @@
         const v = id => $('#' + id).value.replace(/\s+/g, ' ').trim(), trades = $$('[data-pt]:checked', box).map(x => x.dataset.pt).concat(v('paOther') || []);
         if (!v('paName') && !v('paBiz')) { atBtn(b, 'Add their name, or their business.', 'err'); return $('#paName').focus(); }
         if (!trades.length) return atBtn(b, 'Choose what they do.', 'err');
-        KEY ||= 'pros-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
-        const p = { key: KEY, trades, starred: $('#paStar').checked }; [['name', 'paName'], ['business', 'paBiz'], ['phone', 'paPhone'], ['email', 'paEmail'], ['website', 'paWeb'], ['why', 'paWhy']].forEach(([k, id]) => { if (v(id)) p[k] = v(id); });
-        const x = await make(b, 'trade', null, p); if (!x) return; KEY = ''; const who = name(x.row || { name: p.name || p.business });
-        H.gone(box); await again();   // the list, with a trade of his own on it
-        if (!here()) return; $$('input[type="text"], input[type="tel"], input[type="email"], textarea', box).forEach(i => { i.value = ''; }); $$('[data-pt]', box).forEach(i => { i.checked = false; }); $('#paStar').checked = true; atBtn(b, ''); box.open = false;
+        const p = { trades, starred: $('#paStar').checked }; [['name', 'paName'], ['business', 'paBiz'], ['phone', 'paPhone'], ['email', 'paEmail'], ['website', 'paWeb'], ['why', 'paWhy']].forEach(([k, id]) => { if (v(id)) p[k] = v(id); });
+        const words = JSON.stringify(p); if (!KEY || FOR !== words) { FOR = words; KEY = 'pros-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12)); } p.key = KEY;
+        const typed = () => JSON.stringify($$('input, textarea', box).map(i => i.type === 'checkbox' ? i.checked : i.value)), sent = typed(), x = await make(b, 'trade', null, p); if (!x) return; KEY = ''; const more = box.isConnected && typed() !== sent, had = x.before && x.before.now && Object.keys(x.before.now).some(k => JSON.stringify(x.before[k]) !== JSON.stringify(x.before.now[k])); const who = name(x.row || { name: p.name || p.business });
+        if (!more) H.gone(box); await again();   // the list, with a trade of his own on it
+        const note = `${nm(who)} is ${x.state !== 'there' ? 'added' : had ? 'here already, and updated' : 'on your list'}. ${plink('people/' + x.contact_id, 'Open their page')}`, undo = had ? undoOf(x.contact_id, x.before, again) : null;
+        if (!here() || !box.isConnected) return said(note, undo); if (more) { atBtn(b, 'Added as it was when you tapped. What you have typed since is still here, not saved.', 'ok'); return said(note, undo); }
+        $$('input[type="text"], input[type="tel"], input[type="email"], textarea', box).forEach(i => { i.value = ''; }); $$('[data-pt]', box).forEach(i => { i.checked = false; }); $('#paStar').checked = true; atBtn(b, ''); box.open = false;
         V.only.trade = ''; if (V.side !== 'trades' && !(p.starred && V.side === 'starred')) await H.go('people/professionals/trades');
-        said(`${nm(who)} is ${x.state === 'there' ? 'here already, and ' + (trades.length ? 'updated' : 'unchanged') : 'added'}. ${plink('people/' + x.contact_id, 'Open their page')}`, x.before ? undoOf(x.contact_id, x.before, again) : null);
+        said(note, undo);
       });
     }
     function rename(head) {
@@ -219,9 +230,9 @@
         if ((b = t('[data-mv]'))) { const li = b.closest('[data-ord]'), ids = $$('[data-ord]', li.parentNode).map(x => x.dataset.ord), i = ids.indexOf(li.dataset.ord), j = i + +b.dataset.mv; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; return place(li.parentNode.dataset.kind, ids, { key: li.dataset.ord, by: b.dataset.mv }); }
         if ((b = t('[data-rename]'))) return rename(b.dataset.rename);
         if ((b = t('[data-ideayes], [data-ideano]'))) return idea(b, !!b.dataset.ideayes, again); });
-      const at = H.at(), [d] = await Promise.all([read(), H.dncLoad()]); if (H.at() !== at || !here()) return;
+      const at = H.at(), [d] = await Promise.all([fresh(), H.dncLoad()]); if (H.at() !== at || !here()) return;
       if (d.err) { if (!V.d) $('#prosOut').innerHTML = `<div class="card warnc tight" id="prosErr"><p class="small" style="margin:0">${H.netErr(d.err) ? 'The list didn\'t load. Check you have signal, then open this page again.' : 'The list didn\'t load. Try again in a moment.'}</p></div>`; return; }
-      V.d = d; const add = $('#prosAdd'); if (!add.open) add.dispatchEvent(new Event('toggle')); $('#paTrades').innerHTML = pickHTML(tradeList(), $$('[data-pt]:checked', add).map(x => x.dataset.pt), 'data-pt'); draw(); pics();
+      take(d); const add = $('#prosAdd'); if (!add.open) add.dispatchEvent(new Event('toggle')); $('#paTrades').innerHTML = pickHTML(tradeList(), $$('[data-pt]:checked', add).map(x => x.dataset.pt), 'data-pt'); draw(); pics();
     }
 
     // ── on their page ──
@@ -253,45 +264,58 @@
     function wire(r, c, redraw) {
       const box = $('#ppPros'); if (!r || !box) return; const cid = c && c.id, on = (id, f) => { const b = $('#' + id); if (b) b.addEventListener('click', () => f(b)); };
       if (V.d) put({ row: r });
-      const after = async x => { if (!c && x && okId(x.contact_id)) return H.go('people/' + x.contact_id, true); return redraw(); };
+      // a reply that lands once he has gone somewhere else changes nothing on screen. The profile it made counts as here: Undo draws it again
+      const at = H.at(), still = () => H.at() === at, after = async x => { const to = !c && x && okId(x.contact_id) ? 'people/' + x.contact_id : ''; if (to) { if (still() || H.at() === to) await H.go(to, true); return; } if (still() || c) await redraw(); };
+      const line = () => { const t = $('#pwT'), v = t && t.value.trim(); return !c && v && v !== (r.why || '') ? { why: v } : {}; };   // typed, not saved, on a page about to be left for their own
       const save = async (b, p, msg) => { const x = c ? await call(b, 'agent_professional_save', { p_contact: cid, p }) : await make(b, r.kind, regId(r), p); if (!x) return; if (x.row && V.d) put(x); await after(x); said(msg, c ? undoOf(cid, x.before, redraw) : null); };
-      const st = $('[data-prostar]', box); if (st) st.addEventListener('click', () => star(st, r, async x => { if (V.d) put(x); await after(x); const n = $('#ppPros [data-prostar]'); if (n) n.focus({ preventScroll: true }); }));
+      const st = $('[data-prostar]', box); if (st) st.addEventListener('click', () => star(st, r, async x => { if (V.d) put(x); await after(x); const n = $('#ppPros [data-prostar]'); if (n && document.activeElement === document.body) n.focus({ preventScroll: true }); }, line));
       on('prosSeen', b => save(b, { seen: true }, 'Marked as seen.'));
       on('pwSave', b => { const t = $('#pwT').value.trim(); if (t === (r.why || '')) return atBtn(b, 'Nothing changed.', 'ok'); return save(b, { why: t }, 'Saved.'); });
       on('prosReg', () => H.register(r.kind === 'lawyer' ? 'lawyers' : 'agents', regId(r)));
       on('prosOff', b => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = r.kind === 'trade' ? 'Tap again to take them off' : `Tap again: they aren't this ${r.kind}`; return; } return save(b, r.kind === 'trade' ? { off: true } : { apart: true }, r.kind === 'trade' ? 'They are off Trades. Their page and everything on it stays.' : 'Taken apart from the register. This page stays, and the ' + r.kind + ' is on the list on their own.'); });
       // a trade: at least one, each saved as it is tapped
-      const trades = (b, L) => L.length ? save(b, { trades: L }, 'Saved.') : atBtn(b, 'Keep at least one, or take them off Trades.', 'err'), f = P.fold, cur = r.trades || [];
-      $$('[data-trade]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.trade, has = cur.some(x => f(x) === f(t)); return trades(b, has ? cur.filter(x => f(x) !== f(t)) : cur.concat(t)); }));
-      on('ptAdd', b => { const t = $('#ptOther').value.replace(/\s+/g, ' ').trim(); return !t ? atBtn(b, 'Type what they do.', 'err') : cur.some(x => f(x) === f(t)) ? atBtn(b, 'That is there already.', 'ok') : trades(b, cur.concat(t)); });
+      // chips, tapped as fast as he likes: each shows at once, one save at a time, always of the whole list as it is by then, and the page drawn again after the last
+      const f = P.fold, chips = (list, show, send, undo) => { let sure = list, busy = false, first = null, last = null; const K = { cur: list };
+        K.tap = async (b, L) => { K.cur = L; K.b = b; show(L); if (busy) return; busy = true;
+          try { while (K.cur !== sure) { const want = K.cur, x = await send(K.b, want); if (!x) { K.cur = sure; show(sure); return; } sure = want; first = first || x; last = x; if (x.row && V.d) put(x); if (K.cur === want) await redraw(); } } finally { busy = false; }
+          said('Saved.', undo(first, last)); }; return K; };
+      const T = chips(r.trades || [], L => $$('[data-trade]').forEach(b => b.setAttribute('aria-pressed', L.some(x => f(x) === f(b.dataset.trade)))), (b, L) => call(b, 'agent_professional_save', { p_contact: cid, p: { trades: L } }), (a, z) => undoOf(cid, Object.assign({}, a.before, { now: z.before.now }), redraw));
+      const trades = (b, L) => L.length ? T.tap(b, L) : atBtn(b, 'Keep at least one, or take them off Trades.', 'err');
+      $$('[data-trade]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.trade, has = T.cur.some(x => f(x) === f(t)); return trades(b, has ? T.cur.filter(x => f(x) !== f(t)) : T.cur.concat(t)); }));
+      on('ptAdd', b => { const t = $('#ptOther').value.replace(/\s+/g, ' ').trim(); return !t ? atBtn(b, 'Type what they do.', 'err') : T.cur.some(x => f(x) === f(t)) ? atBtn(b, 'That is there already.', 'ok') : trades(b, T.cur.concat(t)); });
       // a lawyer's specialities are his correction of the register's (directory_corrections), so a refresh leaves them alone
-      const was = r.areas || [], areas = async (b, L) => { const x = await call(b, 'agent_directory_correct', { p_kind: 'lawyer', p_id: r.lawyer_id, p_field: 'areas', p_value: L }); if (!x) return; await redraw();
-        said('Saved.', async () => { const ok = await quietly('agent_directory_correct', { p_kind: 'lawyer', p_id: r.lawyer_id, p_field: 'areas', p_value: was }); if (ok === true) await redraw(); return ok; }); };
-      $$('[data-spec]').forEach(b => b.addEventListener('click', () => { const h = b.dataset.spec; return areas(b, b.getAttribute('aria-pressed') === 'true' ? was.filter(a => f(P.heading(a)) !== f(h)) : was.concat(h)); }));
-      on('psAdd', b => { const t = $('#psOther').value.replace(/\s+/g, ' ').trim(); return !t ? atBtn(b, 'Type a speciality.', 'err') : was.some(a => f(a) === f(t)) ? atBtn(b, 'That is there already.', 'ok') : areas(b, was.concat(t)); });
+      const was = r.areas || [], set = L => ({ p_kind: 'lawyer', p_id: r.lawyer_id, p_field: 'areas', p_value: L }), under = (L, h) => L.some(a => f(P.heading(a)) === f(h));
+      const A = chips(was, L => $$('[data-spec]').forEach(b => { if (!b.title) b.setAttribute('aria-pressed', under(L, b.dataset.spec)); }), (b, L) => call(b, 'agent_directory_correct', set(L)), () => async () => { const ok = await quietly('agent_directory_correct', set(was)); if (ok === true) await redraw(); return ok; });
+      $$('[data-spec]').forEach(b => b.addEventListener('click', () => { const h = b.dataset.spec; return A.tap(b, under(A.cur, h) ? A.cur.filter(a => f(P.heading(a)) !== f(h)) : A.cur.concat(h)); }));
+      on('psAdd', b => { const t = $('#psOther').value.replace(/\s+/g, ' ').trim(); return !t ? atBtn(b, 'Type a speciality.', 'err') : A.cur.some(a => f(a) === f(t)) ? atBtn(b, 'That is there already.', 'ok') : A.tap(b, A.cur.concat(t)); });
       [['ptOther', 'ptAdd'], ['psOther', 'psAdd']].forEach(([i, b]) => { const x = $('#' + i); if (x) x.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#' + b).click(); } }); });
       $$('#prosIdeaL [data-ideayes], #prosIdeaL [data-ideano]').forEach(b => b.addEventListener('click', () => idea(b, !!b.dataset.ideayes, redraw)));
-      const own = async (b, p, msg) => { const x = await call(b, 'agent_details_set', { p_licensee: r.licensee_id, p }); if (!x) return; await redraw(); said(msg, async () => { const ok = await quietly('agent_details_set', { p_licensee: r.licensee_id, p: { phone: x.before.phone, email: x.before.email } }); if (ok === true) await redraw(); return ok; }); };
+      const own = async (b, p, msg) => { const x = await call(b, 'agent_details_set', { p_licensee: r.licensee_id, p }); if (!x) return; await redraw(c ? undefined : 'own'); said(msg, async () => { const ok = await quietly('agent_details_set', { p_licensee: r.licensee_id, p: { phone: x.before.phone, email: x.before.email } }); if (ok === true) await redraw(); return ok; }); };
       on('poSave', b => { const p = {}, ph = $('#poPhone').value.trim(), em = $('#poEmail').value.trim(); if (ph !== (r.phone || '')) p.phone = ph; if (em !== (r.email || '')) p.email = em; return Object.keys(p).length ? own(b, p, 'Saved as yours.') : atBtn(b, 'Nothing changed.', 'ok'); });
       on('poWeb', b => own(b, { phone: null, email: null }, 'Yours are taken off.'));
     }
     // the quick ways to reach someone on a register, before they have a profile
-    const reachHTML = r => { if (r.no_contact) return ''; const b = (href, t) => `<a class="btn ghost" href="${esc(href)}">${t}</a>`, tel = H.dial(r.phone || ''), o = [tel && b('tel:' + tel, 'Call'), tel && mobile(r.phone) && b('sms:' + tel, 'Text'), r.email && b(H.mailto(r.email), 'Email')].filter(Boolean); return o.length ? `<div class="toolbar pf-reach no-print" id="pfReach">${o.join('')}</div>` : ''; };
-    async function entry(kind, id) {
+    const reachHTML = r => { if (r.no_contact) return ''; const b = (href, t) => `<a class="btn ghost" href="${esc(href)}">${t}</a>`, tel = H.dial(r.phone || ''), o = [tel && b('tel:' + tel, 'Call'), tel && !r.no_text && mobile(r.phone) && b('sms:' + tel, 'Text'), r.email && b(H.mailto(r.email), 'Email')].filter(Boolean); return o.length ? `<div class="toolbar pf-reach no-print" id="pfReach">${o.join('')}</div>` : ''; };
+    async function entry(kind, id, o) {
       H.header('Person', '', 0); H.actions(false); moved(); const at = H.at(), key = (kind === 'lawyer' ? 'l:' : 'a:') + id, first = !$('#prosEntry'); if (first) H.main().innerHTML = '<div class="loading">Loading...</div>';
-      const d = await read(); if (H.at() !== at) return; if (!d.err) V.d = d;
+      const d = await fresh(); if (H.at() !== at) return; take(d);
       const r = (V.d && V.d.rows || []).find(x => x.key === key); if (!r) return H.missing(d.err ? 'This page didn\'t load. Check you have signal, then try again.' : '');
       if (mine(r)) return H.go('people/' + r.contact_id, true);
+      const kept = first ? [] : ['pwT', 'poPhone', 'poEmail', 'psOther'].map(i => $('#' + i)).filter(e => e && e.value !== e.defaultValue && !(e.id !== 'pwT' && e.id !== 'psOther' && o === 'own')).map(e => [e.id, e.value]);   // half typed beside what was saved
       H.main().innerHTML = `<div class="view-pad ld-page" id="prosEntry">${H.headHTML({ kind: 'person', id: 'new-' + id, name: r.name, sub: `<span class="pill">${TITLE[kind]}</span>` })}
         ${reachHTML(r)}${cardsHTML(r, null)}
         <section class="card tight" id="prosMake"><h2>Photos, notes and history</h2><p class="small">${r.archived ? 'You archived their page. Bring it back to use it again.' : 'They are on the register list only. Give them a page here to add a photo, a header, notes and a diary.'}</p><div class="toolbar"><button class="btn ghost" type="button" id="prosMakeGo">${r.archived ? 'Bring their page back' : 'Give them a page'}</button></div></section></div>`;
-      if (first) H.top(); wire(r, null, () => entry(kind, id));
-      const go = async b => { const x = await make(b, kind, id, {}); if (x) { V.d = null; H.go('people/' + x.contact_id, true); } }, m = $('#prosMakeGo'), c = $('[data-pf-circle]'); m.addEventListener('click', () => go(m));
+      kept.forEach(([i, v]) => { const e = $('#' + i), t = e && e.closest('details'); if (e) { e.value = v; if (t) t.open = true; } });
+      if (first) H.top(); wire(r, null, o => H.at() === at ? entry(kind, id, o) : Promise.resolve());
+      const half = () => ['poPhone', 'poEmail'].some(i => { const e = $('#' + i); return e && e.value.trim() !== e.defaultValue; }), why = () => { const e = $('#pwT'), v = e && e.value.trim(); return v && v !== e.defaultValue ? { why: v } : {}; };
+      const go = async b => { if (half()) return atBtn(b, 'Save the phone or email you typed first.', 'err'); const x = await make(b, kind, id, why()); if (x) { V.d = null; if (H.at() === at) H.go('people/' + x.contact_id, true); } }, m = $('#prosMakeGo'), c = $('[data-pf-circle]'); m.addEventListener('click', () => go(m));
       if (c) { c.setAttribute('aria-label', 'Give them a page, to add a photo'); c.addEventListener('click', () => go(m)); }
     }
 
     // ── for the People page and Home: small reads, never the whole list ──
-    async function only() { try { const { data, error } = await sb.from('professionals').select('contact_id'); return error || !Array.isArray(data) ? null : new Set(data.map(x => x.contact_id)); } catch (_) { return null; } }
+    // someone with a next step of their own isn't only a professional
+    async function only() { try { const { data, error } = await sb.from('professionals').select('contact_id'); if (error || !Array.isArray(data)) return null; const S = new Set(data.map(x => x.contact_id)); if (!S.size) return S;
+        const t = await sb.from('crm_tasks').select('contact_id,done_at').in('contact_id', [...S]); (t.data || []).forEach(x => { if (!x.done_at) S.delete(x.contact_id); }); return S; } catch (_) { return null; } }
     async function needs() {
       try {
         const { data, error } = await sb.from('professionals').select('contact_id,lawyer_id,starred_at,firm_seen,gone_seen'); if (error) return []; const S = (data || []).filter(x => x.starred_at && okId(x.lawyer_id)); if (!S.length) return [];

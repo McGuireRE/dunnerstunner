@@ -38,10 +38,10 @@
   // every word typed is the start of a word in the name, business, a heading, the register's own word, or what the database gave to find
   // them by; a number is looked for by its digits. So "relationship" and "family" find the same lawyers
   function finds(q, r) { const f = fold(q); if (!f) return !clean(q); const text = ' ' + fold([r.name, r.business, r.agency, ...heads(r), ...(r.areas || []), ...(r.trades || []), r.find].filter(Boolean).join(' '));
-    if (/^[\d\s()+-]+$/.test(clean(q))) { const d = f.replace(/ /g, ''); return d.length >= 3 && text.replace(/(\d) (?=\d)/g, '$1').includes(d); }
+    if (/^[\d\s()+-]+$/.test(clean(q))) { const d = f.replace(/ /g, ''); const T = text.replace(/(\d) (?=\d)/g, '$1'), n = d.replace(/^64(?=\d{7})/, '0'); return d.length >= 3 && [d, n].concat(/^0\d{4}/.test(n) ? '64' + n.slice(1) : []).some(x => T.includes(x)); }
     return f.split(' ').every(w => text.includes(' ' + w)); }
 
-  // the People side: everyone but those who are only a professional. One with a goal, a home or a next step is on both, as the one person
+  // the People side: everyone but those who are only a professional. One with a goal, a home or a next step (PROSUI.only) is on both, as the one person
   const onPeople = p => !p.professional || p.relationship === 'lead' || !!(p.leads || []).length || !!(p.homes || []).length || !!p.onfile;
 
   // his order after a drag. ids: the keys on screen under one heading, as dropped. The others starred of that kind keep their places
