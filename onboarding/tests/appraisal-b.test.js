@@ -102,10 +102,9 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   await p.goto(PB + 'appraisals/AVB'); await wait(p, 900);
   let h = await doc(p);
   ['apv-hero', 'A short video from me', 'What I heard from you', 'Your home, as buyers would see it', 'The buyers I have in mind', 'Which buyers would be attracted to your property', 'What my clients say', 'What clients say', 'A short video from Tim', 'Mockup'].forEach(t => expect(!h.includes(t), 'before anything is added: no ' + t));
-  expect(!!(await p.$('#apvTools a[data-plink="appraisals/AVB/sections"]')), 'the appraisal\'s tools open the sections screen');
-  // small build 1 (b): the Sections button has its question-mark balloon; with the mockup off there is no "what is missing" line
-  out.qmWay = await p.evaluate(() => { const a = document.querySelector('#apvTools a[data-plink="appraisals/AVB/sections"]'), q = a && a.nextElementSibling; return { qm: !!q && q.classList.contains('qm'), text: q ? q.dataset.qm : null, way: !!document.getElementById('apvWay') }; });
-  expect(out.qmWay.qm && out.qmWay.text === 'Their home as a mockup listing (photos, key details, the advertisement), what you heard, the ideal buyers and the other parts of the appraisal.' && !out.qmWay.way, 'the Sections button has its balloon, and the mockup off means no line: ' + JSON.stringify(out.qmWay));
+  // one way in to a draft's set-up: the steps; with the mockup off there is no "what is missing" line
+  out.toolsWay = await p.evaluate(() => ({ steps: !!document.querySelector('#apvTools a[data-plink="appraisals/AVB/steps"]'), old: document.querySelectorAll('#apvTools a[data-plink$="/sections"], #apvTools a[data-plink$="/setup"], #apvTools a[data-plink$="/comps"]').length, way: !!document.getElementById('apvWay') }));
+  expect(out.toolsWay.steps && out.toolsWay.old === 0 && !out.toolsWay.way, 'the appraisal\'s tools open the steps, one button, and the mockup off means no line: ' + JSON.stringify(out.toolsWay));
   await p.goto(sections()); await wait(p, 900); await shot(p, '1_empty');
   expect(!(await side(p)), 'the sections screen: no sideways scroll at 390 px');
   out.tiles = await p.$$eval('#absPage h2', l => l.map(x => x.textContent));
@@ -117,11 +116,11 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   // small build 1 (b): on the appraisal's own page, one short line says what is missing, each part a link to that place on Sections
   await p.goto(PB + 'appraisals/AVB'); await wait(p, 900);
   out.way1 = await p.evaluate(() => { const w = document.getElementById('apvWay'); return w ? { text: w.textContent.replace(/\s+/g, ' ').trim(), links: Array.from(w.querySelectorAll('a')).map(a => a.textContent + '>' + a.dataset.plink), after: !!document.querySelector('#apvTools + #apvWay') } : null; });
-  expect(out.way1 && out.way1.text === 'No photos on the mockup yet. Choose photos The advertisement is not ticked for them to see yet. Finish it' && out.way1.links.join() === 'Choose photos>appraisals/AVB/sections,Finish it>appraisals/AVB/sections' && out.way1.after, 'mockup on, no photo, no ticked advertisement: the line, under the buttons: ' + JSON.stringify(out.way1));
+  expect(out.way1 && out.way1.text === 'No photos on the mockup yet. Choose photos The advertisement is not ticked for them to see yet. Finish it' && out.way1.links.join() === 'Choose photos>appraisals/AVB/step/6,Finish it>appraisals/AVB/step/6' && out.way1.after, 'mockup on, no photo, no ticked advertisement: the line, under the buttons: ' + JSON.stringify(out.way1));
   expect(!(await side(p)), 'the appraisal page with the line: no sideways scroll at 390 px');
   await p.click('#apvWay a[data-abs-go="absHomeH"]'); await wait(p, 1200);
   out.go1 = await p.evaluate(() => ({ url: location.pathname, top: Math.round(document.getElementById('absHomeH').getBoundingClientRect().top), y: Math.round(window.scrollY) }));
-  expect(/appraisals\/AVB\/sections$/.test(out.go1.url) && out.go1.top >= 0 && out.go1.top < 140 && out.go1.y > 200, 'Choose photos opens Sections scrolled to "Their home as a mockup listing": ' + JSON.stringify(out.go1));
+  expect(/appraisals\/AVB\/step\/6$/.test(out.go1.url) && out.go1.top >= 0 && out.go1.top < 140 && out.go1.y > 200, 'Choose photos opens step 6 scrolled to "Their home as a mockup listing": ' + JSON.stringify(out.go1));
   await p.goBack(); await wait(p, 900); await p.click('#apvWay a[data-abs-go="absAdHead"]'); await wait(p, 1200);
   out.go2 = await p.evaluate(() => ({ top: Math.round(document.getElementById('absAdHead').getBoundingClientRect().top), y: Math.round(window.scrollY) }));
   expect(out.go2.top >= 0 && out.go2.top < 140 && out.go2.y > out.go1.y, 'Finish it opens Sections at The advertisement: ' + JSON.stringify(out.go2));
@@ -315,7 +314,7 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p);
   expect(/Your home, as buyers would see it/.test(h) && />Mockup</.test(h) && /Nothing here is advertised or live/.test(h) && !/To wake up/.test(h), 'photos only: the mockup shows, without the unticked advertisement');
   await p.goto(sections()); await wait(p, 900); await tick(p, '#absAdTick'); expect(/Saved/.test(await saveSections(p) || ''), 'advertisement ticked');
-  await p.goto(PB + 'appraisals/AVB'); await wait(p, 900); expect(!(await p.$('#apvWay')) && !!(await p.$('#apvTools .qm')), 'both done: no line (the balloon stays)');
+  await p.goto(PB + 'appraisals/AVB'); await wait(p, 900); expect(!(await p.$('#apvWay')), 'both done: no line');
   await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p);
   expect(/To wake up to the morning sun/.test(h) && /call me, Tim/.test(h) && /2 bedrooms plus study/.test(h) && /650 m²/.test(h) && !/RB-OWNER-NAME|RB-AI-AD-PRIVATE/.test(h), 'presenting: the advertisement, the key details, never the owners or the private note');
   expect(h.indexOf('photos/D1') < 0 || true, 'photos load through signed links');

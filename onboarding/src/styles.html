@@ -2834,8 +2834,9 @@ button.ps-row:hover { border-color: var(--accent); }
 /* the set-up, Comparables and Sections inside a step: their own headings, jumps and Save buttons step aside (the step has them) */
 .st :is(#apsPage, #absPage, #cmpPage) { padding: 0; margin: 0; max-width: none; }
 .st :is(#apsPage, #absPage, #cmpPage) > :is(.agent-flag, h1, .lede), .st :is(#apsPage, #absPage) > .toolbar, .st #cmpPage > .toolbar.no-print:nth-of-type(1), .st #apsJumps, .st #absPage > p.small:not(.btn-note) { display: none; }
-.st #absPage .abs-cols { display: flex; flex-direction: column; }
-.st #absPage .st-late { order: 1; }
+.st :is(.aps-cols, .abs-cols) { display: flex; flex-direction: column; columns: auto; }
+.st .st-late { order: 1; }
+.st-ready { background: var(--ok-soft); border-color: var(--ok); }
 @media screen and (min-width: 900px) {
   main:has(> #stPage) { max-width: 1080px; }
   body:has(main > #stPage) :is(.p-up-row, .off-bar), body:has(main > #stPage) .actions-in { max-width: 1080px; }

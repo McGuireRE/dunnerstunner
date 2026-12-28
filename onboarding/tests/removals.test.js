@@ -83,9 +83,9 @@ const seed = () => ({
     expect(!(await side(p)), scheme + ' Appraisals list: no sideways scroll at 390');
     const tap = await p.$eval('#apvList [data-apvmore="AV1"]', x => { const r = x.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
     expect(tap[0] >= 44 && tap[1] >= 44, scheme + ' the more button is a full tap target: ' + tap);
-    // a draft: Open, Present, Archive, Delete
+    // a draft: See their pages, Present, Archive, Delete
     await more(p, 'AV2');
-    expect((await actsOf(p, 'AV2')).join('|') === 'Open|Present|Archive|Delete' && /Never sent, so it can be deleted. It sits in Removed for 30 days first/.test(await p.textContent('#apvAct-AV2')), scheme + ' a draft row: ' + (await actsOf(p, 'AV2')));
+    expect((await actsOf(p, 'AV2')).join('|') === 'See their pages|Present|Archive|Delete' && /Never sent, so it can be deleted. It sits in Removed for 30 days first/.test(await p.textContent('#apvAct-AV2')), scheme + ' a draft row: ' + (await actsOf(p, 'AV2')));
     expect(!(await side(p)), scheme + ' a row opened: no sideways scroll');
     if (scheme === 'light') await shot(p, 'list');
     await more(p, 'AV1');
@@ -96,7 +96,7 @@ const seed = () => ({
     let d = await db(p);
     expect(d.record_shelf.length === 1 && d.record_shelf[0].state === 'archived' && d.appraisal_views.find(v => v.id === 'AV1').status === 'draft', scheme + ' archiving writes only the shelf');
     await tab(p, 'archived'); await more(p, 'AV1');
-    expect((await actsOf(p, 'AV1')).join('|') === 'Open|Present|Back to the list|Delete', scheme + ' an archived draft: ' + (await actsOf(p, 'AV1')));
+    expect((await actsOf(p, 'AV1')).join('|') === 'See their pages|Present|Back to the list|Delete', scheme + ' an archived draft: ' + (await actsOf(p, 'AV1')));
     await doIt(p, 'AV1', 'unarchive');
     expect((await chips(p)) === 'Drafts 3|Sent 1|Archived 0|Removed 0' && (await db(p)).record_shelf.length === 0, scheme + ' back on the list');
     // a sent one: archive only, and nothing of it changes
@@ -139,7 +139,7 @@ const seed = () => ({
     await setDb(p, "d.prelistings.push({ id: 'L1', address: 'x', contact_name: 'Owner Two', contact_email: 'owner.two@example.com', status: 'appraisal', property_id: 'P5', appraisal_id: 'AV1', answers: {}, plan: {}, created_at: a, updated_at: a });", now);
     await p.click('#apvAct-AV1 [data-apvdo="remove"]').catch(() => null); await go(p, 'appraisals'); await more(p, 'AV1');
     // the page already knows that one: its row offers Archive only, and says why
-    expect((await actsOf(p, 'AV1')).join('|') === 'Open|Present|Archive' && /It can't be deleted: it is an update of an appraisal already sent, or Questions before we meet were started from it\. It can be archived\./.test(await p.textContent('#apvAct-AV1')), scheme + ' a draft the database would refuse has no Delete: ' + (await actsOf(p, 'AV1')));
+    expect((await actsOf(p, 'AV1')).join('|') === 'See their pages|Present|Archive' && /It can't be deleted: it is an update of an appraisal already sent, or Questions before we meet were started from it\. It can be archived\./.test(await p.textContent('#apvAct-AV1')), scheme + ' a draft the database would refuse has no Delete: ' + (await actsOf(p, 'AV1')));
     r = await rpc(p, 'agent_appraisal_shelve', { p_id: 'AV1', p_action: 'remove' });
     expect(/Questions before we meet were started from this appraisal, so it can't be deleted\. Archive it instead/.test(r.err || '') && !(await db(p)).record_shelf.length, scheme + ' and the database refuses it, moving nothing');
     // a refusal the page did not expect shows under the button

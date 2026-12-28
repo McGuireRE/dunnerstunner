@@ -2842,8 +2842,9 @@ button.ps-row:hover { border-color: var(--accent); }
 /* the set-up, Comparables and Sections inside a step: their own headings, jumps and Save buttons step aside (the step has them) */
 .st :is(#apsPage, #absPage, #cmpPage) { padding: 0; margin: 0; max-width: none; }
 .st :is(#apsPage, #absPage, #cmpPage) > :is(.agent-flag, h1, .lede), .st :is(#apsPage, #absPage) > .toolbar, .st #cmpPage > .toolbar.no-print:nth-of-type(1), .st #apsJumps, .st #absPage > p.small:not(.btn-note) { display: none; }
-.st #absPage .abs-cols { display: flex; flex-direction: column; }
-.st #absPage .st-late { order: 1; }
+.st :is(.aps-cols, .abs-cols) { display: flex; flex-direction: column; columns: auto; }
+.st .st-late { order: 1; }
+.st-ready { background: var(--ok-soft); border-color: var(--ok); }
 @media screen and (min-width: 900px) {
   main:has(> #stPage) { max-width: 1080px; }
   body:has(main > #stPage) :is(.p-up-row, .off-bar), body:has(main > #stPage) .actions-in { max-width: 1080px; }
@@ -15220,7 +15221,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       H.top();
     }
     // what he can see beside a step's boxes, so he needn't go looking: read once the step is up, and never in its way
-    const extra = { 1: '<div id="stFacts"></div>', 3: () => `<details class="pfold" id="stTabs"><summary><span class="pfold-t">Have these open in your browser</span></summary><div class="pfold-b"><ul class="small">${H.tabs().map(t => `<li><strong>${esc(t[1])}</strong>. ${esc(t[2])}</li>`).join('')}</ul></div></details>`, 4: '<div id="stSold"></div>',
+    const extra = { 1: '<div id="stFacts"></div>', 3: () => `<details class="pfold" id="stTabs"><summary><span class="pfold-t">Browser tabs to open</span><small class="pfold-f">REINZ first</small></summary><div class="pfold-b"><ul class="small">${H.tabs().map(t => `<li><strong>${esc(t[1])}</strong>. ${esc(t[2])}</li>`).join('')}</ul></div></details>`, 4: '<div id="stSold"></div>',
       5: r => H.okId(r.property_id) ? `<p class="small" id="stCal">Their dates week by week, and what happens in each, are on ${plink(`properties/${r.property_id}/campaign`, 'Your campaign', 'btn link')}.</p>` : '' };
     async function fill(r, n, shell) {
       const pid = r.property_id, put = (q, h) => { const e = $(q); if (e && shell.isConnected) e.innerHTML = h; }, money = v => window.APPR.dollars(v);
@@ -15232,7 +15233,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     // Check and send: what it can't be written without, what he hasn't been to, and words of his that haven't gone in
     function checkHTML(r) {
       const K = H.keep(), miss = S.missing(r), look = S.STEPS.filter(s => S.stateOf(r, s.n) === 'look'), held = K.left('appr', r.id).filter(x => x.why || x.two).concat(K.left('absw', r.id)), li = (n, a, b) => `<li>${plink(path(r.id, n), `<span class="st-what"><strong>${esc(a)}</strong><span class="small">${esc(b)}</span></span><b aria-hidden="true">›</b>`, 'st-row')}</li>`;
-      return `<div id="stCheck">${miss.length ? `<h2>Before it can go</h2><ul class="st-list">${miss.map(x => li(x.n, 'Choose ' + x.need, `Step ${x.n}: ${x.name}`)).join('')}</ul>` : `<div class="card note tight" id="stReady"><p style="margin:0"><strong>Nothing is missing.</strong> It can be sent or presented.</p></div>`}
+      return `<div id="stCheck">${miss.length ? `<h2>Before it can go</h2><ul class="st-list">${miss.map(x => li(x.n, 'Choose ' + x.need, `Step ${x.n}: ${x.name}`)).join('')}</ul>` : `<div class="card tight st-ready" id="stReady"><p style="margin:0"><strong>Nothing it needs is missing.</strong> It can be sent or presented.</p></div>`}
         ${held.length ? `<h2>Typed, but not in it yet</h2><ul class="st-list" id="stHeld">${held.map(x => { const n = S.stepOf(x.f); return n ? li(n, x.label, x.two ? 'Changed on two devices: choose one' : x.why || `Kept on this device. Save it in step ${n}`) : ''; }).join('')}</ul>` : ''}
         ${look.length ? `<h2>Not looked at yet</h2><ul class="st-list" id="stLook">${look.map(s => li(s.n, S.nameOf(s.n), s.what)).join('')}</ul>` : ''}
         <div class="toolbar">${plink(base(r.id), 'See their pages', 'btn ghost')}${plink(base(r.id) + '/present', 'Present', 'btn ghost')}</div></div>`;
@@ -15247,10 +15248,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       H.header(chk || tpl ? S.nameOf(n, tpl) : `Step ${n} of ${S.LAST}`, '', chk ? 100 : Math.round(n / (S.LAST + 1) * 100)); document.body.classList.remove('apv-present');
       H.main().innerHTML = `<div class="view-pad st" id="stPage" data-n="${n}"><nav class="st-side" aria-label="The steps"><ol class="st-list">${listHTML(r, tpl, n)}</ol></nav><div class="st-main"><span class="agent-flag af-plain">Only you see this</span><p class="small st-at">${tpl ? 'Template: ' : ''}<span translate="no">${esc(titleOf(r, tpl))}</span></p><h1>${esc(S.nameOf(n, tpl))}</h1>
         ${chk ? tpl ? '' : checkHTML(r) : tpl ? '' : `<p class="lede">${esc(s.what)}</p>`}${x}
-        ${chk && !tpl ? `<details class="pfold" id="stMore"><summary><span class="pfold-t">Headings, order and private notes</span></summary><div class="pfold-b">${body}</div></details>` : n === 1 ? body + secs : secs + body}
+        ${chk && !tpl ? `<details class="pfold" id="stMore"><summary><span class="pfold-t">Private notes</span><small class="pfold-f">Headings and order too</small></summary><div class="pfold-b">${body}</div></details>` : n === 1 ? body + secs : secs + body}
         <div id="stMsg" role="status"></div></div></div>`;
       const shell = $('#stPage'), go = p => H.portalNav(p);
-      H.actions(true, bk ? 'Back' : 'All the steps', chk ? tpl ? 'Done' : S.missing(r).length ? `Go to step ${S.missing(r)[0].n}` : 'On to send' : tpl ? 'Next' : 'Looks right, next'); H.chrome();
+      H.actions(true, 'Back', chk ? tpl ? 'Done' : S.missing(r).length ? `Go to step ${S.missing(r)[0].n}` : 'On to send' : tpl ? 'Next' : 'Looks right, next'); H.chrome();
       const next = async later => {
         if (!shell.isConnected) return; say(''); if (chk && !tpl && S.missing(r).length) return go(path(id, S.missing(r)[0].n));
         if (!later) {
@@ -33966,7 +33967,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
       <p class="small aps-jumps" id="apsJumps">Jump to: <a href="#apsCloseH" class="btn link" data-aps-jump="apsCloseBlurb">Closing panel and its blurb</a> · <a href="#apsPriH" class="btn link" data-aps-jump="apsPriPre">Your priorities</a> · <a href="#apsOrdH" class="btn link" data-aps-jump="apsOrder">Sections and order</a></p>
       ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
-      <div class="aps-cols"><div class="aps-grp${stG(1)}">
+      <div class="aps-cols"><div class="aps-grp${tpl ? '' : ' st-late'}${stG(1)}">
       ${tpl ? `<h2>The template</h2>
       <div class="card tight" id="aptCard"><p class="small" style="margin:0 0 6px">A template is never sent. A new appraisal starts as a copy of it, so changing it here never changes an appraisal already started.</p>
         <label class="f" for="aptName" style="margin-top:0">Name</label><input type="text" id="aptName" maxlength="80" value="${esc(rec.name)}">
@@ -34303,10 +34304,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // or its advertisement isn't ticked, one short line under the buttons says so, each part a link straight to that place on Sections.
     // Tim's own page only (never a vendor's), never on a sent appraisal (the mockup can't change there).
     const hm = (rec.setup && rec.setup.home) || {}, noPh = hm.on === true && !(Array.isArray(hm.photos) && hm.photos.length), noAd = hm.on === true && !(hm.ad && hm.ad.ticked === true);
-    const wayLink = (to, text) => `<a href="${esc(PORTAL_BASE + `appraisals/${rec.id}/sections`)}" data-plink="${esc(`appraisals/${rec.id}/sections`)}" data-abs-go="${to}" class="btn link">${text}</a>`;
+    const wayLink = (to, text) => `<a href="${esc(PORTAL_BASE + `appraisals/${rec.id}/step/6`)}" data-plink="${esc(`appraisals/${rec.id}/step/6`)}" data-abs-go="${to}" class="btn link">${text}</a>`;
     const mockWay = !present && !sent && (noPh || noAd) ? `<p class="small no-print" id="apvWay" style="margin:0 0 8px">${noPh ? 'No photos on the mockup yet. ' + wayLink('absHomeH', 'Choose photos') : ''}${noPh && noAd ? ' ' : ''}${noAd ? 'The advertisement is not ticked for them to see yet. ' + wayLink('absAdHead', 'Finish it') : ''}</p>` : '';
     ABS_GO = null;
-    const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${sent ? plink(`appraisals/${rec.id}/setup`, 'The set-up', 'btn ghost') + plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost') + plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost') : plink(`appraisals/${rec.id}/steps`, 'Change the set-up', 'btn primary')}${okId(rec.property_id) ? '<button class="btn ghost" type="button" data-bdopen>Buyer development</button>' : ''}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
+    const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${sent ? plink(`appraisals/${rec.id}/setup`, 'The set-up', 'btn ghost') + plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost') + qm('Their home as a mockup listing (photos, key details, the advertisement), what you heard, the ideal buyers and the other parts of the appraisal.') + plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost') : plink(`appraisals/${rec.id}/steps`, 'Change the set-up', 'btn primary')}${okId(rec.property_id) ? '<button class="btn ghost" type="button" data-bdopen>Buyer development</button>' : ''}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
       ${present || sent ? '' : apsKeptHTML(rec)}${mockWay}
       ${prompts.length ? `<div class="card note tight no-print" id="apvPrompts">${prompts.map(p => `<p class="small" style="margin:0 0 6px">${p}</p>`).join('')}</div>` : ''}
       ${sd ? apPendingHTML(rec) + apSentHTML(rec, sd) : ''}

@@ -34,7 +34,7 @@
       H.top();
     }
     // what he can see beside a step's boxes, so he needn't go looking: read once the step is up, and never in its way
-    const extra = { 1: '<div id="stFacts"></div>', 3: () => `<details class="pfold" id="stTabs"><summary><span class="pfold-t">Have these open in your browser</span></summary><div class="pfold-b"><ul class="small">${H.tabs().map(t => `<li><strong>${esc(t[1])}</strong>. ${esc(t[2])}</li>`).join('')}</ul></div></details>`, 4: '<div id="stSold"></div>',
+    const extra = { 1: '<div id="stFacts"></div>', 3: () => `<details class="pfold" id="stTabs"><summary><span class="pfold-t">Browser tabs to open</span><small class="pfold-f">REINZ first</small></summary><div class="pfold-b"><ul class="small">${H.tabs().map(t => `<li><strong>${esc(t[1])}</strong>. ${esc(t[2])}</li>`).join('')}</ul></div></details>`, 4: '<div id="stSold"></div>',
       5: r => H.okId(r.property_id) ? `<p class="small" id="stCal">Their dates week by week, and what happens in each, are on ${plink(`properties/${r.property_id}/campaign`, 'Your campaign', 'btn link')}.</p>` : '' };
     async function fill(r, n, shell) {
       const pid = r.property_id, put = (q, h) => { const e = $(q); if (e && shell.isConnected) e.innerHTML = h; }, money = v => window.APPR.dollars(v);
@@ -46,7 +46,7 @@
     // Check and send: what it can't be written without, what he hasn't been to, and words of his that haven't gone in
     function checkHTML(r) {
       const K = H.keep(), miss = S.missing(r), look = S.STEPS.filter(s => S.stateOf(r, s.n) === 'look'), held = K.left('appr', r.id).filter(x => x.why || x.two).concat(K.left('absw', r.id)), li = (n, a, b) => `<li>${plink(path(r.id, n), `<span class="st-what"><strong>${esc(a)}</strong><span class="small">${esc(b)}</span></span><b aria-hidden="true">›</b>`, 'st-row')}</li>`;
-      return `<div id="stCheck">${miss.length ? `<h2>Before it can go</h2><ul class="st-list">${miss.map(x => li(x.n, 'Choose ' + x.need, `Step ${x.n}: ${x.name}`)).join('')}</ul>` : `<div class="card note tight" id="stReady"><p style="margin:0"><strong>Nothing is missing.</strong> It can be sent or presented.</p></div>`}
+      return `<div id="stCheck">${miss.length ? `<h2>Before it can go</h2><ul class="st-list">${miss.map(x => li(x.n, 'Choose ' + x.need, `Step ${x.n}: ${x.name}`)).join('')}</ul>` : `<div class="card tight st-ready" id="stReady"><p style="margin:0"><strong>Nothing it needs is missing.</strong> It can be sent or presented.</p></div>`}
         ${held.length ? `<h2>Typed, but not in it yet</h2><ul class="st-list" id="stHeld">${held.map(x => { const n = S.stepOf(x.f); return n ? li(n, x.label, x.two ? 'Changed on two devices: choose one' : x.why || `Kept on this device. Save it in step ${n}`) : ''; }).join('')}</ul>` : ''}
         ${look.length ? `<h2>Not looked at yet</h2><ul class="st-list" id="stLook">${look.map(s => li(s.n, S.nameOf(s.n), s.what)).join('')}</ul>` : ''}
         <div class="toolbar">${plink(base(r.id), 'See their pages', 'btn ghost')}${plink(base(r.id) + '/present', 'Present', 'btn ghost')}</div></div>`;
@@ -61,10 +61,10 @@
       H.header(chk || tpl ? S.nameOf(n, tpl) : `Step ${n} of ${S.LAST}`, '', chk ? 100 : Math.round(n / (S.LAST + 1) * 100)); document.body.classList.remove('apv-present');
       H.main().innerHTML = `<div class="view-pad st" id="stPage" data-n="${n}"><nav class="st-side" aria-label="The steps"><ol class="st-list">${listHTML(r, tpl, n)}</ol></nav><div class="st-main"><span class="agent-flag af-plain">Only you see this</span><p class="small st-at">${tpl ? 'Template: ' : ''}<span translate="no">${esc(titleOf(r, tpl))}</span></p><h1>${esc(S.nameOf(n, tpl))}</h1>
         ${chk ? tpl ? '' : checkHTML(r) : tpl ? '' : `<p class="lede">${esc(s.what)}</p>`}${x}
-        ${chk && !tpl ? `<details class="pfold" id="stMore"><summary><span class="pfold-t">Headings, order and private notes</span></summary><div class="pfold-b">${body}</div></details>` : n === 1 ? body + secs : secs + body}
+        ${chk && !tpl ? `<details class="pfold" id="stMore"><summary><span class="pfold-t">Private notes</span><small class="pfold-f">Headings and order too</small></summary><div class="pfold-b">${body}</div></details>` : n === 1 ? body + secs : secs + body}
         <div id="stMsg" role="status"></div></div></div>`;
       const shell = $('#stPage'), go = p => H.portalNav(p);
-      H.actions(true, bk ? 'Back' : 'All the steps', chk ? tpl ? 'Done' : S.missing(r).length ? `Go to step ${S.missing(r)[0].n}` : 'On to send' : tpl ? 'Next' : 'Looks right, next'); H.chrome();
+      H.actions(true, 'Back', chk ? tpl ? 'Done' : S.missing(r).length ? `Go to step ${S.missing(r)[0].n}` : 'On to send' : tpl ? 'Next' : 'Looks right, next'); H.chrome();
       const next = async later => {
         if (!shell.isConnected) return; say(''); if (chk && !tpl && S.missing(r).length) return go(path(id, S.missing(r)[0].n));
         if (!later) {

@@ -114,7 +114,8 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   await p.click('#apsStartProp'); await wait(p, 900);
   out.setupAt = await at(p);
   let d = await db(p); const fromProp = d.appraisal_views.find(r => r.property_id === 'P1');
-  expect(fromProp && out.setupAt === '/portal/appraisals/' + fromProp.id + '/setup', 'started from the property, the set-up opens: ' + out.setupAt);
+  expect(fromProp && out.setupAt === '/portal/appraisals/' + fromProp.id + '/step/1', 'started from the property, step 1 of its set-up opens: ' + out.setupAt);
+  await p.goto(PB + 'appraisals/' + fromProp.id + '/setup'); await wait(p, 900); // everything on one page, as the rest of this test uses it
   expect(fromProp && fromProp.setup.v === 1 && fromProp.kind === 'standard' && fromProp.title === '12 Sample Road, Liberton, Dunedin 9010: Market Appraisal' && d.properties.length === 2, 'one appraisal on the property, no new file');
   out.prefill = { who: await p.inputValue('#apsFor'), suburb: await p.inputValue('#apsSuburb'), note: await p.inputValue('#apsNote') };
   expect(out.prefill.who === 'Robin and Sam' && out.prefill.suburb === 'Liberton' && /Thank you for having me through your home/.test(out.prefill.note), 'who it\'s for, the suburb and the note are offered: ' + JSON.stringify(out.prefill));
@@ -184,7 +185,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(!banned(out.editText), 'no "as is", fee or commission on the page');
   expect(!!(await p.$('#apsNotes')) && (await p.$eval('#apsNotes', e => e.textContent.includes('Weak point') && !e.closest('#apvDoc'))), 'private notes in Tim\'s own box on his page');
   expect(!(await p.evaluate(() => document.querySelector('#apvDoc').innerText.includes('Weak point'))), 'private notes are not in the appraisal itself');
-  expect(!!(await p.$('#apvTools a[data-plink="appraisals/' + fromProp.id + '/setup"]')) && !(await p.$('#apvEdit')), 'Tim\'s tools: change the set-up, no hand-loaded editor');
+  expect(!!(await p.$('#apvTools a[data-plink="appraisals/' + fromProp.id + '/steps"]')) && !(await p.$('#apvEdit')), 'Tim\'s tools: change the set-up, no hand-loaded editor');
   expect(!(await side(p)), 'appraisal: no sideways scroll at 390 light'); await shot(p, 'written_390_light');
   // the plans swipe inside their own strip; the page never scrolls sideways
   out.strip = await p.evaluate(() => { const s = document.querySelector('.apv-plans'); return { scrolls: s.scrollWidth > s.clientWidth, inside: s.getBoundingClientRect().right <= innerWidth + 0.5 }; });
@@ -259,7 +260,8 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   await p.fill('#apsAddr', '44 Invented Crescent, Mornington, Dunedin'); await wait(p, 200);
   await p.click('#apsNewAddr'); await wait(p, 900);
   d = await db(p); const np = d.properties.find(x => x.address === '44 Invented Crescent, Mornington, Dunedin'); const na = np && d.appraisal_views.find(x => x.property_id === np.id);
-  expect(np && na && (await at(p)) === '/portal/appraisals/' + na.id + '/setup' && d.properties.length === 3, 'from an address: a new property file and the set-up: ' + (await at(p)));
+  expect(np && na && (await at(p)) === '/portal/appraisals/' + na.id + '/step/1' && d.properties.length === 3, 'from an address: a new property file and step 1: ' + (await at(p)));
+  await p.goto(PB + 'appraisals/' + na.id + '/setup'); await wait(p, 900);
   expect((await p.inputValue('#apsSuburb')) === 'Mornington' && (await p.inputValue('#apsFor')) === '' && !(await p.$eval('#apsLinkWrap', e => e.hidden)), 'suburb from the address; nobody to prefill; the suburb link offered');
   // the council lookup: start the appraisal and use the ticked values, in one go
   await p.goto(PB + 'appraisals/new'); await wait(p);
@@ -271,7 +273,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
     for (const k of ['title_ref', 'land_area']) { const t = await p.$(`#crAps [data-cr-tick="${k}"]`); if (t) await t.check(); }
     await p.click(useBtn); await wait(p, 1000);
     d = await db(p); const cp = d.properties.find(x => x.address === '20 Thames Street, Oamaru'); const ca = cp && d.appraisal_views.find(x => x.property_id === cp.id);
-    expect(cp && ca && cp.title_ref && (await at(p)) === '/portal/appraisals/' + ca.id + '/setup' && d.appraisal_views.filter(x => x.property_id === cp.id).length === 1, 'lookup: one appraisal, the values on its new file, the set-up open: ' + (await at(p)));
+    expect(cp && ca && cp.title_ref && (await at(p)) === '/portal/appraisals/' + ca.id + '/step/1' && d.appraisal_views.filter(x => x.property_id === cp.id).length === 1, 'lookup: one appraisal, the values on its new file, step 1 open: ' + (await at(p)));
   }
   await A.ctx.close();
 

@@ -226,7 +226,8 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   d = await db(p); const nA = d.appraisal_views.find(v => v.address === 'RB 7 Coast Road, Dalmore, Dunedin');
   out.newA = nA && nA.setup;
   expect(nA && nA.setup.template && nA.setup.template.id === besp.id && canon(Object.assign({}, nA.setup, { template: undefined })) === canon(Object.assign({}, besp.setup, { template: undefined })), 'a new appraisal starts as a copy of the template: ' + JSON.stringify(out.newA));
-  expect(/appraisals\/[^/]+\/setup$/.test(p.url()), 'and opens its set-up');
+  expect(/appraisals\/[^/]+\/step\/1$/.test(p.url()), 'and opens step 1 of its set-up');
+  await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500); // everything on one page, as the rest of this test uses it
   // ── switching just after creating: one tap on the set-up screen ──
   out.sw0 = await p.evaluate(() => ({ card: !!document.querySelector('#apsTplCard'), on: (document.querySelector('input[name="apsTplSw"]:checked') || {}).value, text: (document.querySelector('#apsTplCard p') || {}).textContent }));
   expect(out.sw0.card && out.sw0.on === besp.id && /Started from Bespoke/.test(out.sw0.text), 'the set-up says which template it began from: ' + JSON.stringify(out.sw0));
@@ -293,6 +294,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   await go(p, 'appraisals/new/' + P1, 1500);
   expect((await picker()).on === rest0.id, 'from a property on file: suggested from its suburb (none suits Rbvale: the fallback)');
   await click(p, '#apsStartProp'); await wait(p, 1800);
+  await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500);
   d = await db(p); const nD = d.appraisal_views.filter(v => v.property_id === P1 && v.id !== AV)[0];
   expect(nD && nD.setup.note === 'RB-LATER a later letter.' && nD.setup.template.id === rest0.id, 'a new appraisal takes the template as it is now');
   // written in Rbvale (the rest of Dunedin): no mention of where Tim lives
@@ -304,6 +306,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   await go(p, 'appraisals/new/' + P2, 1500);
   expect((await picker()).on === hill0.id, 'from the property record\'s suburb: Pine Hill suburbs suggested for a Liberton home whose address has no suburb');
   await click(p, '#apsStartProp'); await wait(p, 1800);
+  await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500);
   expect(await p.evaluate(() => document.querySelector('#apsSuburb').value) === 'Liberton', 'and the new set-up takes the property\'s suburb');
   // a Dalmore address typed with no commas: Pine Hill suburbs suggested; started from the fallback anyway, it still gets the line
   await go(p, 'appraisals/new', 1200);
