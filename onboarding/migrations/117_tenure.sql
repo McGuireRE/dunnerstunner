@@ -33,13 +33,16 @@ comment on column public.for_sale_homes.tenure is '117: how the land is owned. F
 comment on column public.appraisal_comps.tenure is '117: how the land is owned, shown beside the sellers'' own. From the LINZ land records or Tim (tenure_source, his alone: never sealed)';
 
 -- the address key, only where it can be trusted to be one home: a number (with its flat or lot) then a street, and no flat, level or number written
--- anywhere the key leaves out ("Apartment 5, Level 2, 14 ...", "14 ... Street, Flat 2"). Null otherwise
+-- after the street, which the key leaves out ("Apartment 5, Level 2, 14 ...", "14 ... Street, Flat 2"). Null otherwise. The words are fn/property_lookup_core.ts's
 create function public.tenure_key(p_address text, p_suburb text) returns text language sql immutable set search_path = public as $$
-  select case when k ~ '^(lot ?[0-9]+[a-z]? )?([0-9]+[a-z]?/)?[0-9]+[a-z]?(-[0-9]+[a-z]?)? [a-z]' or k ~ '^lot ?[0-9]+[a-z]? [a-z]' then
-      case when rest !~* '\m(flat|unit|apartment|apt|villa|level|floor|block|rear|front|upstairs|downstairs|upper|lower)\M' and rest !~ ',.*[0-9]' then k end end
+  select case when (k ~ '^(lot ?[0-9]+[a-z]? )?(([0-9]+[a-z]?|[a-z])/)?[0-9]+[a-z]?(-[0-9]+[a-z]?)? [a-z]' or k ~ '^lot ?[0-9]+[a-z]? [a-z]')
+      and tail !~ '\m(flat|unit|apartment|apt|villa|townhouse|house|suite|studio|lot|level|floor|block|rear|front|upstairs|downstairs)\M' and tail !~ '[0-9]' then k end
     from (select public.sales_addr_key(p_address, p_suburb) k,
-      -- what is left once a flat or lot at the front, and a postcode at the end, are taken off
-      regexp_replace(regexp_replace(btrim(coalesce(p_address, '')), '^(flat|unit|apartment|apt|lot)\.?\s*[0-9]*[a-z]?\s*[,/]?\s*(?=[0-9])', '', 'i'), '\s+[0-9]{4}\s*$', '') rest) q $$;
+      -- after the street's own word (a highway's number is its name), or after the first comma or bracket where it has none; a postcode, "RD 2" and
+      -- "New Zealand" don't count
+      case when a ~ '\m(street|st|road|rd|avenue|ave|terrace|tce|place|pl|crescent|cres|drive|dr|lane|ln|way|court|ct|close|cl|grove|gr|parade|pde|esplanade|quay|rise|view|heights|square|sq|track|mews|row|walk|hill|loop|line|boulevard|blvd|highway|hwy|sh)\M' then regexp_replace(regexp_replace(a, '^.*?\m(street|st|road|rd|avenue|ave|terrace|tce|place|pl|crescent|cres|drive|dr|lane|ln|way|court|ct|close|cl|grove|gr|parade|pde|esplanade|quay|rise|view|heights|square|sq|track|mews|row|walk|hill|loop|line|boulevard|blvd|highway|hwy|sh)\M', ''), case when a ~ '\m(highway|hwy|sh)\M' then '^ *[0-9]+[a-z]?\M' else '^$' end, '')
+        else coalesce(substring(a from '[,(](.*)$'), '') end tail
+      from (select regexp_replace(regexp_replace(regexp_replace(lower(regexp_replace(btrim(coalesce(p_address, '')), '\s+', ' ', 'g')), '[, ]+new zealand$', ''), '[, ]+[0-9]{4}$', ''), '\mr\.?d\.? ?[0-9]+\M', '', 'g') a) z) q $$;
 -- are these the same home? By that key, else word for word
 create function public.tenure_same_home(p_addr1 text, p_sub1 text, p_addr2 text, p_sub2 text) returns boolean language sql immutable set search_path = public as $$
   select coalesce(k1 = k2, w1 = w2 and w1 <> ',')
@@ -90,7 +93,7 @@ end $$;
 
 -- a comparable: after its library (a_) and for-sale (b_) links are settled, before the guard. A new one, or one whose address or link changed, takes what
 -- is known of the home; a new one, or one whose link changed, gives what it has (an address corrected isn't his word on the new address). Ticked wording
--- that mentions how a home is owned is unticked when this home's tenure goes from one kind to another under it, but not words he ticks in that same save
+-- that mentions how a home is owned is unticked when the tenure known for this home changes or is let go, but not by a first answer, nor words he ticks in that same save
 create function public.appraisal_comp_tenure() returns trigger language plpgsql security definer set search_path = public as $$
 declare was text; k record;
 begin
@@ -110,7 +113,7 @@ begin
     end if;
     if new.tenure is not null and (tg_op = 'INSERT' or (new.sale_id, new.for_sale_id) is distinct from (old.sale_id, old.for_sale_id)) then perform public.tenure_give(new.address, new.suburb, new.sale_id, new.for_sale_id, new.tenure, new.tenure_source, false); end if;
   end if;
-  if new.compare_ticked and was is not null and new.tenure <> was and new.compare_text ~* '(free ?hold|cross[- ]?lease|lease ?hold|unit title|company share|body corporate|tenure)' then
+  if new.compare_ticked and was is not null and new.tenure is distinct from was and new.compare_text ~* '(free ?hold|cross[- ]?lease|lease ?hold|unit title|company share|body corp|ground (rent|lease)|shared title|tenure)' then
     if tg_op = 'INSERT' then new.compare_ticked := false;
     elsif old.compare_ticked and new.compare_text is not distinct from old.compare_text then new.compare_ticked := false; end if;
   end if;

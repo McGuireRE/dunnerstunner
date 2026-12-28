@@ -50,10 +50,12 @@ comment on column public.for_sale_homes.tenure is '117: how the land is owned. F
 comment on column public.appraisal_comps.tenure is '117: how the land is owned, shown beside the sellers'' own. From the LINZ land records or Tim (tenure_source, his alone: never sealed)';
 
 create function public.tenure_key(p_address text, p_suburb text) returns text language sql immutable set search_path = public as $$
-  select case when k ~ '^(lot ?[0-9]+[a-z]? )?([0-9]+[a-z]?/)?[0-9]+[a-z]?(-[0-9]+[a-z]?)? [a-z]' or k ~ '^lot ?[0-9]+[a-z]? [a-z]' then
-      case when rest !~* '\m(flat|unit|apartment|apt|villa|level|floor|block|rear|front|upstairs|downstairs|upper|lower)\M' and rest !~ ',.*[0-9]' then k end end
+  select case when (k ~ '^(lot ?[0-9]+[a-z]? )?(([0-9]+[a-z]?|[a-z])/)?[0-9]+[a-z]?(-[0-9]+[a-z]?)? [a-z]' or k ~ '^lot ?[0-9]+[a-z]? [a-z]')
+      and tail !~ '\m(flat|unit|apartment|apt|villa|townhouse|house|suite|studio|lot|level|floor|block|rear|front|upstairs|downstairs)\M' and tail !~ '[0-9]' then k end
     from (select public.sales_addr_key(p_address, p_suburb) k,
-      regexp_replace(regexp_replace(btrim(coalesce(p_address, '')), '^(flat|unit|apartment|apt|lot)\.?\s*[0-9]*[a-z]?\s*[,/]?\s*(?=[0-9])', '', 'i'), '\s+[0-9]{4}\s*$', '') rest) q $$;
+      case when a ~ '\m(street|st|road|rd|avenue|ave|terrace|tce|place|pl|crescent|cres|drive|dr|lane|ln|way|court|ct|close|cl|grove|gr|parade|pde|esplanade|quay|rise|view|heights|square|sq|track|mews|row|walk|hill|loop|line|boulevard|blvd|highway|hwy|sh)\M' then regexp_replace(regexp_replace(a, '^.*?\m(street|st|road|rd|avenue|ave|terrace|tce|place|pl|crescent|cres|drive|dr|lane|ln|way|court|ct|close|cl|grove|gr|parade|pde|esplanade|quay|rise|view|heights|square|sq|track|mews|row|walk|hill|loop|line|boulevard|blvd|highway|hwy|sh)\M', ''), case when a ~ '\m(highway|hwy|sh)\M' then '^ *[0-9]+[a-z]?\M' else '^$' end, '')
+        else coalesce(substring(a from '[,(](.*)$'), '') end tail
+      from (select regexp_replace(regexp_replace(regexp_replace(lower(regexp_replace(btrim(coalesce(p_address, '')), '\s+', ' ', 'g')), '[, ]+new zealand$', ''), '[, ]+[0-9]{4}$', ''), '\mr\.?d\.? ?[0-9]+\M', '', 'g') a) z) q $$;
 create function public.tenure_same_home(p_addr1 text, p_sub1 text, p_addr2 text, p_sub2 text) returns boolean language sql immutable set search_path = public as $$
   select coalesce(k1 = k2, w1 = w2 and w1 <> ',')
     from (select public.tenure_key(p_addr1, p_sub1) k1, public.tenure_key(p_addr2, p_sub2) k2,
@@ -114,7 +116,7 @@ begin
     end if;
     if new.tenure is not null and (tg_op = 'INSERT' or (new.sale_id, new.for_sale_id) is distinct from (old.sale_id, old.for_sale_id)) then perform public.tenure_give(new.address, new.suburb, new.sale_id, new.for_sale_id, new.tenure, new.tenure_source, false); end if;
   end if;
-  if new.compare_ticked and was is not null and new.tenure <> was and new.compare_text ~* '(free ?hold|cross[- ]?lease|lease ?hold|unit title|company share|body corporate|tenure)' then
+  if new.compare_ticked and was is not null and new.tenure is distinct from was and new.compare_text ~* '(free ?hold|cross[- ]?lease|lease ?hold|unit title|company share|body corp|ground (rent|lease)|shared title|tenure)' then
     if tg_op = 'INSERT' then new.compare_ticked := false;
     elsif old.compare_ticked and new.compare_text is not distinct from old.compare_text then new.compare_ticked := false; end if;
   end if;
@@ -309,9 +311,10 @@ grant execute on function public.agent_comp_tenure(uuid, text, text, text, text)
   update public.appraisal_comps set address = '41 Rbex Street' where id = c4; if coalesce(( (select tenure = 'Cross-lease' from public.appraisal_comps where id = c4) and (select tenure = 'Freehold' and tenure_source = 'linz' from public.market_sales where id = s2)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an address put right writes nothing on that home'); end if;
   delete from public.appraisal_comps where id = c4;
   if coalesce(( not exists (select 1 from (values ('Apartment 5, Level 2, 14 Rbex Street', 'Apartment 5, Level 2, 20 Rbother Road'), ('Unit 3, Rbcourt, 14 Rbex Street', 'Unit 3, Rbcourt, 20 Rbother Road'), ('Flat 2, Rear, 14 Rbex Street', 'Flat 2, Rear, 20 Rbother Road'),
-      ('1st Floor, 14 Rbex Street', '1st Floor, 20 Rbother Road'), ('14 Rbex Street, Flat 2', '14 Rbex Street, Flat 3'), ('14 Rbex Street, Flat 2', '14 Rbex Street'), ('14 Rbex Street, 2', '14 Rbex Street'), ('14 Rbex Street', '16 Rbex Street'), ('14 Rbex Street Flat 2', '14 Rbex Street')) q(a, b) where public.tenure_same_home(a, 'Rbvale', b, 'Rbvale'))
+      ('1st Floor, 14 Rbex Street', '1st Floor, 20 Rbother Road'), ('14 Rbex Street, Flat 2', '14 Rbex Street, Flat 3'), ('14 Rbex Street, Flat 2', '14 Rbex Street'), ('14 Rbex Street, 2', '14 Rbex Street'), ('14 Rbex Street', '16 Rbex Street'), ('14 Rbex Street Flat 2', '14 Rbex Street'), ('14 Rbex Street, Townhouse B', '14 Rbex St'), ('14 Rbex Street, Suite B', '14 Rbex St'), ('14 Rbex Street #2', '14 Rbex St'), ('Flat B, 14 Rbex Street', '14 Rbex Street')) q(a, b) where public.tenure_same_home(a, 'Rbvale', b, 'Rbvale'))
     and public.tenure_same_home('14 Rbex Street, Rbvale 9012', 'Rbvale', '14 Rbex St', 'Rbvale') and public.tenure_same_home('Lot 3, 14 Rbex Street', 'Rbvale', 'Lot 3 14 Rbex St', 'Rbvale') and public.tenure_same_home('Lot 3 Rbex Street', 'Rbvale', 'Lot 3 Rbex St', 'Rbvale')
-    and public.tenure_same_home('2/14 Rbex Street', 'Rbvale', 'Unit 2, 14 Rbex Street, Rbvale', 'Rbvale') and not public.tenure_same_home('14 Rbex Street', 'Rbvale', '14 Rbex Street', 'Rbother')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a flat, level or number the key leaves out: never the same home'); end if;
+    and public.tenure_same_home('14 Upper Rbex Street', 'Rbvale', '14 Upper Rbex St', 'Rbvale') and public.tenure_same_home('14 Rbex Road, RD 2, Rbvale 9076, New Zealand', 'Rbvale', '14 Rbex Rd', 'Rbvale') and public.tenure_same_home('B/14 Rbex Street', 'Rbvale', 'B/14 Rbex St', 'Rbvale')
+    and public.tenure_same_home('14 State Highway 1', 'Rbvale', '14  State Highway 1, Rbvale', 'Rbvale') and public.tenure_same_home('2/14 Rbex Street', 'Rbvale', 'Unit 2, 14 Rbex Street, Rbvale', 'Rbvale') and not public.tenure_same_home('14 Rbex Street', 'Rbvale', '14 Rbex Street', 'Rbother')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a flat, level or number the key leaves out: never the same home'); end if;
   -- an address read without its number is only ever the same home word for word
   if coalesce(( not public.tenure_same_home('Villa 5, 14 Rbex Street', 'Rbvale', 'Villa 5, 20 Rbother Road', 'Rbvale') and public.tenure_same_home('Villa 5, 14 Rbex Street', 'Rbvale', 'villa 5,  14 Rbex Street', 'Rbvale')
     and public.tenure_same_home('Flat 2, 14 Rbex Street', 'Rbvale', '2/14 Rbex St', 'Rbvale') and not public.tenure_same_home('14 Rbex Street', 'Rbvale', '2/14 Rbex Street', 'Rbvale') and not public.tenure_same_home(null, null, null, null)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('two villas with one number in two places are two homes'); end if;
@@ -326,6 +329,10 @@ grant execute on function public.agent_comp_tenure(uuid, text, text, text, text)
   update public.appraisal_comps set tenure = 'Freehold', compare_text = 'Yours is on a cross-lease. RB words.', compare_ticked = true where id = c5; if coalesce(( (select compare_ticked from public.appraisal_comps where id = c5)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('ticked in the same save: his tick stands'); end if; delete from public.appraisal_comps where id = c5;
   insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price, compare_text, compare_ticked) values (aid2, 25, 'context', '21 Rbtwentyone Street', 'Rbvale', 640000, 'This home is a cross-lease and yours is freehold.', true) returning id into c5;
   j := public.agent_comp_tenure(c5, 'Cross-lease', 'linz', '21 Rbtwentyone Street', 'Rbvale'); if coalesce(( (j->>'compare_ticked')::boolean and j->>'tenure' = 'Cross-lease'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the first answer never unticks'); end if; delete from public.appraisal_comps where id = c5;
+  -- its address put right lets the land records' tenure go: words that mention it come off with it, and stay off when the new answer comes
+  insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price, tenure, tenure_source, compare_text, compare_ticked) values (aid2, 25, 'context', '22 Rbtwentytwo Street', 'Rbvale', 640000, 'Freehold', 'linz', 'Both homes are freehold.', true) returning id into c5;
+  update public.appraisal_comps set address = '24 Rbtwentytwo Street' where id = c5; if coalesce(( (select tenure is null and not compare_ticked from public.appraisal_comps where id = c5)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('let go: unticked'); end if;
+  j := public.agent_comp_tenure(c5, 'Cross-lease', 'linz', '24 Rbtwentytwo Street', 'Rbvale'); if coalesce(( j->>'tenure' = 'Cross-lease' and not (j->>'compare_ticked')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and still off after the new answer'); end if; delete from public.appraisal_comps where id = c5;
   update public.appraisal_comps set compare_text = 'This home is much like yours. RB words.', compare_ticked = true where id = c4; j := public.agent_comp_tenure(c4, 'Cross-lease'); if coalesce(( (j->>'compare_ticked')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('other wording keeps its tick'); end if;
   delete from public.appraisal_comps where id = c4;
 

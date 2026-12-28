@@ -36790,7 +36790,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const isNew = CMP_EDIT === 'new';
       // 066: where the scale stood when the form (and its tick) was read, and whether the form asked for the tick
       // (and where the row's own tick box stood then)
-      const step0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_step : null, tick0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_ticked : null, formTick = !!row_.compare_ticked; let movedUntick = false, stepElsewhere = false;
+      const step0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_step : null, tick0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_ticked : null, formTick = !!row_.compare_ticked; let movedUntick = false, stepElsewhere = false, tenOff = false;
       // 054: a comparable from the Sales library takes its figures from there, so a figure changed here is saved in the library as
       // Tim's correction (kept on the property, shown wherever the sale appears); everything else is the comparable's own
       const lc = !isNew && comps.find(c => c.id === CMP_EDIT && c.sale_id);
@@ -36817,7 +36817,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             row_.compare_ticked = false; const g2 = await must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
             if (!g2 || !g2.length) throw { message: 'this comparable is no longer here. Open the page again.' };
             stepElsewhere = true; return g2; });
-          if (Sq) { Sq.busy++; const pr = Sq.q.then(put); Sq.q = pr.catch(() => { }).finally(() => { Sq.busy--; }); await pr;
+          if (Sq) { Sq.busy++; const pr = Sq.q.then(put); Sq.q = pr.catch(() => { }).finally(() => { Sq.busy--; }); const kept = await pr;
+            // 117: an address put right lets go of the tenure read for the old one, and the database then unticks wording that mentions it
+            if (row_.compare_ticked && Array.isArray(kept) && kept[0] && kept[0].compare_ticked === false) { row_.compare_ticked = false; tenOff = true; }
             // the row now holds the form's own tick. A move of the scale tapped while the form was saving is still to be written, and
             // it unticks, as every move does; otherwise the form's tick is what this page knows from here on
             // A tick or untick tapped on the row itself since the form was read is his later word: it stands, and is saved now.
@@ -36830,7 +36832,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       } catch (e) { cs.disabled = false; return fail(cs, e); }
       const at = isNew ? 'cmpAdd' : 'cmpEdit-' + CMP_EDIT; CMP_EDIT = null;
       if (stepElsewhere) return again(at, 'Saved, but not ticked: the scale was moved on another screen since you opened this. Check where it sits, then tick it.', 'err');
-      again(at, isNew ? 'Added. It shows on the appraisal' + (row_.compare_ticked && row_.compare_text ? ', with how it compares.' : '.') : 'Saved.' + (movedUntick ? ' You moved the scale while it saved, so the wording is unticked. Read it again, then tick it.' : ''), 'ok');
+      again(at, isNew ? 'Added. It shows on the appraisal' + (row_.compare_ticked && row_.compare_text ? ', with how it compares.' : '.') : 'Saved.' + (tenOff ? ' The wording mentions tenure, and this home\'s may have changed, so it is unticked. Read it again, then tick it.' : movedUntick ?' You moved the scale while it saved, so the wording is unticked. Read it again, then tick it.' : ''), 'ok');
     });
     $$('[data-cmp-hide]').forEach(b => b.addEventListener('click', async () => { const c = comps.find(x => x.id === b.dataset.cmpHide); atBtn(b, 'Saving...', 'busy');
       try { await must(sb.from('appraisal_comps').update({ shown: c.shown === false }).eq('id', c.id).select()); } catch (e) { return fail(b, e); }

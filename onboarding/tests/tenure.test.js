@@ -136,6 +136,12 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   await p.evaluate(id => { localStorage.setItem('mockCompDelay', '900'); document.getElementById('cmpTick-' + id).click(); document.querySelector(`#cmpTen-${id} [data-ten-pick="Freehold"]`).click(); }, S1); await wait(p, 2800);
   await p.evaluate(() => localStorage.removeItem('mockCompDelay')); c1 = await cmpOf(p, S1);
   expect(c1.tenure === 'Freehold' && c1.compare_ticked === false && !(await p.evaluate(id => document.getElementById('cmpTick-' + id).checked, S1)), 'ticked, then the tenure tapped: unticked in both: ' + JSON.stringify([c1.tenure, c1.compare_ticked]));
+  // (e4b) the Edit form: an address put right lets go of the tenure read for the old one, and he is told the wording came off
+  await edit(p, `const c = d.appraisal_comps.find(c => c.id === '${S1}'); c.tenure = 'Freehold'; c.tenure_source = 'linz'; c.compare_text = 'Both homes are freehold.'; c.compare_ticked = true;`); await openComps(p);
+  await p.click('#cmpEdit-' + S1); await wait(p, 500); await p.fill('#cfAddr', '14 Sample Street, Saint Clair'); await p.evaluate(() => document.querySelector('#cfSave').click()); await wait(p, 1500); c1 = await cmpOf(p, S1);
+  out.formOff = await p.evaluate(id => (document.getElementById('bn-cmpEdit-' + id) || {}).textContent || '', S1);
+  expect(c1.address.startsWith('14 Sample') && !c1.compare_ticked && /^Saved\. The wording mentions tenure, and this home's may have changed, so it is unticked\./.test(out.formOff), 'an address put right: ' + JSON.stringify([c1.address, c1.tenure, c1.compare_ticked, out.formOff]));
+  await edit(p, `const c = d.appraisal_comps.find(c => c.id === '${S1}'); c.address = '12 Sample Street, Saint Clair'; c.tenure = 'Freehold'; c.tenure_source = 'tim';`); await openComps(p);
   // (e5) the same home on another of his drafts: put right there too, its wording unticked, and he is told here
   await edit(p, `const c = d.appraisal_comps.find(c => c.id === '${S1}'); d.appraisal_views.push(Object.assign({}, d.appraisal_views[0], { id: '11111111-aaaa-4aaa-8aaa-0000000000f9', address: '7 Other Road, Saint Clair' }));
     d.appraisal_comps.push(Object.assign({}, c, { id: '33333333-cccc-4ccc-8ccc-0000000000f9', appraisal_id: '11111111-aaaa-4aaa-8aaa-0000000000f9', compare_ticked: true }));

@@ -981,8 +981,8 @@ const spelledPrice = (t: string) => SPELLED_AMOUNT.test(String(t || "").replace(
 // a figure the draft may quote: one it was given, or that figure rounded as people say it ("$560k" for $562,500, "$1.2 million" for $1,235,000)
 const sig2 = (n: number) => { if (!(n > 0)) return n; const p = Math.pow(10, Math.floor(Math.log10(n)) - 1); return Math.round(n / p) * p; };
 const figureOk = (n: number, ok: number[]) => ok.some((o) => n === o || (o > 0 && (Math.abs(n - o) <= o * 0.01 || n === sig2(o))));
-const OWNED_OTHER = /\b(cross[- ]?leases?d?|unit titles?d?|leasehold|body corp(orate)?|company share|ground (rent|lease)|shared title|flats plan|tenure)\b/i;
-const THIS_NOT_FREEHOLD = /\b(not|isn['\u2019]?t|wasn['\u2019]?t|without|lacks?) (also )?(a )?freehold\b|\bthis (home|one) (is|was) (also )?(a )?freehold\b|\bfreehold\b[^.;]{0,20}\bthis (home|one) (is not|isn['\u2019]?t|was not|wasn['\u2019]?t)(?=\s*[.,;]|$)/i;
+const OWNED_OTHER = /\b(cross[- ]?leases?d?|unit titles?d?|leasehold|body corp(orate)?|company share|ground (rent|lease)|shared titles?|flats plan|tenure)\b/i;
+const THIS_NOT_FREEHOLD = /\b(not|isn['\u2019]?t|wasn['\u2019]?t|without|lacks?)( (?!but\b|yours\b|only\b)[a-z]+){0,3} freehold\b|\bthis (home|one) (is|was) (also )?(a )?freehold\b|\bfreehold\b[^.]{0,20}\bthis (home|one) (is not|isn['\u2019]?t|was not|wasn['\u2019]?t)(?=\s*[.,;]|$)/i;
 const ALIKE = /\b(much|very|so|closely|broadly) (alike|similar)\b|\bon (a )?par\b|\bevenly matched\b|\blittle to choose\b/i;
 export function compareFlags(text: string, ctx?: { step?: number | null; listed?: boolean; figures?: number[]; freehold?: boolean }): string[] {
   const t = String(text || ""), out: string[] = [], step = ctx && Number.isInteger(ctx.step) ? Number(ctx.step) : null;

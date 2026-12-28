@@ -379,13 +379,18 @@ const sameNumber = (typed: string, matched: string) => { const n = /^\W*(?:(?:fl
 // 117: how a home is owned, from the title types LINZ holds at its point. One of ours only when every title there says the same: a
 // supplementary record sheet goes with a unit title. Anything else (no title type, a life estate, a gazette notice, two kinds) is for Tim to say.
 const LINZ_TENURE: Record<string, string> = { "freehold": "Freehold", "cross lease": "Cross-lease", "unit": "Unit title", "leasehold": "Leasehold" };
-// what an address says beyond its flat, house number, street and towns: words before the number, a range of numbers, a flat, level or number after the street
+// what an address says beyond its flat, house number, street and towns: words before the number, a range of numbers, and after the street a flat, level or
+// number (117's tenure_key in the database has the same words). A postcode, "RD 2" and "New Zealand" say nothing more; a highway's number is its name
+const STREET_WORD = /\b(?:street|st|road|rd|avenue|ave|terrace|tce|place|pl|crescent|cres|drive|dr|lane|ln|way|court|ct|close|cl|grove|gr|parade|pde|esplanade|quay|rise|view|heights|square|sq|track|mews|row|walk|hill|loop|line|boulevard|blvd|highway|hwy|sh)\b/;
+const PART_WORD = /\b(?:flat|unit|apartment|apt|villa|townhouse|house|suite|studio|lot|level|floor|block|rear|front|upstairs|downstairs)\b\.?\s*[0-9a-z]{0,3}\b|#?\d+[a-z]?\b/g;
 export function partOf(address: string): string {
-  let s = String(address || "").toLowerCase().replace(/\s+/g, " ").trim(); const u = parseUnit(s);
+  let s = String(address || "").toLowerCase().replace(/\s+/g, " ").trim().replace(/[, ]+new zealand$/, "").replace(/[, ]+\d{4}$/, "").replace(/\br\.?d\.? ?\d+\b/g, ""); const u = parseUnit(s);
   if (u) s = s.slice(s.search(new RegExp(`\\b${u.number.toLowerCase()}\\b(?!\\s*[/,])`)));
-  const at = s.search(/\d/), front = at > 0 ? s.slice(0, at) : "", range = (/^\d+[a-z]?\s*[-\u2013&+]\s*\d+[a-z]?/.exec(s.slice(Math.max(at, 0))) || [""])[0].replace(/\s+/g, "");
-  const back = (s.slice(Math.max(at, 0)).replace(/\s\d{4}$/, "").match(/\b(flat|unit|apartment|apt|villa|level|floor|block|rear|front|upstairs|downstairs|upper|lower)\b\.?\s*[0-9a-z]{0,3}\b|,[^,]*\d[^,]*/g) || []).join(" ");
-  return at < 0 ? s : [front, range, back].map((x) => x.trim()).filter(Boolean).join(" ");
+  const at = s.search(/\d/); if (at < 0) return s;
+  const front = s.slice(0, at), rest = s.slice(at), range = (/^\d+[a-z]?\s*[-\u2013&+]\s*\d+[a-z]?/.exec(rest) || [""])[0].replace(/\s+/g, "");
+  const st = STREET_WORD.exec(rest); let tail = st ? rest.slice(st.index + st[0].length) : (/[,(](.*)$/.exec(rest) || ["", ""])[1];
+  if (st && /^(highway|hwy|sh)$/.test(st[0])) tail = tail.replace(/^ *\d+[a-z]?\b/, "");
+  return [front, range, (tail.match(PART_WORD) || []).join(" ")].map((x) => x.trim()).filter(Boolean).join(" ");
 }
 export function tenureFrom(rows: any[]): { tenure: string | null; why: string } {
   const types = Array.from(new Set((rows || []).map((r) => str(r?.title_type).toLowerCase())));

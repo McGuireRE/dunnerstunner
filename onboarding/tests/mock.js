@@ -2919,7 +2919,7 @@ function tenHook(n,old){ if(avSent(n.appraisal_id)) return; const was=old?old.te
   if(!old||['sale_id','for_sale_id','address','suburb'].some(k=>(n[k]||null)!==(old[k]||null))){ if(n.tenure_source!=='tim'){ const k=tenRows(n).filter(r=>r.x.tenure&&((r.linked&&r.x.tenure_source==='tim')||r.same)).sort((a,b)=>(b.x.tenure_source==='tim')-(a.x.tenure_source==='tim')||b.linked-a.linked)[0];
       if(k&&(!n.tenure||k.x.tenure_source==='tim')){ n.tenure=k.x.tenure; n.tenure_source=k.x.tenure_source; } } if(n.tenure&&(!old||['sale_id','for_sale_id'].some(k=>(n[k]||null)!==(old[k]||null)))) tenGive(n,n.tenure,n.tenure_source,false); }
   if(!old||(old.compare_ticked&&old.compare_text===n.compare_text)) tenUntick(n,was); }
-const tenUntick=(n,was)=>{ if(n.compare_ticked&&was&&n.tenure&&n.tenure!==was&&/free ?hold|cross[- ]?lease|lease ?hold|unit title|company share|body corporate|tenure/i.test(n.compare_text||'')) n.compare_ticked=false; };
+const tenUntick=(n,was)=>{ if(n.compare_ticked&&was&&(n.tenure||null)!==was&&/free ?hold|cross[- ]?lease|lease ?hold|unit title|company share|body corp|ground (rent|lease)|shared title|tenure/i.test(n.compare_text||'')) n.compare_ticked=false; };
 // 117 agent_comp_tenure
 function tenRpc(a){ const c=SLCP().find(x=>x.id===a.p_comp), src=a.p_source||'tim'; if(!['tim','linz'].includes(src)) return bad('Unknown source');
   if(!['Freehold','Leasehold','Cross-lease','Unit title','Company share'].includes(a.p_tenure)) return bad('Pick a tenure from the list'); if(!c) return bad("That comparable isn't there any more"); if(avSent(c.appraisal_id)) return bad(SENT_MSG);

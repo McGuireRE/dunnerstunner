@@ -2772,7 +2772,7 @@ Additive and read only: five `stable` or `immutable` functions, no table, index,
 - It is kept with the home (`tenure_give`): the linked sale or home for sale, the sale that home was sold as, and any other with the same address (`tenure_same_home`, by
   `tenure_key`: `sales_addr_key` where it is plainly one home, else word for word). `tenure_known` reads it back, Tim's word first.
 - `appraisal_comps_c_tenure` (after the library's a_ and b_ triggers): a comparable that is new, or whose link or address changed, takes what is known; new, or with its link changed, it
-  gives what it has. Ticked wording that mentions how a home is owned is unticked when this home's tenure goes from one kind to another. `market_sales_tenure`, `for_sale_homes_s_tenure` and this one let a `linz` tenure go when the
+  gives what it has. Ticked wording that mentions how a home is owned is unticked when the tenure known for this home changes or is let go. `market_sales_tenure`, `for_sale_homes_s_tenure` and this one let a `linz` tenure go when the
   address changes. Nobody may call these six from outside.
 - Replaced, one or two lines each: `ap_subject` (lets `tenure` through, one of the five only), `agent_appraisal_new_version` (carries both), `appraisal_snapshot_build` (seals `tenure`, never
   `tenure_source`; look 15). It stops if any of the three isn't the text it was written against.
