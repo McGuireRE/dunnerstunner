@@ -23,7 +23,7 @@
     const pre = () => `mre-keep:${H.me()}:`, full = key => pre() + key, blank = v => v == null || v === '';
     const raw = k => { if (MEM[k]) return MEM[k]; try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
     const read = key => raw(full(key));
-    function write(r) { const k = full(r.key); try { if (K.idle(r) && !ON.has(r.key) && !r.ends) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(r)); delete MEM[k]; } catch (_) { MEM[k] = r; } }   // a full or blocked store: this tab's memory
+    function write(r) { if (!H.me()) return; const k = full(r.key); try { if (K.idle(r) && !ON.has(r.key) && !r.ends) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(r)); delete MEM[k]; } catch (_) { MEM[k] = r; } }   // a full or blocked store: this tab's memory
     const gone = key => { const k = full(key); delete MEM[k]; try { localStorage.removeItem(k); } catch (_) { } };
     function all() { const p = pre(), ks = new Set(Object.keys(MEM)); try { for (let i = 0; i < localStorage.length; i++) ks.add(localStorage.key(i)); } catch (_) { } return [...ks].filter(k => k && k.startsWith(p)).map(raw).filter(r => r && r.key && KINDS[r.kind]); }
     const here = () => matchMedia('(max-width: 899px)').matches ? 'phone' : 'laptop', other = () => 'your other device';
@@ -120,10 +120,11 @@
     function banner(key) {
       const M = ON.get(key), r = read(key), old = $(`[data-kpcut="${CSS.escape(key)}"]`), tag = $('.kp-here'); if (old) old.remove(); if (tag && M && Object.values(M.els).some(e => e.closest('details, section') && e.closest('details, section').contains(tag))) tag.remove();
       if (!M || !r || !r.cut) return; const s = $(M.o.slot), top = M.words ? H.under() : M.o.top ? $(M.o.top) : s && (s.closest('details') || s.closest('section')); if (!top) return;
-      top.insertAdjacentHTML('beforebegin', `<div class="card warnc tight kp-cut" data-kpcut="${esc(key)}" role="status"><p class="small"><b>You were part way through this at ${esc(when(r.cut.at))}.</b> ${KINDS[r.kind].local ? 'Everything you typed is here, but it isn\'t saved yet.' : 'Everything you typed is here. Carry on, or say it\'s finished.'}</p><div class="toolbar"><button class="btn ghost" type="button" data-kpgo>Carry on</button>${KINDS[r.kind].local ? '' : '<button class="btn ghost" type="button" data-kpfin>It\'s finished</button>'}${M.words ? '<button class="btn ghost" type="button" data-kpdrop>Let it go</button>' : ''}</div>${M.words ? leftHTML(r) : ''}</div>`);
+      const lost = M.words && !!W && W.key === key && !W.mine.size;   // nothing went back in a box
+      top.insertAdjacentHTML('beforebegin', `<div class="card warnc tight kp-cut" data-kpcut="${esc(key)}" role="status"><p class="small"><b>${lost ? 'You typed this here at' : 'You were part way through this at'} ${esc(when(r.cut.at))}${lost ? ', and it isn\'t saved.' : '.'}</b> ${lost ? 'It isn\'t in its box now, so copy it from here if you still want it.' : KINDS[r.kind].local ? 'Everything you typed is here, but it isn\'t saved yet.' : 'Everything you typed is here. Carry on, or say it\'s finished.'}</p><div class="toolbar">${lost ? '' : '<button class="btn ghost" type="button" data-kpgo>Carry on</button>'}${KINDS[r.kind].local ? '' : '<button class="btn ghost" type="button" data-kpfin>It\'s finished</button>'}${M.words ? '<button class="btn ghost" type="button" data-kpdrop>Let it go</button>' : ''}</div>${M.words && !lost && W && W.left.length ? '<p class="small">This was here too. It isn\'t in its box now:</p>' : ''}${M.words ? leftHTML(r) : ''}</div>`);
       { const d = $('[data-kpdrop]', $(`[data-kpcut="${CSS.escape(key)}"]`)); if (d) d.addEventListener('click', () => { if (d.dataset.sure !== '1') { d.dataset.sure = '1'; d.textContent = 'Tap again to remove these words'; return; } wordsDrop(key); }); }
       const el = M.words ? (r.cut.f ? M.box(r.cut.f) : null) : M.els[r.cut.f], c = $(`[data-kpcut="${CSS.escape(key)}"]`), l = el && !M.page && el.id && $(`label[for="${el.id}"]`); if (l) l.insertAdjacentHTML('beforeend', '<span class="kp-here">You were here</span>');
-      $('[data-kpgo]', c).addEventListener('click', () => { const d = top.closest('details'); if (d) d.open = true; if (M.words) for (let x = el; x; x = x.parentElement) if (x.tagName === 'DETAILS') x.open = true; if (el) { el.scrollIntoView({ block: M.page && el.offsetHeight > innerHeight * .6 ? 'start' : 'center' }); const b = M.page && !el.matches('input, textarea, select') ? $('input, textarea, select', el) : el; if (b) b.focus({ preventScroll: true }); } });
+      if ($('[data-kpgo]', c)) $('[data-kpgo]', c).addEventListener('click', () => { const d = top.closest('details'); if (d) d.open = true; if (M.words) for (let x = el; x; x = x.parentElement) if (x.tagName === 'DETAILS') x.open = true; if (el) { el.scrollIntoView({ block: M.page && el.offsetHeight > innerHeight * .6 ? 'start' : 'center' }); const b = M.page && !el.matches('input, textarea, select') ? $('input, textarea, select', el) : el; if (b) b.focus({ preventScroll: true }); } });
       if ($('[data-kpfin]', c)) $('[data-kpfin]', c).addEventListener('click', () => { const x = read(key); if (!x) return; K.finished(x); write(x); M.typedAt = 0; banner(key); say(M, 'Marked finished.'); });
     }
     const say = (M, t) => { const e = $(M.o.slot + ' [data-kpsay]'); if (e) e.textContent = t; };
@@ -148,10 +149,10 @@
     // (one page, one mark: what he typed in last)
     function cutNow(t) { prune(); const L = [], last = Math.max(0, ...[...ON.values()].map(M => M.typedAt)); ON.forEach((M, key) => { const r = read(key); if (!r || r.cut || !M.typedAt || M.typedAt !== last) return; const inBox = M.lastBox && (M.els[M.lastBox] === document.activeElement || M.page && M.els[M.lastBox] && M.els[M.lastBox].contains(document.activeElement));
       if (!M.words && !inBox && t - M.typedAt > AWAY && !K.pending(r)) return; K.cut(r, M.typedAt, M.lastBox); write(r); L.push(key); }); return L; }
-    let wordsT = 0; const soonWords = () => { wordsAgain(); clearTimeout(wordsT); wordsT = setTimeout(wordsKeep, 350); };
+    let wordsT = 0; const soonWords = () => { if (W) W.paused = false; clearTimeout(wordsT); wordsT = setTimeout(wordsKeep, 350); };
     function away() { if (!H.on() || hid) return; wordsKeep(); const t = Date.now(); hid = { t, keys: cutNow(t) }; ON.forEach((M, key) => { clearTimeout(T[key]); flush(key); }); }
     function back() { const h = hid; hid = null; if (!h) return; const quick = Date.now() - h.t < AWAY; h.keys.forEach(key => { if (quick) { const r = read(key); if (r) { K.finished(r); write(r); } } else banner(key); }); sync(); }
-    async function leave() { wordsLeave(); ON.forEach(M => { if (M.page) M.scan('click'); }); const L = [...ON.values()]; if (!L.length) return; hid = null; ON.clear(); L.forEach(M => clearTimeout(T[M.key]));
+    async function leave() { wordsLeave();  ON.forEach(M => { if (M.page) M.scan('click'); }); const L = [...ON.values()]; if (!L.length) return; hid = null; ON.clear(); L.forEach(M => clearTimeout(T[M.key]));
       const el = H.lineAt(); if (el) { el.hidden = true; el.textContent = ''; }
       // the next page may read what this one is sending: it waits for that, though not for long
       await Promise.race([Promise.all(L.map(letGo)), new Promise(x => setTimeout(x, 2500))]); }
@@ -162,93 +163,119 @@
     function start() {
       document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' ? away() : back()); window.addEventListener('pagehide', away); window.addEventListener('pageshow', back);
       window.addEventListener('online', sync); window.addEventListener('offline', () => ON.forEach((M, k) => paint(k)));
-      document.addEventListener('input', () => soonWords()); setInterval(() => { if (W && (ON.has(W.key) || H.dirty())) wordsKeep(); }, 1500);
+      document.addEventListener('input', () => soonWords()); setInterval(() => { if (W && !W.paused && (W.mine.size || W.left.length || H.dirty())) wordsKeep(); }, 1500);
+      ['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, e => { if (e.isTrusted) HANDS = Date.now(); }, true)); document.addEventListener('click', () => { if (wordsT) wordsKeep(); }, true);   // on the device before a button does anything with the page
+      // a box drawn again by its page with his words still in it is the same box
+      document.addEventListener('focusin', e => { const el = e.target; if (!W || !el.matches || !el.matches(TEXTY) || !H.root().contains(el)) return; const q = nameOf(el), m = W.mine.get(q); if (m && m.el !== el && el.value === ((read(W.key) || { v: {} }).v[q])) m.el = el; });
       let locked = false; setInterval(() => { const l = H.locked(); if (l && !locked) cutNow(Date.now()).forEach(banner); locked = l; }, 2000); setInterval(sync, 20000);
       window.addEventListener('storage', e => ON.forEach((M, key) => { if (e.key !== full(key)) return; const r = read(key); if (!r) return; if (!M.page) Object.keys(M.els).forEach(f => { if (M.els[f] !== document.activeElement) put(M.els[f], K.shown(r, f)); }); paint(key); }));   // another tab on this device shares the record
     }
 
     /* ── every other page with a Save of its own (a phone number, About, a message, legal wording): what is typed there and not saved ──
-       Kept on this device under the page's address, and put back when that page is next open. Nothing is ever sent from here. Which boxes are still
-       unsaved is TYPED's to say (unsaved-core.js), so a box goes from here as soon as the page has saved it. A box is put back only where it is plainly
-       the same one: the same name, the same label, holding what it held. Otherwise his words are shown for him to copy. A tick or a choice can set
-       something off on its page, so none is ever made for him: what he had chosen is shown the same way */
-    let W = null;
+       Kept on this device under the page's address, and put back when that page is next open. Nothing is ever sent from here. A box goes from here
+       only when TYPED says it has been saved (unsaved-core.js, let), when he has undone it or cancelled it, or when he lets it go: never because
+       the page was drawn again. A box is put back only as the page opens, before he has touched it, and only where it is plainly the same one: the
+       same name, the same label, under the same heading, holding what it held. Otherwise his words are shown for him to copy. A tick or a choice
+       can set something off on its page, so none is ever made for him: what he had chosen is shown the same way.
+       W, the page he is on: mine: the boxes typed in here, by name, with the box itself; left: words not in a box now, shown to him. What is in
+       the record and in neither is another tab's, and is left alone */
+    let W = null, SINCE = 0, HANDS = 0;   // SINCE: when this page began to open or be drawn again. HANDS: his last tap or key
     const TEXTY = 'textarea, input:not([type]), input[type="text"], input[type="tel"], input[type="email"], input[type="url"], input[type="number"], input[type="date"], input[type="time"]';
-    const all_ = q => { try { return $$(q, H.root()); } catch (_) { return []; } }, cutCard = key => $(`[data-kpcut="${CSS.escape(key)}"]`);
+    const all_ = q => { try { return $$(q, H.root()); } catch (_) { return []; } }, cutCard = key => $(`[data-kpcut="${CSS.escape(key)}"]`), squash = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 80);
     function nameOf(el) {
       let q = '';
       if (el.id) q = '#' + CSS.escape(el.id);
       else { const d = [...el.attributes].filter(a => /^(data-|name$)/.test(a.name) && a.value && a.value.length < 80 || (a.name === 'value' && /^(radio|checkbox)$/.test(el.type))); if (d.length) q = el.tagName.toLowerCase() + d.map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join(''); }
       return q && all_(q).length === 1 ? q : '';
     }
-    const saysOf = el => { const l = (el.id && $(`label[for="${CSS.escape(el.id)}"]`)) || el.closest('label'); return ((l ? l.textContent : '') || el.getAttribute('aria-label') || el.placeholder || '').replace(/\s+/g, ' ').trim().slice(0, 80); };
+    // what the box is called, and what it is under: whose form it is (data-kpfor), or the heading nearest above it
+    const saysOf = el => { const l = (el.id && $(`label[for="${CSS.escape(el.id)}"]`)) || el.closest('label'); return squash((l ? l.textContent : '') || el.getAttribute('aria-label') || el.placeholder); };
+    function underOf(el) { const w = el.closest('[data-kpfor]'); if (w) return squash(w.dataset.kpfor); const R = H.root();
+      for (let a = el.parentElement; a && a !== R; a = a.parentElement) { const h = [...a.children].filter(x => /^(H2|H3|H4|SUMMARY|LEGEND)$/.test(x.tagName) && (x.compareDocumentPosition(el) & 4)).pop(); if (h) return squash(h.textContent); } return ''; }
     const mayKeep = el => el.matches(TEXTY) && !el.closest('[data-nokeep]') && !/one-time-code|password|cc-/.test(el.getAttribute('autocomplete') || '');
     const heldBy = el => [...ON.values()].some(M => !M.words && KINDS[M.o.kind].local && Object.values(M.els).some(x => x.contains(el)));
-    // what is typed here and not saved: the words that can be kept (L), and how many boxes can't be (no)
-    function typedHere() {
-      const L = {}; let no = 0; if (!H.dirty()) return { L, no };
-      H.typed().forEach(b => {
-        const el = b.el || b.first; if (b.el && heldBy(b.el)) return; let q = NAMED.get(b.first);
-        if (b.el) {
-          const says = saysOf(el); if (b.choice ? !chosen(el) || !says : !mayKeep(el)) { no++; return; }
-          q = nameOf(el) || q || `${OLD}${says || 'A box'} ${all_('input, textarea, select').indexOf(el)}`; NAMED.set(b.first, q); W.seen[q] = says;
-        }
-        if (!q) { no++; return; } L[q] = { when: b.when, base: b.choice ? '' : b.base, value: b.choice ? (b.el ? chosen(el) : (L[q] || {}).value || '') : b.value, choice: b.choice };
-        if (b.choice && !L[q].value) { delete L[q]; no++; }
+    // OLD: a name no box answers to, so what is under it is shown to him and never put into a box
+    const OLD = 'was:', NAMED = new WeakMap(), HOME = new WeakMap(), chosen = el => el.tagName === 'SELECT' ? [...el.selectedOptions].map(o => o.textContent.trim()).filter(Boolean).join(', ') : el.type === 'checkbox' ? (el.checked ? 'Ticked' : 'Not ticked') : el.type === 'radio' ? (el.checked ? 'Chosen' : 'Not chosen') : '';
+    // what is typed here and not saved: the boxes that can be kept (L), those undone or cancelled (off), and how many can't be kept (no)
+    function typedHere(turning) {
+      const L = {}, off = new Set(); let no = 0, held = 0; if (!H.dirty()) return { L, off, no, held };
+      H.typed(turning).forEach(b => {
+        const el = b.el; if (b.off) { const q = NAMED.get(b.first); if (q) off.add(q); return; }
+        if (!el) { if (!NAMED.get(b.first)) no++; return; }   // drawn away: what was kept of it stays kept
+        if (heldBy(el)) { held++; return; } if (W.not && W.not.get(b.first) === b.value) return;
+        const says = saysOf(el); if (b.choice ? !chosen(el) || !says : !mayKeep(el)) { no++; return; }
+        const q = nameOf(el) || NAMED.get(b.first) || `${OLD}${says || 'A box'} ${all_('input, textarea, select').indexOf(el)}`; NAMED.set(b.first, q); HOME.set(b.first, W.key);
+        L[q] = { el, says, under: underOf(el), when: b.when, base: b.choice ? '' : b.base, value: b.choice ? chosen(el) : b.value, choice: b.choice };
       });
       // only a choice made, and no words: there is nothing worth copying, so it isn't kept, and leaving asks as it always has
-      const qs = Object.keys(L); if (qs.length && qs.every(q => L[q].choice)) return { L: {}, no: no + qs.length };
-      return { L, no };
+      const qs = Object.keys(L); if (qs.length && qs.every(q => L[q].choice)) return { L: {}, off, no: no + qs.length, held };
+      return { L, off, no, held };
     }
-    // OLD: a name no box answers to, so what is under it is shown to him and never put into a box
-    const OLD = 'was:', NAMED = new WeakMap(), chosen = el => el.tagName === 'SELECT' ? [...el.selectedOptions].map(o => o.textContent.trim()).filter(Boolean).join(', ') : el.type === 'checkbox' ? (el.checked ? 'Ticked' : 'Not ticked') : el.type === 'radio' ? (el.checked ? 'Chosen' : 'Not chosen') : '';
-    // shown for him to copy, until the box holds just that (he has put it in himself), or he lets it go
-    const stillLeft = (r, q) => { const l = all_(q.split(OLD).join('')), el = l.length === 1 ? l[0] : null; return !(el && saysOf(el) === (r.says || {})[q] && ((r.choice || {})[q] ? chosen(el) : el.value) === r.v[q]); };
+    // shown for him to copy, until the box holds just that (he, or the page, has put it back), or he lets it go
+    const inBox = (r, q) => { const l = all_(q.split(OLD).join('')), el = l.length === 1 ? l[0] : null; return !!el && W.was.get(q) !== el && saysOf(el) === (r.says || {})[q] && ((r.choice || {})[q] ? chosen(el) : el.value) === r.v[q]; };
+    const PARTS = ['v', 'srv', 'base', 'says', 'under', 'choice'], takeOut = (r, q) => PARTS.forEach(k => { if (r[k]) delete r[k][q]; });
+    const aside = (r, q) => { let n = OLD + q; while (n in r.v) n = OLD + n; PARTS.forEach(k => { if (r[k] && q in r[k]) { r[k][n] = r[k][q]; delete r[k][q]; } }); return n; };
     const wordsOn = () => { const M = { o: { kind: 'page', id: W.path, top: '' }, key: W.key, page: true, words: true, typing: null, typedAt: 0, lastBox: '', els: {}, scan: () => wordsKeep(), box: q => all_(q)[0] }; ON.set(W.key, M); return M; };
-    const wordsGone = key => { ON.delete(key); gone(key); const c = cutCard(key); if (c) c.remove(); paint(''); };
-    function wordsOpen(path) {
-      W = null; if (!H.on() || !H.keeps(path)) return; const key = 'page:' + path, r = read(key); W = { key, path, seen: {}, left: [] };
-      if (!r || !K.pending(r)) return;
-      W.left = Object.keys(r.v); if (!r.cut) { r.cut = { at: r.at || Date.now(), f: '' }; write(r); } putBack(true);
-      [400, 1200, 2500].forEach(ms => { const w = W; setTimeout(() => { if (W === w) putBack(); }, ms); });
+    const cutHere = r => { const M = ON.get(W.key); K.cut(r, (M && M.typedAt) || r.at || Date.now(), (M && M.lastBox) || ''); };
+    // brings the record up to what is on the page now, and writes it. Says how many boxes can't be kept
+    function merge(turning) {
+      const { L, off, no, held } = typedHere(turning), old = read(W.key), r = old || K.recNew(W.key, {}), was = JSON.stringify([r.v, r.srv]);
+      Object.assign(r, { kind: 'page', id: W.path, path: W.path, name: (W.turned || H.path() !== W.path ? '' : H.title()) || r.name, says: r.says || {}, under: r.under || {}, choice: r.choice || {} });
+      Object.keys(L).forEach(q => { const m = W.mine.get(q), n = L[q]; W.done.delete(q);
+        if (q in r.v && r.v[q] !== n.value && !(m && m.el === n.el) && W.was.get(q) !== n.el) { const k = aside(r, q); if (m || W.left.includes(q)) W.left = W.left.filter(x => x !== q).concat(k); }   // another record's box by the same name, or words from before
+        W.left = W.left.filter(x => x !== q); W.mine.set(q, { el: n.el }); r.v[q] = n.value; r.srv[q] = n.base == null ? (r.srv[q] || '') : n.base; r.says[q] = n.says; r.under[q] = n.under; if (n.choice) r.choice[q] = 1; else delete r.choice[q]; });
+      W.mine.forEach((m, q) => { if (q in L) return; const there = m.el.isConnected && H.root().contains(m.el);
+        if (W.done.has(q) || off.has(q) || (!H.dirty() && there)) { takeOut(r, q); W.mine.delete(q); }   // saved, undone, cancelled, or the page says all of it is saved
+        else if (!there) { W.mine.delete(q); if (r.v[q]) W.left.push(q); else takeOut(r, q); } });
+      W.left.forEach(q => { if (W.done.has(q)) takeOut(r, q); }); W.done.clear(); W.left = [...new Set(W.left)].filter(q => { if (!(q in r.v)) return false; if (!inBox(r, q)) return true; takeOut(r, q); return false; });
+      if (!K.pending(r)) { if (old) gone(W.key); }
+      else { if (W.left.length && !r.cut) K.cut(r, r.at || Date.now(), ''); if (!old || was !== JSON.stringify([r.v, r.srv])) { r.base = Object.assign({}, r.srv); r.at = Date.now(); } write(r); }
+      return { L, no, held };
     }
-    // the page as it opens, and for the moment after while it finishes drawing. A box drawn later (another form opened) is never filled in: it may be another's
+    // writes what is typed here now, and says so on the page. true: every unsaved word on the page is on the device
+    function wordsKeep() {
+      clearTimeout(wordsT); wordsT = 0; if (!W || W.paused || !H.on()) return false; if (keyOf(H.path()) !== W.key) { moved(); return false; }
+      const left = W.left.join(), { L, no, held } = merge(), qs = Object.keys(L).sort((a, b) => L[b].when - L[a].when);
+      if (!W.mine.size && !W.left.length) { if (ON.delete(W.key)) { const c = cutCard(W.key); if (c) c.remove(); paint(''); } return !no && held > 0; }
+      const M = ON.get(W.key) || wordsOn(); if (qs.length) { M.lastBox = qs[0]; M.typedAt = Math.max(M.typedAt, L[qs[0]].when); }
+      if (left !== W.left.join() || (W.left.length && !cutCard(W.key))) banner(W.key); paint(W.key); return !no && !MEM[full(W.key)];
+    }
+    const keyOf = path => 'page:' + path + H.sub(path), begin = path => { W = { key: keyOf(path), path, mine: new Map(), was: new Map(), left: [], done: new Set(), turned: false, paused: false, not: null }; };
+    function wordsOpen(path) {
+      if (W && W.key === keyOf(path) && !W.turned && !W.paused) return; wordsLeave(true); if (!H.on() || !H.keeps(path)) return; begin(path);
+      const r = read(W.key); if (!r || !K.pending(r)) return;
+      W.left = Object.keys(r.v); if (!r.cut) { K.cut(r, r.at || Date.now(), ''); write(r); } putBack(true);
+      [400, 1200, 2500].forEach(ms => { const w = W; setTimeout(() => { if (W === w && !W.paused) putBack(); }, ms); });
+    }
+    // as the page opens, and for the moment after while it finishes drawing; never once he has touched it, when a form that opens may be another's
     function putBack(first) {
       const r = read(W.key); if (!r || !W.left.length) return; const n = W.left.length;
-      W.left = W.left.filter(q => {
-        const l = all_(q), el = l.length === 1 ? l[0] : null; if (!el || (r.choice || {})[q] || el === document.activeElement || !mayKeep(el) || saysOf(el) !== (r.says || {})[q] || (el.value || '') !== (r.srv[q] || '')) return true;
-        W.seen[q] = r.says[q]; el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true })); el.value = r.v[q]; el.dispatchEvent(new Event('input', { bubbles: true })); return false; });
+      if (HANDS <= SINCE) W.left = W.left.filter(q => {
+        const l = q in r.v ? all_(q) : [], el = l.length === 1 ? l[0] : null; if (!el || (r.choice || {})[q] || el === document.activeElement || !mayKeep(el) || saysOf(el) !== (r.says || {})[q] || underOf(el) !== ((r.under || {})[q] || '') || (el.value || '') !== (r.srv[q] || '')) return true;
+        W.mine.set(q, { el }); el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true })); el.value = r.v[q]; el.dispatchEvent(new Event('input', { bubbles: true })); return false; });
       if (n === W.left.length && !first) return;
       const M = ON.get(W.key) || wordsOn(); if (!r.cut.f || W.left.includes(r.cut.f)) { r.cut.f = Object.keys(r.v).find(q => !W.left.includes(q)) || ''; write(r); }
       M.lastBox = r.cut.f; banner(W.key); if (first) cutTo(W.key, M.o); paint(W.key);
     }
-    // writes what is typed here now. true: every unsaved word on the page is on the device
-    function wordsKeep() {
-      if (!W || W.paused) return false; if (H.path() !== W.path) { moved(); return false; }
-      const { L, no } = typedHere(), old = read(W.key), qs = Object.keys(L).sort((a, b) => L[b].when - L[a].when), shown = W.left.length;
-      if (old && shown) W.left = W.left.filter(q => q in old.v && stillLeft(old, q)).map(q => { if (!(q in L)) return q; let n = q; while (n in old.v || n in L) n = OLD + n; ['v', 'srv', 'says', 'choice'].forEach(k => { if (old[k] && q in old[k]) old[k][n] = old[k][q]; }); return n; });
-      if (!qs.length && !W.left.length) { if (old) wordsGone(W.key); return !no; }
-      const r = old || K.recNew(W.key, {}), v = {}, srv = {}; Object.assign(r, { kind: 'page', id: W.path, path: W.path, name: H.title() || r.name, says: r.says || {}, choice: r.choice || {} });
-      W.left.forEach(q => { v[q] = r.v[q]; srv[q] = r.srv[q]; });
-      qs.forEach(q => { v[q] = L[q].value; srv[q] = L[q].base == null ? (r.srv[q] || '') : L[q].base; r.says[q] = W.seen[q] || ''; if (L[q].choice) r.choice[q] = 1; else delete r.choice[q]; });
-      if (JSON.stringify([v, srv]) !== JSON.stringify([r.v, r.srv])) { r.v = v; r.srv = srv; r.base = Object.assign({}, srv); r.at = Date.now(); write(r); }
-      const M = ON.get(W.key) || wordsOn(); if (qs.length) { M.lastBox = qs[0]; M.typedAt = Math.max(M.typedAt, L[qs[0]].when); }
-      if (shown !== W.left.length) banner(W.key); paint(W.key); return !no && !MEM[full(W.key)];
-    }
-    // the page has given itself a new address (a new record, once saved): what was kept under the old one goes if it was saved, and it starts afresh
-    function moved() { const k = W.key, r = read(k), any = Object.keys(typedHere().L).length, left = W.left.length; ON.delete(k); W = null; if (r && !any && !left) wordsGone(k); else if (r) { K.cut(r, r.at, r.cut ? r.cut.f : ''); write(r); } const p = H.path(); if (H.keeps(p)) W = { key: 'page:' + p, path: p, seen: {}, left: read('page:' + p) ? Object.keys(read('page:' + p).v) : [] }; }
+    // the page is about to be drawn again, or another in its place: what isn't saved is no longer in a box of this page
+    function wordsTurn() { SINCE = Date.now(); if (!W || !H.on()) return; if (!W.paused) { if (keyOf(H.path()) !== W.key) return moved(); merge(true); } W.mine.forEach((m, q) => W.was.set(q, m.el)); W.left = [...new Set(W.left.concat([...W.mine.keys()]))]; W.mine.clear(); W.paused = false; W.turned = true; const r = read(W.key); if (r && W.left.length) { cutHere(r); write(r); } }
+    // the page has given itself a new address (a new record, once saved): what is still unsaved stays under the old one, and it starts afresh.
+    // What is in the boxes now belongs to the old address until he types in them again
+    function moved() { merge(); const r = read(W.key), not = new WeakMap(); if (r && (W.mine.size || W.left.length)) { cutHere(r); write(r); } H.typed().forEach(b => not.set(b.first, b.value)); ON.delete(W.key); const c = cutCard(W.key); if (c) c.remove(); W = null; paint(''); const p = H.path(); if (H.keeps(p)) { begin(p); W.not = not; } }
+    // a box has been saved. One kept under the address the page had before is taken from there
+    function wordsSaved(el) { const q = NAMED.get(el), k = HOME.get(el); if (!q || !k) return; if (W && W.key === k && !W.paused) { W.done.add(q); soonWords(); return; } const r = read(k); if (r && q in r.v) { takeOut(r, q); if (K.pending(r)) write(r); else gone(k); } }
     // he is going: every unsaved word is on the device, and stays there whatever the page does next. If he stays after all, typing takes it up again
-    function wordsGo() { if (!wordsKeep()) return false; const r = read(W.key); if (!r || !K.pending(r)) return false; const M = ON.get(W.key); K.cut(r, (M && M.typedAt) || r.at, (M && M.lastBox) || ''); write(r); W.paused = true; return true; }
-    function wordsAgain() { if (!W || !W.paused) return; W.paused = false; const r = read(W.key), { L } = typedHere(); if (r) W.left = Object.keys(r.v).filter(q => !(q in L)); }
-    // his "Let it go": every box as it was, and nothing kept
+    function wordsGo() { if (!wordsKeep()) return false; const r = read(W.key); if (r && W.mine.size) { cutHere(r); write(r); W.paused = true; } return true; }
+    function wordsLeave(open) { if (!open) SINCE = Date.now(); if (!W) return; if (!W.paused && H.on()) { merge(); const r = read(W.key); if (r && K.pending(r) && (W.mine.size || W.left.length)) { cutHere(r); write(r); } } ON.delete(W.key); const c = cutCard(W.key); if (c) c.remove(); W = null; }
+    // his "Let it go": every box as it was, and nothing of this page's kept
     function wordsDrop(key) {
-      const r = read(key); if (!r) return; const left = W.left; W.left = [];
-      Object.keys(r.v).forEach(q => { const el = left.includes(q) ? null : all_(q)[0]; if (el) { el.value = r.srv[q] || ''; el.dispatchEvent(new Event('input', { bubbles: true })); } }); wordsGone(key); H.letGo();
+      const r = read(key); if (!r || !W || W.key !== key) return; const mine = [...W.mine.entries()], left = W.left; W.left = []; W.mine.clear();
+      mine.forEach(([q, m]) => { if (m.el.isConnected && !(r.choice || {})[q]) { m.el.value = r.srv[q] || ''; m.el.dispatchEvent(new Event('input', { bubbles: true })); } });
+      mine.map(x => x[0]).concat(left).forEach(q => takeOut(r, q)); ON.delete(key); if (K.pending(r)) { r.cut = null; write(r); } else gone(key); const c = cutCard(key); if (c) c.remove(); paint(''); H.letGo();
     }
     // what couldn't go back in its own box, for him to copy
-    const leftHTML = r => { const L = W && W.key === r.key ? W.left : []; return L.length ? `<p class="small">This was here too. It isn't in its box now:</p>${L.map(q => `<p class="small"><b>${esc((r.says || {})[q] || 'A box')}</b></p><p class="kp-other" translate="no">${esc(r.v[q])}</p>`).join('')}` : ''; };
-    function wordsLeave() { if (!W) return; if (W.paused) { W = null; return; } wordsKeep(); if (!W) return; const r = read(W.key), M = ON.get(W.key); if (r && K.pending(r)) { K.cut(r, (M && M.typedAt) || r.at, (M && M.lastBox) || ''); write(r); } W = null; }
-    KINDS.page = { local: true, field: (f, r) => ({ label: (r.says || {})[f] || 'A box' }) };
+    const leftHTML = r => W && W.key === r.key ? W.left.map(q => `<p class="small"><b>${esc(labelOf(r, q))}</b></p><p class="kp-other" translate="no">${esc(r.v[q])}</p>`).join('') : '';
+    KINDS.page = { local: true, field: (f, r) => { const s = (r.says || {})[f] || 'A box', u = (r.under || {})[f]; return { label: u && u !== s ? `${u}: ${s}` : s }; } };
 
     /* ── Home ── */
     function home() {
@@ -262,10 +289,12 @@
     }
     // sent: the words as they went, where the database tidies them (a link, a trimmed line): a box still holding those is saved, not changed since
     const saved = (k, id, srv, sent) => { const key = `${k}:${id}`, r = read(key); if (!r) return; Object.keys(srv).forEach(f => { r.srv[f] = srv[f]; if (!(f in r.v)) return; if (K.same(r.v[f], srv[f]) || (sent && K.same(r.v[f], sent[f]))) delete r.v[f]; else r.base[f] = srv[f]; }); r.bad = {}; r.other = {}; r.open = {}; if (!K.pending(r)) { r.cut = null; const M = ON.get(key); if (M) M.typedAt = 0; } write(r); banner(key); paint(key); };
+    // words waiting under one kind go to another, where his Save sends them (a draft someone else can see now)
+    const hand = (a, b, id) => { const x = read(`${a}:${id}`); if (!x || !K.pending(x)) return; const y = read(`${b}:${id}`) || K.recNew(`${b}:${id}`, {}); Object.assign(y, { kind: b, id, name: y.name || x.name, path: y.path || x.path, at: x.at }); Object.keys(x.v).forEach(f => { if (f in y.v) return; y.v[f] = x.v[f]; y.base[f] = x.base[f]; }); y.cut = y.cut || x.cut || { at: x.at || Date.now(), f: '' }; write(y); ON.delete(x.key); clearTimeout(T[x.key]); gone(x.key); };
     // some of a local record's boxes are done with: saved by the page's own button, or cancelled
     const forget = (k, id, fs) => { const key = `${k}:${id}`, r = read(key), M = ON.get(key); if (!r) return; fs.forEach(f => ['v', 'base', 'open', 'other', 'bad', 'tried'].forEach(p => { delete r[p][f]; })); if (!K.pending(r)) { r.cut = null; if (M) M.typedAt = 0; } write(r); banner(key); paint(key); };
     return { wordsOpen, wordsGo,
       // for the browser's own question as the page closes
-      wordsKept: () => { const ok = wordsKeep(), r = W && read(W.key); return !!(ok && r && K.pending(r)); }, put: saved, forget, jump: k => { const r = JUMP && read(JUMP); return r && r.kind === k ? r : null; }, held: (k, id) => { const r = read(`${k}:${id}`); return r ? Object.assign({}, r.srv, r.v) : {}; }, peek: (k, id) => { const r = read(`${k}:${id}`); return r && K.pending(r) ? r.v : null; }, clash: (k, id) => { const r = read(`${k}:${id}`); return r ? K.clashes(r).length : 0; }, kind: (k, d) => { KINDS[k] = d; }, mount, leave, home, start, sync, flushAll: () => { ON.forEach(M => { if (M.page) M.scan('click'); }); return Promise.all([...ON.keys()].map(flush)); }, drop: (k, id) => { const key = `${k}:${id}`; ON.delete(key); clearTimeout(T[key]); gone(key); paint(key); }, waiting: () => all().filter(K.pending).length, has: (k, id) => ON.has(`${k}:${id}`), count: () => all().filter(r => r.cut || K.pending(r)).length };
+      wordsKept: () => wordsKeep(), wordsTurn, wordsSaved, wordsLeave: () => wordsLeave(), hand, put: saved, forget, jump: k => { const r = JUMP && read(JUMP); return r && r.kind === k ? r : null; }, held: (k, id) => { const r = read(`${k}:${id}`); return r ? Object.assign({}, r.srv, r.v) : {}; }, peek: (k, id) => { const r = read(`${k}:${id}`); return r && K.pending(r) ? r.v : null; }, clash: (k, id) => { const r = read(`${k}:${id}`); return r ? K.clashes(r).length : 0; }, kind: (k, d) => { KINDS[k] = d; }, mount, leave, home, start, sync, flushAll: () => { ON.forEach(M => { if (M.page) M.scan('click'); }); return Promise.all([...ON.keys()].map(flush)); }, drop: (k, id) => { const key = `${k}:${id}`; ON.delete(key); clearTimeout(T[key]); gone(key); paint(key); }, waiting: () => all().filter(K.pending).length, has: (k, id) => ON.has(`${k}:${id}`), count: () => all().filter(r => r.cut || K.pending(r)).length };
   };
 })();

@@ -10277,7 +10277,8 @@ window.JOURNEY_MEDIA_HINTS = {
 // something ... even when I have"). The page used to remember only that something had been typed at some time since it was drawn, so any
 // screen that saved without being drawn afresh still asked. This keeps each box that was changed, and lets it go once it is saved.
 //
-//   UNSAVED.make({ root })   one keeper; root() is the element whose boxes count. It gives:
+//   UNSAVED.make({ root, done })   one keeper; root() is the element whose boxes count; done(box) is told of each let go because it was saved (or put
+//                       away by his own Close). It gives:
 //     .typed(e)           a box was changed (an input event)
 //     .before(e)          a box is about to be changed (a beforeinput event), so typing that is undone again is not counted
 //     .pressed(button)    a button was pressed
@@ -10321,7 +10322,7 @@ window.JOURNEY_MEDIA_HINTS = {
     const lines = value.split('\n').map(flat).filter(Boolean); return lines.length > 1 && lines.every(t => sent.includes(t));
   }
   function make(o) {
-    const recs = new Map(), pre = new WeakMap(); let n = 0, press = null;
+    const recs = new Map(), pre = new WeakMap(), told = r => safe(() => { if (o.done) o.done(r.el); }); let n = 0, press = null;
     const root = () => o.root();
     const keyOf = el => el.type === 'radio' && el.name ? 'radio:' + el.name : el.id ? '#' + el.id : el;
     // the box as it stands on the page now: itself, or the one drawn in its place. LOST: it was drawn again and can't be told which it is now.
@@ -10348,7 +10349,7 @@ window.JOURNEY_MEDIA_HINTS = {
     function pressed(b) {
       const R = root(); if (!R || !R.contains(b)) { press = null; return; }   // a button over the page or in a bar is not the page's own Save
       press = { el: b, at: ++n, seen: Date.now(), words: (b.textContent || '') + ' ' + (b.getAttribute('aria-label') || ''), part: b, gone: [], failed: false };
-      while (press.part !== R && !press.part.querySelector(BOXES)) press.part = press.part.parentElement;   // the smallest part of the page that holds the button and a box
+      while (press.part !== R && !press.part.querySelector(BOXES)) { if (press.part.matches('.card')) press.off = true; press.part = press.part.parentElement; }   // the smallest part of the page that holds the button and a box
       press.whole = press.part === R || press.part.parentElement === R;
       if (/^\s*(cancel|discard|never mind)\b/i.test(press.words)) recs.forEach(r => { if (press.part.contains(r.el)) r.cancelled = true; });
     }
@@ -10363,7 +10364,7 @@ window.JOURNEY_MEDIA_HINTS = {
       const out = [], last = Math.max(0, ...Array.from(recs.values(), r => r.at)), page = p && PAGE_SAVE.test(p.words), inPart = p && PART_SAVE.test(p.words);
       recs.forEach(r => {
         const x = now(r), el = x && x !== LOST ? x : null, v = el ? valueOf(el) : r.value;
-        const mine = p && p.at > r.at && (p.whole ? page : inPart && p.part.contains(el || r.el) && own(p, el));
+        const mine = p && p.at > r.at && (p.whole ? page : inPart && (page || !p.off) && p.part.contains(el || r.el) && own(p, el));   // "Make an owner" on a card of its own, with no box in it, isn't the Save of the boxes beyond it
         const itself = !quiet && r.at === last && !(press && press.at > r.at) && r.left && Date.now() - r.left < 2500 && (isChoice(r.el) || !/\p{L}{3}/u.test(String(v)));
         if (mine || itself || went(v, sent)) out.push({ r, v });
       });
@@ -10371,9 +10372,9 @@ window.JOURNEY_MEDIA_HINTS = {
     }
     function saved(list, p) {
       list.forEach(({ r, v }) => {
-        if (recs.get(r.key) !== r) { const newer = recs.get(r.key); if (newer) { newer.hasBase = true; newer.base = v; } return; }   // changed again while it saved: only that is unsaved
+        if (recs.get(r.key) !== r) { const newer = recs.get(r.key); if (newer) { newer.hasBase = true; newer.base = v; } else told(r); return; }   // changed again while it saved: only that is unsaved
         const el = now(r); if (el && el !== LOST && valueOf(el) !== v) { r.hasBase = true; r.base = v; return; }
-        recs.delete(r.key); if (p) p.gone.push(r);
+        recs.delete(r.key); told(r); if (p) p.gone.push(r);
       });
     }
     function failed(p) { if (!p) return; p.failed = true; p.gone.splice(0).forEach(r => { const newer = recs.get(r.key); if (newer) { newer.hasBase = r.hasBase; newer.base = r.base; } else recs.set(r.key, r); }); }
@@ -10394,13 +10395,15 @@ window.JOURNEY_MEDIA_HINTS = {
     // for a page that keeps each change itself, on the phone (the First visit): last() is the box changed just now, kept(it) lets it go once kept
     const last = () => { const r = Array.from(recs.values()).pop(); return r && Date.now() - r.when < 100 ? r : null; };
     const box = id => recs.get('#' + id) || null;
-    const kept = r => { if (r && recs.get(r.key) === r) recs.delete(r.key); };
+    const kept = r => { if (r && recs.get(r.key) === r) { recs.delete(r.key); told(r); } };
     // a table's insert, update and upsert, watched like a call
     function table(q) { ['insert', 'update', 'upsert'].forEach(k => { if (q && typeof q[k] === 'function') { const f = q[k].bind(q); q[k] = (sent, ...x) => watch(f(sent, ...x), sent, TABLE); } }); return q; }
     // a part of the page put away for good (a sheet closed without saving), before it is taken off the page
-    const gone = part => { safe(() => recs.forEach((r, k) => { const x = now(r); if (part.contains(x && x !== LOST ? x : r.el)) recs.delete(k); })); };
-    // each box still unsaved: el is null when it has been drawn away
-    const list = () => Array.from(recs.values()).filter(live).map(r => { const x = now(r), el = x && x !== LOST ? x : null; return { el, first: r.el, choice: isChoice(r.el), value: el ? valueOf(el) : r.value, base: r.hasBase ? r.base : null, when: r.when }; });
+    const gone = part => { safe(() => recs.forEach((r, k) => { const x = now(r); if (part.contains(x && x !== LOST ? x : r.el)) { recs.delete(k); told(r); } })); };
+    // each box still unsaved: el is null when it has been drawn away. off: true for one he has put back as it was, or cancelled, or the page has
+    // emptied; a box drawn again without his words is neither, and is left out. turning: the page is about to be drawn again, so what he cancelled goes
+    const list = turning => Array.from(recs.values()).map(r => { const x = now(r), el = x && x !== LOST ? x : null;
+      if ((turning && r.cancelled) || !live(r)) return r.cancelled || !x || el === r.el ? { first: r.el, off: true } : null; return { el, first: r.el, choice: isChoice(r.el), value: el ? valueOf(el) : r.value, base: r.hasBase ? r.base : null, when: r.when }; }).filter(Boolean);
     return { list, typed, before, changed, pressed, gone, refused, last, box, kept, watch, table, clear: () => { recs.clear(); if (press) press.gone = []; }, any: () => Array.from(recs.values()).some(live) };
   }
   root_.UNSAVED = { make, went, leaves };
@@ -15418,7 +15421,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const pre = () => `mre-keep:${H.me()}:`, full = key => pre() + key, blank = v => v == null || v === '';
     const raw = k => { if (MEM[k]) return MEM[k]; try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
     const read = key => raw(full(key));
-    function write(r) { const k = full(r.key); try { if (K.idle(r) && !ON.has(r.key) && !r.ends) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(r)); delete MEM[k]; } catch (_) { MEM[k] = r; } }   // a full or blocked store: this tab's memory
+    function write(r) { if (!H.me()) return; const k = full(r.key); try { if (K.idle(r) && !ON.has(r.key) && !r.ends) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(r)); delete MEM[k]; } catch (_) { MEM[k] = r; } }   // a full or blocked store: this tab's memory
     const gone = key => { const k = full(key); delete MEM[k]; try { localStorage.removeItem(k); } catch (_) { } };
     function all() { const p = pre(), ks = new Set(Object.keys(MEM)); try { for (let i = 0; i < localStorage.length; i++) ks.add(localStorage.key(i)); } catch (_) { } return [...ks].filter(k => k && k.startsWith(p)).map(raw).filter(r => r && r.key && KINDS[r.kind]); }
     const here = () => matchMedia('(max-width: 899px)').matches ? 'phone' : 'laptop', other = () => 'your other device';
@@ -15515,10 +15518,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     function banner(key) {
       const M = ON.get(key), r = read(key), old = $(`[data-kpcut="${CSS.escape(key)}"]`), tag = $('.kp-here'); if (old) old.remove(); if (tag && M && Object.values(M.els).some(e => e.closest('details, section') && e.closest('details, section').contains(tag))) tag.remove();
       if (!M || !r || !r.cut) return; const s = $(M.o.slot), top = M.words ? H.under() : M.o.top ? $(M.o.top) : s && (s.closest('details') || s.closest('section')); if (!top) return;
-      top.insertAdjacentHTML('beforebegin', `<div class="card warnc tight kp-cut" data-kpcut="${esc(key)}" role="status"><p class="small"><b>You were part way through this at ${esc(when(r.cut.at))}.</b> ${KINDS[r.kind].local ? 'Everything you typed is here, but it isn\'t saved yet.' : 'Everything you typed is here. Carry on, or say it\'s finished.'}</p><div class="toolbar"><button class="btn ghost" type="button" data-kpgo>Carry on</button>${KINDS[r.kind].local ? '' : '<button class="btn ghost" type="button" data-kpfin>It\'s finished</button>'}${M.words ? '<button class="btn ghost" type="button" data-kpdrop>Let it go</button>' : ''}</div>${M.words ? leftHTML(r) : ''}</div>`);
+      const lost = M.words && !!W && W.key === key && !W.mine.size;   // nothing went back in a box
+      top.insertAdjacentHTML('beforebegin', `<div class="card warnc tight kp-cut" data-kpcut="${esc(key)}" role="status"><p class="small"><b>${lost ? 'You typed this here at' : 'You were part way through this at'} ${esc(when(r.cut.at))}${lost ? ', and it isn\'t saved.' : '.'}</b> ${lost ? 'It isn\'t in its box now, so copy it from here if you still want it.' : KINDS[r.kind].local ? 'Everything you typed is here, but it isn\'t saved yet.' : 'Everything you typed is here. Carry on, or say it\'s finished.'}</p><div class="toolbar">${lost ? '' : '<button class="btn ghost" type="button" data-kpgo>Carry on</button>'}${KINDS[r.kind].local ? '' : '<button class="btn ghost" type="button" data-kpfin>It\'s finished</button>'}${M.words ? '<button class="btn ghost" type="button" data-kpdrop>Let it go</button>' : ''}</div>${M.words && !lost && W && W.left.length ? '<p class="small">This was here too. It isn\'t in its box now:</p>' : ''}${M.words ? leftHTML(r) : ''}</div>`);
       { const d = $('[data-kpdrop]', $(`[data-kpcut="${CSS.escape(key)}"]`)); if (d) d.addEventListener('click', () => { if (d.dataset.sure !== '1') { d.dataset.sure = '1'; d.textContent = 'Tap again to remove these words'; return; } wordsDrop(key); }); }
       const el = M.words ? (r.cut.f ? M.box(r.cut.f) : null) : M.els[r.cut.f], c = $(`[data-kpcut="${CSS.escape(key)}"]`), l = el && !M.page && el.id && $(`label[for="${el.id}"]`); if (l) l.insertAdjacentHTML('beforeend', '<span class="kp-here">You were here</span>');
-      $('[data-kpgo]', c).addEventListener('click', () => { const d = top.closest('details'); if (d) d.open = true; if (M.words) for (let x = el; x; x = x.parentElement) if (x.tagName === 'DETAILS') x.open = true; if (el) { el.scrollIntoView({ block: M.page && el.offsetHeight > innerHeight * .6 ? 'start' : 'center' }); const b = M.page && !el.matches('input, textarea, select') ? $('input, textarea, select', el) : el; if (b) b.focus({ preventScroll: true }); } });
+      if ($('[data-kpgo]', c)) $('[data-kpgo]', c).addEventListener('click', () => { const d = top.closest('details'); if (d) d.open = true; if (M.words) for (let x = el; x; x = x.parentElement) if (x.tagName === 'DETAILS') x.open = true; if (el) { el.scrollIntoView({ block: M.page && el.offsetHeight > innerHeight * .6 ? 'start' : 'center' }); const b = M.page && !el.matches('input, textarea, select') ? $('input, textarea, select', el) : el; if (b) b.focus({ preventScroll: true }); } });
       if ($('[data-kpfin]', c)) $('[data-kpfin]', c).addEventListener('click', () => { const x = read(key); if (!x) return; K.finished(x); write(x); M.typedAt = 0; banner(key); say(M, 'Marked finished.'); });
     }
     const say = (M, t) => { const e = $(M.o.slot + ' [data-kpsay]'); if (e) e.textContent = t; };
@@ -15543,10 +15547,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     // (one page, one mark: what he typed in last)
     function cutNow(t) { prune(); const L = [], last = Math.max(0, ...[...ON.values()].map(M => M.typedAt)); ON.forEach((M, key) => { const r = read(key); if (!r || r.cut || !M.typedAt || M.typedAt !== last) return; const inBox = M.lastBox && (M.els[M.lastBox] === document.activeElement || M.page && M.els[M.lastBox] && M.els[M.lastBox].contains(document.activeElement));
       if (!M.words && !inBox && t - M.typedAt > AWAY && !K.pending(r)) return; K.cut(r, M.typedAt, M.lastBox); write(r); L.push(key); }); return L; }
-    let wordsT = 0; const soonWords = () => { wordsAgain(); clearTimeout(wordsT); wordsT = setTimeout(wordsKeep, 350); };
+    let wordsT = 0; const soonWords = () => { if (W) W.paused = false; clearTimeout(wordsT); wordsT = setTimeout(wordsKeep, 350); };
     function away() { if (!H.on() || hid) return; wordsKeep(); const t = Date.now(); hid = { t, keys: cutNow(t) }; ON.forEach((M, key) => { clearTimeout(T[key]); flush(key); }); }
     function back() { const h = hid; hid = null; if (!h) return; const quick = Date.now() - h.t < AWAY; h.keys.forEach(key => { if (quick) { const r = read(key); if (r) { K.finished(r); write(r); } } else banner(key); }); sync(); }
-    async function leave() { wordsLeave(); ON.forEach(M => { if (M.page) M.scan('click'); }); const L = [...ON.values()]; if (!L.length) return; hid = null; ON.clear(); L.forEach(M => clearTimeout(T[M.key]));
+    async function leave() { wordsLeave();  ON.forEach(M => { if (M.page) M.scan('click'); }); const L = [...ON.values()]; if (!L.length) return; hid = null; ON.clear(); L.forEach(M => clearTimeout(T[M.key]));
       const el = H.lineAt(); if (el) { el.hidden = true; el.textContent = ''; }
       // the next page may read what this one is sending: it waits for that, though not for long
       await Promise.race([Promise.all(L.map(letGo)), new Promise(x => setTimeout(x, 2500))]); }
@@ -15557,93 +15561,119 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     function start() {
       document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' ? away() : back()); window.addEventListener('pagehide', away); window.addEventListener('pageshow', back);
       window.addEventListener('online', sync); window.addEventListener('offline', () => ON.forEach((M, k) => paint(k)));
-      document.addEventListener('input', () => soonWords()); setInterval(() => { if (W && (ON.has(W.key) || H.dirty())) wordsKeep(); }, 1500);
+      document.addEventListener('input', () => soonWords()); setInterval(() => { if (W && !W.paused && (W.mine.size || W.left.length || H.dirty())) wordsKeep(); }, 1500);
+      ['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, e => { if (e.isTrusted) HANDS = Date.now(); }, true)); document.addEventListener('click', () => { if (wordsT) wordsKeep(); }, true);   // on the device before a button does anything with the page
+      // a box drawn again by its page with his words still in it is the same box
+      document.addEventListener('focusin', e => { const el = e.target; if (!W || !el.matches || !el.matches(TEXTY) || !H.root().contains(el)) return; const q = nameOf(el), m = W.mine.get(q); if (m && m.el !== el && el.value === ((read(W.key) || { v: {} }).v[q])) m.el = el; });
       let locked = false; setInterval(() => { const l = H.locked(); if (l && !locked) cutNow(Date.now()).forEach(banner); locked = l; }, 2000); setInterval(sync, 20000);
       window.addEventListener('storage', e => ON.forEach((M, key) => { if (e.key !== full(key)) return; const r = read(key); if (!r) return; if (!M.page) Object.keys(M.els).forEach(f => { if (M.els[f] !== document.activeElement) put(M.els[f], K.shown(r, f)); }); paint(key); }));   // another tab on this device shares the record
     }
 
     /* ── every other page with a Save of its own (a phone number, About, a message, legal wording): what is typed there and not saved ──
-       Kept on this device under the page's address, and put back when that page is next open. Nothing is ever sent from here. Which boxes are still
-       unsaved is TYPED's to say (unsaved-core.js), so a box goes from here as soon as the page has saved it. A box is put back only where it is plainly
-       the same one: the same name, the same label, holding what it held. Otherwise his words are shown for him to copy. A tick or a choice can set
-       something off on its page, so none is ever made for him: what he had chosen is shown the same way */
-    let W = null;
+       Kept on this device under the page's address, and put back when that page is next open. Nothing is ever sent from here. A box goes from here
+       only when TYPED says it has been saved (unsaved-core.js, let), when he has undone it or cancelled it, or when he lets it go: never because
+       the page was drawn again. A box is put back only as the page opens, before he has touched it, and only where it is plainly the same one: the
+       same name, the same label, under the same heading, holding what it held. Otherwise his words are shown for him to copy. A tick or a choice
+       can set something off on its page, so none is ever made for him: what he had chosen is shown the same way.
+       W, the page he is on: mine: the boxes typed in here, by name, with the box itself; left: words not in a box now, shown to him. What is in
+       the record and in neither is another tab's, and is left alone */
+    let W = null, SINCE = 0, HANDS = 0;   // SINCE: when this page began to open or be drawn again. HANDS: his last tap or key
     const TEXTY = 'textarea, input:not([type]), input[type="text"], input[type="tel"], input[type="email"], input[type="url"], input[type="number"], input[type="date"], input[type="time"]';
-    const all_ = q => { try { return $$(q, H.root()); } catch (_) { return []; } }, cutCard = key => $(`[data-kpcut="${CSS.escape(key)}"]`);
+    const all_ = q => { try { return $$(q, H.root()); } catch (_) { return []; } }, cutCard = key => $(`[data-kpcut="${CSS.escape(key)}"]`), squash = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 80);
     function nameOf(el) {
       let q = '';
       if (el.id) q = '#' + CSS.escape(el.id);
       else { const d = [...el.attributes].filter(a => /^(data-|name$)/.test(a.name) && a.value && a.value.length < 80 || (a.name === 'value' && /^(radio|checkbox)$/.test(el.type))); if (d.length) q = el.tagName.toLowerCase() + d.map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join(''); }
       return q && all_(q).length === 1 ? q : '';
     }
-    const saysOf = el => { const l = (el.id && $(`label[for="${CSS.escape(el.id)}"]`)) || el.closest('label'); return ((l ? l.textContent : '') || el.getAttribute('aria-label') || el.placeholder || '').replace(/\s+/g, ' ').trim().slice(0, 80); };
+    // what the box is called, and what it is under: whose form it is (data-kpfor), or the heading nearest above it
+    const saysOf = el => { const l = (el.id && $(`label[for="${CSS.escape(el.id)}"]`)) || el.closest('label'); return squash((l ? l.textContent : '') || el.getAttribute('aria-label') || el.placeholder); };
+    function underOf(el) { const w = el.closest('[data-kpfor]'); if (w) return squash(w.dataset.kpfor); const R = H.root();
+      for (let a = el.parentElement; a && a !== R; a = a.parentElement) { const h = [...a.children].filter(x => /^(H2|H3|H4|SUMMARY|LEGEND)$/.test(x.tagName) && (x.compareDocumentPosition(el) & 4)).pop(); if (h) return squash(h.textContent); } return ''; }
     const mayKeep = el => el.matches(TEXTY) && !el.closest('[data-nokeep]') && !/one-time-code|password|cc-/.test(el.getAttribute('autocomplete') || '');
     const heldBy = el => [...ON.values()].some(M => !M.words && KINDS[M.o.kind].local && Object.values(M.els).some(x => x.contains(el)));
-    // what is typed here and not saved: the words that can be kept (L), and how many boxes can't be (no)
-    function typedHere() {
-      const L = {}; let no = 0; if (!H.dirty()) return { L, no };
-      H.typed().forEach(b => {
-        const el = b.el || b.first; if (b.el && heldBy(b.el)) return; let q = NAMED.get(b.first);
-        if (b.el) {
-          const says = saysOf(el); if (b.choice ? !chosen(el) || !says : !mayKeep(el)) { no++; return; }
-          q = nameOf(el) || q || `${OLD}${says || 'A box'} ${all_('input, textarea, select').indexOf(el)}`; NAMED.set(b.first, q); W.seen[q] = says;
-        }
-        if (!q) { no++; return; } L[q] = { when: b.when, base: b.choice ? '' : b.base, value: b.choice ? (b.el ? chosen(el) : (L[q] || {}).value || '') : b.value, choice: b.choice };
-        if (b.choice && !L[q].value) { delete L[q]; no++; }
+    // OLD: a name no box answers to, so what is under it is shown to him and never put into a box
+    const OLD = 'was:', NAMED = new WeakMap(), HOME = new WeakMap(), chosen = el => el.tagName === 'SELECT' ? [...el.selectedOptions].map(o => o.textContent.trim()).filter(Boolean).join(', ') : el.type === 'checkbox' ? (el.checked ? 'Ticked' : 'Not ticked') : el.type === 'radio' ? (el.checked ? 'Chosen' : 'Not chosen') : '';
+    // what is typed here and not saved: the boxes that can be kept (L), those undone or cancelled (off), and how many can't be kept (no)
+    function typedHere(turning) {
+      const L = {}, off = new Set(); let no = 0, held = 0; if (!H.dirty()) return { L, off, no, held };
+      H.typed(turning).forEach(b => {
+        const el = b.el; if (b.off) { const q = NAMED.get(b.first); if (q) off.add(q); return; }
+        if (!el) { if (!NAMED.get(b.first)) no++; return; }   // drawn away: what was kept of it stays kept
+        if (heldBy(el)) { held++; return; } if (W.not && W.not.get(b.first) === b.value) return;
+        const says = saysOf(el); if (b.choice ? !chosen(el) || !says : !mayKeep(el)) { no++; return; }
+        const q = nameOf(el) || NAMED.get(b.first) || `${OLD}${says || 'A box'} ${all_('input, textarea, select').indexOf(el)}`; NAMED.set(b.first, q); HOME.set(b.first, W.key);
+        L[q] = { el, says, under: underOf(el), when: b.when, base: b.choice ? '' : b.base, value: b.choice ? chosen(el) : b.value, choice: b.choice };
       });
       // only a choice made, and no words: there is nothing worth copying, so it isn't kept, and leaving asks as it always has
-      const qs = Object.keys(L); if (qs.length && qs.every(q => L[q].choice)) return { L: {}, no: no + qs.length };
-      return { L, no };
+      const qs = Object.keys(L); if (qs.length && qs.every(q => L[q].choice)) return { L: {}, off, no: no + qs.length, held };
+      return { L, off, no, held };
     }
-    // OLD: a name no box answers to, so what is under it is shown to him and never put into a box
-    const OLD = 'was:', NAMED = new WeakMap(), chosen = el => el.tagName === 'SELECT' ? [...el.selectedOptions].map(o => o.textContent.trim()).filter(Boolean).join(', ') : el.type === 'checkbox' ? (el.checked ? 'Ticked' : 'Not ticked') : el.type === 'radio' ? (el.checked ? 'Chosen' : 'Not chosen') : '';
-    // shown for him to copy, until the box holds just that (he has put it in himself), or he lets it go
-    const stillLeft = (r, q) => { const l = all_(q.split(OLD).join('')), el = l.length === 1 ? l[0] : null; return !(el && saysOf(el) === (r.says || {})[q] && ((r.choice || {})[q] ? chosen(el) : el.value) === r.v[q]); };
+    // shown for him to copy, until the box holds just that (he, or the page, has put it back), or he lets it go
+    const inBox = (r, q) => { const l = all_(q.split(OLD).join('')), el = l.length === 1 ? l[0] : null; return !!el && W.was.get(q) !== el && saysOf(el) === (r.says || {})[q] && ((r.choice || {})[q] ? chosen(el) : el.value) === r.v[q]; };
+    const PARTS = ['v', 'srv', 'base', 'says', 'under', 'choice'], takeOut = (r, q) => PARTS.forEach(k => { if (r[k]) delete r[k][q]; });
+    const aside = (r, q) => { let n = OLD + q; while (n in r.v) n = OLD + n; PARTS.forEach(k => { if (r[k] && q in r[k]) { r[k][n] = r[k][q]; delete r[k][q]; } }); return n; };
     const wordsOn = () => { const M = { o: { kind: 'page', id: W.path, top: '' }, key: W.key, page: true, words: true, typing: null, typedAt: 0, lastBox: '', els: {}, scan: () => wordsKeep(), box: q => all_(q)[0] }; ON.set(W.key, M); return M; };
-    const wordsGone = key => { ON.delete(key); gone(key); const c = cutCard(key); if (c) c.remove(); paint(''); };
-    function wordsOpen(path) {
-      W = null; if (!H.on() || !H.keeps(path)) return; const key = 'page:' + path, r = read(key); W = { key, path, seen: {}, left: [] };
-      if (!r || !K.pending(r)) return;
-      W.left = Object.keys(r.v); if (!r.cut) { r.cut = { at: r.at || Date.now(), f: '' }; write(r); } putBack(true);
-      [400, 1200, 2500].forEach(ms => { const w = W; setTimeout(() => { if (W === w) putBack(); }, ms); });
+    const cutHere = r => { const M = ON.get(W.key); K.cut(r, (M && M.typedAt) || r.at || Date.now(), (M && M.lastBox) || ''); };
+    // brings the record up to what is on the page now, and writes it. Says how many boxes can't be kept
+    function merge(turning) {
+      const { L, off, no, held } = typedHere(turning), old = read(W.key), r = old || K.recNew(W.key, {}), was = JSON.stringify([r.v, r.srv]);
+      Object.assign(r, { kind: 'page', id: W.path, path: W.path, name: (W.turned || H.path() !== W.path ? '' : H.title()) || r.name, says: r.says || {}, under: r.under || {}, choice: r.choice || {} });
+      Object.keys(L).forEach(q => { const m = W.mine.get(q), n = L[q]; W.done.delete(q);
+        if (q in r.v && r.v[q] !== n.value && !(m && m.el === n.el) && W.was.get(q) !== n.el) { const k = aside(r, q); if (m || W.left.includes(q)) W.left = W.left.filter(x => x !== q).concat(k); }   // another record's box by the same name, or words from before
+        W.left = W.left.filter(x => x !== q); W.mine.set(q, { el: n.el }); r.v[q] = n.value; r.srv[q] = n.base == null ? (r.srv[q] || '') : n.base; r.says[q] = n.says; r.under[q] = n.under; if (n.choice) r.choice[q] = 1; else delete r.choice[q]; });
+      W.mine.forEach((m, q) => { if (q in L) return; const there = m.el.isConnected && H.root().contains(m.el);
+        if (W.done.has(q) || off.has(q) || (!H.dirty() && there)) { takeOut(r, q); W.mine.delete(q); }   // saved, undone, cancelled, or the page says all of it is saved
+        else if (!there) { W.mine.delete(q); if (r.v[q]) W.left.push(q); else takeOut(r, q); } });
+      W.left.forEach(q => { if (W.done.has(q)) takeOut(r, q); }); W.done.clear(); W.left = [...new Set(W.left)].filter(q => { if (!(q in r.v)) return false; if (!inBox(r, q)) return true; takeOut(r, q); return false; });
+      if (!K.pending(r)) { if (old) gone(W.key); }
+      else { if (W.left.length && !r.cut) K.cut(r, r.at || Date.now(), ''); if (!old || was !== JSON.stringify([r.v, r.srv])) { r.base = Object.assign({}, r.srv); r.at = Date.now(); } write(r); }
+      return { L, no, held };
     }
-    // the page as it opens, and for the moment after while it finishes drawing. A box drawn later (another form opened) is never filled in: it may be another's
+    // writes what is typed here now, and says so on the page. true: every unsaved word on the page is on the device
+    function wordsKeep() {
+      clearTimeout(wordsT); wordsT = 0; if (!W || W.paused || !H.on()) return false; if (keyOf(H.path()) !== W.key) { moved(); return false; }
+      const left = W.left.join(), { L, no, held } = merge(), qs = Object.keys(L).sort((a, b) => L[b].when - L[a].when);
+      if (!W.mine.size && !W.left.length) { if (ON.delete(W.key)) { const c = cutCard(W.key); if (c) c.remove(); paint(''); } return !no && held > 0; }
+      const M = ON.get(W.key) || wordsOn(); if (qs.length) { M.lastBox = qs[0]; M.typedAt = Math.max(M.typedAt, L[qs[0]].when); }
+      if (left !== W.left.join() || (W.left.length && !cutCard(W.key))) banner(W.key); paint(W.key); return !no && !MEM[full(W.key)];
+    }
+    const keyOf = path => 'page:' + path + H.sub(path), begin = path => { W = { key: keyOf(path), path, mine: new Map(), was: new Map(), left: [], done: new Set(), turned: false, paused: false, not: null }; };
+    function wordsOpen(path) {
+      if (W && W.key === keyOf(path) && !W.turned && !W.paused) return; wordsLeave(true); if (!H.on() || !H.keeps(path)) return; begin(path);
+      const r = read(W.key); if (!r || !K.pending(r)) return;
+      W.left = Object.keys(r.v); if (!r.cut) { K.cut(r, r.at || Date.now(), ''); write(r); } putBack(true);
+      [400, 1200, 2500].forEach(ms => { const w = W; setTimeout(() => { if (W === w && !W.paused) putBack(); }, ms); });
+    }
+    // as the page opens, and for the moment after while it finishes drawing; never once he has touched it, when a form that opens may be another's
     function putBack(first) {
       const r = read(W.key); if (!r || !W.left.length) return; const n = W.left.length;
-      W.left = W.left.filter(q => {
-        const l = all_(q), el = l.length === 1 ? l[0] : null; if (!el || (r.choice || {})[q] || el === document.activeElement || !mayKeep(el) || saysOf(el) !== (r.says || {})[q] || (el.value || '') !== (r.srv[q] || '')) return true;
-        W.seen[q] = r.says[q]; el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true })); el.value = r.v[q]; el.dispatchEvent(new Event('input', { bubbles: true })); return false; });
+      if (HANDS <= SINCE) W.left = W.left.filter(q => {
+        const l = q in r.v ? all_(q) : [], el = l.length === 1 ? l[0] : null; if (!el || (r.choice || {})[q] || el === document.activeElement || !mayKeep(el) || saysOf(el) !== (r.says || {})[q] || underOf(el) !== ((r.under || {})[q] || '') || (el.value || '') !== (r.srv[q] || '')) return true;
+        W.mine.set(q, { el }); el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true })); el.value = r.v[q]; el.dispatchEvent(new Event('input', { bubbles: true })); return false; });
       if (n === W.left.length && !first) return;
       const M = ON.get(W.key) || wordsOn(); if (!r.cut.f || W.left.includes(r.cut.f)) { r.cut.f = Object.keys(r.v).find(q => !W.left.includes(q)) || ''; write(r); }
       M.lastBox = r.cut.f; banner(W.key); if (first) cutTo(W.key, M.o); paint(W.key);
     }
-    // writes what is typed here now. true: every unsaved word on the page is on the device
-    function wordsKeep() {
-      if (!W || W.paused) return false; if (H.path() !== W.path) { moved(); return false; }
-      const { L, no } = typedHere(), old = read(W.key), qs = Object.keys(L).sort((a, b) => L[b].when - L[a].when), shown = W.left.length;
-      if (old && shown) W.left = W.left.filter(q => q in old.v && stillLeft(old, q)).map(q => { if (!(q in L)) return q; let n = q; while (n in old.v || n in L) n = OLD + n; ['v', 'srv', 'says', 'choice'].forEach(k => { if (old[k] && q in old[k]) old[k][n] = old[k][q]; }); return n; });
-      if (!qs.length && !W.left.length) { if (old) wordsGone(W.key); return !no; }
-      const r = old || K.recNew(W.key, {}), v = {}, srv = {}; Object.assign(r, { kind: 'page', id: W.path, path: W.path, name: H.title() || r.name, says: r.says || {}, choice: r.choice || {} });
-      W.left.forEach(q => { v[q] = r.v[q]; srv[q] = r.srv[q]; });
-      qs.forEach(q => { v[q] = L[q].value; srv[q] = L[q].base == null ? (r.srv[q] || '') : L[q].base; r.says[q] = W.seen[q] || ''; if (L[q].choice) r.choice[q] = 1; else delete r.choice[q]; });
-      if (JSON.stringify([v, srv]) !== JSON.stringify([r.v, r.srv])) { r.v = v; r.srv = srv; r.base = Object.assign({}, srv); r.at = Date.now(); write(r); }
-      const M = ON.get(W.key) || wordsOn(); if (qs.length) { M.lastBox = qs[0]; M.typedAt = Math.max(M.typedAt, L[qs[0]].when); }
-      if (shown !== W.left.length) banner(W.key); paint(W.key); return !no && !MEM[full(W.key)];
-    }
-    // the page has given itself a new address (a new record, once saved): what was kept under the old one goes if it was saved, and it starts afresh
-    function moved() { const k = W.key, r = read(k), any = Object.keys(typedHere().L).length, left = W.left.length; ON.delete(k); W = null; if (r && !any && !left) wordsGone(k); else if (r) { K.cut(r, r.at, r.cut ? r.cut.f : ''); write(r); } const p = H.path(); if (H.keeps(p)) W = { key: 'page:' + p, path: p, seen: {}, left: read('page:' + p) ? Object.keys(read('page:' + p).v) : [] }; }
+    // the page is about to be drawn again, or another in its place: what isn't saved is no longer in a box of this page
+    function wordsTurn() { SINCE = Date.now(); if (!W || !H.on()) return; if (!W.paused) { if (keyOf(H.path()) !== W.key) return moved(); merge(true); } W.mine.forEach((m, q) => W.was.set(q, m.el)); W.left = [...new Set(W.left.concat([...W.mine.keys()]))]; W.mine.clear(); W.paused = false; W.turned = true; const r = read(W.key); if (r && W.left.length) { cutHere(r); write(r); } }
+    // the page has given itself a new address (a new record, once saved): what is still unsaved stays under the old one, and it starts afresh.
+    // What is in the boxes now belongs to the old address until he types in them again
+    function moved() { merge(); const r = read(W.key), not = new WeakMap(); if (r && (W.mine.size || W.left.length)) { cutHere(r); write(r); } H.typed().forEach(b => not.set(b.first, b.value)); ON.delete(W.key); const c = cutCard(W.key); if (c) c.remove(); W = null; paint(''); const p = H.path(); if (H.keeps(p)) { begin(p); W.not = not; } }
+    // a box has been saved. One kept under the address the page had before is taken from there
+    function wordsSaved(el) { const q = NAMED.get(el), k = HOME.get(el); if (!q || !k) return; if (W && W.key === k && !W.paused) { W.done.add(q); soonWords(); return; } const r = read(k); if (r && q in r.v) { takeOut(r, q); if (K.pending(r)) write(r); else gone(k); } }
     // he is going: every unsaved word is on the device, and stays there whatever the page does next. If he stays after all, typing takes it up again
-    function wordsGo() { if (!wordsKeep()) return false; const r = read(W.key); if (!r || !K.pending(r)) return false; const M = ON.get(W.key); K.cut(r, (M && M.typedAt) || r.at, (M && M.lastBox) || ''); write(r); W.paused = true; return true; }
-    function wordsAgain() { if (!W || !W.paused) return; W.paused = false; const r = read(W.key), { L } = typedHere(); if (r) W.left = Object.keys(r.v).filter(q => !(q in L)); }
-    // his "Let it go": every box as it was, and nothing kept
+    function wordsGo() { if (!wordsKeep()) return false; const r = read(W.key); if (r && W.mine.size) { cutHere(r); write(r); W.paused = true; } return true; }
+    function wordsLeave(open) { if (!open) SINCE = Date.now(); if (!W) return; if (!W.paused && H.on()) { merge(); const r = read(W.key); if (r && K.pending(r) && (W.mine.size || W.left.length)) { cutHere(r); write(r); } } ON.delete(W.key); const c = cutCard(W.key); if (c) c.remove(); W = null; }
+    // his "Let it go": every box as it was, and nothing of this page's kept
     function wordsDrop(key) {
-      const r = read(key); if (!r) return; const left = W.left; W.left = [];
-      Object.keys(r.v).forEach(q => { const el = left.includes(q) ? null : all_(q)[0]; if (el) { el.value = r.srv[q] || ''; el.dispatchEvent(new Event('input', { bubbles: true })); } }); wordsGone(key); H.letGo();
+      const r = read(key); if (!r || !W || W.key !== key) return; const mine = [...W.mine.entries()], left = W.left; W.left = []; W.mine.clear();
+      mine.forEach(([q, m]) => { if (m.el.isConnected && !(r.choice || {})[q]) { m.el.value = r.srv[q] || ''; m.el.dispatchEvent(new Event('input', { bubbles: true })); } });
+      mine.map(x => x[0]).concat(left).forEach(q => takeOut(r, q)); ON.delete(key); if (K.pending(r)) { r.cut = null; write(r); } else gone(key); const c = cutCard(key); if (c) c.remove(); paint(''); H.letGo();
     }
     // what couldn't go back in its own box, for him to copy
-    const leftHTML = r => { const L = W && W.key === r.key ? W.left : []; return L.length ? `<p class="small">This was here too. It isn't in its box now:</p>${L.map(q => `<p class="small"><b>${esc((r.says || {})[q] || 'A box')}</b></p><p class="kp-other" translate="no">${esc(r.v[q])}</p>`).join('')}` : ''; };
-    function wordsLeave() { if (!W) return; if (W.paused) { W = null; return; } wordsKeep(); if (!W) return; const r = read(W.key), M = ON.get(W.key); if (r && K.pending(r)) { K.cut(r, (M && M.typedAt) || r.at, (M && M.lastBox) || ''); write(r); } W = null; }
-    KINDS.page = { local: true, field: (f, r) => ({ label: (r.says || {})[f] || 'A box' }) };
+    const leftHTML = r => W && W.key === r.key ? W.left.map(q => `<p class="small"><b>${esc(labelOf(r, q))}</b></p><p class="kp-other" translate="no">${esc(r.v[q])}</p>`).join('') : '';
+    KINDS.page = { local: true, field: (f, r) => { const s = (r.says || {})[f] || 'A box', u = (r.under || {})[f]; return { label: u && u !== s ? `${u}: ${s}` : s }; } };
 
     /* ── Home ── */
     function home() {
@@ -15657,11 +15687,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     }
     // sent: the words as they went, where the database tidies them (a link, a trimmed line): a box still holding those is saved, not changed since
     const saved = (k, id, srv, sent) => { const key = `${k}:${id}`, r = read(key); if (!r) return; Object.keys(srv).forEach(f => { r.srv[f] = srv[f]; if (!(f in r.v)) return; if (K.same(r.v[f], srv[f]) || (sent && K.same(r.v[f], sent[f]))) delete r.v[f]; else r.base[f] = srv[f]; }); r.bad = {}; r.other = {}; r.open = {}; if (!K.pending(r)) { r.cut = null; const M = ON.get(key); if (M) M.typedAt = 0; } write(r); banner(key); paint(key); };
+    // words waiting under one kind go to another, where his Save sends them (a draft someone else can see now)
+    const hand = (a, b, id) => { const x = read(`${a}:${id}`); if (!x || !K.pending(x)) return; const y = read(`${b}:${id}`) || K.recNew(`${b}:${id}`, {}); Object.assign(y, { kind: b, id, name: y.name || x.name, path: y.path || x.path, at: x.at }); Object.keys(x.v).forEach(f => { if (f in y.v) return; y.v[f] = x.v[f]; y.base[f] = x.base[f]; }); y.cut = y.cut || x.cut || { at: x.at || Date.now(), f: '' }; write(y); ON.delete(x.key); clearTimeout(T[x.key]); gone(x.key); };
     // some of a local record's boxes are done with: saved by the page's own button, or cancelled
     const forget = (k, id, fs) => { const key = `${k}:${id}`, r = read(key), M = ON.get(key); if (!r) return; fs.forEach(f => ['v', 'base', 'open', 'other', 'bad', 'tried'].forEach(p => { delete r[p][f]; })); if (!K.pending(r)) { r.cut = null; if (M) M.typedAt = 0; } write(r); banner(key); paint(key); };
     return { wordsOpen, wordsGo,
       // for the browser's own question as the page closes
-      wordsKept: () => { const ok = wordsKeep(), r = W && read(W.key); return !!(ok && r && K.pending(r)); }, put: saved, forget, jump: k => { const r = JUMP && read(JUMP); return r && r.kind === k ? r : null; }, held: (k, id) => { const r = read(`${k}:${id}`); return r ? Object.assign({}, r.srv, r.v) : {}; }, peek: (k, id) => { const r = read(`${k}:${id}`); return r && K.pending(r) ? r.v : null; }, clash: (k, id) => { const r = read(`${k}:${id}`); return r ? K.clashes(r).length : 0; }, kind: (k, d) => { KINDS[k] = d; }, mount, leave, home, start, sync, flushAll: () => { ON.forEach(M => { if (M.page) M.scan('click'); }); return Promise.all([...ON.keys()].map(flush)); }, drop: (k, id) => { const key = `${k}:${id}`; ON.delete(key); clearTimeout(T[key]); gone(key); paint(key); }, waiting: () => all().filter(K.pending).length, has: (k, id) => ON.has(`${k}:${id}`), count: () => all().filter(r => r.cut || K.pending(r)).length };
+      wordsKept: () => wordsKeep(), wordsTurn, wordsSaved, wordsLeave: () => wordsLeave(), hand, put: saved, forget, jump: k => { const r = JUMP && read(JUMP); return r && r.kind === k ? r : null; }, held: (k, id) => { const r = read(`${k}:${id}`); return r ? Object.assign({}, r.srv, r.v) : {}; }, peek: (k, id) => { const r = read(`${k}:${id}`); return r && K.pending(r) ? r.v : null; }, clash: (k, id) => { const r = read(`${k}:${id}`); return r ? K.clashes(r).length : 0; }, kind: (k, d) => { KINDS[k] = d; }, mount, leave, home, start, sync, flushAll: () => { ON.forEach(M => { if (M.page) M.scan('click'); }); return Promise.all([...ON.keys()].map(flush)); }, drop: (k, id) => { const key = `${k}:${id}`; ON.delete(key); clearTimeout(T[key]); gone(key); paint(key); }, waiting: () => all().filter(K.pending).length, has: (k, id) => ON.has(`${k}:${id}`), count: () => all().filter(r => r.cut || K.pending(r)).length };
   };
 })();
 
@@ -16318,7 +16350,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   // background work (the disclosures check saving, the upload queue) uses it and reports in its own place.
   // TYPED: what is typed on the page and not saved yet (unsaved-core.js). Every call that may save something is watched, so a box that has
   // been saved never brings up "not saved yet" when he leaves (Tim, 26 December 2026)
-  const TYPED = UNSAVED.make({ root: () => document.getElementById('main') });
+  const TYPED = UNSAVED.make({ root: () => document.getElementById('main'), done: el => { if (PORTAL) KEEP.wordsSaved(el); } });
   const rpc0 = sb.rpc.bind(sb), bgRpc = (...a) => TYPED.watch(rpc0(...a), a[1], a[0], true);   // background work: only words that went with it are taken as saved
   // 060: the portal opened from closed with no signal, on a phone that already holds Tim's sign-in (portalOffline). While on, nothing is
   // read from the database: every call the pages make answers at once as "no signal" (it would otherwise wait on the sign-in refresh),
@@ -16638,7 +16670,8 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     lkPage(name); const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
     document.body.classList.remove('apv-present');   // an appraisal's presentation mode ends with any other screen (Show the campaign: tlShowEnd)
     if (IS_AGENT) { try { localStorage.removeItem('inspOpen'); } catch (_) { } inspTidy(); }
-    if (IS_AGENT || wasPitch) setAgentNav(); $('#stepName').textContent = name || ''; JDIRTY = false; $('#stepName').dataset.count = count || ''; $('#stepCount').textContent = count || ''; $('#barFill').style.width = (pct || 0) + '%'; }
+    if (PORTAL && IS_AGENT) { KEEP.wordsTurn(); TYPED.clear(); }   // 113: what is typed and not saved is on the device before the page is drawn over
+    if (IS_AGENT || wasPitch) setAgentNav(); $('#stepName').textContent = name || ''; JDIRTY = false;$('#stepName').dataset.count = count || ''; $('#stepCount').textContent = count || ''; $('#barFill').style.width = (pct || 0) + '%'; }
   function actions(show, backLabel, nextLabel) {
     $('#actions').hidden = !show;
     if (!show) return;
@@ -17179,7 +17212,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   // (inspection answers, the open inspection, captures, photos and first visits all stay for the next sign-in), unlike the Sign out button
   async function lkKeepOut() {
     LK_OUT = true; try { inspFlush(); } catch (_) { }
-    if (PORTAL) portalRemember();
+    if (PORTAL) { KEEP.wordsLeave(); portalRemember(); }
     JDIRTY = false; IS_AGENT = false; try { localStorage.removeItem(AGENT_MARK); } catch (_) { }
     await lkAuthOut(true);
   }
@@ -18089,9 +18122,9 @@ function lawyerForm(id, title, blurb) {
     const meet = pl && (pl.answers || {}).meet && pl.answers.meet.length ? pl.answers.meet.join(', ') : '';
     const person = (x, i) => locked
       ? `<div class="fact"><div class="k">Owner ${i + 1}${x.source ? ` <span class="src-badge">From the ${esc(x.source === 'agent' ? 'file' : x.source)}</span>` : ''}</div><div class="v">${esc(x.legal_name || '(name to come)')}${x.pref_name ? ` <span class="small">(${esc(x.pref_name)})</span>` : ''}<br><span class="small">${esc([x.email, x.phone].filter(Boolean).join(' · ') || 'No contact details yet')}</span></div></div>`
-      : `<div class="card tight pfp" data-i="${i}"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Owner ${i + 1}${x.source ? ` <span class="src-badge">From the ${esc(x.source === 'agent' ? 'file' : x.source)}</span>` : ''}</h3><button class="btn link" type="button" data-pfrm="${i}">Remove</button></div>
-        <div class="row2 stack"><div><label class="f">Full legal name</label><input type="text" data-pf="legal_name" value="${esc(x.legal_name)}"></div><div><label class="f">Goes by</label><input type="text" data-pf="pref_name" value="${esc(x.pref_name)}"></div></div>
-        <div class="row2 stack"><div><label class="f">Email</label><input type="email" data-pf="email" value="${esc(x.email)}" ${x.user_id ? 'readonly' : ''}></div><div><label class="f">Mobile</label><input type="tel" data-pf="phone" value="${esc(x.phone)}"></div></div></div>`;
+      : `<div class="card tight pfp" data-i="${i}" data-kpfor="Owner ${i + 1}${x.id ? ', ' + esc(x._orig_name || '') : ''}"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Owner ${i + 1}${x.source ? ` <span class="src-badge">From the ${esc(x.source === 'agent' ? 'file' : x.source)}</span>` : ''}</h3><button class="btn link" type="button" data-pfrm="${i}">Remove</button></div>
+        <div class="row2 stack"><div><label class="f" for="pfp${i}-n">Full legal name</label><input type="text" id="pfp${i}-n" data-pf="legal_name" value="${esc(x.legal_name)}"></div><div><label class="f" for="pfp${i}-g">Goes by</label><input type="text" id="pfp${i}-g" data-pf="pref_name" value="${esc(x.pref_name)}"></div></div>
+        <div class="row2 stack"><div><label class="f" for="pfp${i}-e">Email</label><input type="email" id="pfp${i}-e" data-pf="email" value="${esc(x.email)}" ${x.user_id ? 'readonly' : ''}></div><div><label class="f" for="pfp${i}-m">Mobile</label><input type="tel" id="pfp${i}-m" data-pf="phone" value="${esc(x.phone)}"></div></div></div>`;
     const dval = k => esc(p.description[k] || '');
     // the page's parts, made once and laid out two ways: the long page at /onboarding, and the folded page in the portal
     const backBar = '<div class="toolbar no-print"><button class="btn ghost" type="button" id="pfBack">Dashboard</button></div>';
@@ -18261,7 +18294,7 @@ function lawyerForm(id, title, blurb) {
     tlMount($('#tlCard'), id);   // 073 (read after the page is drawn; never waited on)
     buyTileFact(id);   // 085, the same way
     arMount();   // 086: its area reports
-    if (PORTAL) CLU.about(() => { if (leaveTyped()) RAW.viewProperty(id); });   // 111
+    if (PORTAL) CLU.about(() => { if (leaveTyped()) Promise.resolve(RAW.viewProperty(id)).then(() => { if (CUR === 'properties/' + id) KEEP.wordsOpen(CUR); }); });   // 111; 113: what was half typed goes back in
     wireStageTile(id, p, inForce);
     offersTileWire(p, OFX);
     crWireProperty(p);
@@ -19459,7 +19492,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // leaving the appointment flow from the top bar keeps what's been typed
   async function navGo(fn) {
-    if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address)) { try { tCollect(); await tSave(); } catch (_) { } }
+    if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address) && (!PORTAL || !T.id || tAuto())) { try { tCollect(); await tSave(); } catch (_) { } }
     fn();
   }
   $('#navHome').addEventListener('click', () => navGo(viewAgentHome));
@@ -20388,7 +20421,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (f.dataset.kind === 'whole' && !p.parts.length) return atBtn(b, 'Choose at least one segment.', 'err');
         const g = L.find(x => x.key === f.dataset.tpl), pt = f.querySelector('[data-tpart]'), ok = await tlCall(b, 'agent_timeline_template_save', { p_key: f.dataset.tpl, p }, 'Saving...');
         if (ok && pt && (pt.value || null) !== (g.part || null)) { if (!(await tlCall(b, 'agent_timeline_template_part', { p_key: g.key, p_part: pt.value || null }, 'Saving...'))) return; g.part = pt.value || null; }
-        if (ok) { JDIRTY = false; atBtn(b, 'Saved. It is used the next time you apply it.', 'ok'); } });
+        if (ok) { JDIRTY = TYPED.any() ? 'typed' : false; atBtn(b, 'Saved. It is used the next time you apply it.', 'ok'); } });   // another template may still be half typed
       f.querySelector('[data-tarch]').addEventListener('click', async e => { const b = e.currentTarget, on = b.dataset.tarch === '1';
         if (await tlCall(b, 'agent_timeline_template_archive', { p_key: f.dataset.tpl, p_on: on })) { toast(on ? 'Archived. It is off the list on every timeline.' : 'Back on your list.'); viewTimelineTemplates(); } });
     });
@@ -21251,7 +21284,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 113: what he typed here that isn't saved yet, from this device
     T.db = { config: ag.config || {}, answers: ag.answers || {}, address: id ? ag.address : '' }; T.dbPeople = id ? people.filter(p => p.id) : []; T.lawyer = false;
     if (PORTAL && id && !T.locked && ag.status === 'draft') { try { T.lawyer = ((await must(sb.from('lawyer_links').select('id').eq('agreement_id', id))) || []).length > 0; } catch (_) { T.lawyer = true; } }
-    if (PORTAL && !T.locked) { T.db = JSON.parse(JSON.stringify(T.db)); T.dbPeople = T.dbPeople.map(p => Object.assign({}, p)); if (tAuto()) tPut(KEEP.peek('agr', id) || {}); if (!carry) tPut(KEEP.peek('agl', tLocalId()) || {}); }
+    if (PORTAL && !T.locked) { T.db = JSON.parse(JSON.stringify(T.db)); T.dbPeople = T.dbPeople.map(p => Object.assign({}, p)); if (tAuto()) tPut(KEEP.peek('agr', id) || {}); else if (id) KEEP.hand('agr', 'agl', id); if (!carry) tPut(KEEP.peek('agl', tLocalId()) || {}); }
     tShow(page || 0);
   }
 
@@ -21325,7 +21358,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!T.id && T.ag.property_id) row.property_id = T.ag.property_id;
     try {
       // 113: a draft's terms have saved as he typed: what is left of them goes now, and only the address is written here
-      if (T.id && tAuto() && KEEP.has('agr', T.id)) { await KEEP.flushAll(); if (KEEP.clash('agr', T.id)) return tErr('You changed something here on two devices. Choose which to keep first.'); if (KEEP.peek('agr', T.id)) throw new Error('kept'); row = { address: T.ag.address }; }
+      if (T.id && tAuto() && KEEP.has('agr', T.id)) { await KEEP.flushAll(); if (KEEP.clash('agr', T.id)) return tErr('You changed something here on two devices. Choose which to keep first.'); 
+        let mine = true; if (KEEP.peek('agr', T.id)) {   // refused: a lawyer was given it, or it was sent, while it was open here. Then his Save sends the terms, as it does for any agreement someone else can see
+          const g = await must(sb.from('agreements').select('id,status').eq('id', T.id).single()), ll = await must(sb.from('lawyer_links').select('id').eq('agreement_id', T.id)); T.ag.status = g.status; T.lawyer = (ll || []).length > 0; mine = tAuto(); if (mine) throw new Error('kept'); KEEP.hand('agr', 'agl', T.id); }
+        if (mine) row = { address: T.ag.address }; }
       const was = tLocalId();
       if (T.id) await must(sb.from('agreements').update(row).eq('id', T.id));
       else {
@@ -28781,7 +28817,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       let a = null; try { a = ADDR[name] ? ADDR[name](...args) : null; } catch (_) { a = null; }
       if (a && typeof a.then === 'function') a.then(x => { if (x != null && s === NAV_SEQ) portalAt(x); else if (s === NAV_SEQ) portalChrome(); }, () => null);
       else if (a != null) portalAt(a);
-      return fn.apply(this, args);
+      const v = fn.apply(this, args); if (!ROUTE_OPENING) Promise.all([v, a]).then(() => { if (s === NAV_SEQ && CUR != null) KEEP.wordsOpen(CUR); }, () => null);   // 113: opened by another page's button, the words kept for it go back in as they do by its address
+      return v;
     };
   }
   // the agreement appointment started from a property: the property file, as the property page hands it over
@@ -28944,7 +28981,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const SIG_UNSAVED = 'A signature has been drawn here but not saved. If you leave this page it will be lost. Leave anyway?';
   async function leaveOk(sigAsked) {
     if (!sigAsked && $('#main .sig-wrap .unsaved') && !confirm(SIG_UNSAVED)) return false;
-    if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address)) { try { tCollect(); if (await tSave()) JDIRTY = false; } catch (_) { } }
+    if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address) && (!T.id || tAuto())) { try { tCollect(); if (await tSave()) JDIRTY = false; } catch (_) { } }   // 113: not one someone else can see (sent, or with a lawyer): that waits for his Save, and its words are kept
     if ($('#main .insp')) { try { inspFlush(); } catch (_) { } JDIRTY = false; }
     const abs = ABS_OPEN && ABS_OPEN.here() ? ABS_OPEN : null; if (abs) await abs.settle();   // 082: a save already on its way there finishes first
     if (!leaveTyped()) return false;
@@ -29659,7 +29696,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const KEEP = window.KEEPUI({ $, $$, esc, netErr, me: () => fvMe(), uid: () => fvUid(), on: () => IS_AGENT && !!SESSION, offline: () => fvOffline(), refused: e => lkRefused(e), locked: () => LK.locked(), lineAt: () => $('#pKeepLine'),
     apTime: t => apTime(t), nzDay: t => nzDayOf(t), shortDay: t => shortDay(t), plink: (p, t, c) => plink(p, t, c), counted: () => homeCount(),
     // every other page's words, kept until its own Save. Not where the page has a store of its own (the diary, offers), nor sign-in codes, identity checks, or a form sellers fill in here
-    root: () => main(), path: () => CUR, dirty: () => !!JDIRTY, letGo: () => { if (JDIRTY === 'page') JDIRTY = 'typed'; }, typed: () => TYPED.list(), title: () => { const h = $('#main h1'), q = h && h.cloneNode(true); if (q) $$('button, .qm, .gx', q).forEach(x => x.remove()); return q ? q.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) : ''; },
+    root: () => main(), path: () => CUR, dirty: () => !!JDIRTY, letGo: () => { if (JDIRTY === 'page') JDIRTY = 'typed'; },
+    // every run of doors and events shares one address: a door in one street is never put on another
+    sub: p => { if (p !== 'leads/met') return ''; const r = metRun(); return r ? `:${r.kind}:${r.name}` : ''; },
+    typed: t => TYPED.list(t), title: () => { const h = $('#main h1'), q = h && h.cloneNode(true); if (q) $$('button, .qm, .gx', q).forEach(x => x.remove()); return q ? q.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) : ''; },
     // where "You were part way through this" goes: under the page's heading, and under the whole row when the heading shares one with a button
     under: () => { let e = $('#main h1'); while (e && e.parentElement && e.parentElement.id !== 'main' && (!e.nextElementSibling || /flex|grid/.test(getComputedStyle(e.parentElement).display))) e = e.parentElement; return (e && e.nextElementSibling) || $('#main > *'); }, keeps: p => !!p && !/^(diary|claude|settings\/security|dwellhub)(\/|\?|$)|\/(aml|forms|sign|signing|present|turn)(\/|$)|\/offers\/(?!clauses)/.test(p) });
   { const money = { type: 'fig', money: true }, F = (label, o) => Object.assign({ label }, o), price = v => v && !/^\d{1,9}$/.test(v) ? 'Type the price as a number, like 700000.' : '', beds = v => v && !/^\d{1,2}$/.test(v) ? 'Type bedrooms as a number, like 3.' : '';
@@ -30027,7 +30067,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (b.dataset.ldsrc) src = src === b.dataset.ldsrc ? '' : b.dataset.ldsrc; else { const k = b.dataset.ldsign; signs = signs.includes(k) ? signs.filter(x => x !== k) : signs.concat(k); } pressed(); });
     // whether the photo can be read, looked at as soon as it is chosen by the same rules it is filed by: '' when it can, else why not
     let shotUrl = '', shotRead = null;
-    const setShot = f => { shot = f || null; shotRead = shot ? rqPrepare(shot, { pid: null, kind: leadShotKind(shot) }).then(() => '', e => e.message || 'This picture couldn\'t be read.') : null; shotPaint(); };
+    const setShot = f => { shot = f || null; if (shot) JDIRTY = true; shotRead = shot ? rqPrepare(shot, { pid: null, kind: leadShotKind(shot) }).then(() => '', e => e.message || 'This picture couldn\'t be read.') : null; shotPaint(); };
     const shotPaint = () => { const im = $('#ldShotPic'); if (shotUrl) { try { URL.revokeObjectURL(shotUrl); } catch (_) { } shotUrl = ''; } if (shot) { try { shotUrl = URL.createObjectURL(shot); } catch (_) { } }
       im.hidden = !shotUrl; if (shotUrl) im.src = shotUrl; else im.removeAttribute('src'); $('#ldShotBox').classList.toggle('has', !!shot); $('#ldShotT').textContent = shot ? 'Change it' : 'Take or add a photo'; $('#ldShotOpt').hidden = !!shot; $('#ldShotName').textContent = shot ? shot.name : ''; $('#ldShotOff').hidden = !shot; };
     $('#ldShotOff').addEventListener('click', () => { $('#ldShot').value = ''; setShot(null); });
@@ -35761,7 +35801,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const adFlagWords = c => { const w = APPR.adFlag((c || {}).ad_text); return !w.length ? '' : 'Check this advert: it mentions ' + fsAnd(w.map(x => '"' + x + '"')) + '. ' + (APPR.adHidden(c) ? 'It is hidden from the vendor.' : 'It still shows to the vendor unless you hide it.'); };
     const editor = c => { const v = c || {}, isNew = !c, sel = (idn, opts, cur) => `<select id="${idn}">${opts.map(([k, t]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
       const inp = (idn, label, val, o) => `<div><label class="f" for="${idn}">${label}</label><input type="${(o && o.type) || 'text'}" id="${idn}" value="${esc(val == null ? '' : val)}"${o && o.whole ? ' inputmode="numeric" pattern="[0-9]*"' : o && o.num ? ' inputmode="decimal"' : ''}${o && o.ph ? ` placeholder="${esc(o.ph)}"` : ''}></div>`;
-      return `<div class="card tight cmp-editor" id="cmpEditor" data-for="${esc(isNew ? 'new' : v.id)}"><h3 style="margin-top:0">${isNew ? 'A new comparable' : 'Edit this comparable'}</h3>
+      return `<div class="card tight cmp-editor" id="cmpEditor" data-for="${esc(isNew ? 'new' : v.id)}" data-kpfor="${esc(isNew ? 'A new comparable' : v.address || 'A comparable')}"><h3 style="margin-top:0">${isNew ? 'A new comparable' : 'Edit this comparable'}</h3>
         ${v.sale_id ? `<p class="small sl-linked" id="cfLinked">Its figures come from the ${plink('appraisals/sales/' + v.sale_id, 'Sales library', 'btn link')}. A figure you change here is saved there as your correction, and shows wherever this sale appears.</p>` : ''}
         ${inp('cfAddr', 'Address', v.address)}<div class="row2">${inp('cfSuburb', 'Suburb', v.suburb)}<div><label class="f" for="cfStatus">Status</label>${sel('cfStatus', CMP_ST, v.status || 'sold')}</div></div>
         <div id="cfSoldBox"${v.status === 'listed' ? ' hidden' : ''}><div class="row2">${inp('cfPrice', 'Price (sold, or asking)', v.price, { num: 1, ph: '$' })}${inp('cfMethod', 'Method', v.method, { ph: 'Deadline sale' })}</div>
@@ -35916,7 +35956,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a redraw only onto this appraisal's own Comparables screen: if Tim has gone to another appraisal's while something finished, nothing is drawn
     const here = () => { const pg = document.getElementById('cmpPage'); return !!pg && pg.dataset.aid === String(id); };
     // redraws from the database; answers whether this redraw was the one that drew (false: its reading failed, or a newer redraw has been asked for)
-    const again = async (btnId, msg, kind, opt) => { if (!here()) return false; const y = window.scrollY; JDIRTY = false; await viewAppraisalComps(id, true, opt); const drew = CMP_DREW === CMP_GEN; window.scrollTo(0, y); if (btnId && msg) atBtn(document.getElementById(btnId), msg, kind || 'ok'); return drew; };
+    const again = async (btnId, msg, kind, opt) => { if (!here()) return false; const y = window.scrollY; KEEP.wordsTurn(); TYPED.clear(); JDIRTY = false; await viewAppraisalComps(id, true, opt); if (here()) KEEP.wordsOpen(CUR); const drew = CMP_DREW === CMP_GEN; window.scrollTo(0, y); if (btnId && msg) atBtn(document.getElementById(btnId), msg, kind || 'ok'); return drew; };
     // 080: a photo that waited on this phone has been filed: drawn again, unless Tim is part way through something here (it shows next time)
     CMP_LATE = aid => { const a = document.activeElement; if (String(aid) !== String(id) || !here() || CMP_ORD_BUSY || CMP_EDIT || CMP_FETCH || CMP_PICK || CMP_FS || JDIRTY || (a && a.closest('#cmpPage') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || DRAGORD.dragging() || (window.LBX && LBX.isOpen)
         || Object.values(CMP_RUN).some(r => r.aid === rec.id) || $('#cmpFolderList .cmp-files') || $$('#cmpPage textarea[data-nodirty], #cmpPage input[type="text"][data-nodirty]').some(x => x.value.trim())) return;
@@ -37113,11 +37153,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${differs ? `<span class="small dir-reg">${dirBlank(c.register) && type !== 'flag' ? 'The register has none.' : `The register says ${esc(dirText(c.register))}`}</span><button class="btn link" type="button" data-dir-un="${esc(f)}" data-kind="${esc(P.kind)}" data-id="${esc(P.id)}" id="dirUn-${esc(P.kind + '-' + f)}">Use the register's</button>` : ''}</div>`;
   }
   function dirFormHTML(P) {
-    return `<div class="card tight fs-ed" id="dirForm" data-kind="${esc(P.kind)}">${P.n > 1 ? `<p class="small" id="dirAll" style="margin:0 0 6px">This changes the ${P.kind} for all ${P.n} of its people.</p>` : ''}
+    return `<div class="card tight fs-ed" id="dirForm" data-kind="${esc(P.kind)}" data-kpfor="${esc(P.v.name || '')}">${P.n > 1 ? `<p class="small" id="dirAll" style="margin:0 0 6px">This changes the ${P.kind} for all ${P.n} of its people.</p>` : ''}
       ${DIR_F[P.kind].map(([f, label, type]) => { const id = 'dirI-' + f, v = P.v[f];
-        return type === 'flag' ? `<div class="chip-row"><label class="chip"><input type="checkbox" id="${id}" data-nodirty${v ? ' checked' : ''}>${esc(label)}</label></div>`
-          : type === 'list' ? `<label class="f" for="${id}">${esc(label)} <span class="opt">(one on each line)</span></label><textarea id="${id}" rows="4" data-nodirty>${esc((v || []).join('\n'))}</textarea>`
-          : `<label class="f" for="${id}">${esc(label)}</label><input type="${type || 'text'}" id="${id}" data-nodirty autocomplete="off" value="${esc(v || '')}">`; }).join('')}
+        return type === 'flag' ? `<div class="chip-row"><label class="chip"><input type="checkbox" id="${id}"${v ? ' checked' : ''}>${esc(label)}</label></div>`
+          : type === 'list' ? `<label class="f" for="${id}">${esc(label)} <span class="opt">(one on each line)</span></label><textarea id="${id}" rows="4">${esc((v || []).join('\n'))}</textarea>`
+          : `<label class="f" for="${id}">${esc(label)}</label><input type="${type || 'text'}" id="${id}" autocomplete="off" value="${esc(v || '')}">`; }).join('')}
       <p class="small" style="margin:8px 0 0">What you change here is kept as yours: a register update never changes it.</p>
       <div class="card warnc tight" id="dirUnsaved" role="alert" tabindex="-1" hidden><p class="small" style="margin:0">What you typed here isn't saved yet.</p><div class="toolbar"><button class="btn ghost" type="button" id="dirStay">Keep typing</button><button class="btn ghost" type="button" id="dirLeave">Leave without saving</button></div></div>
       <div class="toolbar"><button class="btn primary" type="button" id="dirSave">Save</button><button class="btn ghost" type="button" id="dirCancel">Cancel</button></div></div>`;
@@ -37164,7 +37204,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // anything on this page that would take the form away asks first, in the form itself; leaving the page asks as every page does (JDIRTY)
     const leaving = (go, stay) => { if (!typed().length) return go(); const w = $('#dirUnsaved'); w.hidden = false; w.scrollIntoView({ block: 'nearest' }); w.focus({ preventScroll: true });
       $('#dirStay').onclick = () => { w.hidden = true; if (stay) stay(); const i = $('#dirForm input, #dirForm textarea'); if (i) i.focus({ preventScroll: true }); };
-      $('#dirLeave').onclick = async () => { DIR_EDIT = null; if (half) await load(); else draw(); go(); }; };
+      $('#dirLeave').onclick = async () => { TYPED.gone($('#dirForm')); DIR_EDIT = null; if (half) await load(); else draw(); go(); }; };
     const load = async (flash, back) => {
       const s = ++DIR_SEQ; let err = null, d = null;
       try { const r = await sb.rpc('agent_directory', { p_list: list, p_q: F.q, p_opts: { property_only: F.prop, include_gone: F.gone, limit: DIR_SIZE, offset: F.page * DIR_SIZE } }); d = r.data; err = r.error; } catch (e) { err = e; }

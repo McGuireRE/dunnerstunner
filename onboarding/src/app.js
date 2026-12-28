@@ -39,7 +39,7 @@
   // background work (the disclosures check saving, the upload queue) uses it and reports in its own place.
   // TYPED: what is typed on the page and not saved yet (unsaved-core.js). Every call that may save something is watched, so a box that has
   // been saved never brings up "not saved yet" when he leaves (Tim, 26 December 2026)
-  const TYPED = UNSAVED.make({ root: () => document.getElementById('main') });
+  const TYPED = UNSAVED.make({ root: () => document.getElementById('main'), done: el => { if (PORTAL) KEEP.wordsSaved(el); } });
   const rpc0 = sb.rpc.bind(sb), bgRpc = (...a) => TYPED.watch(rpc0(...a), a[1], a[0], true);   // background work: only words that went with it are taken as saved
   // 060: the portal opened from closed with no signal, on a phone that already holds Tim's sign-in (portalOffline). While on, nothing is
   // read from the database: every call the pages make answers at once as "no signal" (it would otherwise wait on the sign-in refresh),
@@ -359,7 +359,8 @@
     lkPage(name); const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
     document.body.classList.remove('apv-present');   // an appraisal's presentation mode ends with any other screen (Show the campaign: tlShowEnd)
     if (IS_AGENT) { try { localStorage.removeItem('inspOpen'); } catch (_) { } inspTidy(); }
-    if (IS_AGENT || wasPitch) setAgentNav(); $('#stepName').textContent = name || ''; JDIRTY = false; $('#stepName').dataset.count = count || ''; $('#stepCount').textContent = count || ''; $('#barFill').style.width = (pct || 0) + '%'; }
+    if (PORTAL && IS_AGENT) { KEEP.wordsTurn(); TYPED.clear(); }   // 113: what is typed and not saved is on the device before the page is drawn over
+    if (IS_AGENT || wasPitch) setAgentNav(); $('#stepName').textContent = name || ''; JDIRTY = false;$('#stepName').dataset.count = count || ''; $('#stepCount').textContent = count || ''; $('#barFill').style.width = (pct || 0) + '%'; }
   function actions(show, backLabel, nextLabel) {
     $('#actions').hidden = !show;
     if (!show) return;
@@ -900,7 +901,7 @@
   // (inspection answers, the open inspection, captures, photos and first visits all stay for the next sign-in), unlike the Sign out button
   async function lkKeepOut() {
     LK_OUT = true; try { inspFlush(); } catch (_) { }
-    if (PORTAL) portalRemember();
+    if (PORTAL) { KEEP.wordsLeave(); portalRemember(); }
     JDIRTY = false; IS_AGENT = false; try { localStorage.removeItem(AGENT_MARK); } catch (_) { }
     await lkAuthOut(true);
   }
@@ -1810,9 +1811,9 @@ function lawyerForm(id, title, blurb) {
     const meet = pl && (pl.answers || {}).meet && pl.answers.meet.length ? pl.answers.meet.join(', ') : '';
     const person = (x, i) => locked
       ? `<div class="fact"><div class="k">Owner ${i + 1}${x.source ? ` <span class="src-badge">From the ${esc(x.source === 'agent' ? 'file' : x.source)}</span>` : ''}</div><div class="v">${esc(x.legal_name || '(name to come)')}${x.pref_name ? ` <span class="small">(${esc(x.pref_name)})</span>` : ''}<br><span class="small">${esc([x.email, x.phone].filter(Boolean).join(' · ') || 'No contact details yet')}</span></div></div>`
-      : `<div class="card tight pfp" data-i="${i}"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Owner ${i + 1}${x.source ? ` <span class="src-badge">From the ${esc(x.source === 'agent' ? 'file' : x.source)}</span>` : ''}</h3><button class="btn link" type="button" data-pfrm="${i}">Remove</button></div>
-        <div class="row2 stack"><div><label class="f">Full legal name</label><input type="text" data-pf="legal_name" value="${esc(x.legal_name)}"></div><div><label class="f">Goes by</label><input type="text" data-pf="pref_name" value="${esc(x.pref_name)}"></div></div>
-        <div class="row2 stack"><div><label class="f">Email</label><input type="email" data-pf="email" value="${esc(x.email)}" ${x.user_id ? 'readonly' : ''}></div><div><label class="f">Mobile</label><input type="tel" data-pf="phone" value="${esc(x.phone)}"></div></div></div>`;
+      : `<div class="card tight pfp" data-i="${i}" data-kpfor="Owner ${i + 1}${x.id ? ', ' + esc(x._orig_name || '') : ''}"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Owner ${i + 1}${x.source ? ` <span class="src-badge">From the ${esc(x.source === 'agent' ? 'file' : x.source)}</span>` : ''}</h3><button class="btn link" type="button" data-pfrm="${i}">Remove</button></div>
+        <div class="row2 stack"><div><label class="f" for="pfp${i}-n">Full legal name</label><input type="text" id="pfp${i}-n" data-pf="legal_name" value="${esc(x.legal_name)}"></div><div><label class="f" for="pfp${i}-g">Goes by</label><input type="text" id="pfp${i}-g" data-pf="pref_name" value="${esc(x.pref_name)}"></div></div>
+        <div class="row2 stack"><div><label class="f" for="pfp${i}-e">Email</label><input type="email" id="pfp${i}-e" data-pf="email" value="${esc(x.email)}" ${x.user_id ? 'readonly' : ''}></div><div><label class="f" for="pfp${i}-m">Mobile</label><input type="tel" id="pfp${i}-m" data-pf="phone" value="${esc(x.phone)}"></div></div></div>`;
     const dval = k => esc(p.description[k] || '');
     // the page's parts, made once and laid out two ways: the long page at /onboarding, and the folded page in the portal
     const backBar = '<div class="toolbar no-print"><button class="btn ghost" type="button" id="pfBack">Dashboard</button></div>';
@@ -1982,7 +1983,7 @@ function lawyerForm(id, title, blurb) {
     tlMount($('#tlCard'), id);   // 073 (read after the page is drawn; never waited on)
     buyTileFact(id);   // 085, the same way
     arMount();   // 086: its area reports
-    if (PORTAL) CLU.about(() => { if (leaveTyped()) RAW.viewProperty(id); });   // 111
+    if (PORTAL) CLU.about(() => { if (leaveTyped()) Promise.resolve(RAW.viewProperty(id)).then(() => { if (CUR === 'properties/' + id) KEEP.wordsOpen(CUR); }); });   // 111; 113: what was half typed goes back in
     wireStageTile(id, p, inForce);
     offersTileWire(p, OFX);
     crWireProperty(p);
@@ -3180,7 +3181,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // leaving the appointment flow from the top bar keeps what's been typed
   async function navGo(fn) {
-    if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address)) { try { tCollect(); await tSave(); } catch (_) { } }
+    if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address) && (!PORTAL || !T.id || tAuto())) { try { tCollect(); await tSave(); } catch (_) { } }
     fn();
   }
   $('#navHome').addEventListener('click', () => navGo(viewAgentHome));
@@ -4109,7 +4110,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (f.dataset.kind === 'whole' && !p.parts.length) return atBtn(b, 'Choose at least one segment.', 'err');
         const g = L.find(x => x.key === f.dataset.tpl), pt = f.querySelector('[data-tpart]'), ok = await tlCall(b, 'agent_timeline_template_save', { p_key: f.dataset.tpl, p }, 'Saving...');
         if (ok && pt && (pt.value || null) !== (g.part || null)) { if (!(await tlCall(b, 'agent_timeline_template_part', { p_key: g.key, p_part: pt.value || null }, 'Saving...'))) return; g.part = pt.value || null; }
-        if (ok) { JDIRTY = false; atBtn(b, 'Saved. It is used the next time you apply it.', 'ok'); } });
+        if (ok) { JDIRTY = TYPED.any() ? 'typed' : false; atBtn(b, 'Saved. It is used the next time you apply it.', 'ok'); } });   // another template may still be half typed
       f.querySelector('[data-tarch]').addEventListener('click', async e => { const b = e.currentTarget, on = b.dataset.tarch === '1';
         if (await tlCall(b, 'agent_timeline_template_archive', { p_key: f.dataset.tpl, p_on: on })) { toast(on ? 'Archived. It is off the list on every timeline.' : 'Back on your list.'); viewTimelineTemplates(); } });
     });
@@ -4972,7 +4973,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 113: what he typed here that isn't saved yet, from this device
     T.db = { config: ag.config || {}, answers: ag.answers || {}, address: id ? ag.address : '' }; T.dbPeople = id ? people.filter(p => p.id) : []; T.lawyer = false;
     if (PORTAL && id && !T.locked && ag.status === 'draft') { try { T.lawyer = ((await must(sb.from('lawyer_links').select('id').eq('agreement_id', id))) || []).length > 0; } catch (_) { T.lawyer = true; } }
-    if (PORTAL && !T.locked) { T.db = JSON.parse(JSON.stringify(T.db)); T.dbPeople = T.dbPeople.map(p => Object.assign({}, p)); if (tAuto()) tPut(KEEP.peek('agr', id) || {}); if (!carry) tPut(KEEP.peek('agl', tLocalId()) || {}); }
+    if (PORTAL && !T.locked) { T.db = JSON.parse(JSON.stringify(T.db)); T.dbPeople = T.dbPeople.map(p => Object.assign({}, p)); if (tAuto()) tPut(KEEP.peek('agr', id) || {}); else if (id) KEEP.hand('agr', 'agl', id); if (!carry) tPut(KEEP.peek('agl', tLocalId()) || {}); }
     tShow(page || 0);
   }
 
@@ -5046,7 +5047,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!T.id && T.ag.property_id) row.property_id = T.ag.property_id;
     try {
       // 113: a draft's terms have saved as he typed: what is left of them goes now, and only the address is written here
-      if (T.id && tAuto() && KEEP.has('agr', T.id)) { await KEEP.flushAll(); if (KEEP.clash('agr', T.id)) return tErr('You changed something here on two devices. Choose which to keep first.'); if (KEEP.peek('agr', T.id)) throw new Error('kept'); row = { address: T.ag.address }; }
+      if (T.id && tAuto() && KEEP.has('agr', T.id)) { await KEEP.flushAll(); if (KEEP.clash('agr', T.id)) return tErr('You changed something here on two devices. Choose which to keep first.'); 
+        let mine = true; if (KEEP.peek('agr', T.id)) {   // refused: a lawyer was given it, or it was sent, while it was open here. Then his Save sends the terms, as it does for any agreement someone else can see
+          const g = await must(sb.from('agreements').select('id,status').eq('id', T.id).single()), ll = await must(sb.from('lawyer_links').select('id').eq('agreement_id', T.id)); T.ag.status = g.status; T.lawyer = (ll || []).length > 0; mine = tAuto(); if (mine) throw new Error('kept'); KEEP.hand('agr', 'agl', T.id); }
+        if (mine) row = { address: T.ag.address }; }
       const was = tLocalId();
       if (T.id) await must(sb.from('agreements').update(row).eq('id', T.id));
       else {
@@ -12502,7 +12506,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       let a = null; try { a = ADDR[name] ? ADDR[name](...args) : null; } catch (_) { a = null; }
       if (a && typeof a.then === 'function') a.then(x => { if (x != null && s === NAV_SEQ) portalAt(x); else if (s === NAV_SEQ) portalChrome(); }, () => null);
       else if (a != null) portalAt(a);
-      return fn.apply(this, args);
+      const v = fn.apply(this, args); if (!ROUTE_OPENING) Promise.all([v, a]).then(() => { if (s === NAV_SEQ && CUR != null) KEEP.wordsOpen(CUR); }, () => null);   // 113: opened by another page's button, the words kept for it go back in as they do by its address
+      return v;
     };
   }
   // the agreement appointment started from a property: the property file, as the property page hands it over
@@ -12665,7 +12670,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const SIG_UNSAVED = 'A signature has been drawn here but not saved. If you leave this page it will be lost. Leave anyway?';
   async function leaveOk(sigAsked) {
     if (!sigAsked && $('#main .sig-wrap .unsaved') && !confirm(SIG_UNSAVED)) return false;
-    if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address)) { try { tCollect(); if (await tSave()) JDIRTY = false; } catch (_) { } }
+    if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address) && (!T.id || tAuto())) { try { tCollect(); if (await tSave()) JDIRTY = false; } catch (_) { } }   // 113: not one someone else can see (sent, or with a lawyer): that waits for his Save, and its words are kept
     if ($('#main .insp')) { try { inspFlush(); } catch (_) { } JDIRTY = false; }
     const abs = ABS_OPEN && ABS_OPEN.here() ? ABS_OPEN : null; if (abs) await abs.settle();   // 082: a save already on its way there finishes first
     if (!leaveTyped()) return false;
@@ -13380,7 +13385,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const KEEP = window.KEEPUI({ $, $$, esc, netErr, me: () => fvMe(), uid: () => fvUid(), on: () => IS_AGENT && !!SESSION, offline: () => fvOffline(), refused: e => lkRefused(e), locked: () => LK.locked(), lineAt: () => $('#pKeepLine'),
     apTime: t => apTime(t), nzDay: t => nzDayOf(t), shortDay: t => shortDay(t), plink: (p, t, c) => plink(p, t, c), counted: () => homeCount(),
     // every other page's words, kept until its own Save. Not where the page has a store of its own (the diary, offers), nor sign-in codes, identity checks, or a form sellers fill in here
-    root: () => main(), path: () => CUR, dirty: () => !!JDIRTY, letGo: () => { if (JDIRTY === 'page') JDIRTY = 'typed'; }, typed: () => TYPED.list(), title: () => { const h = $('#main h1'), q = h && h.cloneNode(true); if (q) $$('button, .qm, .gx', q).forEach(x => x.remove()); return q ? q.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) : ''; },
+    root: () => main(), path: () => CUR, dirty: () => !!JDIRTY, letGo: () => { if (JDIRTY === 'page') JDIRTY = 'typed'; },
+    // every run of doors and events shares one address: a door in one street is never put on another
+    sub: p => { if (p !== 'leads/met') return ''; const r = metRun(); return r ? `:${r.kind}:${r.name}` : ''; },
+    typed: t => TYPED.list(t), title: () => { const h = $('#main h1'), q = h && h.cloneNode(true); if (q) $$('button, .qm, .gx', q).forEach(x => x.remove()); return q ? q.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) : ''; },
     // where "You were part way through this" goes: under the page's heading, and under the whole row when the heading shares one with a button
     under: () => { let e = $('#main h1'); while (e && e.parentElement && e.parentElement.id !== 'main' && (!e.nextElementSibling || /flex|grid/.test(getComputedStyle(e.parentElement).display))) e = e.parentElement; return (e && e.nextElementSibling) || $('#main > *'); }, keeps: p => !!p && !/^(diary|claude|settings\/security|dwellhub)(\/|\?|$)|\/(aml|forms|sign|signing|present|turn)(\/|$)|\/offers\/(?!clauses)/.test(p) });
   { const money = { type: 'fig', money: true }, F = (label, o) => Object.assign({ label }, o), price = v => v && !/^\d{1,9}$/.test(v) ? 'Type the price as a number, like 700000.' : '', beds = v => v && !/^\d{1,2}$/.test(v) ? 'Type bedrooms as a number, like 3.' : '';
@@ -13748,7 +13756,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (b.dataset.ldsrc) src = src === b.dataset.ldsrc ? '' : b.dataset.ldsrc; else { const k = b.dataset.ldsign; signs = signs.includes(k) ? signs.filter(x => x !== k) : signs.concat(k); } pressed(); });
     // whether the photo can be read, looked at as soon as it is chosen by the same rules it is filed by: '' when it can, else why not
     let shotUrl = '', shotRead = null;
-    const setShot = f => { shot = f || null; shotRead = shot ? rqPrepare(shot, { pid: null, kind: leadShotKind(shot) }).then(() => '', e => e.message || 'This picture couldn\'t be read.') : null; shotPaint(); };
+    const setShot = f => { shot = f || null; if (shot) JDIRTY = true; shotRead = shot ? rqPrepare(shot, { pid: null, kind: leadShotKind(shot) }).then(() => '', e => e.message || 'This picture couldn\'t be read.') : null; shotPaint(); };
     const shotPaint = () => { const im = $('#ldShotPic'); if (shotUrl) { try { URL.revokeObjectURL(shotUrl); } catch (_) { } shotUrl = ''; } if (shot) { try { shotUrl = URL.createObjectURL(shot); } catch (_) { } }
       im.hidden = !shotUrl; if (shotUrl) im.src = shotUrl; else im.removeAttribute('src'); $('#ldShotBox').classList.toggle('has', !!shot); $('#ldShotT').textContent = shot ? 'Change it' : 'Take or add a photo'; $('#ldShotOpt').hidden = !!shot; $('#ldShotName').textContent = shot ? shot.name : ''; $('#ldShotOff').hidden = !shot; };
     $('#ldShotOff').addEventListener('click', () => { $('#ldShot').value = ''; setShot(null); });
@@ -18851,7 +18859,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const adFlagWords = c => { const w = APPR.adFlag((c || {}).ad_text); return !w.length ? '' : 'Check this advert: it mentions ' + fsAnd(w.map(x => '"' + x + '"')) + '. ' + (APPR.adHidden(c) ? 'It is hidden from the vendor.' : 'It still shows to the vendor unless you hide it.'); };
     const editor = c => { const v = c || {}, isNew = !c, sel = (idn, opts, cur) => `<select id="${idn}">${opts.map(([k, t]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
       const inp = (idn, label, val, o) => `<div><label class="f" for="${idn}">${label}</label><input type="${(o && o.type) || 'text'}" id="${idn}" value="${esc(val == null ? '' : val)}"${o && o.whole ? ' inputmode="numeric" pattern="[0-9]*"' : o && o.num ? ' inputmode="decimal"' : ''}${o && o.ph ? ` placeholder="${esc(o.ph)}"` : ''}></div>`;
-      return `<div class="card tight cmp-editor" id="cmpEditor" data-for="${esc(isNew ? 'new' : v.id)}"><h3 style="margin-top:0">${isNew ? 'A new comparable' : 'Edit this comparable'}</h3>
+      return `<div class="card tight cmp-editor" id="cmpEditor" data-for="${esc(isNew ? 'new' : v.id)}" data-kpfor="${esc(isNew ? 'A new comparable' : v.address || 'A comparable')}"><h3 style="margin-top:0">${isNew ? 'A new comparable' : 'Edit this comparable'}</h3>
         ${v.sale_id ? `<p class="small sl-linked" id="cfLinked">Its figures come from the ${plink('appraisals/sales/' + v.sale_id, 'Sales library', 'btn link')}. A figure you change here is saved there as your correction, and shows wherever this sale appears.</p>` : ''}
         ${inp('cfAddr', 'Address', v.address)}<div class="row2">${inp('cfSuburb', 'Suburb', v.suburb)}<div><label class="f" for="cfStatus">Status</label>${sel('cfStatus', CMP_ST, v.status || 'sold')}</div></div>
         <div id="cfSoldBox"${v.status === 'listed' ? ' hidden' : ''}><div class="row2">${inp('cfPrice', 'Price (sold, or asking)', v.price, { num: 1, ph: '$' })}${inp('cfMethod', 'Method', v.method, { ph: 'Deadline sale' })}</div>
@@ -19006,7 +19014,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a redraw only onto this appraisal's own Comparables screen: if Tim has gone to another appraisal's while something finished, nothing is drawn
     const here = () => { const pg = document.getElementById('cmpPage'); return !!pg && pg.dataset.aid === String(id); };
     // redraws from the database; answers whether this redraw was the one that drew (false: its reading failed, or a newer redraw has been asked for)
-    const again = async (btnId, msg, kind, opt) => { if (!here()) return false; const y = window.scrollY; JDIRTY = false; await viewAppraisalComps(id, true, opt); const drew = CMP_DREW === CMP_GEN; window.scrollTo(0, y); if (btnId && msg) atBtn(document.getElementById(btnId), msg, kind || 'ok'); return drew; };
+    const again = async (btnId, msg, kind, opt) => { if (!here()) return false; const y = window.scrollY; KEEP.wordsTurn(); TYPED.clear(); JDIRTY = false; await viewAppraisalComps(id, true, opt); if (here()) KEEP.wordsOpen(CUR); const drew = CMP_DREW === CMP_GEN; window.scrollTo(0, y); if (btnId && msg) atBtn(document.getElementById(btnId), msg, kind || 'ok'); return drew; };
     // 080: a photo that waited on this phone has been filed: drawn again, unless Tim is part way through something here (it shows next time)
     CMP_LATE = aid => { const a = document.activeElement; if (String(aid) !== String(id) || !here() || CMP_ORD_BUSY || CMP_EDIT || CMP_FETCH || CMP_PICK || CMP_FS || JDIRTY || (a && a.closest('#cmpPage') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || DRAGORD.dragging() || (window.LBX && LBX.isOpen)
         || Object.values(CMP_RUN).some(r => r.aid === rec.id) || $('#cmpFolderList .cmp-files') || $$('#cmpPage textarea[data-nodirty], #cmpPage input[type="text"][data-nodirty]').some(x => x.value.trim())) return;
@@ -20203,11 +20211,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${differs ? `<span class="small dir-reg">${dirBlank(c.register) && type !== 'flag' ? 'The register has none.' : `The register says ${esc(dirText(c.register))}`}</span><button class="btn link" type="button" data-dir-un="${esc(f)}" data-kind="${esc(P.kind)}" data-id="${esc(P.id)}" id="dirUn-${esc(P.kind + '-' + f)}">Use the register's</button>` : ''}</div>`;
   }
   function dirFormHTML(P) {
-    return `<div class="card tight fs-ed" id="dirForm" data-kind="${esc(P.kind)}">${P.n > 1 ? `<p class="small" id="dirAll" style="margin:0 0 6px">This changes the ${P.kind} for all ${P.n} of its people.</p>` : ''}
+    return `<div class="card tight fs-ed" id="dirForm" data-kind="${esc(P.kind)}" data-kpfor="${esc(P.v.name || '')}">${P.n > 1 ? `<p class="small" id="dirAll" style="margin:0 0 6px">This changes the ${P.kind} for all ${P.n} of its people.</p>` : ''}
       ${DIR_F[P.kind].map(([f, label, type]) => { const id = 'dirI-' + f, v = P.v[f];
-        return type === 'flag' ? `<div class="chip-row"><label class="chip"><input type="checkbox" id="${id}" data-nodirty${v ? ' checked' : ''}>${esc(label)}</label></div>`
-          : type === 'list' ? `<label class="f" for="${id}">${esc(label)} <span class="opt">(one on each line)</span></label><textarea id="${id}" rows="4" data-nodirty>${esc((v || []).join('\n'))}</textarea>`
-          : `<label class="f" for="${id}">${esc(label)}</label><input type="${type || 'text'}" id="${id}" data-nodirty autocomplete="off" value="${esc(v || '')}">`; }).join('')}
+        return type === 'flag' ? `<div class="chip-row"><label class="chip"><input type="checkbox" id="${id}"${v ? ' checked' : ''}>${esc(label)}</label></div>`
+          : type === 'list' ? `<label class="f" for="${id}">${esc(label)} <span class="opt">(one on each line)</span></label><textarea id="${id}" rows="4">${esc((v || []).join('\n'))}</textarea>`
+          : `<label class="f" for="${id}">${esc(label)}</label><input type="${type || 'text'}" id="${id}" autocomplete="off" value="${esc(v || '')}">`; }).join('')}
       <p class="small" style="margin:8px 0 0">What you change here is kept as yours: a register update never changes it.</p>
       <div class="card warnc tight" id="dirUnsaved" role="alert" tabindex="-1" hidden><p class="small" style="margin:0">What you typed here isn't saved yet.</p><div class="toolbar"><button class="btn ghost" type="button" id="dirStay">Keep typing</button><button class="btn ghost" type="button" id="dirLeave">Leave without saving</button></div></div>
       <div class="toolbar"><button class="btn primary" type="button" id="dirSave">Save</button><button class="btn ghost" type="button" id="dirCancel">Cancel</button></div></div>`;
@@ -20254,7 +20262,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // anything on this page that would take the form away asks first, in the form itself; leaving the page asks as every page does (JDIRTY)
     const leaving = (go, stay) => { if (!typed().length) return go(); const w = $('#dirUnsaved'); w.hidden = false; w.scrollIntoView({ block: 'nearest' }); w.focus({ preventScroll: true });
       $('#dirStay').onclick = () => { w.hidden = true; if (stay) stay(); const i = $('#dirForm input, #dirForm textarea'); if (i) i.focus({ preventScroll: true }); };
-      $('#dirLeave').onclick = async () => { DIR_EDIT = null; if (half) await load(); else draw(); go(); }; };
+      $('#dirLeave').onclick = async () => { TYPED.gone($('#dirForm')); DIR_EDIT = null; if (half) await load(); else draw(); go(); }; };
     const load = async (flash, back) => {
       const s = ++DIR_SEQ; let err = null, d = null;
       try { const r = await sb.rpc('agent_directory', { p_list: list, p_q: F.q, p_opts: { property_only: F.prop, include_gone: F.gone, limit: DIR_SIZE, offset: F.page * DIR_SIZE } }); d = r.data; err = r.error; } catch (e) { err = e; }

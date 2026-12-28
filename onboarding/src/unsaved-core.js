@@ -2,7 +2,8 @@
 // something ... even when I have"). The page used to remember only that something had been typed at some time since it was drawn, so any
 // screen that saved without being drawn afresh still asked. This keeps each box that was changed, and lets it go once it is saved.
 //
-//   UNSAVED.make({ root })   one keeper; root() is the element whose boxes count. It gives:
+//   UNSAVED.make({ root, done })   one keeper; root() is the element whose boxes count; done(box) is told of each let go because it was saved (or put
+//                       away by his own Close). It gives:
 //     .typed(e)           a box was changed (an input event)
 //     .before(e)          a box is about to be changed (a beforeinput event), so typing that is undone again is not counted
 //     .pressed(button)    a button was pressed
@@ -46,7 +47,7 @@
     const lines = value.split('\n').map(flat).filter(Boolean); return lines.length > 1 && lines.every(t => sent.includes(t));
   }
   function make(o) {
-    const recs = new Map(), pre = new WeakMap(); let n = 0, press = null;
+    const recs = new Map(), pre = new WeakMap(), told = r => safe(() => { if (o.done) o.done(r.el); }); let n = 0, press = null;
     const root = () => o.root();
     const keyOf = el => el.type === 'radio' && el.name ? 'radio:' + el.name : el.id ? '#' + el.id : el;
     // the box as it stands on the page now: itself, or the one drawn in its place. LOST: it was drawn again and can't be told which it is now.
@@ -73,7 +74,7 @@
     function pressed(b) {
       const R = root(); if (!R || !R.contains(b)) { press = null; return; }   // a button over the page or in a bar is not the page's own Save
       press = { el: b, at: ++n, seen: Date.now(), words: (b.textContent || '') + ' ' + (b.getAttribute('aria-label') || ''), part: b, gone: [], failed: false };
-      while (press.part !== R && !press.part.querySelector(BOXES)) press.part = press.part.parentElement;   // the smallest part of the page that holds the button and a box
+      while (press.part !== R && !press.part.querySelector(BOXES)) { if (press.part.matches('.card')) press.off = true; press.part = press.part.parentElement; }   // the smallest part of the page that holds the button and a box
       press.whole = press.part === R || press.part.parentElement === R;
       if (/^\s*(cancel|discard|never mind)\b/i.test(press.words)) recs.forEach(r => { if (press.part.contains(r.el)) r.cancelled = true; });
     }
@@ -88,7 +89,7 @@
       const out = [], last = Math.max(0, ...Array.from(recs.values(), r => r.at)), page = p && PAGE_SAVE.test(p.words), inPart = p && PART_SAVE.test(p.words);
       recs.forEach(r => {
         const x = now(r), el = x && x !== LOST ? x : null, v = el ? valueOf(el) : r.value;
-        const mine = p && p.at > r.at && (p.whole ? page : inPart && p.part.contains(el || r.el) && own(p, el));
+        const mine = p && p.at > r.at && (p.whole ? page : inPart && (page || !p.off) && p.part.contains(el || r.el) && own(p, el));   // "Make an owner" on a card of its own, with no box in it, isn't the Save of the boxes beyond it
         const itself = !quiet && r.at === last && !(press && press.at > r.at) && r.left && Date.now() - r.left < 2500 && (isChoice(r.el) || !/\p{L}{3}/u.test(String(v)));
         if (mine || itself || went(v, sent)) out.push({ r, v });
       });
@@ -96,9 +97,9 @@
     }
     function saved(list, p) {
       list.forEach(({ r, v }) => {
-        if (recs.get(r.key) !== r) { const newer = recs.get(r.key); if (newer) { newer.hasBase = true; newer.base = v; } return; }   // changed again while it saved: only that is unsaved
+        if (recs.get(r.key) !== r) { const newer = recs.get(r.key); if (newer) { newer.hasBase = true; newer.base = v; } else told(r); return; }   // changed again while it saved: only that is unsaved
         const el = now(r); if (el && el !== LOST && valueOf(el) !== v) { r.hasBase = true; r.base = v; return; }
-        recs.delete(r.key); if (p) p.gone.push(r);
+        recs.delete(r.key); told(r); if (p) p.gone.push(r);
       });
     }
     function failed(p) { if (!p) return; p.failed = true; p.gone.splice(0).forEach(r => { const newer = recs.get(r.key); if (newer) { newer.hasBase = r.hasBase; newer.base = r.base; } else recs.set(r.key, r); }); }
@@ -119,13 +120,15 @@
     // for a page that keeps each change itself, on the phone (the First visit): last() is the box changed just now, kept(it) lets it go once kept
     const last = () => { const r = Array.from(recs.values()).pop(); return r && Date.now() - r.when < 100 ? r : null; };
     const box = id => recs.get('#' + id) || null;
-    const kept = r => { if (r && recs.get(r.key) === r) recs.delete(r.key); };
+    const kept = r => { if (r && recs.get(r.key) === r) { recs.delete(r.key); told(r); } };
     // a table's insert, update and upsert, watched like a call
     function table(q) { ['insert', 'update', 'upsert'].forEach(k => { if (q && typeof q[k] === 'function') { const f = q[k].bind(q); q[k] = (sent, ...x) => watch(f(sent, ...x), sent, TABLE); } }); return q; }
     // a part of the page put away for good (a sheet closed without saving), before it is taken off the page
-    const gone = part => { safe(() => recs.forEach((r, k) => { const x = now(r); if (part.contains(x && x !== LOST ? x : r.el)) recs.delete(k); })); };
-    // each box still unsaved: el is null when it has been drawn away
-    const list = () => Array.from(recs.values()).filter(live).map(r => { const x = now(r), el = x && x !== LOST ? x : null; return { el, first: r.el, choice: isChoice(r.el), value: el ? valueOf(el) : r.value, base: r.hasBase ? r.base : null, when: r.when }; });
+    const gone = part => { safe(() => recs.forEach((r, k) => { const x = now(r); if (part.contains(x && x !== LOST ? x : r.el)) { recs.delete(k); told(r); } })); };
+    // each box still unsaved: el is null when it has been drawn away. off: true for one he has put back as it was, or cancelled, or the page has
+    // emptied; a box drawn again without his words is neither, and is left out. turning: the page is about to be drawn again, so what he cancelled goes
+    const list = turning => Array.from(recs.values()).map(r => { const x = now(r), el = x && x !== LOST ? x : null;
+      if ((turning && r.cancelled) || !live(r)) return r.cancelled || !x || el === r.el ? { first: r.el, off: true } : null; return { el, first: r.el, choice: isChoice(r.el), value: el ? valueOf(el) : r.value, base: r.hasBase ? r.base : null, when: r.when }; }).filter(Boolean);
     return { list, typed, before, changed, pressed, gone, refused, last, box, kept, watch, table, clear: () => { recs.clear(); if (press) press.gone = []; }, any: () => Array.from(recs.values()).some(live) };
   }
   root_.UNSAVED = { make, went, leaves };
