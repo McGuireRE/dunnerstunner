@@ -1,0 +1,316 @@
+-- 116 (holding number): Diary entries stay open until Tim seals them. Tim, 2:31pm NZDT 28 December 2026: "immediately sealing diary notes
+-- automatically is a problem. please remove the automatic sealing, and make sealing a manual feature at any stage. sealing should be offered once a
+-- property is transacted." NOT applied. Tests: tests/seal-rollback.js, tests/seal-race.js. Undo: put the page back; the database can stay (116's
+-- own functions are then simply not called, and entries stay open).
+--
+-- An entry is open when sealed_at is null. While it is open its words, how it happened and when can change (agent_diary_edit), and each wording it had
+--   before is kept: one row in diary_earlier for a visit in which he changed it, because the page saves as he types. Nothing else about it changes.
+-- Sealing (agent_diary_seal) is only ever Tim's tap. A sealed entry is what every entry was under 109: never changed or deleted, by anyone. It is never
+--   unsealed. A correction can still be added, and is open until he seals that too. The guard on the table holds all of this, whoever writes.
+-- Entries already there: open, as no entry was ever sealed by his choice. No stored row is changed by this file.
+-- What stays as 109 made it: nothing is ever deleted; answers, account versions, personal notes and tag fixes never change; the tags can be put right,
+--   sealed or not; when it was recorded never changes. An approved account whose entry he changes says so, as it does when he adds to it.
+-- A meeting saved with Contact chips (101): its words can change, but not how or when, which 101 reads ownership from. A line the portal filed itself (an
+--   area report sent, 086) can be sealed but not reworded.
+-- The offer: a property file that is sold (unconditional) or settled, with entries not sealed yet. "Not now" is a line in the property's own history
+--   (property_events, 009) and holds until the file next changes stage, so it is asked once more at settlement.
+-- New: 4 columns, 1 table, 4 functions Tim calls. Replaced from their live text, checked first: guard_diary_entry, diary_basis, diary_json, agent_diary_list,
+--   agent_diary_account_approve. Changed lines say 116.
+
+set local lock_timeout = '5s';
+do $x$ begin
+  if to_regprocedure('public.agent_diary_add(jsonb)') is null then raise exception 'The Diary (109) goes live before this one'; end if;
+  if md5(pg_get_functiondef('public.guard_diary_entry()'::regprocedure)) <> 'fd7dc23e3962aa275e2e26eed90d6232'
+     or md5(pg_get_functiondef('public.diary_basis(uuid)'::regprocedure)) <> 'ed497cdd3002bbd505b2c6bd9674eb5c'
+     or md5(pg_get_functiondef('public.diary_json(uuid,boolean)'::regprocedure)) <> 'a1176dd17319245cc40778b463e095a9'
+     or md5(pg_get_functiondef('public.agent_diary_list(jsonb)'::regprocedure)) <> 'e51908704d83a9fa822cf19f398bc504'
+     or md5(pg_get_functiondef('public.agent_diary_account_approve(uuid)'::regprocedure)) <> '9f93b8ce4d602e8d3f51a1d7cf16e9bb' then
+    raise exception 'A function this migration replaces has changed since it was written. Bring its new lines in first';
+  end if;
+end $x$;
+
+-- ── 1. Open, edited, sealed ───────────────────────────────────────────────────────────────────────
+alter table public.crm_communications
+  add column sealed_at timestamptz,        -- null: open
+  add column sealed_by text check (length(sealed_by) <= 254),
+  add column edited_at timestamptz,        -- when it last changed; null: as first saved
+  add column edited_visit uuid;            -- the visit that changed it last: its earlier wording is in diary_earlier
+alter table public.crm_communications add constraint crm_communications_sealed_check check ((sealed_at is null) = (sealed_by is null));
+create index crm_communications_open on public.crm_communications (occurred_at desc) where sealed_at is null;
+comment on column public.crm_communications.summary is '109, 116: his words, exactly as he wrote or spoke them. They can change until he seals the entry; what they were before is in diary_earlier.';
+
+-- how an entry stood before a visit in which he changed it
+create table public.diary_earlier (
+  id uuid primary key default gen_random_uuid(),
+  communication_id uuid not null references public.crm_communications(id),
+  visit uuid not null,                     -- the page's key for one visit: the first change in it writes the row, later ones find it there
+  at timestamptz not null default clock_timestamp(),   -- when it stopped being the wording
+  by text not null check (length(by) <= 254),
+  words text not null,
+  channel text not null,
+  direction text,
+  occurred_at timestamptz not null,
+  day_only boolean not null,
+  unique (communication_id, visit)
+);
+create index diary_earlier_entry on public.diary_earlier (communication_id, at desc);
+alter table public.diary_earlier enable row level security;
+create policy diary_earlier_agent_read on public.diary_earlier for select to authenticated using (public.is_agent());
+revoke all on public.diary_earlier from public, anon, authenticated, service_role;
+grant select on public.diary_earlier to authenticated, service_role;
+create trigger diary_earlier_immutable before update or delete on public.diary_earlier for each row execute function public.no_change();
+create trigger diary_earlier_no_truncate before truncate on public.diary_earlier for each statement execute function public.no_change();
+
+-- What may happen to a kept row: 101's two notes beside a meeting (as before); sealing it, once; and, while it is open, a change to the words, how or
+-- when whose earlier wording is already kept. All else is refused, sealed or not
+create or replace function public.guard_diary_entry() returns trigger language plpgsql set search_path = public as $$
+begin
+  if tg_op = 'UPDATE' and old.met is not null and (old.met_said is null or new.met_said is not distinct from old.met_said)
+     and (to_jsonb(new) - 'met_said' - 'met_tidied_at') = (to_jsonb(old) - 'met_said' - 'met_tidied_at') then return new; end if;
+  if tg_op = 'UPDATE' and old.sealed_at is null then   -- 116
+    if new.sealed_at is not null and (to_jsonb(new) - 'sealed_at' - 'sealed_by') = (to_jsonb(old) - 'sealed_at' - 'sealed_by') then return new; end if;
+    if new.sealed_at is null and new.edited_at is not null
+       and (to_jsonb(new) - '{summary,channel,direction,occurred_at,day_only,edited_at,edited_visit}'::text[]) = (to_jsonb(old) - '{summary,channel,direction,occurred_at,day_only,edited_at,edited_visit}'::text[])
+       and exists (select 1 from public.diary_earlier x where x.communication_id = old.id and x.visit = new.edited_visit) then return new; end if;
+  end if;
+  raise exception 'Records in % cannot be changed or deleted', tg_table_name;
+end $$;
+
+-- ── 2. What the screens read ──────────────────────────────────────────────────────────────────────
+-- the fingerprint of what he sees when he seals: the entry as it stands and every correction under it. If it has moved on since, it isn't sealed
+create function public.diary_seen(p_entry uuid) returns text language sql stable security definer set search_path = public as $$
+  select md5(coalesce((select jsonb_build_array(m.summary, m.channel, m.direction, m.occurred_at, m.day_only)::text from public.crm_communications m where m.id = p_entry), '')
+    || '|' || coalesce((select string_agg(c.id::text || md5(coalesce(c.summary, '')), ',' order by c.id) from public.crm_communications c where c.corrects = p_entry), ''))
+$$;
+-- 109's, and for an entry or a correction that was changed since: how it happened, when, and the correction's words. (Its own words were always in it.)
+-- One never changed gives the same print as before, so an account written or approved earlier stands.
+create or replace function public.diary_basis(p_entry uuid) returns text language sql stable security definer set search_path = public as $$
+  select md5(coalesce((select summary from public.crm_communications where id = p_entry), '')
+    || '|' || coalesce((select string_agg(a.id::text, ',' order by a.id) from public.diary_answers a where a.answer <> ''
+         and (a.communication_id = p_entry or a.communication_id in (select c.id from public.crm_communications c where c.corrects = p_entry))), '')   -- (R1) an answer on a correction counts
+    || '|' || coalesce((select string_agg(c.id::text, ',' order by c.id) from public.crm_communications c where c.corrects = p_entry), '')
+    || coalesce((select '|' || jsonb_build_array(m.channel, m.direction, m.occurred_at, m.day_only)::text from public.crm_communications m where m.id = p_entry and m.edited_at is not null), '')   -- 116
+    || coalesce((select '|' || string_agg(c.id::text || md5(coalesce(c.summary, '')), ',' order by c.id) from public.crm_communications c where c.corrects = p_entry and c.edited_at is not null), ''))   -- 116
+$$;
+
+-- 109's, and whether it is open, when it was sealed or last changed, and (in full) its earlier wordings
+create or replace function public.diary_json(p_entry uuid, p_full boolean) returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare m public.crm_communications; o jsonb; b text; a public.diary_accounts; ap public.diary_accounts;
+begin
+  select * into m from public.crm_communications where id = p_entry;
+  if m.id is null then return null; end if;
+  select * into a from public.diary_accounts where communication_id = m.id order by version desc limit 1;
+  select * into ap from public.diary_accounts where communication_id = m.id and approved_at is not null order by version desc limit 1;
+  o := jsonb_build_object('id', m.id, 'channel', m.channel, 'direction', m.direction, 'words', coalesce(m.summary, ''), 'happened_at', m.occurred_at, 'day_only', m.day_only,
+    'recorded_at', m.created_at, 'phone_at', m.phone_at, 'pre_diary', m.pre_diary, 'corrects', m.corrects, 'source', coalesce(m.source, ''),
+    'met', case when m.met is not null then jsonb_strip_nulls(jsonb_build_object('how', m.met->>'how', 'who', m.met->>'who', 'sit', m.met->'sit', 'place', coalesce(m.met->>'place', m.met->>'street'))) end,   -- the chips tapped at a meeting (101)
+    'days_late', greatest(0, (m.created_at at time zone 'Pacific/Auckland')::date - (m.occurred_at at time zone 'Pacific/Auckland')::date),
+    'tags', public.diary_tags_json(m.id),
+    'corrections', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'words', coalesce(c.summary, ''), 'recorded_at', c.created_at, 'sealed_at', c.sealed_at, 'edited_at', c.edited_at, 'editable', c.sealed_at is null and c.source is distinct from 'area_report') order by c.created_at, c.id), '[]'::jsonb) from public.crm_communications c where c.corrects = m.id),
+    'files', (select coalesce(jsonb_agg(jsonb_build_object('key', f.k, 'id', d.id, 'kind', d.kind, 'name', d.name, 'path', d.path, 'thumb_path', d.thumb_path, 'mime_type', d.mime_type, 'removed', d.archived_at is not null) order by f.o), '[]'::jsonb)
+        from jsonb_array_elements_text(case when m.pre_diary or m.client_key is null then '[]'::jsonb else m.attachments end) with ordinality f(k, o) left join public.property_documents d on d.client_key = public.diary_uuid(f.k)),
+    -- (R1) the step as he wrote it; the reminder beside it may since have been ticked off, changed on its lead, or gone with a removed person
+    'step', case when m.step is not null then m.step || coalesce((select jsonb_build_object('id', t.id, 'done_at', case when t.title = m.step->>'title' and (t.due_at at time zone 'Pacific/Auckland')::date = (m.step->>'due_on')::date then t.done_at end,   -- (R2) another step done isn't this one done
+        'changed', t.title <> m.step->>'title' or (t.due_at at time zone 'Pacific/Auckland')::date <> (m.step->>'due_on')::date) from public.crm_tasks t where t.communication_id = m.id order by t.created_at limit 1),
+        jsonb_build_object('id', null, 'done_at', null, 'changed', true)) end,
+    'sealed_at', m.sealed_at, 'edited_at', m.edited_at, 'editable', m.sealed_at is null and m.source is distinct from 'area_report',   -- 116
+    'to_seal', m.sealed_at is null or exists (select 1 from public.crm_communications c where c.corrects = m.id and c.sealed_at is null), 'seen', public.diary_seen(m.id),   -- 116
+    'clock_off', m.clock_off, 'to_approve', a.id is not null and a.approved_at is null, 'approved_at', ap.approved_at,
+    'approved_stale', ap.id is not null and ap.basis <> public.diary_basis(m.id));   -- (R1) approved, and words were added since
+  if not p_full then return o; end if;
+  b := public.diary_basis(m.id);
+  return o || jsonb_build_object('basis', b,
+    'earlier', (select coalesce(jsonb_agg(jsonb_build_object('until', x.at, 'words', x.words, 'channel', x.channel, 'direction', x.direction, 'happened_at', x.occurred_at, 'day_only', x.day_only) order by x.at desc, x.id), '[]'::jsonb) from public.diary_earlier x where x.communication_id = m.id),   -- 116
+    'answers', (select coalesce(jsonb_agg(jsonb_build_object('question', x.question, 'answer', x.answer, 'at', x.at) order by x.at, x.batch, x.n), '[]'::jsonb) from public.diary_answers x where x.communication_id = m.id),
+    'versions', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'version', x.version, 'made_by', x.made_by, 'body', x.body, 'gaps', x.gaps, 'flags', x.flags, 'made_at', x.made_at,
+        'approved_at', x.approved_at, 'stale', x.basis <> b) order by x.version desc), '[]'::jsonb) from public.diary_accounts x where x.communication_id = m.id),
+    'personal', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'body', x.body, 'at', x.at) order by x.at, x.id), '[]'::jsonb) from public.diary_personal x where x.communication_id = m.id),
+    'tag_changes', (select coalesce(jsonb_agg(jsonb_build_object('at', x.at, 'before', x.before, 'after', x.after) order by x.at), '[]'::jsonb) from public.diary_tag_changes x where x.communication_id = m.id));
+end $$;
+
+-- 109's list, with one filter more: 'open', the entries not sealed yet
+create or replace function public.agent_diary_list(p jsonb default '{}'::jsonb) returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare n int := 40; f text := coalesce(p->>'filter', ''); per uuid := public.diary_uuid(p->>'person'); pro uuid := public.diary_uuid(p->>'property'); led uuid := public.diary_uuid(p->>'lead');
+  bat timestamptz; bid uuid := public.diary_uuid(p->'before'->>'id'); ws text[]; ids uuid[];
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if (coalesce(p->>'person', '') <> '' and per is null) or (coalesce(p->>'property', '') <> '' and pro is null) or (coalesce(p->>'lead', '') <> '' and led is null) then   -- (R1) never everyone's by mistake
+    raise exception 'Choose who or where from the list';
+  end if;
+  if coalesce(p->>'limit', '') ~ '^\d{1,3}$' then n := greatest(1, least(100, (p->>'limit')::int)); end if;
+  begin bat := (p->'before'->>'at')::timestamptz; exception when others then bat := null; end;
+  ws := array(select '%' || replace(replace(replace(x, '\', '\\'), '%', '\%'), '_', '\_') || '%' from regexp_split_to_table(btrim(left(coalesce(p->>'q', ''), 200)), '\s+') x where x <> '');
+  ids := array(
+    select m.id from public.crm_communications m
+     where (bat is null or bid is null or (m.occurred_at, m.id) < (bat, bid))
+       and (f <> 'calls' or m.channel = 'call') and (f <> 'in_person' or m.channel in ('meeting', 'open_home', 'door_knock', 'event'))
+       and (f <> 'to_approve' or (select a.approved_at is null from public.diary_accounts a where a.communication_id = m.id order by a.version desc limit 1))
+       and (f <> 'open' or (m.corrects is null and (m.sealed_at is null or exists (select 1 from public.crm_communications c where c.corrects = m.id and c.sealed_at is null))))   -- 116: not sealed yet
+       and (per is null or exists (select 1 from public.crm_communication_links x where x.communication_id = m.id and x.contact_id = per))
+       and (led is null or exists (select 1 from public.crm_communication_links x where x.communication_id = m.id and x.lead_id = led))
+       and (pro is null or exists (select 1 from public.crm_communication_links x left join public.leads l on l.id = x.lead_id left join public.property_offers o on o.id = x.offer_id
+              where x.communication_id = m.id and pro in (x.property_id, l.property_id, o.property_id)))
+       and (cardinality(ws) = 0 or not exists (select 1 from unnest(ws) w where not (coalesce(m.summary, '') ilike w or coalesce(m.subject, '') ilike w or concat_ws(' ', m.met->>'how', m.met->>'who', m.met->>'sit', m.met->>'place', m.met->>'street') ilike w
+              or exists (select 1 from jsonb_array_elements(public.diary_tags_json(m.id)) t where t->>'label' ilike w)
+              or exists (select 1 from public.diary_answers a where a.communication_id = m.id and a.answer ilike w))))
+     order by m.occurred_at desc, m.id desc limit n + 1);
+  return jsonb_build_object('entries', (select coalesce(jsonb_agg(public.diary_json(x.id, false) order by x.o), '[]'::jsonb) from unnest(ids) with ordinality x(id, o) where x.o <= n),
+    'more', cardinality(ids) > n,
+    'to_approve', (select count(*) from (select distinct on (a.communication_id) a.approved_at from public.diary_accounts a order by a.communication_id, a.version desc) z where z.approved_at is null));
+end $$;
+
+-- 109's, with one sentence that fits: the words can have changed too
+create or replace function public.agent_diary_account_approve(p_account uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a public.diary_accounts;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into a from public.diary_accounts where id = p_account;
+  if a.id is null then raise exception 'Account not found'; end if;
+  perform pg_advisory_xact_lock(hashtext('diary-entry:' || a.communication_id));
+  select * into a from public.diary_accounts where id = p_account;
+  if a.approved_at is not null then return public.diary_json(a.communication_id, true); end if;
+  if exists (select 1 from public.diary_accounts x where x.communication_id = a.communication_id and x.version > a.version) then raise exception 'There is a newer version. Open it and try again'; end if;
+  if a.basis <> public.diary_basis(a.communication_id) then raise exception 'You have added to this entry, or changed it, since the account was written. Write it up again, or edit it, then approve it'; end if;
+  update public.diary_accounts set approved_at = now(), approved_by = coalesce(auth.jwt()->>'email', 'agent') where id = a.id;
+  return public.diary_json(a.communication_id, true);
+end $$;
+
+-- ── 3. Changing an open entry ─────────────────────────────────────────────────────────────────────
+-- the boxes of an entry as the page shows them: New Zealand's day and clock; no time when he gave none
+create function public.diary_boxes(m public.crm_communications) returns jsonb language sql stable set search_path = public as $$
+  select jsonb_build_object('words', coalesce(m.summary, ''), 'how', m.channel, 'day', to_char(m.occurred_at at time zone 'Pacific/Auckland', 'YYYY-MM-DD'),
+    'time', case when m.day_only then '' else to_char(m.occurred_at at time zone 'Pacific/Auckland', 'HH24:MI') end)
+$$;
+
+-- p: the boxes that changed ({words, how, day, time}; time '' = no time noted). p_was: what each held when he began on it: one that another device has
+-- changed since comes back in stale, and nothing is kept until he chooses. p_visit: the page's key for this visit. As the shared keeper asks (113):
+-- {ok: true, now, entry} or {ok: false, stale}
+create function public.agent_diary_edit(p_id uuid, p jsonb, p_was jsonb, p_visit uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare m public.crm_communications; n public.crm_communications; b jsonb; k text; st jsonb := '{}'; tags jsonb; d date; t text; who text := coalesce(auth.jwt()->>'email', 'agent'); nz date := (now() at time zone 'Pacific/Auckland')::date;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if jsonb_typeof(p) is distinct from 'object' or p = '{}'::jsonb or jsonb_typeof(p_was) is distinct from 'object' or p_visit is null then raise exception 'Nothing to save'; end if;
+  if exists (select 1 from jsonb_each(p) x where x.key not in ('words', 'how', 'day', 'time') or jsonb_typeof(x.value) not in ('string', 'null')) then raise exception 'Nothing to save'; end if;
+  select * into m from public.crm_communications where id = p_id;
+  if m.id is null then raise exception 'Entry not found'; end if;
+  perform pg_advisory_xact_lock(hashtext('diary-entry:' || coalesce(m.corrects, m.id)));   -- its account can't be approved, nor the entry sealed, while this is on its way in
+  -- the people whose "last in touch" may move, taken with the rest and never waited for (portal-db-locking), before the entry itself
+  if p ? 'how' or p ? 'day' or p ? 'time' then
+    for i in 1 .. 4 loop
+      tags := (select coalesce(jsonb_agg(x), '[]'::jsonb) from jsonb_array_elements(public.diary_tags_json(p_id)) x where x->>'kind' = 'person' and x->>'id' is not null);
+      perform public.diary_take(tags, null);
+      exit when tags = (select coalesce(jsonb_agg(x), '[]'::jsonb) from jsonb_array_elements(public.diary_tags_json(p_id)) x where x->>'kind' = 'person' and x->>'id' is not null);
+      if i = 4 then raise exception 'Busy, try again'; end if;
+    end loop;
+  end if;
+  select * into m from public.crm_communications where id = p_id for no key update;
+  if m.sealed_at is not null then raise exception 'This entry is sealed, so it can''t be changed. Add a correction instead'; end if;
+  if m.source = 'area_report' then raise exception 'The portal filed this line, so its words stay as they are'; end if;
+  if (m.met is not null or m.corrects is not null) and (p - 'words') <> '{}'::jsonb then raise exception 'Only the words can be changed on this one'; end if;
+  b := public.diary_boxes(m);
+  for k in select jsonb_object_keys(p) loop
+    if not p_was ? k then raise exception 'Say what was there before'; end if;
+    if coalesce(p_was->>k, '') <> b->>k and coalesce(p->>k, '') <> b->>k then st := st || jsonb_build_object(k, b->k); end if;
+  end loop;
+  if st <> '{}'::jsonb then return jsonb_build_object('ok', false, 'stale', st); end if;
+
+  n := m;
+  if p ? 'words' then n.summary := nullif(public.diary_words(p->>'words', 20000), ''); end if;
+  if p ? 'how' and p->>'how' is distinct from m.channel then
+    if coalesce(p->>'how', '') not in ('call', 'meeting', 'sms', 'email', 'open_home', 'door_knock', 'letter', 'note', 'direct_message', 'sighting', 'other') then raise exception 'Choose how'; end if;
+    n.channel := p->>'how'; n.direction := case when n.channel in ('note', 'sighting') then 'internal' when m.channel in ('note', 'sighting') then 'out' else m.direction end;
+  end if;
+  if n.summary is null and (n.channel in ('note', 'other') or m.corrects is not null) then raise exception 'Write a few words first'; end if;
+  if (p ? 'day' and p->>'day' is distinct from b->>'day') or (p ? 'time' and coalesce(p->>'time', '') <> b->>'time') then
+    k := case when p ? 'day' then coalesce(p->>'day', '') else b->>'day' end; t := case when p ? 'time' then coalesce(p->>'time', '') else b->>'time' end;
+    if k !~ '^\d{4}-\d{2}-\d{2}$' or (t <> '' and t !~ '^([01]\d|2[0-3]):[0-5]\d$') then raise exception 'Check the date'; end if;
+    begin d := k::date; exception when others then raise exception 'Check the date'; end;
+    if d > nz then raise exception 'That date is in the future'; end if;
+    if d < date '1990-01-01' then raise exception 'Check the date'; end if;
+    n.day_only := t = '';
+    if t = '' then n.occurred_at := least((d + time '12:00') at time zone 'Pacific/Auckland', now());
+    else n.occurred_at := (d + t::time) at time zone 'Pacific/Auckland';
+      if to_char(n.occurred_at at time zone 'Pacific/Auckland', 'HH24:MI') <> t then raise exception 'The clocks went forward that morning, so that time was skipped. Check the time'; end if;
+      if n.occurred_at > now() + interval '2 minutes' then raise exception 'That date is in the future'; end if;
+      n.occurred_at := least(n.occurred_at, now());
+    end if;
+  end if;
+  if (n.summary, n.channel, n.direction, n.occurred_at, n.day_only) is not distinct from (m.summary, m.channel, m.direction, m.occurred_at, m.day_only) then
+    return jsonb_build_object('ok', true, 'now', b, 'entry', public.diary_json(p_id, true)); end if;
+
+  insert into public.diary_earlier (communication_id, visit, by, words, channel, direction, occurred_at, day_only)
+  values (p_id, p_visit, who, coalesce(m.summary, ''), m.channel, m.direction, m.occurred_at, m.day_only) on conflict (communication_id, visit) do nothing;
+  update public.crm_communications set summary = n.summary, channel = n.channel, direction = n.direction, occurred_at = n.occurred_at, day_only = n.day_only, edited_at = now(), edited_visit = p_visit where id = p_id returning * into n;
+
+  -- "last in touch" on the people it is about: put right when it came from this entry, moved on when this one is later. A note to self, a sighting, a
+  -- correction and a report not sent after all never were a contact, as in 109
+  if n.corrects is null and (n.occurred_at, n.channel) is distinct from (m.occurred_at, m.channel) then
+    update public.crm_contacts c set last_contacted_at = case
+        when c.last_contacted_at is not distinct from m.occurred_at and m.channel not in ('note', 'sighting') then (select max(y.occurred_at) from public.crm_communications y
+          where y.corrects is null and y.channel not in ('note', 'sighting') and not exists (select 1 from public.crm_communications z where z.corrects = y.id and z.source = 'area_report')
+            and exists (select 1 from public.crm_communication_links l where l.communication_id = y.id and l.contact_id = c.id))
+        when n.channel not in ('note', 'sighting') then greatest(coalesce(c.last_contacted_at, n.occurred_at), n.occurred_at) else c.last_contacted_at end
+     where c.id in (select (x->>'id')::uuid from jsonb_array_elements(tags) x);
+  end if;
+  return jsonb_build_object('ok', true, 'now', public.diary_boxes(n), 'entry', public.diary_json(p_id, true));
+end $$;
+
+-- ── 4. Sealing ────────────────────────────────────────────────────────────────────────────────────
+-- p_items: [{id, seen}], the entries he chose, each as he saw it. An entry is sealed with every open correction under it; one that has changed since he
+-- saw it is left open and named in changed. {sealed, changed}
+create function public.agent_diary_seal(p_items jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare r record; n int := 0; ch jsonb := '[]'; who text := coalesce(auth.jwt()->>'email', 'agent');
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) not between 1 and 500 then raise exception 'Choose what to seal'; end if;
+  if exists (select 1 from jsonb_array_elements(p_items) x where public.diary_uuid(x->>'id') is null or coalesce(x->>'seen', '') !~ '^[0-9a-f]{32}$') then raise exception 'Choose what to seal'; end if;
+  for r in select m.id, m.corrects, max(x->>'seen') seen from jsonb_array_elements(p_items) x join public.crm_communications m on m.id = (x->>'id')::uuid group by m.id, m.corrects order by coalesce(m.corrects, m.id), m.id loop
+    perform pg_advisory_xact_lock(hashtext('diary-entry:' || coalesce(r.corrects, r.id)));
+    if not exists (select 1 from public.crm_communications c where (c.id = r.id or c.corrects = r.id) and c.sealed_at is null) then continue; end if;   -- sealed already
+    if public.diary_seen(r.id) <> r.seen then ch := ch || to_jsonb(r.id); continue; end if;
+    update public.crm_communications set sealed_at = now(), sealed_by = who where (id = r.id or corrects = r.id) and sealed_at is null;
+    n := n + 1;
+  end loop;
+  return jsonb_build_object('sealed', n, 'changed', ch);
+end $$;
+
+-- how many entries about a home are not sealed yet: those tagged with it, its leads or its offers, as its own Diary list has them
+create function public.diary_open_count(p_home uuid) returns int language sql stable security definer set search_path = public as $$
+  select count(*)::int from public.crm_communications m where m.corrects is null
+    and (m.sealed_at is null or exists (select 1 from public.crm_communications c where c.corrects = m.id and c.sealed_at is null))
+    and exists (select 1 from public.crm_communication_links x left join public.leads l on l.id = x.lead_id left join public.property_offers o on o.id = x.offer_id
+      where x.communication_id = m.id and p_home in (x.property_id, l.property_id, o.property_id))
+$$;
+
+-- The homes to offer it for: a file sold (unconditional) or settled, with entries still open. With no home named, only those he hasn't said "Not now" to
+-- at this stage. With one, that home, later: true when he has. Offered only: nothing here seals anything
+create function public.agent_diary_seal_offers(p_home uuid default null) returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', q.id, 'address', q.address, 'stage', q.stage, 'stage_at', q.stage_at, 'open', q.n, 'later', q.later) order by q.stage_at desc, q.id), '[]'::jsonb) from (
+    select p.id, p.address, p.stage, p.stage_at, public.diary_open_count(p.id) n,
+      exists (select 1 from public.property_events e where e.property_id = p.id and e.kind = 'diary_seal_later' and e.at >= p.stage_at) later
+      from public.properties p where p.stage in ('sold', 'settled') and not p.profile_only and (p_home is null or p.id = p_home) and not public.property_is_removed(p.id)) q
+    where q.n > 0 and (p_home is not null or not q.later));
+end $$;
+create function public.agent_diary_seal_later(p_home uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare pr public.properties;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into pr from public.properties where id = p_home for key share;
+  if pr.id is null then raise exception 'Property not found'; end if;
+  if pr.stage not in ('sold', 'settled') then raise exception 'That property isn''t sold'; end if;
+  if not exists (select 1 from public.property_events e where e.property_id = p_home and e.kind = 'diary_seal_later' and e.at >= pr.stage_at) then
+    insert into public.property_events (property_id, actor, kind, detail) values (p_home, coalesce(auth.jwt()->>'email', 'agent'), 'diary_seal_later', jsonb_build_object('stage', pr.stage));
+  end if;
+  return public.agent_diary_seal_offers();
+end $$;
+
+-- ── 5. Who may call what ──────────────────────────────────────────────────────────────────────────
+do $x$ declare f record; begin
+  for f in select p.oid::regprocedure::text sig, p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace
+      and p.proname in ('diary_seen', 'diary_boxes', 'diary_open_count', 'agent_diary_edit', 'agent_diary_seal', 'agent_diary_seal_offers', 'agent_diary_seal_later') loop
+    execute format('revoke all on function public.%s from public, anon, authenticated, service_role', f.sig);
+    if f.proname like 'agent\_%' then execute format('grant execute on function public.%s to authenticated', f.sig); end if;
+  end loop;
+end $x$;
