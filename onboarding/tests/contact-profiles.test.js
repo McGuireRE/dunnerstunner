@@ -201,7 +201,7 @@ const seed = () => ({
       // ── notes and what they want: the pens open their editor ──
       await pen('Change notes');
       expect(await p.$eval('#ppEdit', e => e.open) && await p.evaluate(() => document.activeElement && document.activeElement.id === 'ppNotes'), S + 'notes: the pen opens the notes editor');
-      await p.fill('#ppNotes', 'Likes an early call'); await p.click('#ppSave'); await p.waitForTimeout(900);
+      await p.fill('#ppNotes', 'Likes an early call'); await p.waitForTimeout(1500);   // 113: saves by itself
       expect((await txt('#ppNotesV')) === 'Likes an early call', S + 'notes: saved');
       expect(await p.$eval('#pfNotes [data-adder]', b => JSON.parse(b.dataset.adder).map(x => x[0]).join('|')) === 'A note on them|What they want if selling|What they want if buying', S + 'notes: the + offers a note and what they want');
 

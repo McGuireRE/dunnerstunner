@@ -3,7 +3,8 @@
 // by a Save button for the page or the card, by a box that saves itself; not by a call that fails, by one that only reads or drafts, by another
 // card's button, or by what was typed before a change made while it saved; undone typing and boxes the page emptied hold nothing to lose.
 // 2. the portal: leaving asks nothing after a save (the sales report picture as Tim met it, a lead's notes, About
-// and contact), by a link, by Back and on reload; and still asks, each time, when something typed is not saved or its save failed.
+// and contact), by a link, by Back and on reload; and still asks, each time, when something not saved can't be kept on the device either
+// (113: words that can be are kept, and nothing is asked: keep-tap.test.js).
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), rd = (...f) => fs.readFileSync(path.join(ROOT, ...f)), str = (...f) => rd(...f).toString();
 const bundle = str('onboarding', 'portal.js'), shell = str('portal', 'index.html'), cat = str('catalogue.js'), mock = str('onboarding', 'tests', 'mock.js'), core = str('onboarding', 'src', 'unsaved-core.js');
@@ -94,22 +95,24 @@ const out = {}, errs = [], expect = (c, m) => { if (!c) errs.push(m); };
 
   // About and contact: a page that keeps its own "holds a change" mark still asks, and lets go when saved
   await p.goto(PB + 'settings/about'); await p.waitForSelector('#spPage'); await wait(); asked = [];
-  const box = '#spPage input[type="text"]'; await p.click(box); await p.keyboard.type('x'); stay = true; await nav('prospecting'); once('a detail changed and not saved'); expect(await at() === 'settings/about', 'and he can stay'); stay = false;
+  const box = '#spPage input[type="text"]'; await p.evaluate(() => { window.realSet = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new Error('full'); }; }); await p.click(box); await p.keyboard.type('x'); stay = true; await nav('prospecting'); once('a detail changed and not saved'); expect(await at() === 'settings/about', 'and he can stay'); stay = false; await p.evaluate(() => { Storage.prototype.setItem = window.realSet; });
   await p.click('#spSave'); await p.waitForFunction(() => /^Saved/.test((document.getElementById('bn-spSave') || {}).textContent || '')); await nav('prospecting'); none('details saved');
 
   // a lead: made, then its notes
   const id = await p.evaluate(async () => { const r = await window.supabase.createClient('x', 'y').rpc('agent_lead_create', { p: { kind: 'seller', name: 'Owner Sample', address: '12 Sample Place, Kenmure, Dunedin' } }); return r.data && r.data.id; });
   out.lead = !!id; await p.goto(PB + 'leads/' + id); await p.waitForSelector('#ldPage'); await wait();
   const say = async t => { await p.evaluate(() => { document.getElementById('ldSeenFold').open = true; }); await p.click('#ldENotes'); await p.keyboard.type(t); };
-  await set('mockFailRpc', 'agent_lead_save'); await say('Rang about the roof. '); await p.click('#ldESave'); await wait(); stay = true; await nav('people'); once('notes whose save failed'); stay = false;
-  await set('mockFailRpc', null); await p.click('#ldESave'); await wait(1200); expect(/Rang about the roof/.test(await p.$eval('#ldNotesV', x => x.textContent)), 'the notes are saved'); await nav('people'); none('notes saved, then the menu');
-  await p.goBack(); await p.waitForSelector('#ldPage'); await wait(); await say('More. '); stay = false; await p.reload(); await wait(1200); expect(asked.length === 1 && /^beforeunload/.test(asked[0]), 'a reload with typing on the page: the browser asks: ' + JSON.stringify(asked)); asked = [];
-  await p.waitForSelector('#ldPage'); await say('Again. '); await p.click('#ldESave'); await wait(1200); await p.reload(); await wait(1000); none('saved, then a reload');
-  // a First visit keeps every change on the phone as it is made: nothing to ask, but a box waiting for its own button still does
+  // 113: they save as he types, so nothing is ever asked, and words whose save failed wait on the device
+  await set('mockFailRpc', 'agent_lead_keep'); await say('Rang about the roof. '); await wait(1300); await nav('people'); none('notes whose save failed: kept on the device'); await set('mockFailRpc', null);
+  await p.goBack(); await p.waitForSelector('#ldPage'); await wait(1800); expect(/Rang about the roof/.test(await p.$eval('#ldNotesV', x => x.textContent)), 'the notes are saved'); await nav('people'); none('notes saved, then the menu');
+  await p.goBack(); await p.waitForSelector('#ldPage'); await wait(); await say('More. '); await p.reload(); await wait(1500); none('a reload straight after typing'); expect(/More\./.test(await p.$eval('#ldENotes', x => x.value)), 'and the words are there');
+  await p.waitForSelector('#ldPage'); await say('Again. '); await wait(1300); await p.reload(); await wait(1000); none('saved, then a reload');
+  // a First visit keeps every change on the phone as it is made: nothing to ask, and a box waiting for its own button is kept too (113)
   await p.goto(PB + 'processes/first-visit'); await p.waitForSelector('#fvStartNone'); await p.click('#fvStartNone'); await p.waitForSelector('#fvNotes'); await wait(); asked = [];
   await p.click('#fvNotes'); await p.keyboard.type('ok'); await wait(900); await nav('people'); none('visit notes, two letters, no address yet (kept on the phone)');
   await p.goBack(); await p.waitForSelector('#fvNotes'); await wait(); expect(await p.inputValue('#fvNotes') === 'ok', 'and they are still there');
-  await p.click('#fvAddrEdit'); await p.keyboard.type('12 Sample Place'); await wait(600); stay = true; await nav('people'); once('an address typed and not yet saved with its button'); stay = false;
+  await p.click('#fvAddrEdit'); await p.keyboard.type('12 Sample Place'); await wait(600); await nav('people'); none('an address typed and not yet saved with its button'); await p.goBack(); await p.waitForSelector('#fvNotes'); await wait(1500); expect(await p.inputValue('#fvAddrEdit') === '12 Sample Place', 'it is there when he is back');
+  await wait(300);
   await ctx.setOffline(true); await p.click('#fvAddrSave'); await p.waitForFunction(() => /Saved on this phone/.test((document.getElementById('bn-fvAddrSave') || {}).textContent || '')); await wait(300); await nav('people'); none('the address, saved on the phone with no signal'); await ctx.setOffline(false);
   // a search is nothing to save
   asked = []; await p.goto(PB + 'people'); await wait(900); asked = []; await nav('prospecting'); none('just looking around');

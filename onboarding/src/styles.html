@@ -3757,6 +3757,23 @@ body:has([data-pf-head]) { overflow-x: clip; }
   body.pnav-on .pf-circle { width: 116px; height: 116px; font-size: 44px; }
 }
 @media print { .pf-head { height: auto; min-height: 0; background: none; color: inherit; margin: 0 0 10px; } .pf-hbg, .pf-circle, .pf-head::after { display: none !important; } .pf-ht h1, .pf-hs { color: #000; text-shadow: none; } }
+/* 113: a page that saves as Tim types: the line at the top right, two versions of one box, and work he was cut off from */
+.p-up-row:has(.kp-line:not([hidden])) { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: calc(var(--kp-top, 0px) + env(safe-area-inset-top, 0px)); z-index: 4; background: var(--bg); padding-bottom: 6px; }
+.kp-line { font-size: 14px; font-weight: 600; text-align: right; color: var(--muted); }
+.kp-line[data-kind="ok"] { color: var(--ok-text, var(--ok)); }
+.kp-line[data-kind="warn"] { color: var(--warn-text, var(--warn)); }
+.kp-line[data-kind="err"] { color: var(--err, var(--accent)); }
+.kp-foot { align-items: center; }
+.kp-bad { margin: 6px 0 0; color: var(--warn-text, var(--warn)); }
+.kp-clash { margin: 8px 0 0; }
+.kp-clash p, .kp-cut p { margin: 0; }
+.kp-clash .toolbar, .kp-cut .toolbar { margin: 8px 0 0; }
+.kp-other { padding: 8px 10px; margin: 6px 0 0 !important; background: var(--surface); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kp-cut { margin: 0 0 10px; }
+.kp-here { margin-left: 8px; font-size: 13px; color: var(--warn-text, var(--warn)); }
+.kp-h { margin-top: 0; }
+.kp-lost { flex: 1 1 100%; position: relative; z-index: 1; } body.portal #pKeep .needs li:has(> .kp-lost) { flex-wrap: wrap; } #pKeep li:has(> .kp-lost) .what { flex: 1 1 0; }
+@media print { .kp-cut, .kp-clash, .kp-foot { display: none !important; } }
 /* the one Add button (add-core.js; Tim, 28 December 2026): a card's + at the top right of its heading, its short menu, and "+ Add" at the
    foot of a list being filled in. What the + opens stays out of sight until it is open */
 .add-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
