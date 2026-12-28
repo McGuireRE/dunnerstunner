@@ -23525,10 +23525,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   // 119: T.offered is the fees the owners are choosing from, or null. While they choose, these pages only show the fee on the agreement: they have no boxes for
   // it and never write it, so nothing here can be laid over what the owners settle. He changes it on the appraisal. Asked when the agreement opens and at each save
-  async function tOffers() {
+  async function tOffers(seal) {
     const was = T.offered, t = T; if (!PORTAL || !T.id || !okId(T.ag.property_id)) return;
     try { const L = await must(sb.from('signup_offers').select('agreement_id').eq('agreement_id', T.id)), x = (L || []).length ? await SGU.onIt(T.ag.property_id) : null; if (t !== T) return; T.offered = x && x.id === T.id && x.fee.offers ? x.fee : null; if (was || T.offered) await tFeeIn([T.c, (T.db || {}).config]);
-      if (T.offered) ['agr', 'agl'].forEach(k => KEEP.forget(k, T.id, window.FEE.KEYS.map(f => 'c:' + f))); } catch (e) { if (was) throw e; }   // a fee typed here before they were offered isn't the fee now. Not known, once it was on: nothing is saved over it
+      if (T.offered) ['agr', 'agl'].forEach(k => KEEP.forget(k, T.id, window.FEE.KEYS.map(f => 'c:' + f))); } catch (e) { if (was || seal) throw e; }  // a fee typed here before they were offered isn't the fee now. Not known, once it was on: nothing is saved over it
   }
   // the fee on the agreement now, put into each of these in place of the one there
   const tFeeAs = (fee, L) => L.forEach(o => { if (o) window.FEE.KEYS.forEach(k => { if ((fee || {})[k] === undefined) delete o[k]; else o[k] = fee[k]; }); });
@@ -23546,14 +23546,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (T.id && tAuto() && KEEP.has('agr', T.id)) { await KEEP.flushAll(); if (KEEP.clash('agr', T.id)) return tErr('You changed something here on two devices. Choose which to keep first.'); 
         let mine = true; if (KEEP.peek('agr', T.id)) {   // refused: a lawyer was given it, or it was sent, while it was open here. Then his Save sends the terms, as it does for any agreement someone else can see
           const g = await must(sb.from('agreements').select('id,status').eq('id', T.id).single()), ll = await must(sb.from('lawyer_links').select('id').eq('agreement_id', T.id)); T.ag.status = g.status; T.lawyer = (ll || []).length > 0; mine = tAuto(); if (mine) throw new Error('kept'); KEEP.hand('agr', 'agl', T.id); }
-        // about to be signed here: what the page filled in by itself (the usual answers) was never typed, so never saved. The agreement gets all that is on the page now, as that is what they sign
-        if (mine) { const g = seal && await must(sb.from('agreements').select('id,config,answers').eq('id', T.id).single()), L = seal && await must(sb.from('agreement_people').select('id,signed_at').eq('agreement_id', T.id));
-          if (seal && !L.some(p => p.signed_at) && !(tSame(g.config, row.config) && tSame(g.answers, row.answers))) { if ((g.config || {}).agent_notes === undefined) delete row.config.agent_notes; else row.config.agent_notes = g.config.agent_notes; }
-          else row = { address: T.ag.address }; } }
+        if (mine) row = { address: T.ag.address }; }
       const was = tLocalId();
-      { const had = T.offered; await tOffers(); if ((had || T.offered) && row.config) tFeeAs(T.c, [row.config]); }
-      // someone has signed, so the terms are fixed: the next person signing here changes nothing in them, so they aren't written again. A box empty here and not there at all in the database is no change
-      if (T.id && row.config && T.people.some(p => p.signed_at)) { const g = await must(sb.from('agreements').select('id,config,answers').eq('id', T.id).single()); ['config', 'answers'].forEach(f => { if (tSame(g[f], row[f])) delete row[f]; }); }
+      { const had = T.offered; await tOffers(seal); if ((had || T.offered) && row.config) tFeeAs(T.c, [row.config]); }
+      if (T.id && (seal || (row.config && T.people.some(p => p.signed_at)))) {
+        const g = await must(sb.from('agreements').select('id,config,answers').eq('id', T.id).single()), L = await must(sb.from('agreement_people').select('id,signed_at').eq('agreement_id', T.id)), signed = L.some(p => p.signed_at);
+        row = { address: T.ag.address, config: tConfig(), answers: T.an };
+        if ((g.config || {}).agent_notes === undefined) delete row.config.agent_notes; else row.config.agent_notes = g.config.agent_notes;   // his private notes are changed on the agreement's own page, never here
+        if (seal) {   // nobody signs to anything but what the agreement says now. Changed elsewhere since this page opened, or someone has signed to other terms: the page is drawn again with the agreement's own
+          const D = T.db || {}, ticks = ['guide', 'acks', '_step'], pg = (a, b) => tSame({ v: a }, { v: b }), moved = ['config', 'answers'].some(f => { const a = g[f] || {}, b = row[f] || {}, d = D[f] || {}; return Object.keys(Object.assign({}, a, b, d)).some(k => k !== 'agent_notes' && !ticks.includes(k) && !pg(a[k], b[k]) && (signed || !pg(a[k], d[k]))); });
+          if (moved) { const kept = {}; ticks.forEach(k => { if (T.an[k] !== undefined) kept[k] = T.an[k]; }); const c = JSON.parse(JSON.stringify(g.config || {})); T.db = Object.assign({}, D, JSON.parse(JSON.stringify({ config: g.config || {}, answers: g.answers || {} }))); T.c = c; T.an = Object.assign(JSON.parse(JSON.stringify(g.answers || {})), kept);
+            if (c.campaign) { T.CAMP = JSON.parse(JSON.stringify(c.campaign)); delete T.CAMP.snapshot; } if (c.schedule) T.SCH = JSON.parse(JSON.stringify(c.schedule));
+            if (PORTAL) KEEP.put('agl', T.id, JSON.parse(JSON.stringify(tHere()))); tShow(2); return tErr('The agreement has changed since this page was opened. Go through it again before anyone signs.'); } }
+        // what the page filled in by itself (the usual answers) was never typed, so never saved: the first to sign here signs it, so it goes on the agreement now. Once someone has signed the terms are fixed,
+        // so what is the same is not written again. A box empty here and not there at all in the database is no change
+        ['config', 'answers'].forEach(f => { if (tSame(g[f], row[f])) delete row[f]; }); }
       if (T.id) await must(sb.from('agreements').update(row).eq('id', T.id));
       else {
         const r = await must(sb.from('agreements').insert(row).select('*').single());
@@ -24153,12 +24160,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       b.disabled = true;
       try {
         const blob = await new Promise(res => $('#pad_' + pid).toBlob(res, 'image/png'));
-        if (!(await tSave(true))) return;
+        if (!(await tSave(true))) { b.disabled = false; return; }
         if (JSON.stringify(window.FEE.pick(T.c)) !== feeSeen) { tShow(2); return tErr('The fee has changed since this page was opened. Go through it again before anyone signs.'); }
         await tRecordLegal();
         const path = `agreements/${T.id}/signatures/${pid}-${Date.now()}.png`;
         await must(sb.storage.from('private').upload(path, blob, { contentType: 'image/png' }));
-        const cfg = tConfig();
+        const cfg = tConfig(); delete cfg.agent_notes;   // his private notes are no part of what they sign
         const snapshot = { agreement_version: AGREEMENT_VERSION, agreement_ref: T.ag.ref, front_page: tFront(), config: cfg, answers: T.an, people: T.people.map(p => ({ legal_name: p.legal_name, email: p.email })), signer: { name: person.legal_name, email: person.email }, notices: noticeSnapshot(T.ag.address, tFront().client, T.an), signed_at_client: new Date().toISOString() };
         Object.assign(snapshot, await signExtras(T.id, T.an), { id_check: idc.check });
         const res = await must(sb.rpc('agent_sign_in_person', { a: T.id, pid, p_image_path: path, p_snapshot: snapshot, p_user_agent: navigator.userAgent }));

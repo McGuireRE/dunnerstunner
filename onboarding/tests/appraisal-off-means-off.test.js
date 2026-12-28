@@ -79,7 +79,8 @@ const CASES = [
     noPhone('the vendor\'s page', await everything());
     if (await p.$('[data-about-open]')) { await p.click('[data-about-open]'); await wait(500); noPhone('the About overlay', await everything()); await p.keyboard.press('Escape'); await wait(300); }
 
-    // ── "I'd like to proceed", refused ──
+    // ── "I'd like to proceed", refused (an appraisal sent before the sign-up page: look 16) ──
+    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.appraisal_snapshots.forEach(s => { s.content.look = 16; }); localStorage.setItem('mockdb', JSON.stringify(d)); });
     await p.evaluate(() => localStorage.setItem('mockRpcError', JSON.stringify({ name: 'vendor_appraisal_proceed', message: 'RB refused' })));
     await p.goto(OB + '?appraisal=' + AV); await wait(1500);
     await p.click('#apvProceed'); await wait(800);
