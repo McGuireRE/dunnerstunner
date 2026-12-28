@@ -3,6 +3,7 @@
 // REFUSED (statement, 'words it must say', 'label'): the statement must fail in those words, inside its own block. Run:
 //   node onboarding/tests/search-rollback.js > onboarding/tests/search-practice.sql
 // and execute the output on the local stand-in (se_tpl from tests/search-build.sh) or, once Tim says "ready", as the practice run on live.
+// On live, run it in eight goes: "set local qz.part = '1/8';" and so on in the same call, before it (about 5 seconds each on the stand-in, 55 for the whole).
 // It raises at the end, so nothing is kept. Rebuild the practice file after any change to 114 or the test.
 // (Named .js, not .test.js, so run-all.js doesn't run it.)
 const fs = require('fs'), path = require('path');

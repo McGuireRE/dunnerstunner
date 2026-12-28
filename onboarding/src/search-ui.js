@@ -53,7 +53,7 @@
       function draw(tell) { x.hidden = !i.value; out.hidden = !on(); if (o.onShow) o.onShow(on()); const h = on() ? resHTML(st) : ''; if (out._h !== h) { out._h = h; out.innerHTML = h; }
         if (!on()) says.textContent = ''; else if (tell) says.textContent = st.state === 'off' ? 'Searching needs signal.' : st.state === 'err' ? 'That search didn\'t work.' : S.say(st.res) + (st.wait.length ? ` ${st.wait.length} waiting on this phone.` : ''); }
       async function look(quiet) {
-        clearTimeout(t); const me = ++st.seq, q = st.q, only = o.only && !st.all ? o.only : null; if (!on()) { st.res = null; st.state = ''; st.wait = []; return draw(); }
+        clearTimeout(t); const me = ++st.seq, q = st.q, only = o.only && !st.all ? o.only : null; if (!on()) { st.res = null; st.shown = false; st.state = ''; st.wait = []; return draw(); }
         const here = () => me === st.seq && mine(); st.asked = Date.now(); if (!quiet && !st.res) { st.state = ''; draw(); } out.setAttribute('aria-busy', 'true');
         const ids = only ? { id: only.person || only.home } : null; let w = []; try { w = S.waiting(await H.kept(), q, ids); } catch (_) { } if (!here()) return; st.wait = w;
         let r; if (H.off()) r = { off: true }; else { try { r = await H.ask('agent_search', { p_q: q, p_opts: only || {} }); } catch (e) { r = { error: e }; } }

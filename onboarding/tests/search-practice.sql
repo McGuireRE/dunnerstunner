@@ -2,10 +2,14 @@ set local statement_timeout = '60s';
 -- The rollback test for 114 (one search bar). Built into one block by search-rollback.js; raises at the end, so nothing is kept.
 -- Every place that is searched has one made-up word of its own planted in it (qz...), and so has every place that is not. All names are made up.
 do $t$
-declare out text := ''; good int := 0; bad int := 0; agent text; j jsonb; j2 jsonb; x text; r record; n0 bigint; n1 bigint; t0 timestamptz;
+declare out text := ''; good int := 0; bad int := 0; agent text; j jsonb; j2 jsonb; x text; r record; n0 bigint; n1 bigint; t0 timestamptz; part int; parts int; ldu uuid; ldr uuid; fu uuid;
   h1 uuid; h2 uuid; hgone uuid; hold uuid; hblank uuid; p1 uuid; p2 uuid; pold uuid; parch uuid; pgone uuid; ld uuid; ld2 uuid; ld3 uuid; ldj uuid; e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; v1 uuid := gen_random_uuid(); v2 uuid := gen_random_uuid(); ins uuid; pre uuid;
   a1 uuid; a2 uuid; a3 uuid; a4 uuid; ag uuid; ofr uuid; tg uuid; sl uuid; law uuid; lic uuid; fv uuid; ag2 uuid; rm uuid := gen_random_uuid();
 begin
+  -- in pieces, for live, where the whole of it is too slow for one go: `set local qz.part = '3/8'` before this block runs the third of eight
+  -- (every place and everything left out shared over the first six, how words match in the seventh, the rest in the eighth). Unset: all of it.
+  parts := coalesce(nullif(split_part(current_setting('qz.part', true), '/', 2), '')::int, 1); part := coalesce(nullif(split_part(current_setting('qz.part', true), '/', 1), '')::int, 1);
+  if parts not in (1, 8) or part not between 1 and parts then raise exception 'qz.part is not a piece of eight'; end if;
   set local lock_timeout = '5s';
 
 create function public.search_words(p_q text) returns text[] language plpgsql immutable set search_path = public as $$
@@ -13,7 +17,13 @@ declare w text; s text; c text; x text; alt text[]; out text[] := '{}'; ws text[
   long constant text[] := array['street', 'road', 'avenue', 'crescent', 'place', 'terrace', 'drive', 'lane', 'highway', 'court', 'grove', 'parade', 'square', 'close', 'esplanade', 'boulevard', 'mount', 'heights', 'track', 'saint'];
 begin
   if btrim(coalesce(p_q, '')) ~ '^[0-9+() .-]+$' and length(regexp_replace(p_q, '[^0-9]', '', 'g')) >= 5 then ws := array[regexp_replace(p_q, '[^0-9]', '', 'g')];
-  else ws := array_remove(string_to_array(public.directory_fold(p_q), ' '), ''); end if;
+  else
+    s := public.directory_fold(p_q);
+    for x in select m[1] from regexp_matches(s, '\m([0-9]+(?: [0-9]+)+)\M', 'g') m loop
+      d := replace(x, ' ', ''); if d ~ '^(64|0)(2[0-9]{7,9}|[34679][0-9]{7}|[58]0[08][0-9]{5,7})$' then s := replace(s, x, d); end if;
+    end loop;
+    ws := array_remove(string_to_array(s, ' '), '');
+  end if;
   foreach w in array coalesce(ws, '{}') loop
     if w ~ '^[0-9]{5,}$' then
       d := w; alt := array[d];
@@ -54,6 +64,7 @@ end $$;
 
 create function public.search_rows() returns table (pid uuid, cid uuid, rid uuid, k text, a text, w jsonb, at timestamptz, go text, private boolean, t text[], grp uuid, ver timestamptz)
 language plpgsql stable security definer set search_path = public as $$
+declare off_ uuid[] := array(select l.id from public.claude_filings z join public.leads l on l.id::text = z.made->>'lead' where z.kind = 'lead' and z.state = 'undone' and l.status = 'closed');   -- a lead Claude started and he took back (111), unless he has opened it again since
 begin
   return query select null::uuid, c.id, null::uuid, 'notes'::text, ''::text, null::jsonb, null::timestamptz, null::text, false, array[c.notes, c.summary], null::uuid, null::timestamptz
     from public.crm_contacts c where c.archived_at is null and btrim(concat(c.notes, c.summary)) <> '';
@@ -63,10 +74,12 @@ begin
     from public.crm_contacts c where c.archived_at is null and btrim(coalesce(c.how_met_note, '')) <> '';
   return query select null::uuid, f.contact_id, null::uuid, 'want', '', null::jsonb, null::timestamptz, case when f.lead_id is not null then 'people/{cid}/goals/' || f.lead_id end, false,
       array[f.notes, f.motivation, f.timeframe, array_to_string(f.suburbs, ', '), (select string_agg(e.value #>> '{}', '. ' order by e.key) from jsonb_each(case when jsonb_typeof(f.criteria) = 'object' then f.criteria else '{}'::jsonb end) e where jsonb_typeof(e.value) = 'string' and e.key !~ '(_by|_id)$')], null::uuid, null::timestamptz
-    from public.crm_profiles f left join public.leads l on l.id = f.lead_id where l.closed_reason is distinct from 'joined' and (l.property_id is null or not public.property_is_removed(l.property_id));
+    from public.crm_profiles f left join public.leads l on l.id = f.lead_id where l.closed_reason is distinct from 'joined' and (l.id = any (off_)) is not true and (l.property_id is null or not public.property_is_removed(l.property_id));
   return query select null::uuid, c.id, null::uuid, 'aka', '', null::jsonb, null::timestamptz, null::text, false, array[public.contact_who(c)], null::uuid, null::timestamptz
     from public.crm_contacts c join public.crm_contacts y on y.id = public.person_kept(c.id) and y.id <> c.id
    where c.archived_at is not null and position(' ' || public.directory_fold(public.contact_who(c)) || ' ' in ' ' || public.directory_fold(concat_ws(' ', y.display_name, y.legal_name, y.preferred_name, y.first_name, y.last_name)) || ' ') = 0;
+  return query select p.id, null::uuid, null::uuid, 'aka', '', null::jsonb, null::timestamptz, null::text, false, array[p.address], null::uuid, null::timestamptz
+    from public.properties p where p.replaced_by is not null and btrim(coalesce(p.address, '')) <> '' and public.diary_home_kept(p.id) <> p.id;
 
   return query select x.property_id, null::uuid, null::uuid, 'owner', x.role, null::jsonb, null::timestamptz, null::text, false, array[case when x.role <> 'owner' or (x.contact_id is not null and position(' ' || public.directory_fold(x.legal_name) || ' ' in ' ' || public.directory_fold((select public.contact_who(c) from public.crm_contacts c where c.id = public.person_kept(x.contact_id))) || ' ') = 0) then nullif(btrim(x.legal_name), '') end, case when position(' ' || public.directory_fold(x.pref_name) || ' ' in ' ' || public.directory_fold(x.legal_name) || ' ') = 0 then nullif(btrim(x.pref_name), '') end, x.phone, x.email], null::uuid, null::timestamptz
     from public.property_people x where x.role <> 'former';
@@ -90,7 +103,7 @@ begin
   return query with who as (select l.id, l.contact_id c from public.leads l where l.contact_id is not null union select lp.lead_id, lp.contact_id from public.lead_people lp),
     b as (select l.*, v.pp, v.cc from public.leads l cross join lateral (select l.property_id pp, null::uuid cc where l.property_id is not null union all select null, who.c from who where who.id = l.id
             union all select null, null where l.property_id is null and not exists (select 1 from who where who.id = l.id)) v
-          where l.closed_reason is distinct from 'joined' and (l.property_id is null or not public.property_is_removed(l.property_id)))
+          where l.closed_reason is distinct from 'joined' and l.id <> all (off_) and (l.property_id is null or not public.property_is_removed(l.property_id)))
     select b.pp, b.cc, b.id, 'lead', x.a, null::jsonb, b.created_at, case when b.cc is not null then 'people/{cid}/goals/' || b.id else 'leads/' || b.id end, false, x.t, null::uuid, null::timestamptz
       from b cross join lateral (values ('said', array[b.said]), ('notes', array[b.notes]), ('place', array[case when b.pp is null then b.place end]),
         ('told', array[nullif(concat_ws(', ', nullif(btrim(b.told_by), ''), (select public.contact_who(c) from public.crm_contacts c where c.id = b.told_by_contact_id and c.archived_at is null)), '')]),
@@ -114,9 +127,9 @@ begin
   return query with f as (select z.id, z.at, z.words, z.tags from public.claude_filings z where z.kind = 'note' and z.state = 'in' and btrim(z.words) <> ''),
     g as (select f.id, e.v->>'kind' kd, public.diary_uuid(e.v->>'id') i from f cross join lateral jsonb_array_elements(case when jsonb_typeof(f.tags) = 'array' then f.tags else '[]'::jsonb end) e(v)),
     v as (select g.id, g.i pp, null::uuid cc from g where g.kd = 'property' and g.i is not null union select g.id, null, g.i from g where g.kd = 'person' and g.i is not null
-          union select g.id, l.property_id, null from g join public.leads l on l.id = g.i where g.kd = 'lead' and l.property_id is not null
-          union select g.id, null, l.contact_id from g join public.leads l on l.id = g.i where g.kd = 'lead' and l.contact_id is not null
-          union select g.id, null, lp.contact_id from g join public.lead_people lp on lp.lead_id = g.i where g.kd = 'lead')
+          union select g.id, l.property_id, null from g join public.leads l on l.id = g.i where g.kd = 'lead' and l.id <> all (off_) and l.property_id is not null
+          union select g.id, null, l.contact_id from g join public.leads l on l.id = g.i where g.kd = 'lead' and l.id <> all (off_) and l.contact_id is not null
+          union select g.id, null, lp.contact_id from g join public.lead_people lp on lp.lead_id = g.i where g.kd = 'lead' and lp.lead_id <> all (off_))
     select v.pp, v.cc, f.id, 'claude', '', null::jsonb, f.at, null::text, false, array[f.words], null::uuid, null::timestamptz from f join v on v.id = f.id;
 
   return query select v.property_id, null::uuid, v.id, 'visit', x.a, null::jsonb, v.started_at, 'properties/{pid}/first-visit/' || v.id, false, array[x.t], null::uuid, null::timestamptz
@@ -130,7 +143,7 @@ begin
     cross join lateral (select x.property_id pp, null::uuid cc where x.property_id is not null union all select null, x.contact_id where x.contact_id is not null) v
    where x.property_id is null or not public.property_is_removed(x.property_id) or v.pp is not null;
 
-  return query with b as (select t0.id, t0.title, t0.notes, t0.due_at, t0.done_at, coalesce(t0.property_id, l.property_id) p, t0.contact_id c, t0.lead_id, t0.communication_id m from public.crm_tasks t0 left join public.leads l on l.id = t0.lead_id where l.closed_reason is distinct from 'joined'),
+  return query with b as (select t0.id, t0.title, t0.notes, t0.due_at, t0.done_at, coalesce(t0.property_id, l.property_id) p, t0.contact_id c, t0.lead_id, t0.communication_id m from public.crm_tasks t0 left join public.leads l on l.id = t0.lead_id where l.closed_reason is distinct from 'joined' and (l.id = any (off_)) is not true),
     v as (select b.id, b.p pp, null::uuid cc from b where b.p is not null union select b.id, null, b.c from b where b.c is not null union select b.id, null, lp.contact_id from b join public.lead_people lp on lp.lead_id = b.lead_id
           union select b.id, null, l.contact_id from b join public.leads l on l.id = b.lead_id where l.contact_id is not null
           union select b.id, x.property_id, null from b join public.crm_communication_links x on x.communication_id = b.m where b.p is null and b.c is null and b.lead_id is null and x.property_id is not null
@@ -152,7 +165,9 @@ begin
     union all select av.property_id, null, av.id, 'comppricing', c.address, null::jsonb, av.at, 'appraisals/' || av.id || '/comps', true, array[c.private_note], av.ch, av.made from av join public.appraisal_comps c on c.appraisal_id = av.id where btrim(coalesce(c.private_note, '')) <> '';
 
   return query select d.property_id, case when d.property_id is null then d.contact_id end, d.id, 'file', d.kind, null::jsonb, d.created_at, case when d.property_id is not null then 'properties/{pid}/documents' end, false, array[d.title, d.name], null::uuid, null::timestamptz
-    from public.property_documents d where d.archived_at is null and coalesce(d.kind, '') !~* '(\maml\M|identity|passport|licen[cs]e)' and concat_ws(' ', d.title, d.name) !~* '(\maml\M|passport|driver.{0,3}licen[cs]e)';
+    from public.property_documents d where d.archived_at is null and coalesce(d.kind, '') <> 'Offer'
+      and regexp_replace(concat_ws(' ', d.kind, d.title, d.name), '[^[:alnum:]]+', ' ', 'g') !~* '(\m(aml|cdd|ids?|id[0-9]+|identity|identification|birth certificate|proof of address|(customer|client) due diligence)\M|passport|licen[cs]e)'
+      and regexp_replace(concat_ws(' ', d.title, d.name), '_', ' ', 'g') !~* '\moffer.*([$]|[0-9]{3}[, ]?[0-9]{3}|[0-9]k\M|[0-9]m\M)';
   return query select o.property_id, null::uuid, o.id, 'offer', '', null::jsonb, o.received_at, 'properties/{pid}/offers/' || o.id, false,
       array['Offer from ' || coalesce(nullif((select string_agg(btrim(concat_ws(' ', b->>'first', b->>'last')), ' and ' order by n) from jsonb_array_elements(case when jsonb_typeof(o.submission->'purchasers') = 'array' then o.submission->'purchasers' else '[]'::jsonb end) with ordinality u(b, n)
           where btrim(concat_ws(' ', b->>'first', b->>'last')) <> ''), ''), nullif(btrim(o.buyer_ref), ''), 'a buyer'), nullif(btrim(o.submission->>'entity'), ''), p.address], null::uuid, null::timestamptz
@@ -170,7 +185,9 @@ declare t text := btrim(regexp_replace(normalize(coalesce(p_t, ''), NFC), '\s+',
 begin
   if length(t) <= 240 then return t; end if;
   f := translate(lower(regexp_replace(normalize(t, NFD), U&'[\0300-\036F]', '', 'g')), U&'\2018\2019', '''''');   -- one letter for one, so a place in it is the same place in t
-  foreach r in array p_rx loop i := regexp_instr(f, regexp_replace(r, '([a-z])(?=[a-z])', '\1''?', 'g')); if i > 0 then at := at || i; end if; end loop;
+  foreach r in array p_rx loop
+    if r !~ '^\\m' then r := regexp_replace(r, '([0-9])(?=[0-9])', '\1[ ().+-]*', 'g'); end if;   -- a phone, however it is spaced
+    i := regexp_instr(f, regexp_replace(r, '([a-z])(?=[a-z])', '\1''?', 'g')); if i > 0 then at := at || i; end if; end loop;
   foreach i in array at loop select count(*) into m from unnest(at) x where x between i and i + 160; if m > n then n := m; best := i; end if; end loop;
   a := greatest(1, best - 60); b := least(length(t), a + 220);
   if a > 1 then i := position(' ' in substr(t, a, 30)); if i > 0 and a + i <= best then a := a + i; end if; end if;
@@ -183,6 +200,7 @@ declare o jsonb := case when jsonb_typeof(p_opts) = 'object' then p_opts else '{
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if length(coalesce(p_q, '')) > 200 then raise exception 'That search is too long'; end if;
+  if p_opts <> '{}'::jsonb and (jsonb_typeof(p_opts) <> 'object' or exists (select 1 from jsonb_object_keys(o) z where z not in ('home', 'person'))) then raise exception 'Choose who or where from the list'; end if;
   if (coalesce(o->>'home', '') <> '' and ho is null) or (coalesce(o->>'person', '') <> '' and pe is null) or (ho is not null and pe is not null) then raise exception 'Choose who or where from the list'; end if;   -- never everyone's by mistake
   one := ho is not null or pe is not null; ho := public.diary_home_kept(ho); if pe is not null then pe := public.person_kept(pe); end if;
   each_ := case when one then 60 else 12 end; cap := 30;
@@ -231,7 +249,7 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('k', s.k, 'id', s.id, 'name', s.name, 'sub', s.sub, 'stage', s.stage, 'to', s.go, 'top', s.top, 'n', s.n,
       'lines', (select coalesce(jsonb_agg(jsonb_build_object('k', l.k, 'a', l.a, 'at', l.at, 'private', l.private, 'to', coalesce(replace(replace(l.go, '{pid}', coalesce(l.hk::text, '')), '{cid}', coalesce(l.pk::text, '')), s.go),
             'w', (select jsonb_agg(e.v->>'n' order by e.v->>'n') from jsonb_array_elements(coalesce(l.w, '[]'::jsonb)) e(v) where e.v->>'id' <> s.id::text),
-            't', public.search_snip((select u.x from unnest(l.t) with ordinality u(x, n) where btrim(coalesce(u.x, '')) <> '' order by (select count(*) from unnest(rx) r where public.directory_fold(u.x) ~ r) desc, u.n limit 1), rx)) order by l.rn), '[]'::jsonb)
+            't', public.search_snip((select u.x from unnest(l.t) with ordinality u(x, n) where btrim(coalesce(u.x, '')) <> '' order by (select count(*) from unnest(rx) r where public.directory_fold(u.x) ~ r or (r !~ '^\\m' and regexp_replace(u.x, '[^0-9]', '', 'g') ~ r)) desc, u.n limit 1), rx)) order by l.rn), '[]'::jsonb)
           from lines l where l.g = s.k and l.gid = s.id and l.rn <= each_)) order by s.k, s.o) filter (where s.o <= cap), '[]'::jsonb),
     jsonb_build_object('h', coalesce(max(s.tot) filter (where s.k = 'h'), 0), 'p', coalesce(max(s.tot) filter (where s.k = 'p'), 0), 'o', coalesce(max(s.tot) filter (where s.k = 'o'), 0))
     into res, tot from sorted s;
@@ -322,6 +340,17 @@ grant execute on function public.agent_search(text, jsonb) to authenticated;
   insert into public.diary_accounts (communication_id, version, made_by, body, basis) values (e1, 2, 'ai', 'Qznotapproved', 'x');
   insert into public.diary_personal (communication_id, client_key, body, by) values (e1, gen_random_uuid(), 'Qzkeptapart', 'tim');
   insert into public.claude_filings (kind, state, words, tags, print) values ('note', 'in', 'Qzclaudenote', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', p1), jsonb_build_object('kind', 'property', 'id', h1)), 'qz1'), ('note', 'undone', 'Qzclaudeundone', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', p1)), 'qz2'), ('entry', 'waiting', 'Qzclaudewaiting', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', p1)), 'qz3');
+  -- a lead Claude started and he took back, as 111's undo leaves it; and one he took back and then opened again
+  insert into public.leads (kind, property_id, contact_id, said, notes, status, closed_at, closed_reason, closed_note) values ('seller', h2, p2, 'Qztookbacksaid', 'Qztookbacknotes', 'closed', now(), 'other', 'Undone: Claude had started it') returning id into ldu;
+  insert into public.leads (kind, property_id, contact_id, said) values ('seller', h2, p2, 'Qzopenedagain') returning id into ldr;
+  insert into public.claude_filings (kind, state, words, made, print) values ('lead', 'undone', 'x', jsonb_build_object('lead', ldu), 'qz4'), ('lead', 'undone', 'x', jsonb_build_object('lead', ldr), 'qz5');
+  insert into public.claude_filings (kind, state, words, tags, print) values ('note', 'in', 'Qztookbackclaude', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', ldu)), 'qz6'), ('note', 'in', 'Qzleadclaude', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', ld)), 'qz7');
+  insert into public.crm_tasks (title, lead_id, due_at, source) values ('Qztookbackstep', ldu, now(), 'lead');
+  insert into public.crm_contact_methods (contact_id, kind, value) values (p2, 'mobile', '0225550123');
+  update public.properties set address = '77 Qzoldaddress Lane, Qzville' where id = hold; insert into public.record_shelf (kind, record_id, state) values ('property', hold, 'removed');
+  insert into public.property_documents (property_id, name, title, path, kind) values (h1, 'AML_qzunderaml_x.pdf', 'Scan', 'x/1.pdf', 'Other'), (h1, 'Qzscan ID.pdf', 'Scan', 'x/2.pdf', 'Other'), (h1, 'x.pdf', 'Qzbirth birth certificate', 'x/3.pdf', 'Other'), (h1, 'x.pdf', 'Qzcdd customer due diligence', 'x/4.pdf', 'Other'), (h1, 'x.pdf', 'Qzkindid', 'x/5.pdf', 'ID'),
+    (h1, 'x.pdf', 'Qzofferfile $777,000', 'x/6.pdf', 'Offer'), (h1, 'Offer_qzamountname_777,000.pdf', 'Scan', 'x/7.pdf', 'Other'), (h1, 'x.pdf', 'Qzplainfile of the midden', 'x/8.pdf', 'Other');
+  insert into public.crm_communications (channel, summary, occurred_at) values ('call', repeat('Lorem ipsum dolor ', 40) || 'Ring them on 021 555 0777', now() - interval '9 days') returning id into fu; insert into public.crm_communication_links (communication_id, contact_id) values (fu, p2);
   insert into public.crm_communications (channel, summary, corrects) values ('call', 'Qzcorrection', e1) returning id into e2;
   insert into public.crm_communications (channel, summary, met) values ('door_knock', 'Qzmetwords', '{"who":"Qzwho","place":"Qzplacemet","how":"Knocked","sit":["Qzchip"]}') returning id into e3;
   insert into public.crm_communications (channel, summary) values ('call', 'Qzstillshown') returning id into e4;
@@ -360,7 +389,7 @@ grant execute on function public.agent_search(text, jsonb) to authenticated;
 
   select sum(s.n_tup_ins + s.n_tup_upd + s.n_tup_del) into n0 from pg_stat_xact_all_tables s;
   -- ── every place: the word, whose profile, the sort of line, where it opens ──
-  for r in select * from (values
+  for r in select v.* from (select u.*, row_number() over () n_ from (values
       ('qzsample', 'p', p1, null, null), ('qzlegal', 'p', p1, null, null), ('qzpref', 'p', p1, null, null), ('qzorganisation', 'p', p1, null, null), ('qzpersonnote', 'p', p1, 'notes', 'people/' || p1), ('qzsummary', 'p', p1, 'notes', null), ('qzhowmet', 'p', p1, 'met', null),
       ('0215550147', 'p', p1, 'reach', null), ('021 555-0147', 'p', p1, 'reach', null), ('+64 21 555 0147', 'p', p1, 'reach', null), ('55501', 'p', p1, 'reach', null), ('qzemail', 'p', p1, 'reach', null), ('5550199', 'p', p1, 'reach', null), ('qztag', 'p', p1, 'tag', null), ('qzmotivation', 'p', p1, 'want', null), ('qzsuburbwanted', 'p', p1, 'want', null), ('qztimeframe', 'p', p1, 'want', null), ('qzoldname', 'p', p1, 'aka', null),
       ('qzexample', 'h', h1, null, null), ('qztitleowner', 'h', h1, 'title', null), ('qztypedowner', 'h', h2, null, null), ('qznewheat', 'h', h1, 'fact', null), ('qzroomnotes', 'h', h1, 'room', null), ('qzroomtim', 'h', h1, 'room', null), ('qzfeature', 'h', h1, 'room', null), ('qzscullery', 'h', h1, 'room', null), ('qzdisclosure', 'h', h1, 'check', 'properties/' || h1 || '/inspection/' || ins), ('qzhomeprivate', 'h', h1, 'homenote', null), ('qzhomeprospects', 'h', h1, 'homenote', null),
@@ -369,28 +398,33 @@ grant execute on function public.agent_search(text, jsonb) to authenticated;
       ('qzvisitnotes', 'h', h1, 'visit', 'properties/' || h1 || '/first-visit/' || v1), ('qzvisitnext', 'h', h1, 'visit', null), ('qzunfiled', 'o', v2, 'visit', 'processes/first-visit/' || v2), ('qzunfiledroom', 'o', v2, 'room', 'processes/first-visit/' || v2 || '/rooms'), ('qzvisitanswer', 'h', h1, 'answer:first_visit', 'properties/' || h1 || '/first-visit/' || v1), ('qzformanswer', 'h', h1, 'answer:questionnaire', 'properties/' || h1 || '/appraisal/' || pre), ('qztriangle', 'h', h1, 'answer:appraisal_priorities', null),
       ('qzstep', 'p', p1, 'step', null), ('qzstepnotes', 'p', p1, 'step', null), ('qzdonestep', 'p', p1, 'step', null),
       ('qzapptitle', 'h', h1, 'appraisal', 'appraisals/' || a1), ('qzpreparedfor', 'h', h1, 'appraisal', null), ('qzheading', 'h', h1, 'appraisal', null), ('qzpara', 'h', h1, 'appraisal', null), ('qzlistitem', 'h', h1, 'appraisal', null), ('qzcell', 'h', h1, 'appraisal', null), ('qzmethodhow', 'h', h1, 'appraisal', null), ('qzcloser', 'h', h1, 'appraisal', null), ('qzmethodname', 'h', h1, 'appraisal', null), ('qzoption', 'h', h1, 'appraisal', null), ('qzinvolves', 'h', h1, 'appraisal', null), ('qznohomeapp', 'o', a4, 'appraisal', 'appraisals/' || a4),
+      ('qzopenedagain', 'h', h2, 'lead', null), ('qzleadclaude', 'h', h1, 'claude', null), ('qzleadclaude', 'p', p1, 'claude', null), ('qzoldaddress', 'h', h1, 'aka', null), ('qzplainfile', 'h', h1, 'file', null), ('qzwhanau 022 555 0123', 'p', p2, 'reach', null), ('0215550777', 'p', p2, 'diary', null),
       ('qzclaudenote', 'h', h1, 'claude', 'properties/' || h1), ('qzclaudenote', 'p', p1, 'claude', 'people/' || p1), ('qzheartwords', 'h', h1, 'answer:first_visit', null),
       ('qzcomp', 'h', h1, 'comp', 'appraisals/' || a1 || '/comps'), ('qzcompare', 'h', h1, 'comp', null), ('qzadvert', 'h', h1, 'comp', null), ('qzpricing', 'h', h1, 'pricing', null), ('qzcompprivate', 'h', h1, 'comppricing', null),
-      ('qzfiletitle', 'h', h1, 'file', 'properties/' || h1 || '/documents'), ('qzfilename', 'h', h1, 'file', null), ('qzpersonfile', 'p', p1, 'file', 'people/' || p1), ('qzpurchaser', 'h', h1, 'offer', 'properties/' || h1 || '/offers/' || ofr), ('qzsigner', 'h', h1, 'agreement', 'properties/' || h1 || '/agreement/' || ag), ('qzsignerpref', 'h', h1, 'agreement', null)) v(w, k, id, line, go) loop
+      ('qzfiletitle', 'h', h1, 'file', 'properties/' || h1 || '/documents'), ('qzfilename', 'h', h1, 'file', null), ('qzpersonfile', 'p', p1, 'file', 'people/' || p1), ('qzpurchaser', 'h', h1, 'offer', 'properties/' || h1 || '/offers/' || ofr), ('qzsigner', 'h', h1, 'agreement', 'properties/' || h1 || '/agreement/' || ag), ('qzsignerpref', 'h', h1, 'agreement', null)) u(w, k, id, line, go)) v where parts = 1 or (part < 7 and v.n_ % 6 = part - 1) loop
     j := pg_temp.qzf(r.w, r.k, r.id, r.line);
     if j is null or (r.go is not null and j->'line'->>'to' is distinct from r.go) then bad := bad + 1; out := out || 'NOT FOUND, OR OPENS THE WRONG PAGE: ' || r.w || ' ' || r.k || ' ' || coalesce(r.line, '') || ' ' || coalesce(j::text, 'none') || '; '; else good := good + 1; end if;
   end loop;
   out := out || 'every place looked in, one word each; ';
 
   -- ── everything left out ──
-  for r in select w, why from (values ('qzkeptapart', 'what he keeps apart'), ('qznotapproved', 'an account he hasn''t approved'), ('qzamldata', 'an aml file'), ('qzidtitle', 'an identity document'), ('qzidfile', 'its name'), ('qzamltitle', 'an aml record'), ('qzamlfile', 'its name'), ('qzpassport', 'a passport filed as other'),
+  for r in select v.w, v.why from (select u.*, row_number() over () n_ from (values ('qzkeptapart', 'what he keeps apart'), ('qznotapproved', 'an account he hasn''t approved'), ('qzamldata', 'an aml file'), ('qzidtitle', 'an identity document'), ('qzidfile', 'its name'), ('qzamltitle', 'an aml record'), ('qzamlfile', 'its name'), ('qzpassport', 'a passport filed as other'),
       ('777123', 'an offer''s amount'), ('qzoffercondition', 'its conditions'), ('qzoffernotes', 'its notes'), ('qzoffermessage', 'its message'), ('qzofferterms', 'its terms'), ('qzoffermail', 'its email'), ('qzagcommission', 'commission'), ('qzagfee', 'a fee'), ('qzaglegal', 'an agreement''s wording'), ('qzcommission', 'the fee blurb in an appraisal'),
       ('qztoken', 'a token'), ('qzlink', 'a link'), ('qzvideo', 'a clip'), ('qzphoto', 'a photo''s place'), ('qzkeyname', 'a key'), ('qzmkey', 'a method''s key'), ('qzfkey', 'a field''s key'), ('qzrkey', 'an option''s key'), ('qzstoredpath', 'a stored path'), ('qzplumbing', 'who set a time frame'), ('qzpristray', 'the rest of a priorities answer'),
+      ('qztookback', 'all of a lead Claude started and he took back'), ('qzunderaml', 'an aml file by its name'), ('qzscan', 'an id by its name'), ('qzbirth', 'a birth certificate'), ('qzcdd', 'due diligence'), ('qzkindid', 'a file kept as ID'), ('qzofferfile', 'an offer''s own file'), ('qzamountname', 'an offer''s amount in a name'), ('777,000', 'that amount'),
       ('qzgone', 'a home in removed'), ('qzclaudeundone', 'a claude note taken back'), ('qzclaudewaiting', 'a claude entry still waiting for him'), ('qzgoneroom', 'its rooms'), ('qzremoved', 'a person only on it'), ('qzremovedpersonnote', 'their notes'), ('qzremovedapp', 'an appraisal in removed'), ('qzremovedpricing', 'its pricing notes'), ('qzremovedcomp', 'its comparables'), ('qzremovedcompnote', 'their private notes'), ('qzarchived', 'a person put away'), ('qzarchivednote', 'their notes'),
-      ('qzjoinedlead', 'a lead joined to another'), ('qzoldpersonnote', 'an old record''s own notes'), ('qzroomgone', 'a room taken off'), ('qzhomenotegone', 'a note removed'), ('qzoldheat', 'a fact replaced'), ('qzgonelawyer', 'a lawyer off the register'), ('qzsaleadvert', 'a sale''s advert'), (h1::text, 'an id'), ('qznosuchword', 'nothing')) v(w, why) loop
-    if pg_temp.qzn(r.w) and pg_temp.qzn(r.w, jsonb_build_object('home', h1)) and pg_temp.qzn(r.w, jsonb_build_object('person', p1)) then good := good + 1; else bad := bad + 1; out := out || 'FOUND WHAT STAYS OUT: ' || r.w || ' (' || r.why || ') ' || left((public.agent_search(r.w)->'found')::text, 400) || '; '; end if;
+      ('qzjoinedlead', 'a lead joined to another'), ('qzoldpersonnote', 'an old record''s own notes'), ('qzroomgone', 'a room taken off'), ('qzhomenotegone', 'a note removed'), ('qzoldheat', 'a fact replaced'), ('qzgonelawyer', 'a lawyer off the register'), ('qzsaleadvert', 'a sale''s advert'), (h1::text, 'an id'), ('qznosuchword', 'nothing')) u(w, why)) v where parts = 1 or (part < 7 and v.n_ % 6 = part - 1) loop
+    if pg_temp.qzn(r.w) and (parts > 1 or pg_temp.qzn(r.w, jsonb_build_object('home', h1)) and pg_temp.qzn(r.w, jsonb_build_object('person', p1))) then good := good + 1; else bad := bad + 1; out := out || 'FOUND WHAT STAYS OUT: ' || r.w || ' (' || r.why || ') ' || left((public.agent_search(r.w)->'found')::text, 400) || '; '; end if;
   end loop;
   out := out || 'nothing found of all that stays out; ';
   x := (public.agent_search('qzpurchaser'))::text || (public.agent_search('qzexample'))::text || (public.agent_search('qzexample', jsonb_build_object('home', h1)))::text;
   if coalesce((x !~* '(777123|qzoffer(condition|notes|message|terms|mail)|qzag(fee|commission|legal)|qzkeptapart)'), false) then out := out || 'an offer found by its buyer says nothing else about it; '; good := good + 1; else bad := bad + 1; out := out || 'AN OFFER FOUND BY ITS BUYER SAYS NOTHING ELSE ABOUT IT IS WRONG; '; end if;
   if coalesce(((pg_temp.qzf('qzpurchaser', 'h', h1, 'offer')->'line'->>'t') = 'Offer from Pat Qzpurchaser'), false) then out := out || 'it says only who it is from; '; good := good + 1; else bad := bad + 1; out := out || 'IT SAYS ONLY WHO IT IS FROM IS WRONG; '; end if;
 
+  if parts = 1 or part = 7 then
   -- ── how words match ──
+  x := pg_temp.qzf('0215550777', 'p', p2, 'diary')->'line'->>'t';
+  if coalesce((position('021 555 0777' in x) > 0 and length(x) < 260), false) then out := out || 'a number deep in a long note is in the words shown; '; good := good + 1; else bad := bad + 1; out := out || 'A NUMBER DEEP IN A LONG NOTE IS IN THE WORDS SHOWN IS WRONG; '; end if;
   if coalesce((pg_temp.qzf('heat pump', 'p', p1, 'diary') is not null and pg_temp.qzf('PUMPS, heat!', 'p', p1, 'notes') is not null), false) then out := out || 'any order, capitals, commas and a plain s; '; good := good + 1; else bad := bad + 1; out := out || 'ANY ORDER, CAPITALS, COMMAS AND A PLAIN S IS WRONG; '; end if;
   if coalesce((pg_temp.qzf('qzwhanau', 'p', p2, null)->>'top' = 'true' and pg_temp.qzf('qzwhānau', 'p', p2, null) is not null), false) then out := out || 'with or without a macron; '; good := good + 1; else bad := bad + 1; out := out || 'WITH OR WITHOUT A MACRON IS WRONG; '; end if;
   if coalesce((pg_temp.qzn('zroomnotes') and pg_temp.qzf('qzroomn', 'h', h1, 'room') is not null), false) then out := out || 'from the start of a word, not its middle; '; good := good + 1; else bad := bad + 1; out := out || 'FROM THE START OF A WORD, NOT ITS MIDDLE IS WRONG; '; end if;
@@ -419,6 +453,8 @@ grant execute on function public.agent_search(text, jsonb) to authenticated;
   if coalesce(((pg_temp.qzf('qzrang', 'p', p1, 'diary')->>'n')::int = 2), false) then out := out || 'the same words on two days are two lines; '; good := good + 1; else bad := bad + 1; out := out || 'THE SAME WORDS ON TWO DAYS ARE TWO LINES IS WRONG; '; end if;
   select sum(s.n_tup_ins + s.n_tup_upd + s.n_tup_del) into n0 from pg_stat_xact_all_tables s;
 
+  end if;
+  if parts = 1 or part = 8 then
   -- ── only this one ──
   j := public.agent_search('qzdiarywords', jsonb_build_object('person', pold));
   if coalesce((j->'only'->>'id' = p1::text and jsonb_array_length(j->'found') = 1 and j->'found'->0->>'id' = p1::text and not (j ? 'people') and not (j ? 'also')), false) then out := out || 'only this person, even by an old record''s id, and no lawyers or counts; '; good := good + 1; else bad := bad + 1; out := out || 'ONLY THIS PERSON, EVEN BY AN OLD RECORD''S ID, AND NO LAWYERS OR COUNTS IS WRONG; '; end if;
@@ -427,6 +463,8 @@ grant execute on function public.agent_search(text, jsonb) to authenticated;
   if coalesce((pg_temp.qzf('qzcompprivate', 'h', h1, 'comppricing')->'line'->>'private' = 'true' and pg_temp.qzf('qzhomeprivate', 'h', h1, 'homenote')->'line'->>'private' = 'true'), false) then out := out || 'so are a comparable''s, and a property note only he sees; '; good := good + 1; else bad := bad + 1; out := out || 'SO ARE A COMPARABLE''S, AND A PROPERTY NOTE ONLY HE SEES IS WRONG; '; end if;
   if coalesce((pg_temp.qzf('qzheartwords', 'h', h1, 'answer:first_visit')->'line'->>'private' = 'true' and pg_temp.qzf('qzvisitanswer', 'h', h1, 'answer:first_visit')->'line'->>'private' = 'false'), false) then out := out || 'the client heart is private, another answer isn''t; '; good := good + 1; else bad := bad + 1; out := out || 'THE CLIENT HEART IS PRIVATE, ANOTHER ANSWER ISN''T IS WRONG; '; end if;
   if coalesce((public.agent_search('qzgone', jsonb_build_object('home', hgone))->'only' = 'null'::jsonb and public.agent_search('qzroom', jsonb_build_object('home', hgone))->'found' = '[]'::jsonb), false) then out := out || 'nothing for a home in removed; '; good := good + 1; else bad := bad + 1; out := out || 'NOTHING FOR A HOME IN REMOVED IS WRONG; '; end if;
+  begin perform public.agent_search('sample', jsonb_build_object('Home', h1)); bad := bad + 1; out := out || 'A CHOICE IT DOESN''T KNOW WAS ALLOWED; '; exception when others then if position('from the list' in sqlerrm) > 0 then out := out || 'a choice it doesn''t know: refused; '; good := good + 1; else bad := bad + 1; out := out || 'A CHOICE IT DOESN''T KNOW FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
+  begin perform public.agent_search('sample', '[1]'); bad := bad + 1; out := out || 'NOT A CHOICE AT ALL WAS ALLOWED; '; exception when others then if position('from the list' in sqlerrm) > 0 then out := out || 'not a choice at all: refused; '; good := good + 1; else bad := bad + 1; out := out || 'NOT A CHOICE AT ALL FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
   begin perform public.agent_search('sample', '{"home":"12"}'); bad := bad + 1; out := out || 'A BROKEN ID IS REFUSED, NEVER EVERYTHING WAS ALLOWED; '; exception when others then if position('from the list' in sqlerrm) > 0 then out := out || 'a broken id is refused, never everything: refused; '; good := good + 1; else bad := bad + 1; out := out || 'A BROKEN ID IS REFUSED, NEVER EVERYTHING FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
   begin perform public.agent_search('sample', jsonb_build_object('home', h1, 'person', p1)); bad := bad + 1; out := out || 'BOTH AT ONCE WAS ALLOWED; '; exception when others then if position('from the list' in sqlerrm) > 0 then out := out || 'both at once: refused; '; good := good + 1; else bad := bad + 1; out := out || 'BOTH AT ONCE FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
 
@@ -439,6 +477,7 @@ grant execute on function public.agent_search(text, jsonb) to authenticated;
   if coalesce((length(public.search_snip(repeat('Lorem ipsum dolor ', 60) || 'the Qzsnīp word ' || repeat('sit amet elit ', 60), public.search_words('qzsnip'))) between 100 and 240 and position('Qzsnīp' in public.search_snip(repeat('Lorem ipsum dolor ', 60) || 'the Qzsnīp word ' || repeat('sit amet elit ', 60), public.search_words('qzsnip'))) > 0), false) then out := out || 'long words are cut round what was found; '; good := good + 1; else bad := bad + 1; out := out || 'LONG WORDS ARE CUT ROUND WHAT WAS FOUND IS WRONG; '; end if;
   if coalesce((position('O''Qzbrien' in public.search_snip(repeat('Lorem ipsum dolor ', 60) || 'the O''Qzbrien roof ' || repeat('sit amet elit ', 60), public.search_words('oqzbrien'))) > 0), false) then out := out || 'an apostrophe too; '; good := good + 1; else bad := bad + 1; out := out || 'AN APOSTROPHE TOO IS WRONG; '; end if;
 
+  end if;
   select sum(s.n_tup_ins + s.n_tup_upd + s.n_tup_del) into n1 from pg_stat_xact_all_tables s;
   if coalesce((n1 = n0), false) then out := out || 'nothing was written; '; good := good + 1; else bad := bad + 1; out := out || 'NOTHING WAS WRITTEN IS WRONG; '; end if;
   t0 := clock_timestamp(); perform public.agent_search('heat pump'); out := out || 'one search: ' || round(extract(epoch from clock_timestamp() - t0) * 1000) || ' ms; ';

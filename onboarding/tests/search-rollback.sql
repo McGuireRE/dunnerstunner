@@ -1,10 +1,14 @@
 -- The rollback test for 114 (one search bar). Built into one block by search-rollback.js; raises at the end, so nothing is kept.
 -- Every place that is searched has one made-up word of its own planted in it (qz...), and so has every place that is not. All names are made up.
 do $t$
-declare out text := ''; good int := 0; bad int := 0; agent text; j jsonb; j2 jsonb; x text; r record; n0 bigint; n1 bigint; t0 timestamptz;
+declare out text := ''; good int := 0; bad int := 0; agent text; j jsonb; j2 jsonb; x text; r record; n0 bigint; n1 bigint; t0 timestamptz; part int; parts int; ldu uuid; ldr uuid; fu uuid;
   h1 uuid; h2 uuid; hgone uuid; hold uuid; hblank uuid; p1 uuid; p2 uuid; pold uuid; parch uuid; pgone uuid; ld uuid; ld2 uuid; ld3 uuid; ldj uuid; e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; v1 uuid := gen_random_uuid(); v2 uuid := gen_random_uuid(); ins uuid; pre uuid;
   a1 uuid; a2 uuid; a3 uuid; a4 uuid; ag uuid; ofr uuid; tg uuid; sl uuid; law uuid; lic uuid; fv uuid; ag2 uuid; rm uuid := gen_random_uuid();
 begin
+  -- in pieces, for live, where the whole of it is too slow for one go: `set local qz.part = '3/8'` before this block runs the third of eight
+  -- (every place and everything left out shared over the first six, how words match in the seventh, the rest in the eighth). Unset: all of it.
+  parts := coalesce(nullif(split_part(current_setting('qz.part', true), '/', 2), '')::int, 1); part := coalesce(nullif(split_part(current_setting('qz.part', true), '/', 1), '')::int, 1);
+  if parts not in (1, 8) or part not between 1 and parts then raise exception 'qz.part is not a piece of eight'; end if;
   __MIGRATION__
   select jsonb_build_object('role', 'authenticated', 'aal', 'aal2', 'email', a.email, 'sub', gen_random_uuid())::text into agent from public.agents a order by a.created_at limit 1;
   -- found(word, h or p or o, id, line, only): is that profile found, with a line of that sort (and, with only, in the search of just that one)?
@@ -65,6 +69,17 @@ begin
   insert into public.diary_accounts (communication_id, version, made_by, body, basis) values (e1, 2, 'ai', 'Qznotapproved', 'x');
   insert into public.diary_personal (communication_id, client_key, body, by) values (e1, gen_random_uuid(), 'Qzkeptapart', 'tim');
   insert into public.claude_filings (kind, state, words, tags, print) values ('note', 'in', 'Qzclaudenote', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', p1), jsonb_build_object('kind', 'property', 'id', h1)), 'qz1'), ('note', 'undone', 'Qzclaudeundone', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', p1)), 'qz2'), ('entry', 'waiting', 'Qzclaudewaiting', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', p1)), 'qz3');
+  -- a lead Claude started and he took back, as 111's undo leaves it; and one he took back and then opened again
+  insert into public.leads (kind, property_id, contact_id, said, notes, status, closed_at, closed_reason, closed_note) values ('seller', h2, p2, 'Qztookbacksaid', 'Qztookbacknotes', 'closed', now(), 'other', 'Undone: Claude had started it') returning id into ldu;
+  insert into public.leads (kind, property_id, contact_id, said) values ('seller', h2, p2, 'Qzopenedagain') returning id into ldr;
+  insert into public.claude_filings (kind, state, words, made, print) values ('lead', 'undone', 'x', jsonb_build_object('lead', ldu), 'qz4'), ('lead', 'undone', 'x', jsonb_build_object('lead', ldr), 'qz5');
+  insert into public.claude_filings (kind, state, words, tags, print) values ('note', 'in', 'Qztookbackclaude', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', ldu)), 'qz6'), ('note', 'in', 'Qzleadclaude', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', ld)), 'qz7');
+  insert into public.crm_tasks (title, lead_id, due_at, source) values ('Qztookbackstep', ldu, now(), 'lead');
+  insert into public.crm_contact_methods (contact_id, kind, value) values (p2, 'mobile', '0225550123');
+  update public.properties set address = '77 Qzoldaddress Lane, Qzville' where id = hold; insert into public.record_shelf (kind, record_id, state) values ('property', hold, 'removed');
+  insert into public.property_documents (property_id, name, title, path, kind) values (h1, 'AML_qzunderaml_x.pdf', 'Scan', 'x/1.pdf', 'Other'), (h1, 'Qzscan ID.pdf', 'Scan', 'x/2.pdf', 'Other'), (h1, 'x.pdf', 'Qzbirth birth certificate', 'x/3.pdf', 'Other'), (h1, 'x.pdf', 'Qzcdd customer due diligence', 'x/4.pdf', 'Other'), (h1, 'x.pdf', 'Qzkindid', 'x/5.pdf', 'ID'),
+    (h1, 'x.pdf', 'Qzofferfile $777,000', 'x/6.pdf', 'Offer'), (h1, 'Offer_qzamountname_777,000.pdf', 'Scan', 'x/7.pdf', 'Other'), (h1, 'x.pdf', 'Qzplainfile of the midden', 'x/8.pdf', 'Other');
+  insert into public.crm_communications (channel, summary, occurred_at) values ('call', repeat('Lorem ipsum dolor ', 40) || 'Ring them on 021 555 0777', now() - interval '9 days') returning id into fu; insert into public.crm_communication_links (communication_id, contact_id) values (fu, p2);
   insert into public.crm_communications (channel, summary, corrects) values ('call', 'Qzcorrection', e1) returning id into e2;
   insert into public.crm_communications (channel, summary, met) values ('door_knock', 'Qzmetwords', '{"who":"Qzwho","place":"Qzplacemet","how":"Knocked","sit":["Qzchip"]}') returning id into e3;
   insert into public.crm_communications (channel, summary) values ('call', 'Qzstillshown') returning id into e4;
@@ -103,7 +118,7 @@ begin
 
   select sum(s.n_tup_ins + s.n_tup_upd + s.n_tup_del) into n0 from pg_stat_xact_all_tables s;
   -- ── every place: the word, whose profile, the sort of line, where it opens ──
-  for r in select * from (values
+  for r in select v.* from (select u.*, row_number() over () n_ from (values
       ('qzsample', 'p', p1, null, null), ('qzlegal', 'p', p1, null, null), ('qzpref', 'p', p1, null, null), ('qzorganisation', 'p', p1, null, null), ('qzpersonnote', 'p', p1, 'notes', 'people/' || p1), ('qzsummary', 'p', p1, 'notes', null), ('qzhowmet', 'p', p1, 'met', null),
       ('0215550147', 'p', p1, 'reach', null), ('021 555-0147', 'p', p1, 'reach', null), ('+64 21 555 0147', 'p', p1, 'reach', null), ('55501', 'p', p1, 'reach', null), ('qzemail', 'p', p1, 'reach', null), ('5550199', 'p', p1, 'reach', null), ('qztag', 'p', p1, 'tag', null), ('qzmotivation', 'p', p1, 'want', null), ('qzsuburbwanted', 'p', p1, 'want', null), ('qztimeframe', 'p', p1, 'want', null), ('qzoldname', 'p', p1, 'aka', null),
       ('qzexample', 'h', h1, null, null), ('qztitleowner', 'h', h1, 'title', null), ('qztypedowner', 'h', h2, null, null), ('qznewheat', 'h', h1, 'fact', null), ('qzroomnotes', 'h', h1, 'room', null), ('qzroomtim', 'h', h1, 'room', null), ('qzfeature', 'h', h1, 'room', null), ('qzscullery', 'h', h1, 'room', null), ('qzdisclosure', 'h', h1, 'check', 'properties/' || h1 || '/inspection/' || ins), ('qzhomeprivate', 'h', h1, 'homenote', null), ('qzhomeprospects', 'h', h1, 'homenote', null),
@@ -112,28 +127,33 @@ begin
       ('qzvisitnotes', 'h', h1, 'visit', 'properties/' || h1 || '/first-visit/' || v1), ('qzvisitnext', 'h', h1, 'visit', null), ('qzunfiled', 'o', v2, 'visit', 'processes/first-visit/' || v2), ('qzunfiledroom', 'o', v2, 'room', 'processes/first-visit/' || v2 || '/rooms'), ('qzvisitanswer', 'h', h1, 'answer:first_visit', 'properties/' || h1 || '/first-visit/' || v1), ('qzformanswer', 'h', h1, 'answer:questionnaire', 'properties/' || h1 || '/appraisal/' || pre), ('qztriangle', 'h', h1, 'answer:appraisal_priorities', null),
       ('qzstep', 'p', p1, 'step', null), ('qzstepnotes', 'p', p1, 'step', null), ('qzdonestep', 'p', p1, 'step', null),
       ('qzapptitle', 'h', h1, 'appraisal', 'appraisals/' || a1), ('qzpreparedfor', 'h', h1, 'appraisal', null), ('qzheading', 'h', h1, 'appraisal', null), ('qzpara', 'h', h1, 'appraisal', null), ('qzlistitem', 'h', h1, 'appraisal', null), ('qzcell', 'h', h1, 'appraisal', null), ('qzmethodhow', 'h', h1, 'appraisal', null), ('qzcloser', 'h', h1, 'appraisal', null), ('qzmethodname', 'h', h1, 'appraisal', null), ('qzoption', 'h', h1, 'appraisal', null), ('qzinvolves', 'h', h1, 'appraisal', null), ('qznohomeapp', 'o', a4, 'appraisal', 'appraisals/' || a4),
+      ('qzopenedagain', 'h', h2, 'lead', null), ('qzleadclaude', 'h', h1, 'claude', null), ('qzleadclaude', 'p', p1, 'claude', null), ('qzoldaddress', 'h', h1, 'aka', null), ('qzplainfile', 'h', h1, 'file', null), ('qzwhanau 022 555 0123', 'p', p2, 'reach', null), ('0215550777', 'p', p2, 'diary', null),
       ('qzclaudenote', 'h', h1, 'claude', 'properties/' || h1), ('qzclaudenote', 'p', p1, 'claude', 'people/' || p1), ('qzheartwords', 'h', h1, 'answer:first_visit', null),
       ('qzcomp', 'h', h1, 'comp', 'appraisals/' || a1 || '/comps'), ('qzcompare', 'h', h1, 'comp', null), ('qzadvert', 'h', h1, 'comp', null), ('qzpricing', 'h', h1, 'pricing', null), ('qzcompprivate', 'h', h1, 'comppricing', null),
-      ('qzfiletitle', 'h', h1, 'file', 'properties/' || h1 || '/documents'), ('qzfilename', 'h', h1, 'file', null), ('qzpersonfile', 'p', p1, 'file', 'people/' || p1), ('qzpurchaser', 'h', h1, 'offer', 'properties/' || h1 || '/offers/' || ofr), ('qzsigner', 'h', h1, 'agreement', 'properties/' || h1 || '/agreement/' || ag), ('qzsignerpref', 'h', h1, 'agreement', null)) v(w, k, id, line, go) loop
+      ('qzfiletitle', 'h', h1, 'file', 'properties/' || h1 || '/documents'), ('qzfilename', 'h', h1, 'file', null), ('qzpersonfile', 'p', p1, 'file', 'people/' || p1), ('qzpurchaser', 'h', h1, 'offer', 'properties/' || h1 || '/offers/' || ofr), ('qzsigner', 'h', h1, 'agreement', 'properties/' || h1 || '/agreement/' || ag), ('qzsignerpref', 'h', h1, 'agreement', null)) u(w, k, id, line, go)) v where parts = 1 or (part < 7 and v.n_ % 6 = part - 1) loop
     j := pg_temp.qzf(r.w, r.k, r.id, r.line);
     if j is null or (r.go is not null and j->'line'->>'to' is distinct from r.go) then bad := bad + 1; out := out || 'NOT FOUND, OR OPENS THE WRONG PAGE: ' || r.w || ' ' || r.k || ' ' || coalesce(r.line, '') || ' ' || coalesce(j::text, 'none') || '; '; else good := good + 1; end if;
   end loop;
   out := out || 'every place looked in, one word each; ';
 
   -- ── everything left out ──
-  for r in select w, why from (values ('qzkeptapart', 'what he keeps apart'), ('qznotapproved', 'an account he hasn''t approved'), ('qzamldata', 'an aml file'), ('qzidtitle', 'an identity document'), ('qzidfile', 'its name'), ('qzamltitle', 'an aml record'), ('qzamlfile', 'its name'), ('qzpassport', 'a passport filed as other'),
+  for r in select v.w, v.why from (select u.*, row_number() over () n_ from (values ('qzkeptapart', 'what he keeps apart'), ('qznotapproved', 'an account he hasn''t approved'), ('qzamldata', 'an aml file'), ('qzidtitle', 'an identity document'), ('qzidfile', 'its name'), ('qzamltitle', 'an aml record'), ('qzamlfile', 'its name'), ('qzpassport', 'a passport filed as other'),
       ('777123', 'an offer''s amount'), ('qzoffercondition', 'its conditions'), ('qzoffernotes', 'its notes'), ('qzoffermessage', 'its message'), ('qzofferterms', 'its terms'), ('qzoffermail', 'its email'), ('qzagcommission', 'commission'), ('qzagfee', 'a fee'), ('qzaglegal', 'an agreement''s wording'), ('qzcommission', 'the fee blurb in an appraisal'),
       ('qztoken', 'a token'), ('qzlink', 'a link'), ('qzvideo', 'a clip'), ('qzphoto', 'a photo''s place'), ('qzkeyname', 'a key'), ('qzmkey', 'a method''s key'), ('qzfkey', 'a field''s key'), ('qzrkey', 'an option''s key'), ('qzstoredpath', 'a stored path'), ('qzplumbing', 'who set a time frame'), ('qzpristray', 'the rest of a priorities answer'),
+      ('qztookback', 'all of a lead Claude started and he took back'), ('qzunderaml', 'an aml file by its name'), ('qzscan', 'an id by its name'), ('qzbirth', 'a birth certificate'), ('qzcdd', 'due diligence'), ('qzkindid', 'a file kept as ID'), ('qzofferfile', 'an offer''s own file'), ('qzamountname', 'an offer''s amount in a name'), ('777,000', 'that amount'),
       ('qzgone', 'a home in removed'), ('qzclaudeundone', 'a claude note taken back'), ('qzclaudewaiting', 'a claude entry still waiting for him'), ('qzgoneroom', 'its rooms'), ('qzremoved', 'a person only on it'), ('qzremovedpersonnote', 'their notes'), ('qzremovedapp', 'an appraisal in removed'), ('qzremovedpricing', 'its pricing notes'), ('qzremovedcomp', 'its comparables'), ('qzremovedcompnote', 'their private notes'), ('qzarchived', 'a person put away'), ('qzarchivednote', 'their notes'),
-      ('qzjoinedlead', 'a lead joined to another'), ('qzoldpersonnote', 'an old record''s own notes'), ('qzroomgone', 'a room taken off'), ('qzhomenotegone', 'a note removed'), ('qzoldheat', 'a fact replaced'), ('qzgonelawyer', 'a lawyer off the register'), ('qzsaleadvert', 'a sale''s advert'), (h1::text, 'an id'), ('qznosuchword', 'nothing')) v(w, why) loop
-    if pg_temp.qzn(r.w) and pg_temp.qzn(r.w, jsonb_build_object('home', h1)) and pg_temp.qzn(r.w, jsonb_build_object('person', p1)) then good := good + 1; else bad := bad + 1; out := out || 'FOUND WHAT STAYS OUT: ' || r.w || ' (' || r.why || ') ' || left((public.agent_search(r.w)->'found')::text, 400) || '; '; end if;
+      ('qzjoinedlead', 'a lead joined to another'), ('qzoldpersonnote', 'an old record''s own notes'), ('qzroomgone', 'a room taken off'), ('qzhomenotegone', 'a note removed'), ('qzoldheat', 'a fact replaced'), ('qzgonelawyer', 'a lawyer off the register'), ('qzsaleadvert', 'a sale''s advert'), (h1::text, 'an id'), ('qznosuchword', 'nothing')) u(w, why)) v where parts = 1 or (part < 7 and v.n_ % 6 = part - 1) loop
+    if pg_temp.qzn(r.w) and (parts > 1 or pg_temp.qzn(r.w, jsonb_build_object('home', h1)) and pg_temp.qzn(r.w, jsonb_build_object('person', p1))) then good := good + 1; else bad := bad + 1; out := out || 'FOUND WHAT STAYS OUT: ' || r.w || ' (' || r.why || ') ' || left((public.agent_search(r.w)->'found')::text, 400) || '; '; end if;
   end loop;
   out := out || 'nothing found of all that stays out; ';
   x := (public.agent_search('qzpurchaser'))::text || (public.agent_search('qzexample'))::text || (public.agent_search('qzexample', jsonb_build_object('home', h1)))::text;
   CHECK(x !~* '(777123|qzoffer(condition|notes|message|terms|mail)|qzag(fee|commission|legal)|qzkeptapart)', 'an offer found by its buyer says nothing else about it');
   CHECK((pg_temp.qzf('qzpurchaser', 'h', h1, 'offer')->'line'->>'t') = 'Offer from Pat Qzpurchaser', 'it says only who it is from');
 
+  if parts = 1 or part = 7 then
   -- ── how words match ──
+  x := pg_temp.qzf('0215550777', 'p', p2, 'diary')->'line'->>'t';
+  CHECK(position('021 555 0777' in x) > 0 and length(x) < 260, 'a number deep in a long note is in the words shown');
   CHECK(pg_temp.qzf('heat pump', 'p', p1, 'diary') is not null and pg_temp.qzf('PUMPS, heat!', 'p', p1, 'notes') is not null, 'any order, capitals, commas and a plain s');
   CHECK(pg_temp.qzf('qzwhanau', 'p', p2, null)->>'top' = 'true' and pg_temp.qzf('qzwhānau', 'p', p2, null) is not null, 'with or without a macron');
   CHECK(pg_temp.qzn('zroomnotes') and pg_temp.qzf('qzroomn', 'h', h1, 'room') is not null, 'from the start of a word, not its middle');
@@ -162,6 +182,8 @@ begin
   CHECK((pg_temp.qzf('qzrang', 'p', p1, 'diary')->>'n')::int = 2, 'the same words on two days are two lines');
   select sum(s.n_tup_ins + s.n_tup_upd + s.n_tup_del) into n0 from pg_stat_xact_all_tables s;
 
+  end if;
+  if parts = 1 or part = 8 then
   -- ── only this one ──
   j := public.agent_search('qzdiarywords', jsonb_build_object('person', pold));
   CHECK(j->'only'->>'id' = p1::text and jsonb_array_length(j->'found') = 1 and j->'found'->0->>'id' = p1::text and not (j ? 'people') and not (j ? 'also'), 'only this person, even by an old record''s id, and no lawyers or counts');
@@ -170,6 +192,8 @@ begin
   CHECK(pg_temp.qzf('qzcompprivate', 'h', h1, 'comppricing')->'line'->>'private' = 'true' and pg_temp.qzf('qzhomeprivate', 'h', h1, 'homenote')->'line'->>'private' = 'true', 'so are a comparable''s, and a property note only he sees');
   CHECK(pg_temp.qzf('qzheartwords', 'h', h1, 'answer:first_visit')->'line'->>'private' = 'true' and pg_temp.qzf('qzvisitanswer', 'h', h1, 'answer:first_visit')->'line'->>'private' = 'false', 'the client heart is private, another answer isn''t');
   CHECK(public.agent_search('qzgone', jsonb_build_object('home', hgone))->'only' = 'null'::jsonb and public.agent_search('qzroom', jsonb_build_object('home', hgone))->'found' = '[]'::jsonb, 'nothing for a home in removed');
+  REFUSED(perform public.agent_search('sample', jsonb_build_object('Home', h1)), 'from the list', 'a choice it doesn''t know');
+  REFUSED(perform public.agent_search('sample', '[1]'), 'from the list', 'not a choice at all');
   REFUSED(perform public.agent_search('sample', '{"home":"12"}'), 'from the list', 'a broken id is refused, never everything');
   REFUSED(perform public.agent_search('sample', jsonb_build_object('home', h1, 'person', p1)), 'from the list', 'both at once');
 
@@ -182,6 +206,7 @@ begin
   CHECK(length(public.search_snip(repeat('Lorem ipsum dolor ', 60) || 'the Qzsnīp word ' || repeat('sit amet elit ', 60), public.search_words('qzsnip'))) between 100 and 240 and position('Qzsnīp' in public.search_snip(repeat('Lorem ipsum dolor ', 60) || 'the Qzsnīp word ' || repeat('sit amet elit ', 60), public.search_words('qzsnip'))) > 0, 'long words are cut round what was found');
   CHECK(position('O''Qzbrien' in public.search_snip(repeat('Lorem ipsum dolor ', 60) || 'the O''Qzbrien roof ' || repeat('sit amet elit ', 60), public.search_words('oqzbrien'))) > 0, 'an apostrophe too');
 
+  end if;
   select sum(s.n_tup_ins + s.n_tup_upd + s.n_tup_del) into n1 from pg_stat_xact_all_tables s;
   CHECK(n1 = n0, 'nothing was written');
   t0 := clock_timestamp(); perform public.agent_search('heat pump'); out := out || 'one search: ' || round(extract(epoch from clock_timestamp() - t0) * 1000) || ' ms; ';

@@ -15391,9 +15391,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   const SHORT = [['street', 'st', 'str'], ['saint', 'st'], ['road', 'rd'], ['avenue', 'ave', 'av'], ['crescent', 'cres', 'cr'], ['place', 'pl'], ['terrace', 'tce', 'ter'], ['drive', 'dr'], ['lane', 'ln'], ['highway', 'hwy'], ['court', 'ct', 'crt'], ['grove', 'gr'],
     ['parade', 'pde'], ['square', 'sq'], ['close', 'cl'], ['esplanade', 'esp'], ['boulevard', 'blvd'], ['mount', 'mt'], ['heights', 'hts'], ['track', 'trk']];
   const stem = w => w.length > 3 && /(ch|sh|x|ss|zz)es$/.test(w) ? w.slice(0, -2) : w.length > 5 && /oes$/.test(w) ? w.slice(0, -2) : w.length > 3 && /[^sui]s$/.test(w) ? w.slice(0, -1) : w;
+  const PHONE = /^(64|0)(2\d{7,9}|[34679]\d{7}|[58]0[08]\d{5,7})$/;   // typed beside a name, its pieces are one word
   // each word typed: { s: starts with, or [whole words it also is], d: digits of a phone }
   function words(q) {
-    const raw = String(q || '').slice(0, MAX), n = digits(raw), L = /^[0-9+() .-]+$/.test(raw.trim()) && n.length >= 5 ? [n] : fold(raw).split(' ').filter(Boolean);
+    const raw = String(q || '').slice(0, MAX), n = digits(raw), L = /^[0-9+() .-]+$/.test(raw.trim()) && n.length >= 5 ? [n] : fold(raw).replace(/\b\d+(?: \d+)+\b/g, m => { const d = m.replace(/ /g, ''); return PHONE.test(d) ? d : m; }).split(' ').filter(Boolean);
     return L.map(w => { if (/^\d{5,}$/.test(w)) return { d: /^64\d{5}/.test(w) ? [w, '0' + w.slice(2)] : /^0\d{4}/.test(w) ? [w, '64' + w.slice(1)] : [w] };
       return { s: stem(w), also: SHORT.filter(g => g.includes(w)).flat().filter(x => x !== w && !(w === 'street' && x === 'saint') && !(w === 'saint' && x === 'street')) }; });
   }
@@ -15520,7 +15521,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       function draw(tell) { x.hidden = !i.value; out.hidden = !on(); if (o.onShow) o.onShow(on()); const h = on() ? resHTML(st) : ''; if (out._h !== h) { out._h = h; out.innerHTML = h; }
         if (!on()) says.textContent = ''; else if (tell) says.textContent = st.state === 'off' ? 'Searching needs signal.' : st.state === 'err' ? 'That search didn\'t work.' : S.say(st.res) + (st.wait.length ? ` ${st.wait.length} waiting on this phone.` : ''); }
       async function look(quiet) {
-        clearTimeout(t); const me = ++st.seq, q = st.q, only = o.only && !st.all ? o.only : null; if (!on()) { st.res = null; st.state = ''; st.wait = []; return draw(); }
+        clearTimeout(t); const me = ++st.seq, q = st.q, only = o.only && !st.all ? o.only : null; if (!on()) { st.res = null; st.shown = false; st.state = ''; st.wait = []; return draw(); }
         const here = () => me === st.seq && mine(); st.asked = Date.now(); if (!quiet && !st.res) { st.state = ''; draw(); } out.setAttribute('aria-busy', 'true');
         const ids = only ? { id: only.person || only.home } : null; let w = []; try { w = S.waiting(await H.kept(), q, ids); } catch (_) { } if (!here()) return; st.wait = w;
         let r; if (H.off()) r = { off: true }; else { try { r = await H.ask('agent_search', { p_q: q, p_opts: only || {} }); } catch (e) { r = { error: e }; } }

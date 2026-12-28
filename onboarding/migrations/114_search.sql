@@ -27,7 +27,14 @@ declare w text; s text; c text; x text; alt text[]; out text[] := '{}'; ws text[
 begin
   -- a phone number and nothing else: one word, however it is spaced
   if btrim(coalesce(p_q, '')) ~ '^[0-9+() .-]+$' and length(regexp_replace(p_q, '[^0-9]', '', 'g')) >= 5 then ws := array[regexp_replace(p_q, '[^0-9]', '', 'g')];
-  else ws := array_remove(string_to_array(public.directory_fold(p_q), ' '), ''); end if;
+  else
+    -- a phone number typed beside a name: its pieces are one word
+    s := public.directory_fold(p_q);
+    for x in select m[1] from regexp_matches(s, '\m([0-9]+(?: [0-9]+)+)\M', 'g') m loop
+      d := replace(x, ' ', ''); if d ~ '^(64|0)(2[0-9]{7,9}|[34679][0-9]{7}|[58]0[08][0-9]{5,7})$' then s := replace(s, x, d); end if;
+    end loop;
+    ws := array_remove(string_to_array(s, ' '), '');
+  end if;
   foreach w in array coalesce(ws, '{}') loop
     if w ~ '^[0-9]{5,}$' then
       d := w; alt := array[d];
@@ -77,6 +84,7 @@ end $$;
 --   n1         an appraisal's own: chain and version, so only the newest that matches is shown
 create function public.search_rows() returns table (pid uuid, cid uuid, rid uuid, k text, a text, w jsonb, at timestamptz, go text, private boolean, t text[], grp uuid, ver timestamptz)
 language plpgsql stable security definer set search_path = public as $$
+declare off_ uuid[] := array(select l.id from public.claude_filings z join public.leads l on l.id::text = z.made->>'lead' where z.kind = 'lead' and z.state = 'undone' and l.status = 'closed');   -- a lead Claude started and he took back (111), unless he has opened it again since
 begin
   -- people
   return query select null::uuid, c.id, null::uuid, 'notes'::text, ''::text, null::jsonb, null::timestamptz, null::text, false, array[c.notes, c.summary], null::uuid, null::timestamptz
@@ -87,11 +95,14 @@ begin
     from public.crm_contacts c where c.archived_at is null and btrim(coalesce(c.how_met_note, '')) <> '';
   return query select null::uuid, f.contact_id, null::uuid, 'want', '', null::jsonb, null::timestamptz, case when f.lead_id is not null then 'people/{cid}/goals/' || f.lead_id end, false,
       array[f.notes, f.motivation, f.timeframe, array_to_string(f.suburbs, ', '), (select string_agg(e.value #>> '{}', '. ' order by e.key) from jsonb_each(case when jsonb_typeof(f.criteria) = 'object' then f.criteria else '{}'::jsonb end) e where jsonb_typeof(e.value) = 'string' and e.key !~ '(_by|_id)$')], null::uuid, null::timestamptz
-    from public.crm_profiles f left join public.leads l on l.id = f.lead_id where l.closed_reason is distinct from 'joined' and (l.property_id is null or not public.property_is_removed(l.property_id));
+    from public.crm_profiles f left join public.leads l on l.id = f.lead_id where l.closed_reason is distinct from 'joined' and (l.id = any (off_)) is not true and (l.property_id is null or not public.property_is_removed(l.property_id));
   -- a person joined to another: any name of theirs the one kept doesn't have, so the old name still finds them
   return query select null::uuid, c.id, null::uuid, 'aka', '', null::jsonb, null::timestamptz, null::text, false, array[public.contact_who(c)], null::uuid, null::timestamptz
     from public.crm_contacts c join public.crm_contacts y on y.id = public.person_kept(c.id) and y.id <> c.id
    where c.archived_at is not null and position(' ' || public.directory_fold(public.contact_who(c)) || ' ' in ' ' || public.directory_fold(concat_ws(' ', y.display_name, y.legal_name, y.preferred_name, y.first_name, y.last_name)) || ' ') = 0;
+  -- and a home joined to another, by the address it had
+  return query select p.id, null::uuid, null::uuid, 'aka', '', null::jsonb, null::timestamptz, null::text, false, array[p.address], null::uuid, null::timestamptz
+    from public.properties p where p.replaced_by is not null and btrim(coalesce(p.address, '')) <> '' and public.diary_home_kept(p.id) <> p.id;
 
   -- homes (an owner's name is on the home's own name line, so here it is only what that doesn't say)
   return query select x.property_id, null::uuid, null::uuid, 'owner', x.role, null::jsonb, null::timestamptz, null::text, false, array[case when x.role <> 'owner' or (x.contact_id is not null and position(' ' || public.directory_fold(x.legal_name) || ' ' in ' ' || public.directory_fold((select public.contact_who(c) from public.crm_contacts c where c.id = public.person_kept(x.contact_id))) || ' ') = 0) then nullif(btrim(x.legal_name), '') end, case when position(' ' || public.directory_fold(x.pref_name) || ' ' in ' ' || public.directory_fold(x.legal_name) || ' ') = 0 then nullif(btrim(x.pref_name), '') end, x.phone, x.email], null::uuid, null::timestamptz
@@ -119,7 +130,7 @@ begin
   return query with who as (select l.id, l.contact_id c from public.leads l where l.contact_id is not null union select lp.lead_id, lp.contact_id from public.lead_people lp),
     b as (select l.*, v.pp, v.cc from public.leads l cross join lateral (select l.property_id pp, null::uuid cc where l.property_id is not null union all select null, who.c from who where who.id = l.id
             union all select null, null where l.property_id is null and not exists (select 1 from who where who.id = l.id)) v
-          where l.closed_reason is distinct from 'joined' and (l.property_id is null or not public.property_is_removed(l.property_id)))
+          where l.closed_reason is distinct from 'joined' and l.id <> all (off_) and (l.property_id is null or not public.property_is_removed(l.property_id)))
     select b.pp, b.cc, b.id, 'lead', x.a, null::jsonb, b.created_at, case when b.cc is not null then 'people/{cid}/goals/' || b.id else 'leads/' || b.id end, false, x.t, null::uuid, null::timestamptz
       from b cross join lateral (values ('said', array[b.said]), ('notes', array[b.notes]), ('place', array[case when b.pp is null then b.place end]),
         ('told', array[nullif(concat_ws(', ', nullif(btrim(b.told_by), ''), (select public.contact_who(c) from public.crm_contacts c where c.id = b.told_by_contact_id and c.archived_at is null)), '')]),
@@ -145,9 +156,9 @@ begin
   return query with f as (select z.id, z.at, z.words, z.tags from public.claude_filings z where z.kind = 'note' and z.state = 'in' and btrim(z.words) <> ''),
     g as (select f.id, e.v->>'kind' kd, public.diary_uuid(e.v->>'id') i from f cross join lateral jsonb_array_elements(case when jsonb_typeof(f.tags) = 'array' then f.tags else '[]'::jsonb end) e(v)),
     v as (select g.id, g.i pp, null::uuid cc from g where g.kd = 'property' and g.i is not null union select g.id, null, g.i from g where g.kd = 'person' and g.i is not null
-          union select g.id, l.property_id, null from g join public.leads l on l.id = g.i where g.kd = 'lead' and l.property_id is not null
-          union select g.id, null, l.contact_id from g join public.leads l on l.id = g.i where g.kd = 'lead' and l.contact_id is not null
-          union select g.id, null, lp.contact_id from g join public.lead_people lp on lp.lead_id = g.i where g.kd = 'lead')
+          union select g.id, l.property_id, null from g join public.leads l on l.id = g.i where g.kd = 'lead' and l.id <> all (off_) and l.property_id is not null
+          union select g.id, null, l.contact_id from g join public.leads l on l.id = g.i where g.kd = 'lead' and l.id <> all (off_) and l.contact_id is not null
+          union select g.id, null, lp.contact_id from g join public.lead_people lp on lp.lead_id = g.i where g.kd = 'lead' and lp.lead_id <> all (off_))
     select v.pp, v.cc, f.id, 'claude', '', null::jsonb, f.at, null::text, false, array[f.words], null::uuid, null::timestamptz from f join v on v.id = f.id;
 
   -- the first visit's notes, and what was asked and answered: on a visit, on the forms sellers fill in, and Your priorities
@@ -163,7 +174,7 @@ begin
    where x.property_id is null or not public.property_is_removed(x.property_id) or v.pp is not null;
 
   -- next steps, to do and done
-  return query with b as (select t0.id, t0.title, t0.notes, t0.due_at, t0.done_at, coalesce(t0.property_id, l.property_id) p, t0.contact_id c, t0.lead_id, t0.communication_id m from public.crm_tasks t0 left join public.leads l on l.id = t0.lead_id where l.closed_reason is distinct from 'joined'),
+  return query with b as (select t0.id, t0.title, t0.notes, t0.due_at, t0.done_at, coalesce(t0.property_id, l.property_id) p, t0.contact_id c, t0.lead_id, t0.communication_id m from public.crm_tasks t0 left join public.leads l on l.id = t0.lead_id where l.closed_reason is distinct from 'joined' and (l.id = any (off_)) is not true),
     v as (select b.id, b.p pp, null::uuid cc from b where b.p is not null union select b.id, null, b.c from b where b.c is not null union select b.id, null, lp.contact_id from b join public.lead_people lp on lp.lead_id = b.lead_id
           union select b.id, null, l.contact_id from b join public.leads l on l.id = b.lead_id where l.contact_id is not null
           union select b.id, x.property_id, null from b join public.crm_communication_links x on x.communication_id = b.m where b.p is null and b.c is null and b.lead_id is null and x.property_id is not null
@@ -185,9 +196,11 @@ begin
     union all select av.property_id, null, av.id, 'comp', c.address, null::jsonb, av.at, 'appraisals/' || av.id || '/comps', false, array[c.compare_text, c.ad_text, concat_ws(', ', nullif(c.address, ''), nullif(c.suburb, ''))], av.ch, av.made from av join public.appraisal_comps c on c.appraisal_id = av.id
     union all select av.property_id, null, av.id, 'comppricing', c.address, null::jsonb, av.at, 'appraisals/' || av.id || '/comps', true, array[c.private_note], av.ch, av.made from av join public.appraisal_comps c on c.appraisal_id = av.id where btrim(coalesce(c.private_note, '')) <> '';
 
-  -- files, by their title or name. An ID, an AML record, or anything filed as one, never
+  -- files, by their title or name. An ID, an AML record, or anything filed as one or named like one, never; nor an offer's file, whose name can say how much
   return query select d.property_id, case when d.property_id is null then d.contact_id end, d.id, 'file', d.kind, null::jsonb, d.created_at, case when d.property_id is not null then 'properties/{pid}/documents' end, false, array[d.title, d.name], null::uuid, null::timestamptz
-    from public.property_documents d where d.archived_at is null and coalesce(d.kind, '') !~* '(\maml\M|identity|passport|licen[cs]e)' and concat_ws(' ', d.title, d.name) !~* '(\maml\M|passport|driver.{0,3}licen[cs]e)';
+    from public.property_documents d where d.archived_at is null and coalesce(d.kind, '') <> 'Offer'
+      and regexp_replace(concat_ws(' ', d.kind, d.title, d.name), '[^[:alnum:]]+', ' ', 'g') !~* '(\m(aml|cdd|ids?|id[0-9]+|identity|identification|birth certificate|proof of address|(customer|client) due diligence)\M|passport|licen[cs]e)'
+      and regexp_replace(concat_ws(' ', d.title, d.name), '_', ' ', 'g') !~* '\moffer.*([$]|[0-9]{3}[, ]?[0-9]{3}|[0-9]k\M|[0-9]m\M)';
   -- an offer by who it is from or the address, and nothing else about it
   return query select o.property_id, null::uuid, o.id, 'offer', '', null::jsonb, o.received_at, 'properties/{pid}/offers/' || o.id, false,
       array['Offer from ' || coalesce(nullif((select string_agg(btrim(concat_ws(' ', b->>'first', b->>'last')), ' and ' order by n) from jsonb_array_elements(case when jsonb_typeof(o.submission->'purchasers') = 'array' then o.submission->'purchasers' else '[]'::jsonb end) with ordinality u(b, n)
@@ -209,7 +222,9 @@ begin
   if length(t) <= 240 then return t; end if;
   f := translate(lower(regexp_replace(normalize(t, NFD), U&'[\0300-\036F]', '', 'g')), U&'\2018\2019', '''''');   -- one letter for one, so a place in it is the same place in t
   -- obrien finds O'Brien, as directory_fold does
-  foreach r in array p_rx loop i := regexp_instr(f, regexp_replace(r, '([a-z])(?=[a-z])', '\1''?', 'g')); if i > 0 then at := at || i; end if; end loop;
+  foreach r in array p_rx loop
+    if r !~ '^\\m' then r := regexp_replace(r, '([0-9])(?=[0-9])', '\1[ ().+-]*', 'g'); end if;   -- a phone, however it is spaced
+    i := regexp_instr(f, regexp_replace(r, '([a-z])(?=[a-z])', '\1''?', 'g')); if i > 0 then at := at || i; end if; end loop;
   foreach i in array at loop select count(*) into m from unnest(at) x where x between i and i + 160; if m > n then n := m; best := i; end if; end loop;
   a := greatest(1, best - 60); b := least(length(t), a + 220);
   if a > 1 then i := position(' ' in substr(t, a, 30)); if i > 0 and a + i <= best then a := a + i; end if; end if;
@@ -225,6 +240,7 @@ declare o jsonb := case when jsonb_typeof(p_opts) = 'object' then p_opts else '{
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if length(coalesce(p_q, '')) > 200 then raise exception 'That search is too long'; end if;
+  if p_opts <> '{}'::jsonb and (jsonb_typeof(p_opts) <> 'object' or exists (select 1 from jsonb_object_keys(o) z where z not in ('home', 'person'))) then raise exception 'Choose who or where from the list'; end if;
   if (coalesce(o->>'home', '') <> '' and ho is null) or (coalesce(o->>'person', '') <> '' and pe is null) or (ho is not null and pe is not null) then raise exception 'Choose who or where from the list'; end if;   -- never everyone's by mistake
   one := ho is not null or pe is not null; ho := public.diary_home_kept(ho); if pe is not null then pe := public.person_kept(pe); end if;
   each_ := case when one then 60 else 12 end; cap := 30;
@@ -277,7 +293,7 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('k', s.k, 'id', s.id, 'name', s.name, 'sub', s.sub, 'stage', s.stage, 'to', s.go, 'top', s.top, 'n', s.n,
       'lines', (select coalesce(jsonb_agg(jsonb_build_object('k', l.k, 'a', l.a, 'at', l.at, 'private', l.private, 'to', coalesce(replace(replace(l.go, '{pid}', coalesce(l.hk::text, '')), '{cid}', coalesce(l.pk::text, '')), s.go),
             'w', (select jsonb_agg(e.v->>'n' order by e.v->>'n') from jsonb_array_elements(coalesce(l.w, '[]'::jsonb)) e(v) where e.v->>'id' <> s.id::text),
-            't', public.search_snip((select u.x from unnest(l.t) with ordinality u(x, n) where btrim(coalesce(u.x, '')) <> '' order by (select count(*) from unnest(rx) r where public.directory_fold(u.x) ~ r) desc, u.n limit 1), rx)) order by l.rn), '[]'::jsonb)
+            't', public.search_snip((select u.x from unnest(l.t) with ordinality u(x, n) where btrim(coalesce(u.x, '')) <> '' order by (select count(*) from unnest(rx) r where public.directory_fold(u.x) ~ r or (r !~ '^\\m' and regexp_replace(u.x, '[^0-9]', '', 'g') ~ r)) desc, u.n limit 1), rx)) order by l.rn), '[]'::jsonb)
           from lines l where l.g = s.k and l.gid = s.id and l.rn <= each_)) order by s.k, s.o) filter (where s.o <= cap), '[]'::jsonb),
     jsonb_build_object('h', coalesce(max(s.tot) filter (where s.k = 'h'), 0), 'p', coalesce(max(s.tot) filter (where s.k = 'p'), 0), 'o', coalesce(max(s.tot) filter (where s.k = 'o'), 0))
     into res, tot from sorted s;
