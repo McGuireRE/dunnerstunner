@@ -8,7 +8,7 @@
   'use strict';
   const F = root.FEE || (typeof require === 'function' ? require('./fee-core.js') : null), num = v => parseFloat(String(v == null ? '' : v).replace(/[^0-9.]/g, '')) || 0;
   const W = 332, H = 372, L = 58, R = 10, A = [26, 128], B = [182, 322];
-  const cash = n => { const v = Math.round(n) || 0; return (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-NZ'); }, brief = v => !v ? '$0' : v >= 1e6 ? '$' + v / 1e6 + 'm' : '$' + (v / 1e3).toLocaleString('en-NZ') + 'k';
+  const cash = n => { const v = Math.round(n) || 0; return (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-NZ'); }, brief = v => v < 0 ? '-' + brief(-v) : !v ? '$0' : v >= 1e6 ? '$' + v / 1e6 + 'm' : '$' + (v / 1e3).toLocaleString('en-NZ') + 'k';
   const step = (span, most) => { for (let p = 1; p < 1e9; p *= 10) for (const m of [1, 2, 2.5, 5]) if (span / (m * p * 100) <= most) return m * p * 100; return 1e11; };
   // the prices drawn: from below the amount, to above the range and the amount both, whatever is typed
   function frame(f, r) {

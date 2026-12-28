@@ -306,8 +306,8 @@ do $x$ declare d text; begin
 end $x$;
 
 do $x$ begin
-  if exists (select 1 from public.appraisal_views where status <> 'draft' and jsonb_typeof(setup->'priorities'->'qs') is distinct from 'array') then raise exception '119: a sent appraisal has no question list of its own'; end if;
-  if exists (select 1 from public.agreements where config->>'aboveType' = 'none' and signed_at is not null) then raise exception '119: an agreement is already signed with one set amount'; end if;
+  if exists (select 1 from public.appraisal_views v where jsonb_typeof(v.setup->'priorities'->'qs') is distinct from 'array' and exists (select 1 from public.appraisal_snapshots s where s.appraisal_id = v.id)) then raise exception '119: a sent appraisal has no question list of its own'; end if;
+  if exists (select 1 from public.agreements a where a.config->>'aboveType' = 'none' and (a.signed_at is not null or exists (select 1 from public.agreement_people p where p.agreement_id = a.id and p.signed_at is not null))) then raise exception '119: an agreement is already signed with one set amount'; end if;
 end $x$;
 do $x$ declare d text; begin
   d := pg_get_functiondef('public.ap_pri_set(jsonb)'::regprocedure);
