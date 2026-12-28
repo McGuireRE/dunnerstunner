@@ -2781,3 +2781,18 @@ Four new tables, each with row security on, read by the agent only and written o
   joined to another since, and keeps the name of one gone for good. `diary_not_removed` (before insert on the entry's links, answers, accounts, private notes, tag
   changes, earlier wordings and corrections) refuses anything new on a deleted one. `diary_under(entry)`: its corrections, less the deleted. `agent_diary_list`
   gains the filter `deleted` and the count `deleted`; `diary_json` gains `deleted_at`, `deletable`, and `seen` on each correction.
+
+## 117_tenure.sql (tenure in the comparison; built 28 December 2026, NOT applied). Undo: 117_tenure_undo.sql; read its top first, it stops once a look 15 copy has been sent
+- `market_sales`, `for_sale_homes`, `appraisal_comps` gain `tenure` (Freehold, Leasehold, Cross-lease, Unit title, Company share) and `tenure_source` (`linz` or `tim`): both or neither.
+  Null is not known. The sellers' own home keeps its tenure where it was: the property profile's `title_type`.
+- `agent_comp_tenure(p_comp, p_tenure, p_source default 'tim', p_address, p_suburb)` answers `{id, tenure, tenure_source, compare_ticked, kept, unticked_on}`. `linz` never replaces `tim`, and is
+  left out when the address it was read for isn't the comparable's. His tap also reaches the same home on his other unsent appraisals, unless he tapped a different one there. Refused once sent.
+- It is kept with the home (`tenure_give`): the linked sale or home for sale, the sale that home was sold as, and any other with the same address (`tenure_same_home`, by
+  `tenure_key`: `sales_addr_key` where it is plainly one home, else word for word). `tenure_known` reads it back, Tim's word first.
+- `appraisal_comps_c_tenure` (after the library's a_ and b_ triggers): a comparable that is new, or whose link or address changed, takes what is known; new, or with its link changed, it
+  gives what it has. Ticked wording that mentions how a home is owned is unticked when the tenure known for this home changes or is let go. `market_sales_tenure`, `for_sale_homes_s_tenure` and this one let a `linz` tenure go when the
+  address changes. Nobody may call these six from outside.
+- Replaced, one or two lines each: `ap_subject` (lets `tenure` through, one of the five only), `agent_appraisal_new_version` (carries both), `appraisal_snapshot_build` (seals `tenure`, never
+  `tenure_source`; look 15). It stops if any of the three isn't the text it was written against.
+- The look-up: `property-lookup` with `{mode: 'tenure', address}`. It saves nothing and answers `found` only when every title there says the same and the address is matched exactly.
+- Tests: tests/tenure-rollback.sql and .js (builds tenure-practice.sql, which undoes itself), tenure-core.test.js, tenure.test.js.
