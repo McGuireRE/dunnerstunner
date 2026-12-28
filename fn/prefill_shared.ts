@@ -739,7 +739,10 @@ type DraftRaw = { appraisal: any; answers: { question_key: string; value: unknow
   visitNotes: string[]; facts: { key: string; value: unknown; display?: string | null; source?: string; value_id?: string | null; ticked?: boolean }[]; rooms: any[]; comps?: any[]; plan?: Record<string, unknown> | null };
 // the vendor's own figures for the "Yours" column and the comparison: bedrooms only from Tim's room calls, never a value from Relab, the
 // rating valuation only when Tim has said it may show (setup.showCv). APPR.subjectOf in onboarding/src/appraisal-core.js, case for case.
-export const YOURS_KEYS: Record<string, string> = { pBath: "bathrooms", living_dining: "living_areas", pFloor: "floor_m2", pLand: "land_m2", pYear: "year_built", garaging: "garaging", parking_spaces: "parking", capital_value: "cv" };
+export const YOURS_KEYS: Record<string, string> = { pBath: "bathrooms", living_dining: "living_areas", pFloor: "floor_m2", pLand: "land_m2", pYear: "year_built", garaging: "garaging", parking_spaces: "parking", capital_value: "cv", title_type: "tenure" };
+// 117: one of the kinds of ownership from a value on file, or "". APPR.tenureName in onboarding/src/appraisal-core.js, case for case
+const TENURE_OF: Record<string, string> = { freehold: "Freehold", crosslease: "Cross-lease", unit: "Unit title", unittitle: "Unit title", leasehold: "Leasehold", companyshare: "Company share" };
+export const tenureName = (v: unknown): string => TENURE_OF[String(v ?? "").toLowerCase().replace(/[^a-z]/g, "")] || "";
 export function yoursOf(facts: DraftRaw["facts"], rooms: any[], showCv: boolean): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   const L = (rooms || []).filter((r) => r && !r.archived), n = L.filter((r) => r.tim_class === "bedroom").length;
@@ -754,6 +757,7 @@ export function yoursOf(facts: DraftRaw["facts"], rooms: any[], showCv: boolean)
     if (k === "capital_value" && !showCv) return;
     const f = (facts || []).find((x) => x && x.key === k && x.value_id && x.source !== "relab"); if (!f) return;
     const v = clean(f.display || (Array.isArray(f.value) ? (f.value as unknown[]).join(", ") : f.value), 120); if (!v || /^(unknown|n\/?a|none|-)$/i.test(v)) return;
+    if (name === "tenure") { if (tenureName(v)) out.tenure = tenureName(v); return; }
     const num = Number(String(v).replace(/[$,\s]|m²|m2/g, ""));
     out[name] = ["bathrooms", "living_areas", "floor_m2", "land_m2", "cv", "year_built", "parking"].includes(name) && isFinite(num) && (num > 0 || (["bathrooms", "living_areas"].includes(name) && num === 0)) ? num : v;
   });
@@ -801,11 +805,14 @@ export function draftInputs(part: string, raw: DraftRaw, tickedFacts: unknown, c
 // the like are never named: only buyers_allowed_for_some_work. A home still for sale: no drawback of it is sent at all, and its price only
 // when its marketing method carries one (the page's own rule), and its typed days on the market in place of days to sell. For a home
 // that has sold, with no step and no chips, the data sent is exactly as before (only the instructions changed).
+// 117 (Tim, 28 December 2026): neither home's tenure is ever sent. Only when it favours the sellers, on a home that has sold (theirs is freehold and
+// this one is known not to be): yours_is_freehold. Otherwise the wording says nothing of it, and Tim has his private note on the page.
 function compareInputs(raw: DraftRaw, compId: unknown) {
   const c = (raw.comps || []).find((x) => x && String(x.id) === String(compId || ""));
   if (!c) return { data: {}, inputs: { comp: String(compId || ""), facts: [], questions: [], visit_notes: false }, empty: true };
   const setup = (raw.appraisal && raw.appraisal.setup) || {};
   const yours = yoursOf(raw.facts || [], raw.rooms || [], !!setup.showCv);
+  const mine = yours.tenure, this_ = tenureName(c.tenure); delete yours.tenure;
   const words = roomsWording(raw.rooms || []);
   const num = (v: unknown) => (v == null || v === "" || !isFinite(Number(v)) ? undefined : Number(v));
   const listed = c.status === "listed", sold = c.status === "sold" || c.status === "context";
@@ -823,6 +830,7 @@ function compareInputs(raw: DraftRaw, compId: unknown) {
   const data: Record<string, unknown> = { this_home: theirs, your_home: Object.assign({}, yours, words ? { rooms: words } : {}) };
   const notes = (raw.visitNotes || []).map((n) => clean(n, 4000)).filter(Boolean); if (notes.length) data.tims_first_visit_notes = notes.slice(0, 5);
   const inputs: Record<string, unknown> = { comp: String(c.id), facts: Object.keys(yours), questions: [] as string[], visit_notes: !!notes.length };
+  const freehold = sold && mine === "Freehold" && !!this_ && this_ !== "Freehold"; if (freehold) { data.yours_is_freehold = true; inputs.tenure = true; }
   const step = compareStep(c.compare_step);
   if (step !== null) { data.tims_view = { where_yours_sits: COMPARE_PHRASES[String(step)] }; inputs.scale = true; inputs.step = step; }
   const lifted = liftedWords(c.compare_lifted);
@@ -832,7 +840,7 @@ function compareInputs(raw: DraftRaw, compId: unknown) {
   if (held.work) { data.buyers_allowed_for_some_work = true; inputs.held_work = true; }
   // the dollar figures a draft may quote: this home's own price and rating valuation as sent, and their rating valuation where Tim shows it
   const figures = [theirs.price, theirs.cv, (yours as Record<string, unknown>).cv].filter((n) => typeof n === "number" && isFinite(n as number)) as number[];
-  return { data, inputs, empty: !Object.keys(yours).length && !words, ctx: { step, listed, figures } };
+  return { data, inputs, empty: !Object.keys(yours).length && !words, ctx: { step, listed, figures, freehold } };
 }
 // ───────── 066: the comparison scale and the reason chips ─────────
 // where Tim set the sellers' home against this one (appraisal_comps.compare_step, -3 to 3), as the model reads it
@@ -915,6 +923,8 @@ what_lifted_this_home, where given, are Tim's reasons this home did well. They d
 
 what_held_this_home_back, where given, are Tim's reasons this home sold for what it did. It is only ever given for a home that has sold. You may mention one to three of them, in the soft words given, as things buyers allowed for in what they paid. If buyers_allowed_for_some_work is true, say only that buyers allowed for some work it needed, and never say or guess what the work was. Never mention a building, consent, compliance, drainage, structural or weathertightness issue about any home. For a home that is still for sale, never mention any drawback of it.
 
+yours_is_freehold, where true, means the sellers' home is freehold and this one is not. You may say once that theirs is also freehold, which buyers often prefer. Never say how this home is owned, and never say anything against it. Where yours_is_freehold is not given, say nothing at all about how either home is owned (freehold, cross-lease, unit title, leasehold or a body corporate), even if the advertisement or the notes mention it; if it seems to matter, put a short note in private_note.
+
 The rule above about negative points is about the sellers' own home: never list, name or hint at a fault, weak point or shortcoming of their home, in any words; a note about one goes in private_note for Tim. Saying that the other home has the edge, and what lifted it, is not a fault of theirs: it belongs in the text.
 
 ` + ABOUT_THEM,
@@ -971,8 +981,9 @@ const spelledPrice = (t: string) => SPELLED_AMOUNT.test(String(t || "").replace(
 // a figure the draft may quote: one it was given, or that figure rounded as people say it ("$560k" for $562,500, "$1.2 million" for $1,235,000)
 const sig2 = (n: number) => { if (!(n > 0)) return n; const p = Math.pow(10, Math.floor(Math.log10(n)) - 1); return Math.round(n / p) * p; };
 const figureOk = (n: number, ok: number[]) => ok.some((o) => n === o || (o > 0 && (Math.abs(n - o) <= o * 0.01 || n === sig2(o))));
+const OWNED_OTHER = /\b(cross[- ]?leases?d?|unit titles?d?|leasehold|body corporate|company share|ground rent|flats plan|tenure)\b/i;
 const ALIKE = /\b(much|very|so|closely|broadly) (alike|similar)\b|\bon (a )?par\b|\bevenly matched\b|\blittle to choose\b/i;
-export function compareFlags(text: string, ctx?: { step?: number | null; listed?: boolean; figures?: number[] }): string[] {
+export function compareFlags(text: string, ctx?: { step?: number | null; listed?: boolean; figures?: number[]; freehold?: boolean }): string[] {
   const t = String(text || ""), out: string[] = [], step = ctx && Number.isInteger(ctx.step) ? Number(ctx.step) : null;
   if (!t) return out;
   if (/\b(inferior|superior)\b/i.test(t)) out.push('It says "inferior" or "superior". Say it kindly instead: "this home has the edge" or "yours has the edge".');
@@ -981,6 +992,8 @@ export function compareFlags(text: string, ctx?: { step?: number | null; listed?
   if (step !== null && step > 0 && THIS_AHEAD.test(t)) out.push("It says this home has the edge, but you set theirs ahead. Read it again, or move the scale.");
   if (step !== null && Math.abs(step) >= 2 && ALIKE.test(t) && !(step < 0 ? THIS_AHEAD : YOURS_AHEAD).test(t)) out.push("It says the two are much alike, but you set one clearly ahead. Read it again, or move the scale.");
   if (step === 0 && !ALIKE.test(t) && YOURS_AHEAD.test(t) !== THIS_AHEAD.test(t)) out.push("It gives one home the edge, but you set the two as comparable. Read it again, or move the scale.");
+  // 117: how a home is owned is said only where it favours the sellers, and only that theirs is freehold
+  if (OWNED_OTHER.test(t) || (/\bfreehold\b/i.test(t) && !(ctx && ctx.freehold))) out.push("It mentions how a home is owned. The table shows that already: take it out of the wording.");
   // a price for their home: any dollar figure that is not one the draft was given (this home's own price or rating valuation, or their
   // rating valuation where Tim shows it), or a price hinted at in words. This home's own price beside "yours" is the normal comparison.
   if (ctx && Array.isArray(ctx.figures)) { const ok = ctx.figures.map((n) => Math.round(Number(n)));
@@ -989,7 +1002,7 @@ export function compareFlags(text: string, ctx?: { step?: number | null; listed?
 }
 // ctx (066, compare only): { step: where Tim set their home (-3 to 3, or null), listed: a home still for sale, figures: the dollar
 // figures the draft was given }, for the flags below
-export function readDraftResult(part: string, out: any, sentKeys: string[], ctx?: { step?: number | null; listed?: boolean; figures?: number[] }) {
+export function readDraftResult(part: string, out: any, sentKeys: string[], ctx?: { step?: number | null; listed?: boolean; figures?: number[]; freehold?: boolean }) {
   const use = toolUseOf(out); const r = use?.input || {};
   const flag = (t: string) => wordingProblem(t) || (noLinks(t) ? "Take out the link, phone number or email: they don't belong in this wording." : "");
   const note = clean(r.private_note, 600);

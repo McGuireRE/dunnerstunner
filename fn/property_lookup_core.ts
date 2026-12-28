@@ -31,7 +31,7 @@ export type Source = { id: string; name: string; url: string; status: string; ht
 // finder: which address finder's list a candidate index belongs to ("orc" when not given); see lookup()
 // pointOnly (the map on Leads, 25 Dec 2026): step 1 only, the address and its point, and none of the council records after it. There the
 // list Tim picks from may hold weak matches too, so expect (the words he picked) is checked against the match before it is used.
-export type LookupInput = { address: string; magicKey?: string; candidate?: number; unitRef?: string; finder?: "orc" | "dcc"; pointOnly?: boolean; expect?: string };
+export type LookupInput = { address: string; magicKey?: string; candidate?: number; unitRef?: string; finder?: "orc" | "dcc"; pointOnly?: boolean; expect?: string; tenureOnly?: boolean };
 
 export const ORC = "https://maps.orc.govt.nz/arcgis/rest/services";
 export const ORC_HZ = "https://services6.arcgis.com/ALxeDxaeNjQo1Mf0/arcgis/rest/services";
@@ -376,8 +376,20 @@ const sameWords = (address: string, expect?: string) => !!expect && (" " + words
 // the house number typed ("12", "2/14" and "Flat 2, 14" as 14, "14A" as 14A) is in the match as a whole word, letter and all: 14A is not 14 or 14B
 const sameNumber = (typed: string, matched: string) => { const n = /^\W*(?:(?:flat|unit|apartment|apt)\.?\s*)?(?:[0-9A-Za-z]{1,5}\s*[/,\s]\s*)*(\d+[a-z]?)\b/i.exec(typed); return !!n && new RegExp(`(^|[^0-9A-Z])${n[1]}([^0-9A-Z]|$)`, "i").test(matched); };
 
+// 117: how a home is owned, from the title types LINZ holds at its point. One of ours only when every title there says the same: a
+// supplementary record sheet goes with a unit title. Anything else (no title type, a life estate, a gazette notice, two kinds) is for Tim to say.
+const LINZ_TENURE: Record<string, string> = { "freehold": "Freehold", "cross lease": "Cross-lease", "unit": "Unit title", "leasehold": "Leasehold" };
+export function tenureFrom(rows: any[]): { tenure: string | null; why: string } {
+  const types = Array.from(new Set((rows || []).map((r) => str(r?.title_type).toLowerCase())));
+  if (!types.length) return { tenure: null, why: "none" };
+  const main = types.includes("unit") ? types.filter((t) => t !== "supplementary record sheet") : types;
+  if (main.length > 1) return { tenure: null, why: "mixed" };
+  return LINZ_TENURE[main[0]] ? { tenure: LINZ_TENURE[main[0]], why: "" } : { tenure: null, why: "other" };
+}
+
 // ── the lookup ──
 export async function lookup(input: LookupInput, deps: Deps) {
+  if (input.tenureOnly && !input.pointOnly) input = Object.assign({}, input, { pointOnly: true });   // the same care over the address
   const asked = String(input.address || "").replace(/\s+/g, " ").trim().slice(0, 300);
   const end = Date.now() + (deps.deadlineMs ?? DEADLINE_MS);
   // every call gets what is left of the deadline, at most one call's timeout
@@ -495,6 +507,17 @@ export async function lookup(input: LookupInput, deps: Deps) {
     }));
   }
 
+  // 117: only how the land at this point is owned, from LINZ. A flat or unit typed must be the flat or unit matched, and the other way round
+  if (input.tenureOnly) {
+    const a = parseUnit(asked), b = parseUnit(matched), url = pointQuery(LINZ, "LINZ_NZ_Property_Boundaries/FeatureServer/0", x, y, wkid), r = await get(url);
+    const cut = r.ok && r.data?.exceededTransferLimit === true, t = r.ok && !cut ? tenureFrom(attrs(r.data)) : null;
+    track("linz_boundaries", "LINZ property boundaries", url, r, r.ok ? !!(t && t.tenure) : null);
+    if (!r.ok) return { status: r.error === "timeout" ? "slow" : "unavailable", ...base, sources, values, links, info };
+    const sameUnit = (a ? a.unit : "") === (b ? b.unit : "");
+    // every title here being the same kind is certain whichever flat it is, except freehold: a flat in a freehold block is not freehold itself
+    const sure = !!t && !!t.tenure && (sameUnit || t.tenure !== "Freehold");
+    return { status: "ok", ...base, matched_address: matched, tenure: sure ? t!.tenure : null, why: sure ? "" : cut ? "mixed" : !t!.tenure ? t!.why : "unit", sources, values, links, info };
+  }
   if (input.pointOnly) return { status: "ok", ...base, matched_address: matched, score, point: { x, y, wkid }, sources, values, links, info };
 
   // 2. at the point, all at once: ORC Properties (every Otago council's roll), LINZ property boundaries, and the ORC hazard maps
