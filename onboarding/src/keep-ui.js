@@ -99,6 +99,7 @@
       M.root.addEventListener('focusout', () => { const x = read(key); M.typing = null; if (x && K.pending(x)) soon(key, 250); });
       frame(M); banner(key); clashDraw(key); cutTo(key, o); paint(key); if (K.pending(r)) soon(key, 200);
       if (again && again.last && (o.carry === undefined ? KINDS[o.kind].local : o.carry)) { M.last = again.last; scan('draw'); }   // drawn again by its own page, with what he has just added or taken away
+      if (o.put && o.put.length) { M.last = Object.assign({}, M.last); o.put.forEach(f => { delete M.last[f]; }); scan('draw'); }   // typed on another page, and brought to this one
       return r;
     }
     // the undo row under the boxes, where the Save button was
