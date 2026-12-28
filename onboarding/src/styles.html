@@ -2801,6 +2801,53 @@ button.ps-row:hover { border-color: var(--accent); }
   body.pnav-on #cmpList > li { margin: 0; min-width: 0; }
   body.pnav-on #cmpList > .cmp-grp-h { grid-column: 1 / -1; }
 }
+/* The appraisal's set-up as steps (steps-ui.js): the list of steps, one step with the set-up and Sections drawn in it, and the progress card.
+   Phone first: one column, the steps' own bar at the foot. On 900 px and up the list stands down the left of the step */
+.st-off { display: none; }
+.st-off:has(.kp-clash) { display: block; }   /* two versions of a box from another step: he has to be able to choose */
+.st-list { list-style: none; margin: 8px 0 14px; padding: 0; }
+.st-list > li { margin: 0; }
+.st-list .st-page { font-size: 14px; font-weight: 600; color: var(--muted); margin: 14px 0 4px; }
+.st-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; margin: 0 0 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.st-row:hover { border-color: var(--accent); }
+.st-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-num { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--line); display: grid; place-items: center; font-size: 14px; }
+.st-num:empty { display: none; }
+.st-row.is-done .st-num { border-color: var(--ok); color: var(--ok); }
+.st-what { flex: 1 1 auto; min-width: 0; }
+.st-what > .small { display: block; }
+.st-pill { flex: none; }
+.st-pill[data-st="done"] { color: var(--ok); }
+.st-pill[data-st="needs"] { color: var(--accent); border-color: var(--accent); }
+.st-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.st-bar { display: flex; gap: 4px; margin: 8px 0; }
+.st-bar i { flex: 1; height: 6px; border-radius: 3px; background: var(--line); }
+.st-bar i.on { background: var(--ok); }
+.st-card + .st-card, .fact + .st-card, .st-card + .fact { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.st-side { display: none; }
+.st-at { margin: 6px 0 0; }
+.st h1 { margin-top: 2px; }
+.st-sold { list-style: none; margin: 0; padding: 0; }
+.st-sold li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); }
+.st-sold li:first-child { border-top: 0; }
+#stMsg { margin: 14px 0; }
+/* the set-up, Comparables and Sections inside a step: their own headings, jumps and Save buttons step aside (the step has them) */
+.st :is(#apsPage, #absPage, #cmpPage) { padding: 0; margin: 0; max-width: none; }
+.st :is(#apsPage, #absPage, #cmpPage) > :is(.agent-flag, h1, .lede), .st :is(#apsPage, #absPage) > .toolbar, .st #cmpPage > .toolbar.no-print:nth-of-type(1), .st #apsJumps, .st #absPage > p.small:not(.btn-note) { display: none; }
+.st #absPage .abs-cols { display: flex; flex-direction: column; }
+.st #absPage .st-late { order: 1; }
+@media screen and (min-width: 900px) {
+  main:has(> #stPage) { max-width: 1080px; }
+  body:has(main > #stPage) :is(.p-up-row, .off-bar), body:has(main > #stPage) .actions-in { max-width: 1080px; }
+  .st { display: grid; grid-template-columns: 250px minmax(0, 1fr); column-gap: 32px; align-items: start; }
+  .st-main { min-width: 0; max-width: 760px; }
+  .st-side { display: block; position: sticky; top: 90px; max-height: calc(100vh - 180px); overflow-y: auto; }
+  .st-side .st-row { min-height: 42px; border-color: transparent; background: none; padding: 5px 8px; margin: 0; }
+  .st-side .st-row strong { font-weight: 500; }
+  .st-side .st-row.on { background: var(--accent-soft); }
+  .st-side .st-row.on strong { font-weight: 700; }
+  body:has(main > #stPage) .actions-in .btn.primary { flex: 0 1 320px; margin-left: auto; }
+}
 /* 073: one timeline per property (job 2(a), Tim 22 December 2026). Tim's card, his timeline page and its sheets, the one-home Gantt
    (drag and stretch), the stage calendar, his templates, and the seller's page. Phone first: everything fits 390 px; light and dark
    come from the page's colours. On 900 px and up (body.pnav-on) the page uses the whole frame: the road and the chart across it, then two columns. */

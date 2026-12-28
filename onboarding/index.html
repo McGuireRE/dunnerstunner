@@ -2809,6 +2809,53 @@ button.ps-row:hover { border-color: var(--accent); }
   body.pnav-on #cmpList > li { margin: 0; min-width: 0; }
   body.pnav-on #cmpList > .cmp-grp-h { grid-column: 1 / -1; }
 }
+/* The appraisal's set-up as steps (steps-ui.js): the list of steps, one step with the set-up and Sections drawn in it, and the progress card.
+   Phone first: one column, the steps' own bar at the foot. On 900 px and up the list stands down the left of the step */
+.st-off { display: none; }
+.st-off:has(.kp-clash) { display: block; }   /* two versions of a box from another step: he has to be able to choose */
+.st-list { list-style: none; margin: 8px 0 14px; padding: 0; }
+.st-list > li { margin: 0; }
+.st-list .st-page { font-size: 14px; font-weight: 600; color: var(--muted); margin: 14px 0 4px; }
+.st-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; margin: 0 0 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.st-row:hover { border-color: var(--accent); }
+.st-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-num { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--line); display: grid; place-items: center; font-size: 14px; }
+.st-num:empty { display: none; }
+.st-row.is-done .st-num { border-color: var(--ok); color: var(--ok); }
+.st-what { flex: 1 1 auto; min-width: 0; }
+.st-what > .small { display: block; }
+.st-pill { flex: none; }
+.st-pill[data-st="done"] { color: var(--ok); }
+.st-pill[data-st="needs"] { color: var(--accent); border-color: var(--accent); }
+.st-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.st-bar { display: flex; gap: 4px; margin: 8px 0; }
+.st-bar i { flex: 1; height: 6px; border-radius: 3px; background: var(--line); }
+.st-bar i.on { background: var(--ok); }
+.st-card + .st-card, .fact + .st-card, .st-card + .fact { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.st-side { display: none; }
+.st-at { margin: 6px 0 0; }
+.st h1 { margin-top: 2px; }
+.st-sold { list-style: none; margin: 0; padding: 0; }
+.st-sold li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); }
+.st-sold li:first-child { border-top: 0; }
+#stMsg { margin: 14px 0; }
+/* the set-up, Comparables and Sections inside a step: their own headings, jumps and Save buttons step aside (the step has them) */
+.st :is(#apsPage, #absPage, #cmpPage) { padding: 0; margin: 0; max-width: none; }
+.st :is(#apsPage, #absPage, #cmpPage) > :is(.agent-flag, h1, .lede), .st :is(#apsPage, #absPage) > .toolbar, .st #cmpPage > .toolbar.no-print:nth-of-type(1), .st #apsJumps, .st #absPage > p.small:not(.btn-note) { display: none; }
+.st #absPage .abs-cols { display: flex; flex-direction: column; }
+.st #absPage .st-late { order: 1; }
+@media screen and (min-width: 900px) {
+  main:has(> #stPage) { max-width: 1080px; }
+  body:has(main > #stPage) :is(.p-up-row, .off-bar), body:has(main > #stPage) .actions-in { max-width: 1080px; }
+  .st { display: grid; grid-template-columns: 250px minmax(0, 1fr); column-gap: 32px; align-items: start; }
+  .st-main { min-width: 0; max-width: 760px; }
+  .st-side { display: block; position: sticky; top: 90px; max-height: calc(100vh - 180px); overflow-y: auto; }
+  .st-side .st-row { min-height: 42px; border-color: transparent; background: none; padding: 5px 8px; margin: 0; }
+  .st-side .st-row strong { font-weight: 500; }
+  .st-side .st-row.on { background: var(--accent-soft); }
+  .st-side .st-row.on strong { font-weight: 700; }
+  body:has(main > #stPage) .actions-in .btn.primary { flex: 0 1 320px; margin-left: auto; }
+}
 /* 073: one timeline per property (job 2(a), Tim 22 December 2026). Tim's card, his timeline page and its sheets, the one-home Gantt
    (drag and stretch), the stage calendar, his templates, and the seller's page. Phone first: everything fits 390 px; light and dark
    come from the page's colours. On 900 px and up (body.pnav-on) the page uses the whole frame: the road and the chart across it, then two columns. */
@@ -15080,6 +15127,158 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
 </script>
 <script>
+// The appraisal's set-up as steps, in the order the sellers read it (Tim, 28 December 2026: there was "no rhyme or reason" to where things
+// were set, so page one is the market, page two is exposure, page three the finer details). Rules only: no page, no database. Which boxes
+// belong to which step, what a step still needs, and how far he is. The boxes themselves are the set-up's and Sections' own (app.js).
+(function (root) {
+  'use strict';
+  // page: the heading the step starts. tpl: a template has this step too (comparables belong to one home)
+  const STEPS = [
+    { n: 1, name: 'The home and owners', what: 'Who it\'s for, the suburb and the header.', page: 'Page one: where it sits in the market', tpl: 'The template and its header' },
+    { n: 2, name: 'What you heard', what: 'What they told you, your note, and a hello on video.', tpl: 'Your note to them' },
+    { n: 3, name: 'Comparables and the market', what: 'The homes that show where theirs sits.' },
+    { n: 4, name: 'Your price', what: 'Your range, what to do before selling, and your words beside it.', tpl: 'Price wording' },
+    { n: 5, name: 'How it sells', what: 'The method, the weeks and the start date.', page: 'Page two: what gets it seen', tpl: 'How it sells' },
+    { n: 6, name: 'Buyers and marketing', what: 'The mockup listing, the buyers, the plan and your reviews.', tpl: 'Marketing' },
+    { n: 7, name: 'Details and sign-up', what: 'Key documents, your closing words and the questions they answer.', page: 'Page three: the finer details', tpl: 'Details and closing words' },
+  ];
+  const CHECK = 8, LAST = STEPS.length;   // 8: Check and send
+  // the boxes each step saves. SET: the set-up's own (apsRaw); WORDS: Sections' words, kept on the device until he saves; SEC: what Sections
+  // writes into the set-up from that step
+  const SET = { 1: ['preparedFor', 'suburb', 'suburbLink'], 2: ['note'], 4: ['ranges', 'prep', 'priceWording', 'basis'], 5: ['campaign', 'method', 'methodText', 'startDate'], 6: ['plan', 'plansOff'],
+    7: ['docs', 'closer', 'priorities'], 8: ['words', 'dalmore', 'order', 'off', 'private_notes'] };
+  const TPL_ONLY = { 1: ['name', 'suburbs'] }, WORDS = { 2: ['lines', 'pv'], 6: ['adTitle', 'adBody', 'buyText', 'buyTags'], 8: ['notes'] }, SEC = { 1: ['header', 'headerOpt'], 2: ['heard', 'intro', 'pvideo'], 6: ['home', 'buyers', 'reviews'] };
+  const setKeys = (n, tpl) => tpl && TPL_ONLY[n] ? TPL_ONLY[n] : SET[n] || [], wordKeys = n => WORDS[n] || [], secKeys = n => SEC[n] || [];
+  // the step a box is on, for words kept from another step (0: only on the one long page, as the browser tabs are)
+  const stepOf = f => { const m = [SET, TPL_ONLY, WORDS, SEC].map(x => Object.keys(x).find(n => x[n].includes(f))).find(Boolean); return m ? +m : f === 'clip' ? 1 : 0; };
+  const list = tpl => tpl ? STEPS.filter(s => s.tpl) : STEPS;
+  const step = n => STEPS.find(s => s.n === +n) || null;
+  const nameOf = (n, tpl) => +n === CHECK ? tpl ? 'Headings and order' : 'Check and send' : tpl ? step(n).tpl : step(n).name;
+  // the one before or after, or null
+  const near = (n, by, tpl) => { const L = list(tpl).map(s => s.n).concat(CHECK), i = L.indexOf(+n) + by; return i >= 0 && i < L.length ? L[i] : null; };
+  const said = v => String(v == null ? '' : v).trim();
+  // what the appraisal can't be written without, in his words, or ''
+  function needs(rec, n) {
+    const s = (rec && rec.setup) || {}, r = ((rec && rec.fields) || {}).ranges;
+    if (+n === 1) return said(s.preparedFor != null ? s.preparedFor : rec && rec.prepared_for) ? '' : 'who it\'s for';
+    if (+n === 4) return Array.isArray(r) && r.length && r.every(x => +x.low > 0 && +x.high > +x.low && said(x.option)) ? '' : 'your price range';
+    if (+n === 5) return (s.campaign || {}).kind ? s.method ? '' : 'the sale method' : 'how long the campaign should be';
+    if (+n === 6) return s.plan ? '' : 'the marketing plan you recommend';
+    return '';
+  }
+  // the steps he has looked at and moved on from. Kept with the appraisal's own id, so a copy of its set-up (an updated version) starts afresh
+  const ticked = rec => { const t = ((rec && rec.setup) || {}).steps; return t && t.a === rec.id && Array.isArray(t.done) ? t.done.map(Number).filter(n => step(n)) : []; };
+  // a step he hasn't been to is "to look at", even where it has something to fill in; one he has been to and left short needs him
+  const stateOf = (rec, n) => { const been = ticked(rec).includes(+n); return needs(rec, n) ? 'needs' : been ? 'done' : 'look'; };
+  const doneCount = rec => STEPS.filter(s => stateOf(rec, s.n) === 'done').length;
+  // where Carry on goes: the first step not done, else Check and send
+  const next = rec => { const s = STEPS.find(x => stateOf(rec, x.n) !== 'done'); return s ? s.n : CHECK; };
+  const missing = rec => STEPS.map(s => ({ n: s.n, name: s.name, need: needs(rec, s.n) })).filter(x => x.need);
+  const tick = (rec, n) => ({ a: rec.id, done: [...new Set(ticked(rec).concat(+n))].sort((a, b) => a - b) });
+  const PILL = { done: 'Done', needs: 'Needs you', look: 'To look at' };
+  const upNext = rec => { const n = next(rec); return n === CHECK ? 'Next: check and send.' : `Next: ${nameOf(n)}.`; };
+  const API = { STEPS, CHECK, LAST, PILL, list, step, nameOf, near, needs, stateOf, doneCount, next, upNext, missing, tick, setKeys, wordKeys, secKeys, stepOf };
+  root.APST = API;
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// The appraisal's set-up as seven steps, then Check and send (Tim, 28 December 2026). The rules are steps-core.js's. A step has no boxes of its own:
+// it opens two places on the page, and app.js draws the set-up (or Comparables) in one and Sections in the other, showing only that step's
+// groups, so each box, check and save is the one it always was. Set-up boxes save as he types; "Looks right, next" saves the rest and ticks the step.
+//   const STP = window.STEPUI(H)
+//     .hub(id, tpl)      all the steps, how far he is, and the ways on
+//     .step(id, n, tpl)  one step; n = APST.CHECK is Check and send
+//     .cardHTML(rec)     the progress card on the home's page        .on(rec)   whether an appraisal is set up this way (not sent, not loaded by hand)
+//     .cutHere(k, id)    "Carry on" where he was cut off, when that is another step's box
+(function () {
+  window.STEPUI = function (H) {
+    const S = window.APST, { $, $$, esc, plink } = H, on = r => !!(r && r.setup && r.setup.v) && r.status !== 'sent';
+    const base = (id, tpl) => `appraisals/${tpl ? 'templates/' : ''}${id}`, path = (id, n, tpl) => n === S.CHECK ? base(id, tpl) + '/check' : `${base(id, tpl)}/step/${n}`, pill = st => `<span class="pill st-pill" data-st="${st}">${S.PILL[st]}</span>`;
+    async function load(id, tpl) { if (tpl) return H.tplRec(id); try { const d = await H.must(H.sb.from('appraisal_views').select('*').eq('id', id)); return (Array.isArray(d) ? d[0] : d) || null; } catch (_) { return null; } }
+    const locked = (r, tpl) => tpl ? !!r.archived_at : r.status === 'sent', titleOf = (r, tpl) => tpl ? r.name : r.address || r.title || '';
+    // the steps as a list: the whole of it on the hub, and down the side of a step on a laptop
+    const listHTML = (r, tpl, at) => S.list(tpl).map(s => { const st = tpl ? '' : S.stateOf(r, s.n), need = tpl ? '' : S.needs(r, s.n);
+      return `${s.page && !tpl ? `<li class="st-page">${esc(s.page)}</li>` : ''}<li>${plink(path(r.id, s.n, tpl), `<b class="st-num" aria-hidden="true">${st === 'done' ? '✓' : tpl ? '' : s.n}</b><span class="st-what"><strong>${esc(S.nameOf(s.n, tpl))}</strong>${at ? '' : `<span class="small">${esc(need ? 'Still needs ' + need + '.' : tpl ? '' : s.what)}</span>`}</span>${at || tpl ? st === 'done' ? '<span class="st-sr">Done</span>' : '' : pill(st)}`, `st-row${s.n === at ? ' on' : ''}${st ? ' is-' + st : ''}`).replace('<a ', s.n === at ? '<a aria-current="step" ' : '<a ')}</li>`; }).join('')
+      + `<li>${plink(path(r.id, S.CHECK, tpl), `<b class="st-num" aria-hidden="true">${tpl ? '' : '›'}</b><span class="st-what"><strong>${esc(S.nameOf(S.CHECK, tpl))}</strong>${at ? '' : `<span class="small">${tpl ? '' : 'What is left, then send it or present it.'}</span>`}</span>`, `st-row${at === S.CHECK ? ' on' : ''}`).replace('<a ', at === S.CHECK ? '<a aria-current="step" ' : '<a ')}</li>`;
+    const bar = r => `<div class="st-bar" role="img" aria-label="${S.doneCount(r)} of ${S.LAST} done">${S.STEPS.map(s => `<i class="${S.stateOf(r, s.n) === 'done' ? 'on' : ''}"></i>`).join('')}</div>`;
+    const carry = r => { const n = S.next(r); return plink(path(r.id, n), n === S.CHECK ? 'Check and send' : S.doneCount(r) ? 'Carry on' : 'Start', 'btn primary'); };
+    const cardHTML = r => `<div class="st-card" data-stcard="${esc(r.id)}"><p style="margin:0"><strong>${S.doneCount(r)} of ${S.LAST} done.</strong> ${esc(S.upNext(r))}</p>${bar(r)}<div class="toolbar" style="margin:8px 0 0">${carry(r)}${plink(`${base(r.id)}/steps`, 'All the steps', 'btn ghost')}${plink(base(r.id), 'See their pages', 'btn ghost')}</div></div>`;
+    // an appraisal with no steps to show: sent, archived, or loaded by hand
+    function noSteps(r, tpl) {
+      const hand = !(r.setup && r.setup.v); H.actions(false);
+      H.main().innerHTML = `<div class="view-pad" id="stNone"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(titleOf(r, tpl) || 'Appraisal')}</h1><div class="card note tight"><p class="small" style="margin:0">${hand ? 'This appraisal was loaded by hand, so it has no set-up steps.' : tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div><div class="toolbar">${tpl ? plink('appraisals/templates', 'Templates', 'btn primary') : plink(base(r.id), 'Open the appraisal', 'btn primary')}</div></div>`; H.top();
+    }
+    async function hub(id, tpl) {
+      H.header(tpl ? 'Template' : 'Appraisal', '', 0); H.actions(false); document.body.classList.remove('apv-present'); const seq = H.seq(), r = await load(id, tpl); if (seq !== H.seq()) return;
+      if (!r) return H.missing(); if (!(r.setup && r.setup.v) || locked(r, tpl)) return noSteps(r, tpl);
+      H.main().innerHTML = `<div class="view-pad st-hub" id="stHub"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(titleOf(r, tpl) || 'No address yet')}</h1>
+        ${tpl ? '<p class="lede">What every new appraisal from this template starts with. Changing it never changes one already started.</p>' : `<p class="lede">${r.prepared_for ? `Appraisal for <span translate="no">${esc(r.prepared_for)}</span>. ` : ''}<strong>${S.doneCount(r)} of ${S.LAST} done.</strong> ${esc(S.upNext(r))}</p>${bar(r)}<div class="toolbar">${carry(r)}${plink(base(id), 'See their pages', 'btn ghost')}${plink(base(id) + '/present', 'Present', 'btn ghost')}</div>`}
+        <ol class="st-list" id="stList">${listHTML(r, tpl)}</ol>
+        <p class="small">In the order they read it. Go to any step, in any order. ${plink(tpl ? base(id, true) : base(id) + '/setup', 'Everything on one page', 'btn link')}${tpl ? ' · ' + plink('appraisals/templates', 'All templates', 'btn link') : ''}</p></div>`;
+      H.top();
+    }
+    // what he can see beside a step's boxes, so he needn't go looking: read once the step is up, and never in its way
+    const extra = { 1: '<div id="stFacts"></div>', 3: () => `<details class="pfold" id="stTabs"><summary><span class="pfold-t">Have these open in your browser</span></summary><div class="pfold-b"><ul class="small">${H.tabs().map(t => `<li><strong>${esc(t[1])}</strong>. ${esc(t[2])}</li>`).join('')}</ul></div></details>`, 4: '<div id="stSold"></div>',
+      5: r => H.okId(r.property_id) ? `<p class="small" id="stCal">Their dates week by week, and what happens in each, are on ${plink(`properties/${r.property_id}/campaign`, 'Your campaign', 'btn link')}.</p>` : '' };
+    async function fill(r, n, shell) {
+      const pid = r.property_id, put = (q, h) => { const e = $(q); if (e && shell.isConnected) e.innerHTML = h; }, money = v => window.APPR.dollars(v);
+      if (n === 1 && H.okId(pid)) { let f = [], c = 0; try { f = await H.facts(pid); } catch (_) { } try { const { data } = await H.sb.from('property_documents').select('id,kind,archived_at').eq('property_id', pid); c = (data || []).filter(d => d.kind === 'Photo' && !d.archived_at).length; } catch (_) { }
+        put('#stFacts', `<h2>The home</h2><div class="card tight"><p style="margin:0 0 6px"><strong translate="no">${esc(r.address || 'No address yet')}</strong></p>${f.length ? `<p class="small" style="margin:0 0 6px">${f.map(x => `${esc(x.label)}: ${esc(x.value)}`).join(' · ')}</p>` : '<p class="small" style="margin:0 0 6px">No details on its file yet.</p>'}<p class="small" style="margin:0">${c ? `${c} photo${c === 1 ? '' : 's'} on file.` : 'No photos on file yet.'} ${plink(`properties/${pid}`, 'Open its file', 'btn link')}</p></div>`); }
+      if (n === 4) { let l = []; try { const { data } = await H.sb.from('appraisal_comps').select('id,address,price,sold_on,status,shown,position').eq('appraisal_id', r.id).order('position'); l = (data || []).filter(c => c.status !== 'listed' && c.shown !== false && +c.price > 0); } catch (_) { }
+        const p = l.map(c => +c.price); put('#stSold', `<h2>What your comparables sold for</h2><div class="card tight">${l.length ? `<ul class="st-sold">${l.map(c => `<li><span translate="no">${esc(String(c.address || '').split(',')[0])}</span><span>${c.sold_on ? `<span class="small">${esc(H.fmtDate(c.sold_on))}</span> ` : ''}<strong>${esc(money(c.price))}</strong></span></li>`).join('')}</ul>${l.length > 1 ? `<p class="small" style="margin:6px 0 0">From ${esc(money(Math.min(...p)))} to ${esc(money(Math.max(...p)))}.</p>` : ''}` : '<p class="small" style="margin:0">No sold comparables yet.</p>'}<p class="small" style="margin:6px 0 0">${plink(path(r.id, 3), 'Change them in step 3', 'btn link')}</p></div>`); }
+    }
+    // Check and send: what it can't be written without, what he hasn't been to, and words of his that haven't gone in
+    function checkHTML(r) {
+      const K = H.keep(), miss = S.missing(r), look = S.STEPS.filter(s => S.stateOf(r, s.n) === 'look'), held = K.left('appr', r.id).filter(x => x.why || x.two).concat(K.left('absw', r.id)), li = (n, a, b) => `<li>${plink(path(r.id, n), `<span class="st-what"><strong>${esc(a)}</strong><span class="small">${esc(b)}</span></span><b aria-hidden="true">›</b>`, 'st-row')}</li>`;
+      return `<div id="stCheck">${miss.length ? `<h2>Before it can go</h2><ul class="st-list">${miss.map(x => li(x.n, 'Choose ' + x.need, `Step ${x.n}: ${x.name}`)).join('')}</ul>` : `<div class="card note tight" id="stReady"><p style="margin:0"><strong>Nothing is missing.</strong> It can be sent or presented.</p></div>`}
+        ${held.length ? `<h2>Typed, but not in it yet</h2><ul class="st-list" id="stHeld">${held.map(x => { const n = S.stepOf(x.f); return n ? li(n, x.label, x.two ? 'Changed on two devices: choose one' : x.why || `Kept on this device. Save it in step ${n}`) : ''; }).join('')}</ul>` : ''}
+        ${look.length ? `<h2>Not looked at yet</h2><ul class="st-list" id="stLook">${look.map(s => li(s.n, S.nameOf(s.n), s.what)).join('')}</ul>` : ''}
+        <div class="toolbar">${plink(base(r.id), 'See their pages', 'btn ghost')}${plink(base(r.id) + '/present', 'Present', 'btn ghost')}</div></div>`;
+    }
+    const say = (t, kind, later) => { const e = $('#stMsg'); if (!e) return; e.innerHTML = t ? `<div class="card ${kind === 'err' ? 'warnc' : 'note'} tight"><p style="margin:0">${esc(t)}</p>${later ? '<div class="toolbar" style="margin:8px 0 0"><button class="btn ghost" type="button" id="stLater">Leave it for later</button></div>' : ''}</div>` : ''; if (t) e.scrollIntoView({ block: 'center' }); if (later) $('#stLater').addEventListener('click', later); };
+    // the step he has just looked at, onto the record as it is now
+    async function tick(id, n) { for (let i = 0; i < 4; i++) { const r = await load(id); if (!r) return { error: { message: 'It isn\'t there any more.' } }; const t = S.tick(r, n); if (JSON.stringify(t) === JSON.stringify(r.setup.steps)) return {};
+        const q = await H.sb.rpc('agent_appraisal_keep', { p_id: id, p_seen: r.updated_at, p_setup: Object.assign({}, r.setup, { steps: t }), p_fields: null, p_sections: null, p_title: null, p_prepared_for: null, p_private_notes: null }); if (q.error || !q.data) return { error: q.error || {} }; if (!q.data.moved) return {}; } return { error: { message: 'It is being changed on your other device. Try again.' } }; }
+    async function step(id, n, tpl) {
+      const seq = H.seq(), r = await load(id, tpl); if (seq !== H.seq()) return; if (!r) return H.missing(); if (!(r.setup && r.setup.v) || locked(r, tpl)) return noSteps(r, tpl);
+      const chk = n === S.CHECK, s = S.step(n), sec = S.secKeys(n).length > 0 && !(tpl && n === 2), more = extra[n], x = tpl || !more ? '' : typeof more === 'function' ? more(r) : more, nx = S.near(n, 1, tpl), bk = S.near(n, -1, tpl), body = '<div id="stBody"><div class="loading">Loading...</div></div>', secs = sec ? '<div id="stSec"><div class="loading">Loading...</div></div>' : '';
+      H.header(chk || tpl ? S.nameOf(n, tpl) : `Step ${n} of ${S.LAST}`, '', chk ? 100 : Math.round(n / (S.LAST + 1) * 100)); document.body.classList.remove('apv-present');
+      H.main().innerHTML = `<div class="view-pad st" id="stPage" data-n="${n}"><nav class="st-side" aria-label="The steps"><ol class="st-list">${listHTML(r, tpl, n)}</ol></nav><div class="st-main"><span class="agent-flag af-plain">Only you see this</span><p class="small st-at">${tpl ? 'Template: ' : ''}<span translate="no">${esc(titleOf(r, tpl))}</span></p><h1>${esc(S.nameOf(n, tpl))}</h1>
+        ${chk ? tpl ? '' : checkHTML(r) : tpl ? '' : `<p class="lede">${esc(s.what)}</p>`}${x}
+        ${chk && !tpl ? `<details class="pfold" id="stMore"><summary><span class="pfold-t">Headings, order and private notes</span></summary><div class="pfold-b">${body}</div></details>` : n === 1 ? body + secs : secs + body}
+        <div id="stMsg" role="status"></div></div></div>`;
+      const shell = $('#stPage'), go = p => H.portalNav(p);
+      H.actions(true, bk ? 'Back' : 'All the steps', chk ? tpl ? 'Done' : S.missing(r).length ? `Go to step ${S.missing(r)[0].n}` : 'On to send' : tpl ? 'Next' : 'Looks right, next'); H.chrome();
+      const next = async later => {
+        if (!shell.isConnected) return; say(''); if (chk && !tpl && S.missing(r).length) return go(path(id, S.missing(r)[0].n));
+        if (!later) {
+          const a = H.secNow(), b = H.setNow(), no = (t, e) => say(t || (H.netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.')), 'err');
+          if ((sec && !a) || (n !== 3 && !b)) return no('This step is still loading. Try again in a moment.');
+          if (b) { const bad = await b.save(); if (!shell.isConnected) return; if (bad) return no(bad); }
+          if (a && a.dirty()) { const ok = await a.save($('#absSave')); if (!shell.isConnected) return; if (!ok) { const m = $('#bn-absSave'); return no((m && m._msg) || 'Not saved. Try again.'); } if (a.dirty()) return no('What you changed while it saved isn\'t saved yet. Tap next again.'); }
+          if (!tpl && !chk) { const now = await load(id); if (!shell.isConnected) return; const need = now ? S.needs(now, n) : ''; if (need) return say(`This step still needs ${need}.`, 'err', () => next(true));
+            const t = await tick(id, n); if (!shell.isConnected) return; if (t.error) return no('', t.error); }
+        }
+        return go(chk ? tpl ? 'appraisals/templates' : base(id) + '/send' : path(id, nx, tpl));
+      };
+      H.steer(() => go(bk ? path(id, bk, tpl) : base(id, tpl) + '/steps'), () => next(false));
+      H.top(); if (!tpl) fill(r, n, shell);
+      if (n === 3) await H.comps(id); else await H.setup(id, tpl);
+      if (sec && shell.isConnected) await H.sections(id, tpl);
+    }
+    // "You were part way through this", where the box is another step's: its Carry on goes there
+    function cutHere(kind, id, tpl) {
+      const f = H.keep().cutAt(kind, id), n = f ? S.stepOf(f) : 0, shell = $('#stPage'), b = shell && $(`[data-kpcut="${CSS.escape(kind + ':' + id)}"] [data-kpgo]`, shell); if (!b || !n || n === +shell.dataset.n) return;
+      b.outerHTML = plink(path(id, n, tpl), `Carry on in ${n === S.CHECK ? 'Check and send' : 'step ' + n}`, 'btn ghost');
+    }
+    return { hub, step, cardHTML, on, cutHere };
+  };
+})();
+
+</script>
+<script>
 // The top of a person's or a property's page (106; Tim, 25 December 2026, 2:38pm: a circle picture beside the name and a header the full width
 // of the page, "in the same manner as the appraisal header. Make it image and video compatible"). What shows is decided by the database
 // (agent_profile_pics), never here: this draws it, plays it, and is where Tim picks another. The header is drawn by the appraisal's own engine
@@ -15791,7 +15990,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const hand = (a, b, id) => { const x = read(`${a}:${id}`); if (!x || !K.pending(x)) return; const y = read(`${b}:${id}`) || K.recNew(`${b}:${id}`, {}); Object.assign(y, { kind: b, id, name: y.name || x.name, path: y.path || x.path, at: x.at }); Object.keys(x.v).forEach(f => { if (f in y.v) return; y.v[f] = x.v[f]; y.base[f] = x.base[f]; }); y.cut = y.cut || x.cut || { at: x.at || Date.now(), f: '' }; write(y); ON.delete(x.key); clearTimeout(T[x.key]); gone(x.key); };
     // some of a local record's boxes are done with: saved by the page's own button, or cancelled
     const forget = (k, id, fs) => { const key = `${k}:${id}`, r = read(key), M = ON.get(key); if (!r) return; fs.forEach(f => ['v', 'base', 'open', 'other', 'bad', 'tried'].forEach(p => { delete r[p][f]; })); if (!K.pending(r)) { r.cut = null; if (M) M.typedAt = 0; } write(r); banner(key); paint(key); };
-    return { wordsOpen, wordsGo,
+    // the boxes of a record still waiting to be saved, with what they are called and why one can't be used; and the box he was cut off in
+    const left = (k, id) => { const r = read(`${k}:${id}`); return r ? K.waiting(r).map(f => ({ f, label: labelOf(r, f), why: r.bad[f] || '', two: f in r.other })) : []; }, cutAt = (k, id) => ((read(`${k}:${id}`) || {}).cut || {}).f || '';
+    return { left, cutAt, wordsOpen, wordsGo,
       // for the browser's own question as the page closes
       wordsKept: () => wordsKeep(), wordsTurn, wordsSaved, whoSays, wordsLeft: () => W ? W.left.length : 0, wordsLeave: () => wordsLeave(), hand, put: saved, forget, jump: k => { const r = JUMP && read(JUMP); return r && r.kind === k ? r : null; }, held: (k, id) => { const r = read(`${k}:${id}`); return r ? Object.assign({}, r.srv, r.v) : {}; }, peek: (k, id) => { const r = read(`${k}:${id}`); return r && K.pending(r) ? r.v : null; }, clash: (k, id) => { const r = read(`${k}:${id}`); return r ? K.clashes(r).length : 0; }, kind: (k, d) => { KINDS[k] = d; }, mount, leave, home, start, sync, flushAll: () => { ON.forEach(M => { if (M.page) M.scan('click'); }); return Promise.all([...ON.keys()].map(flush)); }, drop: (k, id) => { const key = `${k}:${id}`; ON.delete(key); clearTimeout(T[key]); gone(key); paint(key); }, waiting: () => all().filter(K.pending).length, has: (k, id) => ON.has(`${k}:${id}`), count: () => all().filter(r => r.cut || K.pending(r)).length };
   };
@@ -18407,7 +18608,7 @@ function lawyerForm(id, title, blurb) {
     let pevents = []; try { const { data, error } = await sb.from('property_events').select('at,actor,kind,detail').eq('property_id', id).order('at', { ascending: false }); if (!error) pevents = data || []; } catch (_) { }
     const OFX = await offersLoad(id);   // the Offers tile (offers phase 1): agent only
     // LW3 phase A: the property's appraisal reports (portal only, Tim only)
-    let papr = []; if (PORTAL) { try { const { data, error } = await sb.from('appraisal_views').select('id,title,status,updated_at,setup').eq('property_id', id).order('updated_at', { ascending: false }); if (!error) papr = (data || []).filter(r => okId(r.id)); } catch (_) { } }
+    let papr = []; if (PORTAL) { try { const { data, error } = await sb.from('appraisal_views').select('id,title,status,updated_at,setup,fields,prepared_for').eq('property_id', id).order('updated_at', { ascending: false }); if (!error) papr = (data || []).filter(r => okId(r.id)); } catch (_) { } }
     // 058: appraisals in Removed are off the tile; and whether this file can itself be removed. 096: with what goes with it, or why it is kept
     let rmo = null;
     if (PORTAL) { if (papr.length) { const off = new Set((await shelfRows('appraisal')).filter(s => s.state === 'removed').map(s => s.record_id)); papr = papr.filter(r => !off.has(r.id)); }
@@ -18443,7 +18644,7 @@ function lawyerForm(id, title, blurb) {
           ${!pls.length && !ags.length ? '<p class="small" style="margin:0">No appraisal page or agreement yet.</p>' : ''}
         </div>`;
     const aprTile = PORTAL ? `<div class="card ptile no-print" id="apsTile"><h3>Appraisal report</h3>
-          ${papr.map(r => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${esc(r.title || 'Appraisal')}<br><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></span>${plink(`appraisals/${r.id}`, 'Open', 'btn link')}</div></div>`).join('') || '<p class="small" style="margin:0 0 8px">Your written opinion of price for this property, started from its file.</p>'}
+          ${papr.map(r => STP.on(r) ? STP.cardHTML(r) : `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${esc(r.title || 'Appraisal')}<br><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></span>${plink(`appraisals/${r.id}`, 'Open', 'btn link')}</div></div>`).join('') || '<p class="small" style="margin:0 0 8px">Your written opinion of price for this property, started from its file.</p>'}
           <div class="toolbar">${plink(`appraisals/new/${id}`, papr.length ? 'New appraisal report' : 'Start an appraisal report', 'btn ghost')}</div></div>` : '';
     const ownersBody = `${locked ? `<div class="card tight">${PF.people.map(person).join('') || '<p class="small" style="margin:0">No owners yet.</p>'}<p class="small" style="margin:10px 0 0">The agreement is under way, so change owners there. Changes flow back here.</p></div>`
         : `<div id="pfPeople">${PF.people.map(person).join('')}</div>${ADDER.pill('id="pfAddP"', 'Add an owner')}`}
@@ -18533,7 +18734,7 @@ function lawyerForm(id, title, blurb) {
         ${lgs.length ? fold('lead', lgs.length === 1 ? 'Lead' : 'Leads', lgs.length === 1 ? goalState(lgs[0]) : `${lgs.length}, ${lgs.filter(g => g.status === 'open').length} open`, `<div class="pfold-b" id="pfLeads">${goalsHTML(lgs, { open: lgo, body: LG ? goalBodyHTML(LG) : lgo ? '<p class="small" role="status">This goal didn\'t load. Check you have signal, then tap it again.</p>' : '' })}</div>`, 'no-print') : ''}
         ${fold('dy', `Diary ${qm('What was said or done here, in your own words, with the leads and offers on this property. Only you see it. What the portal did by itself (offers, visits, emails, changes) stays in its own lists.')}`, 'Loading...', `<div class="card tight dy-list" id="pfDiary">${dyTapsHTML()}<div data-dykept="property:${esc(id)}"></div><div data-dyblock="property:${esc(id)}"><p class="small" role="status">Loading...</p></div></div>`)}
         ${fold('fv','First visit', pfv.length ? `${n(pfv.length, 'visit', 'visits')} · last ${fmtDate(pfv[0].started_at)}` : 'None yet', fvTile)}
-        ${fold('apr', 'Appraisal report', papr.length ? `${n(papr.length, 'report', 'reports')} · updated ${fmtDate(papr[0].updated_at)}` : 'None yet', aprTile)}
+        ${fold('apr', 'Appraisal report', papr.length ? STP.on(papr[0]) ? `${APST.doneCount(papr[0])} of ${APST.LAST} steps done` : `${n(papr.length, 'report', 'reports')} · updated ${fmtDate(papr[0].updated_at)}` : 'None yet', aprTile)}
         ${PORTAL ? fold('buy', 'Buyer development', 'Loading...', buyTileHTML(id)) : ''}
         ${PORTAL ? fold('cp', 'Your campaign', 'Loading...', `<div class="card tight" id="cpTile"><p class="small" style="margin:0 0 8px">Their dates, the likely buyers, the marketing package and a week by week programme, planned together and shared when you say so.</p><div class="toolbar" style="margin:0">${plink(`properties/${id}/campaign`, 'Open your campaign', 'btn primary')}</div></div>`) : ''}
         ${fold('area', 'Area reports', 'None yet', `<div class="pfold-b">${arSlot('property', id, true)}</div>`, 'no-print')}
@@ -29239,6 +29440,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/templates', 'appraisalTemplates', () => viewTemplates()),
     R('appraisals/templates/:id', 'appraisalTemplate', t => viewAppraisalSetup(t, true)),
     R('appraisals/templates/:id/sections', 'appraisalTemplate', t => viewAppraisalSections(t, false, true)),
+    R('appraisals/templates/:id/steps', 'appraisalTemplate', t => STP.hub(t, true)),
+    R('appraisals/templates/:id/step/([124567])', 'appraisalTemplate', (t, n) => STP.step(t, +n, true)),
+    R('appraisals/templates/:id/check', 'appraisalTemplate', t => STP.step(t, APST.CHECK, true)),
+    // the set-up as seven steps, then Check and send (steps-ui.js)
+    R('appraisals/:id/steps', 'appraisal', a => apvGate(a, () => STP.hub(a))),
+    R('appraisals/:id/step/([1-7])', 'appraisal', (a, n) => apvGate(a, () => STP.step(a, +n))),
+    R('appraisals/:id/check', 'appraisal', a => apvGate(a, () => STP.step(a, APST.CHECK))),
     // 058: an appraisal in Removed shows its notice (with Bring back) in place of any of its pages (apvGate)
     R('appraisals/:id/setup', 'appraisal', a => apvGate(a, () => viewAppraisalSetup(a))),
     R('appraisals/:id/sections', 'appraisal', a => apvGate(a, () => viewAppraisalSections(a))),
@@ -29336,7 +29544,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (path === 'appraisals/market' || path === 'appraisals/sales' || path === 'appraisals/reviews' || path === 'appraisals/templates' || path === 'appraisals/documents') return ['appraisals', 'Appraisals'];
     if (new RegExp(`^appraisals/sales/${id}$`).test(path) || path === 'appraisals/for-sale') return ['appraisals/sales', 'Sales library'];
     if ((m = new RegExp(`^appraisals/templates/${id}/sections$`).exec(path))) return [`appraisals/templates/${m[1]}`, 'Template'];
-    if (new RegExp(`^appraisals/templates/${id}$`).test(path)) return ['appraisals/templates', 'Templates'];
+    if ((m = new RegExp(`^(appraisals/(?:templates/)?${id})/(step/[1-7]|check)$`).exec(path))) return [`${m[1]}/steps`, 'All the steps'];
+    if (new RegExp(`^appraisals/templates/${id}(/steps)?$`).test(path)) return ['appraisals/templates', 'Templates'];
+    if (new RegExp(`^appraisals/${id}/steps$`).test(path)) return ['appraisals', 'Appraisals'];
     if ((m = new RegExp(`^appraisals/${id}/(present|setup|comps|sections|send|copy|withdraw)$`).exec(path))) return [`appraisals/${m[1]}`, 'Appraisal'];
     if (new RegExp(`^appraisals/${id}$`).test(path)) return ['appraisals', 'Appraisals'];
     if (/^processes\/.+/.test(path)) return ['', 'Home'];   // 059: the process pages go up to Home, where their steps now are
@@ -29374,7 +29584,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|buyers|campaign(?:\/[a-z]+)?|timeline(?:\/(?:templates|plan|chart))?))?$/,
     /^properties\/([^/]+)\/(?:agreement\/(?!new$)[^/]+|appraisal\/[^/]+|aml\/[^/]+|variations\/[^/]+(?:\/issue)?|forms\/[^/]+)$/,
     /^properties\/([^/]+)\/offers\/(?:new|clauses|blank\/[^/]+|[^/]+(?:\/(?:correct|draft\/[^/]+(?:\/sign)?|signing\/[^/]+))?)$/, /^appraisals\/new\/([^/]+)$/];
-  const BAR_APPR = /^appraisals\/(?!(?:new|headers|documents|market|sales|for-sale|reviews|templates)(?:\/|$))([^/]+)(\/(?:setup|sections|comps|send))?$/;
+  const BAR_APPR = /^appraisals\/(?!(?:new|headers|documents|market|sales|for-sale|reviews|templates)(?:\/|$))([^/]+)(\/(?:setup|sections|comps|send|steps|step\/[1-7]|check))?$/;
   const BAR = { key: null, seq: 0, pid: null, stage: 0 };
   // a page that has read the timeline itself says so: the bar follows a move at once, and an answer asked for before it is dropped
   function barSet(pid, T) { if (!PORTAL || !T || T.timeline.closed_at) return; const mine = BAR.key === CUR && (!BAR.pid || BAR.pid === pid); if (!mine) return; BAR.seq++; BAR.pid = pid; BAR.stage = +T.timeline.stage; barDraw(); }
@@ -30011,6 +30221,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m), itsTime: (pid, cls) => PT.link(pid, '', cls) });
   // 106: the circle and the header at the top of a person's and a property's page (profile-ui.js)
   const PFU = window.PROFILE({ $, $$, esc, sb, atBtn, toast, netErr, links: l => repoLinks(l), clipList: () => hlList(), play: root => abWireVideos(root), still: f => hlStillOf(f), add: (f, ctx) => rqAdd(f, ctx), settled: items => rqSettled(items), upload: (p, b, m, k) => rqUpload(p, b, m, k) });
+  // the appraisal's set-up as steps (steps-ui.js, and steps-core.js for the rules): a step is drawn with this file's own set-up, Comparables and Sections
+  const APST = window.APST, STP = window.STEPUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, fmtDate, okId, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), portalOpen: p => portalOpen(p), at: () => CUR, seq: () => NAV_SEQ, tplRec: i => tplRec(i), missing: () => viewPortalMissing(), chrome: () => portalChrome(),
+    steer: (b, n) => { onBack = b; onNext = n; }, setup: (i, t) => viewAppraisalSetup(i, t), comps: i => viewAppraisalComps(i), sections: (i, t) => viewAppraisalSections(i, false, t), setNow: () => APS_STEP && APS_STEP.here() ? APS_STEP : null, secNow: () => ABS_OPEN && ABS_OPEN.here() ? ABS_OPEN : null,
+    keep: () => KEEP, tabs: () => APS_TABS, facts: async pid => { let rooms = []; try { rooms = await abRooms(pid); } catch (_) { } return APPR.homeFacts(await profileLoad(pid), FVC.wording(rooms)); } });
   // 113: pages that save as Tim types (keep-ui.js, and keep-core.js for the rules): a lead's sighting and wants, a person's notes and wants
   const KEEP = window.KEEPUI({ $, $$, esc, netErr, me: () => fvMe(), uid: () => fvUid(), on: () => IS_AGENT && !!SESSION, offline: () => fvOffline(), refused: e => lkRefused(e), locked: () => LK.locked(), lineAt: () => $('#pKeepLine'),
     apTime: t => apTime(t), nzDay: t => nzDayOf(t), shortDay: t => shortDay(t), plink: (p, t, c) => plink(p, t, c), counted: () => homeCount(),
@@ -33364,7 +33578,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const cut = a => { a = String(a || '').trim(); const i = a.indexOf(','); return i > 0 ? [a.slice(0, i).trim(), a.slice(i + 1).split(',')[0].trim()] : [a, '']; };
     const row = r => { const [street, suburb] = cut(r.address), sent = r.status === 'sent', when = sent && sentOn(r.id) ? 'Sent ' + shortDay(sentOn(r.id)) : 'Updated ' + shortDay(r.updated_at), arch = APV_TAB === 'archived';
       const t0 = (r.title || '').trim(), name = street || (/^market appraisal$/i.test(t0) ? '' : t0) || 'No address yet';   // as appraisal_shelf_label names it
-      const acts = [plink(`appraisals/${r.id}`, 'Open', 'btn ghost'), sent ? plink(`appraisals/${r.id}/copy`, 'Their copy', 'btn ghost') : plink(`appraisals/${r.id}/present`, 'Present', 'btn ghost'),
+      const acts = [plink(`appraisals/${r.id}`, sent ? 'Open' : 'See their pages', 'btn ghost'), sent ? plink(`appraisals/${r.id}/copy`, 'Their copy', 'btn ghost') : plink(`appraisals/${r.id}/present`, 'Present', 'btn ghost'),
         `<button class="btn ghost" type="button" data-apvdo="${arch ? 'unarchive' : 'archive'}" data-id="${esc(r.id)}">${arch ? 'Back to the list' : 'Archive'}</button>`,
         sent || noDel.has(r.id) ? '' : `<button class="btn ghost btn-danger" type="button" data-apvdo="remove" data-id="${esc(r.id)}">Delete</button>`].join('');
       const why = sent ? `Sent${sentOn(r.id) ? ' ' + esc(shortDay(sentOn(r.id))) : ''}, so it can't be deleted. ${arch ? 'It is archived: off your list, with their link and sealed copy as they are.' : 'Archiving takes it off this list; their link and sealed copy stay as they are.'}`
@@ -33372,7 +33586,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         : `Never sent, so it can be deleted. It sits in Removed for ${SHELF_DAYS} days first.`;
       // its actions open on a line of their own under the tile's row (the grid closes the gap beside the tile)
       return `<li class="lt" data-apvrow="${esc(r.id)}"><div class="lt-pic">${homePicSlot(r.property_id, name)}<span class="lt-kind">${sent ? 'Sent' : 'Draft'}</span></div>
-        <div class="lt-t">${plink('appraisals/' + r.id, `<strong translate="no">${esc(name)}</strong>`, 'lt-go')}<span class="lt-l">${[suburb ? `<span translate="no">${esc(suburb)}</span>` : '', (r.prepared_for || '').trim() ? `<span translate="no">${esc(r.prepared_for.trim())}</span>` : 'no owner yet'].filter(Boolean).join(' · ')}</span><span class="lt-by">${esc(when)}</span></div>
+        <div class="lt-t">${plink('appraisals/' + r.id + (sent ? '' : '/steps'), `<strong translate="no">${esc(name)}</strong>`, 'lt-go')}<span class="lt-l">${[suburb ? `<span translate="no">${esc(suburb)}</span>` : '', (r.prepared_for || '').trim() ? `<span translate="no">${esc(r.prepared_for.trim())}</span>` : 'no owner yet'].filter(Boolean).join(' · ')}</span><span class="lt-by">${esc(when)}</span></div>
         <button class="btn ghost apv-more" type="button" aria-label="More for ${esc(name)}" aria-expanded="false" aria-controls="apvAct-${esc(r.id)}" data-apvmore="${esc(r.id)}">&#8943;</button></li>
         <li class="apv-act" id="apvAct-${esc(r.id)}" hidden><strong translate="no">${esc(name)}</strong><div class="toolbar" style="margin:6px 0 0">${acts}</div><p class="small" style="margin:8px 0 0">${why}</p></li>`; };
     const gone = s => { const withFile = !!(s.kept || {}).with_property;
@@ -33507,7 +33721,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return data;
   }
   async function apsOpenSetup(aid) {
-    const to = `appraisals/${aid}/setup`; JDIRTY = false;
+    const to = `appraisals/${aid}/step/1`; JDIRTY = false;
     if (!PORTAL) return viewAppraisalSetup(aid);
     try { history.replaceState({ portal: to }, '', PORTAL_BASE + to); } catch (_) { }
     return portalOpen(to);
@@ -33540,7 +33754,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!$('#main .loading')) return;
       main().innerHTML = `<div class="view-pad" id="apsNew"><span class="agent-flag af-plain">Only you see this</span><h1>New appraisal report</h1>
         <p class="lede">For <strong translate="no">${esc(chosen.address || 'this property')}</strong>, ${chosen.profile_only ? 'from your lead. Starting it makes this the property file, with everything already on the lead\'s profile' : 'from its property file. What is on the file is used'}; nothing is sent to anyone.</p>
-        ${mine.length ? `<p class="small" style="margin:12px 0 6px">Already started for this property:</p><div class="card tight"><ul class="needs" id="apsMine">${mine.map(r => `<li><div class="what"><strong translate="no">${esc(r.title || 'Appraisal')}</strong><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></div><span class="needbtns">${plink(r.setup && r.setup.v ? `appraisals/${r.id}/setup` : `appraisals/${r.id}`, 'Carry on', 'btn ghost')}</span></li>`).join('')}</ul></div>` : ''}
+        ${mine.length ? `<p class="small" style="margin:12px 0 6px">Already started for this property:</p><div class="card tight"><ul class="needs" id="apsMine">${mine.map(r => `<li><div class="what"><strong translate="no">${esc(r.title || 'Appraisal')}</strong><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></div><span class="needbtns">${plink(STP.on(r) ? `appraisals/${r.id}/steps` : `appraisals/${r.id}`, r.status === 'sent' ? 'Open' : 'Carry on', 'btn ghost')}</span></li>`).join('')}</ul></div>` : ''}
         ${tplPickerHTML(tpls, String(propSub(chosen)).trim(), null)}
         <div class="toolbar"><button class="btn primary" type="button" id="apsStartProp">${mine.length ? 'Start another appraisal report' : 'Start the appraisal report'}</button></div></div>`;
       $('#apsStartProp').addEventListener('click', async e => { const d = await apsStart(pid, null, e.currentTarget, false, tplPicked()); if (d) apsOpenSetup(d.appraisal_id); });
@@ -33641,10 +33855,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return { error: { message: 'it is being changed on your other device. Try again.' } };
   }
   // given: the record as this page last had it, when the page is drawn again after an undo or a choice between two versions
+  // The set-up as steps (steps-core.js for the rules, steps-ui.js for the pages): a step's page holds two places, one for this set-up (or
+  // Comparables) and one for Sections. Each draws itself there with only its step's groups showing, so every box, check and save stays the one
+  // it is on the long page. With no step's page up, they have the whole of main()
+  const stN = () => { const p = $('#stPage'); return p ? +p.dataset.n : 0; }, apsHost = () => $('#stBody') || main(), absHost = () => $('#stSec') || main();
+  const stG = (...ns) => { const n = stN(); return n && !ns.includes(n) ? ' st-off' : ''; };
+  let APS_STEP = null;   // the set-up now drawn in a step: here (it is still the one shown) and save (this step's boxes; answers what is wrong, or '')
   async function viewAppraisalSetup(id, tpl, given) {
-    header(tpl ? 'Template set-up' : 'Appraisal set-up', '', 0); actions(false);
+    const shell = $('#stPage'), gone = () => !$('#main .loading') || shell !== $('#stPage');   // he has moved on: this never draws over another page
+    if (!shell) { header(tpl ? 'Template set-up' : 'Appraisal set-up', '', 0); actions(false); }
     document.body.classList.remove('apv-present');
-    main().innerHTML = '<div class="loading">Loading...</div>';
+    apsHost().innerHTML = '<div class="loading">Loading...</div>';
     let rec = null; if (given) rec = given; else if (tpl) rec = await tplRec(id); else try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
     // 113: db is the record as the database has it; rec is drawn from, with what he typed and it hasn't taken yet put in
     const db = rec, KK = tpl ? 'tpl' : 'appr'; if (rec && rec.setup && rec.setup.v && !(tpl ? rec.archived_at : rec.status === 'sent')) rec = apsPut(rec, KEEP.peek(KK, rec.id) || {}, tpl);
@@ -33655,7 +33876,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let propSub = '';
     if (!tpl && rec && !(rec.setup || {}).suburb && okId(rec.property_id)) { try { propSub = ((await must(sb.from('appraisal_views').select('id,setup,updated_at').eq('property_id', rec.property_id).order('updated_at', { ascending: false }))) || []).filter(r => r.id !== rec.id).map(r => String((r.setup || {}).suburb || '').trim()).find(Boolean) || ''; } catch (_) { propSub = ''; } }
     await siteReady();   // the contact switches, for the {{reach}} check on save
-    if (!$('#main .loading')) return;
+    if (gone()) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
       main().innerHTML = `<div class="view-pad" id="apsHand"><span class="agent-flag af-plain">Only you see this</span><h1>Appraisal set-up</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so it has no set-up. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
@@ -33666,7 +33887,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 041: the header library, for the thumbnails under "Leave it to Claude"
     const hlLib = ((await hlList(true)) || []).filter(c => !c.archived_at || c.id === ((rec.setup || {}).headerOpt || {}).clip);
     const hlUrls = hlLib.length ? await hlClipUrls(hlLib.map(c => c.id)) : {};
-    if (!$('#main .loading')) return;
+    if (gone()) return;
     const firstName = x => String((x.pref_name || '').trim() || (x.legal_name || '').trim().split(/\s+/)[0] || '').trim();
     const ownerNames = owners.map(firstName).filter(Boolean);
     const S = Object.assign({ method: 'deadline', basis: 'comparables', header: 'claude', tabs: {} }, JSON.parse(JSON.stringify(rec.setup)));
@@ -33707,7 +33928,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let docs = APPR.docsOf(S).map(x => Object.assign({}, x));
     let pdfs = !tpl && okId(rec.property_id) ? await apDocFiles(rec.property_id, null) : {};
     const libs = await sdCurrent();   // 051: Tim's standard documents (not archived)
-    if (!$('#main .loading')) return;
+    if (gone()) return;
     const docKind = d => d.kind === 'std' ? (APPR.DOC_STD[d.std].locked ? 'Real Estate Authority guide (PDF)' : d.std === 'packages' ? 'Link: ' + APPR.DOC_STD.packages.url : 'Your sample agency agreement (PDF)')
       : d.kind === 'link' ? 'Link: ' + d.url : d.kind === 'lib' ? 'From your standard documents' + (libs[d.lib] ? ' (version ' + libs[d.lib].version + ' now)' : ': archived, so it won\'t show') : 'PDF from the property file' + (pdfs[d.doc] ? ': ' + (pdfs[d.doc].title || '') : ': no longer on the file or not one to share, so it won\'t show');
     const docsHTML = () => docs.map((d, i) => { const locked = d.kind === 'std' && APPR.DOC_STD[d.std].locked;
@@ -33741,11 +33962,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="aps-show" style="margin-top:8px"><input type="checkbox" id="apsPriOn${i}"${q.off ? '' : ' checked'}> Ask this question</label>
         <div class="toolbar" style="margin-top:4px">${i ? ADDER.icon('up', `data-aps-pri-up="${i}" aria-label="Move question ${i + 1} up"`, 'Up', 'Move up') : ''}${i < pri.qs.length - 1 ? ADDER.icon('down', `data-aps-pri-down="${i}" aria-label="Move question ${i + 1} down"`, 'Down', 'Move down') : ''}${ADDER.icon('bin', `data-aps-pri-rm="${i}"`, 'Remove', 'Remove question ' + (i + 1))}</div></div>`; }).join('')
       : '<p class="small" style="margin:0 0 6px">No questions, so they go straight from the opening line to the thank-you.</p>';
-    main().innerHTML = `<div class="view-pad aps${tpl ? ' aps-tpl' : ''}" id="apsPage"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template set-up' : 'Appraisal set-up'}</h1>
+    apsHost().innerHTML = `<div class="view-pad aps${tpl ? ' aps-tpl' : ''}" id="apsPage"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template set-up' : 'Appraisal set-up'}</h1>
       <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
       <p class="small aps-jumps" id="apsJumps">Jump to: <a href="#apsCloseH" class="btn link" data-aps-jump="apsCloseBlurb">Closing panel and its blurb</a> · <a href="#apsPriH" class="btn link" data-aps-jump="apsPriPre">Your priorities</a> · <a href="#apsOrdH" class="btn link" data-aps-jump="apsOrder">Sections and order</a></p>
       ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
-      <div class="aps-cols"><div class="aps-grp">
+      <div class="aps-cols"><div class="aps-grp${stG(1)}">
       ${tpl ? `<h2>The template</h2>
       <div class="card tight" id="aptCard"><p class="small" style="margin:0 0 6px">A template is never sent. A new appraisal starts as a copy of it, so changing it here never changes an appraisal already started.</p>
         <label class="f" for="aptName" style="margin-top:0">Name</label><input type="text" id="aptName" maxlength="80" value="${esc(rec.name)}">
@@ -33755,60 +33976,62 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="card tight" id="apsTplCard"><p class="small" style="margin:0 0 6px">${tplNow ? `Started from <strong>${esc(tplNow.name)}</strong>.` : 'Started without a template.'} Tap another to use its wording, sections, plans offered and header instead. Who it's for, the suburb, your range, the sale method, your recommended plan, your own Before you sell items, a letter you have changed, your notes and uploads stay.</p>
         <div class="choices" role="radiogroup" aria-labelledby="apsTplH">${tpls.map(t => radio('apsTplSw', t.id, esc(t.name), esc(tplSuits(t)), tplNow && tplNow.id === t.id)).join('')}</div>
         <p class="small aps-missing" id="apsTplMsg" role="status"></p></div>` : ''}
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG()}">
       ${tpl ? '' : `<h2 id="apsTabsH">Browser tabs to have open</h2>
       <div class="card tight" id="apsTabs"><p class="small" style="margin:0 0 8px">Before anything is gathered for you, have these open in this browser. Tick each one that is open.</p>
         <div class="choices">${APS_TABS.map(([k, t, d]) => `<label class="choice cb"><input type="checkbox" data-aps-tab="${k}"${S.tabs[k] ? ' checked' : ''}><span class="mark"></span><span><span class="ct">${esc(t)}</span><span class="cd">${esc(d)}</span></span></label>`).join('')}</div>
         <p class="small" style="margin:8px 0 0">Council records need nothing open.</p>
-        <p class="small aps-missing" id="apsTabsMissing" role="status"></p></div>
-      <h2>Who it's for</h2>
+        <p class="small aps-missing" id="apsTabsMissing" role="status"></p></div>`}
+      </div><div class="aps-grp${stG(1)}">
+      ${tpl ? '' : `<h2>Who it's for</h2>
       <div class="card tight">
         <label class="f" for="apsFor" style="margin-top:0">Prepared for</label><input type="text" id="apsFor" value="${esc(S.preparedFor)}" placeholder="Their first names">
         <label class="f" for="apsSuburb">Suburb</label><input type="text" id="apsSuburb" value="${esc(S.suburb)}">
         <p class="small" id="apsHill" style="margin:6px 0 0"></p>
         <div id="apsLinkWrap"><label class="f" for="apsLink">Your link to this suburb <span class="opt">(optional: shown only if you write it)</span></label><input type="text" id="apsLink" value="${esc(S.suburbLink || '')}"></div>
       </div>`}
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(2)}">
       <h2>Your note to them</h2>
       <div class="card tight"><label class="f" for="apsNote" style="margin-top:0">Your note <span class="opt">(a blank line starts a new paragraph)</span></label><textarea id="apsNote" rows="6">${esc(S.note)}</textarea>
         <p class="small" style="margin:6px 0 0">{{reach}} becomes how to reach you, as your Call, Text and Email switches on ${plink('settings/about', 'About and contact', 'btn link')} allow. With them all off, the sentence holding it is left out.</p></div>
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(4)}">
       ${tpl ? '' : `<h2>Your range</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">One range for each part that sells. These are your figures: nothing is priced for you.</p>
         <div id="apsParts">${partsHTML()}</div>
         ${ADDER.pill('id="apsAddPart"', 'Add a part')}
         <p class="small" style="margin:6px 0 0">For an "as it is" estimate beside one with the work done, use two parts: the first shows as a smaller pile of cherries beside the second.</p></div>`}
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(4)}">
       <h2>Before you sell</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">What would improve or present the home, shown just above the price. With two parts, a line says the range assumes this work is done.</p>
         <div id="apsPreps">${prepHTML()}</div>
         ${ADDER.pill('id="apsAddPrep"', 'Add a recommendation')}</div>
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(4)}">
       <h2>Your price wording</h2>
       <div class="card tight"><label class="f" for="apsPriceWords" style="margin-top:0">Beside the price pyramid in your opinion of price <span class="opt">(a blank line starts a new paragraph; clear it and none shows)</span></label><textarea id="apsPriceWords" rows="6">${esc(S.priceWording)}</textarea>
         <p class="small" style="margin:6px 0 0">The pyramid shows your range from "got to be better than" to the top of your range, halfway up the red peak. The tip of the peak never carries a number.</p></div>
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(5)}">
       ${tpl ? '' : `<h2>How long the campaign should be</h2>
       <div class="card tight"><div class="choices" id="apsCamp">${APS_CAMPAIGN.map(([k, t, d]) => radio('apsCamp', k, esc(t), esc(d), (S.campaign || {}).kind === k)).join('')}</div>
-        <div id="apsWeeksWrap"><label class="f" for="apsWeeks">Number of weeks</label><input type="number" id="apsWeeks" min="1" max="${APPR.MAX_WEEKS}" inputmode="numeric" value="${esc((S.campaign || {}).weeks || '')}"></div></div>`}
-      </div><div class="aps-grp">
+        <div id="apsWeeksWrap"><label class="f" for="apsWeeks">Number of weeks</label><input type="number" id="apsWeeks" min="1" max="${APPR.MAX_WEEKS}" inputmode="numeric" value="${esc((S.campaign || {}).weeks || '')}"></div>
+        <label class="f" for="apsStart">Proposed start date <span class="opt">(optional: a tile in the closing panel when set)</span></label><input type="date" id="apsStart" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(String(S.startDate || '')) ? S.startDate : '')}"></div>`}
+      </div><div class="aps-grp${stG(5)}">
       <h2>Sale method</h2>
       <div class="card tight"><div class="choices" id="apsMethod">${APPR.METHODS.map(m => radio('apsMethod', m.key, esc(m.name), '', S.method === m.key)).join('')}</div>
         ${tpl ? '<p class="small" style="margin:8px 0 0">The campaign length, and your own sentence on how you\'d sell it, are asked on each appraisal.</p>' : `<label class="f" for="apsMethodText">How you'd sell it, in your words <span class="opt">(optional)</span></label><textarea id="apsMethodText" rows="3">${esc(S.methodText || '')}</textarea>`}</div>
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(4)}">
       <h2>Pricing basis</h2>
       <div class="card tight"><div class="choices" id="apsBasis">${radio('apsBasis', 'comparables', 'Comparable sales', 'The standard appraisal', true)}${radio('apsBasis', 'nocomps', 'No comparables', 'Coming later', false, true)}${radio('apsBasis', 'yield', 'Net yield', 'Coming later', false, true)}</div></div>
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(6)}">
       <h2>Marketing plan</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">The one you pick shows first, marked as recommended.</p><div class="choices" id="apsPlan">${Object.keys(PK).map(k => radio('apsPlan', k, esc(PK[k].name), esc(APPR.dollars(PK[k].price)) + ' incl. GST', S.plan === k)).join('')}${radio('apsPlan', 'custom', 'Build your own', 'Chosen item by item', S.plan === 'custom')}</div>
         <p class="small" style="margin:10px 0 4px"><strong>Plans offered</strong> (the recommended one always is; prices come from the shared price list)</p>
         <div class="aps-offer" id="apsOffer">${Object.keys(PK).concat('custom').map(k => `<label class="aps-show"><input type="checkbox" data-aps-offer="${esc(k)}"${plansOff.has(k) ? '' : ' checked'}> ${esc(k === 'custom' ? 'Build your own' : PK[k].name)}</label>`).join('')}</div></div>
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG()}">
       <h2>Header image or video</h2>
       <div class="card tight"><div class="choices" id="apsHeader">${radio('apsHeader', 'claude', 'Leave it to Claude', 'Footage from your Dunedin NZ Visual Library clips, credited DunedinNZ', S.header !== 'own')}${tpl ? '' : radio('apsHeader', 'own', 'Use my own', 'A photo or video you upload', S.header === 'own')}</div>
         <div id="apsClipWrap"${S.header === 'own' ? ' hidden' : ''}>${hlPickerHTML(hlLib, hlUrls, (() => { const ho = Object.assign({}, S.headerOpt || {}); if (!ho.clip && !String(ho.url || '').trim()) ho.clip = (hlLib.find(c => c.is_default && !c.archived_at) || {}).id || ''; return ho; })(), 'apsClip', '')}</div>
         <p class="small" style="margin:8px 0 0">${tpl ? `Frame it on the ${plink(`appraisals/templates/${rec.id}/sections`, 'Sections', 'btn link')} screen. With no clip chosen, the library's default is used.` : `Frame it, and set how slowly it plays, on the ${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn link')} screen. Your own photo or video is uploaded there too.`}</p></div>
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(8)}">
       <h2>Headings and standard wording</h2>
       <div class="card tight" id="apsWords"><p class="small" style="margin:0 0 6px">The words every appraisal ${tpl ? 'from this template' : 'here'} is written with. Clear a heading and the standard one is used.</p>
         ${wIn('price', 'The price heading')}${wIn('sell', 'The campaign heading')}${wIn('methods', 'The sale methods heading')}${wIn('methodsBlurb', 'The line under it <span class="opt">(clear it and none shows)</span>', 2)}
@@ -33816,17 +34039,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="aps-show" style="margin-top:10px"><input type="checkbox" id="apsDalmore"${S.dalmore === false ? '' : ' checked'}> Mention where you live <span class="small">(only ever on Pine Hill, Liberton and Dalmore appraisals)</span></label>
         ${wIn('closing', 'Extra paragraph before the closing panel <span class="opt">(optional; a blank line starts a new paragraph)</span>', 3)}
         <p class="small" style="margin:4px 0 0">No fees here. To talk about fees, use the <a href="#apsCloseH" class="btn link" data-aps-jump="apsCloseBlurb">closing panel's blurb</a>.</p></div>
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(7)}">
       <h2 id="apsDocsH">Key documents</h2>
       <div class="card tight" id="apsDocs"><p class="small" style="margin:0 0 6px">What the seller can open or download from their appraisal${tpl ? ' (each appraisal from this template starts with this list)' : ''}. Rename any of them; the title is what they see.</p>
         <div id="apsDocList">${docsHTML()}</div>
         <p class="small" id="apsDocsNote" style="margin:6px 0 0">${esc(APPR.DOCS_LOCKED_NOTE)}</p>
         <div class="aps-doc-add" id="apsDocAdd">${docsAddHTML()}</div>
         <p class="small aps-missing" id="apsDocMsg" role="status"></p></div>
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(8)}">
       <h2 id="apsOrdH">Sections and their order</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">The header, the "Prepared for" line and a video address always come first.</p><ol class="aps-ords" id="apsOrder">${orderHTML()}</ol></div>
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(7)}">
       <h2 id="apsCloseH">The closing panel</h2>
       <div class="card tight" id="apsClose"><p class="small" style="margin:0 0 6px">The end of the appraisal: your heading and blurb, their price range, the sale method, the proposed start and the marketing, then the button that opens Your priorities. The blurb can talk about fees in words, never a figure.</p>
         <label class="f" for="apsCloseHeading" style="margin-top:0">Heading</label><input type="text" id="apsCloseHeading" maxlength="120" value="${esc(CW.heading)}">
@@ -33834,9 +34057,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <p class="small" id="apsCloseBlurbHint" style="margin:4px 0 0">This is the blurb above your price and the button. Fees can be mentioned here in words.</p>
         <label class="f" for="apsCloseButton">Button</label><input type="text" id="apsCloseButton" maxlength="60" value="${esc(CW.button)}">
         <label class="f" for="apsCloseSignoff">Sign-off line</label><input type="text" id="apsCloseSignoff" maxlength="120" value="${esc(CW.signoff)}">
-        ${tpl ? '' : `<label class="f" for="apsStart">Proposed start date <span class="opt">(optional: shown as a tile when set)</span></label><input type="date" id="apsStart" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(String(S.startDate || '')) ? S.startDate : '')}">`}
         <p class="small" style="margin:8px 0 0">Clear a line and the standard words are used.</p></div>
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(7)}">
       <h2 id="apsPriH">Your priorities</h2>
       <div class="card tight" id="apsPri"><p class="small" style="margin:0 0 6px">The questions the button opens, one at a time. ${tpl ? 'Each appraisal from this template starts with a copy; changing it later never changes one already started.' : 'Answers stay with each question even if you change its wording, and you see the wording they saw.'} Every seller sees the same thank-you, whatever they answer.</p>
         <label class="f" for="apsPriTitle" style="margin-top:0">Title</label><input type="text" id="apsPriTitle" maxlength="${QA.LEN.title}" value="${esc(pri.title)}">
@@ -33845,7 +34067,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div id="apsPriList" style="margin-top:10px">${priHTML()}</div>
         <div class="toolbar"><button class="btn ghost" type="button" id="apsPriAdd">Add a question</button><button class="btn ghost" type="button" id="apsPriPreview">Preview as the seller</button><button class="btn link" type="button" id="apsPriReset">Reset to the standard questions</button></div>
         <p class="small aps-missing" id="apsPriMsg" role="status"></p></div>
-      </div><div class="aps-grp">
+      </div><div class="aps-grp${stG(8)}">
       ${tpl ? '' : `<h2>Private notes</h2>
       <div class="card tight"><label class="f" for="apsPrivate" style="margin-top:0">Only you see these <span class="opt">(weak points of the home go here, never on their page)</span></label><textarea id="apsPrivate" rows="4">${esc(rec.private_notes || '')}</textarea></div>`}
       </div></div>
@@ -33932,7 +34154,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       msg.textContent = 'Switching...'; msg.dataset.kind = '';
       const { data, error } = await sb.rpc('agent_appraisal_save', { p_id: rec.id, p_setup: next, p_fields: w ? w.fields : null, p_sections: w ? w.sections : null, p_title: w ? w.title : null, p_prepared_for: null, p_private_notes: null, p_status: null });
       if (error || !data) { msg.textContent = netErr(error) ? 'Not switched. Check you have signal, then try again.' : 'Not switched: ' + ((error && error.message) || 'try again.'); msg.dataset.kind = 'err'; return; }
-      KEEP.drop(KK, rec.id); JDIRTY = false; return viewAppraisalSetup(rec.id);
+      KEEP.drop(KK, rec.id); JDIRTY = false; return shell ? portalOpen(CUR) : viewAppraisalSetup(rec.id);   // (in a step, the header beside it has changed too)
     }));
     const val = n => { const x = $(`input[name="${n}"]:checked`); return x ? x.value : ''; };
     const readParts = () => { parts = parts.map((r, i) => ({ key: r.key, option: ($('#apsPart' + i) || {}).value || '', low: ($('#apsLo' + i) || {}).value || '', high: ($('#apsHi' + i) || {}).value || '' })); };
@@ -33984,7 +34206,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return (h ? h + ': ' : '') + sub + t.charAt(0).toLowerCase() + t.slice(1); };
     const clearFee = () => { $$('#apsPage .aps-fee-err').forEach(x => x.remove()); $$('#apsPage [aria-invalid="true"]').forEach(x => { x.removeAttribute('aria-invalid'); }); };
     const feeField = () => { clearFee();
-      const el = $$('#apsPage input[type="text"], #apsPage textarea').find(x => !FEE_OK.includes(x.id) && x.id !== 'apsPrivate' && !x.hasAttribute('data-nodirty') && !x.closest('[hidden]') && APPR.feeWords(x.value));
+      const el = $$('#apsPage input[type="text"], #apsPage textarea').find(x => !FEE_OK.includes(x.id) && x.id !== 'apsPrivate' && !x.hasAttribute('data-nodirty') && !x.closest('[hidden], .st-off') && APPR.feeWords(x.value));
       if (!el) return '';
       const name = fieldName(el), msg = APPR.FEE_WHERE;
       el.setAttribute('aria-invalid', 'true'); const n = document.createElement('p'); n.className = 'small aps-fee-err'; n.id = el.id + 'FeeErr'; n.dataset.kind = 'err'; n.setAttribute('role', 'alert');
@@ -34008,11 +34230,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       sv.disabled = false; if (r.error || !r.data) { atBtn(sv, netErr(r.error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.'), 'err'); return false; }
       if (!r.data.ok) { atBtn(sv, 'This was changed on your other device while it was open here. Open the page again to see it.', 'err'); return false; }
       took(r.data.row); JDIRTY = false; return true; };
-    if (sv) KEEP.mount({ kind: KK, id: rec.id, name: tpl ? 'Template: ' + db.name : 'Appraisal: ' + (rec.address || rec.title || ''), path: tpl ? 'appraisals/templates/' + rec.id : `appraisals/${rec.id}/setup`, srv: apsRaw(db, tpl), slot: '#apsKeep', area: '#apsPage .aps-cols', top: '#apsJumps', bare: ['ranges'], read: readAll,
+    if (sv) KEEP.mount({ kind: KK, id: rec.id, name: tpl ? 'Template: ' + db.name : 'Appraisal: ' + (rec.address || rec.title || ''), path: shell ? CUR : tpl ? 'appraisals/templates/' + rec.id : `appraisals/${rec.id}/setup`, srv: apsRaw(db, tpl), slot: '#apsKeep', area: '#apsPage .aps-cols', top: '#apsJumps', bare: ['ranges'], read: readAll,
       at: Object.assign({ note: '#apsNote', priceWording: '#apsPriceWords', method: '#apsMethod', basis: '#apsBasis', plan: '#apsPlan', plansOff: '#apsOffer', header: '#apsHeader', clip: '#apsClipWrap', prep: '#apsPreps', order: '#apsOrder', off: '#apsOrder', words: '#apsW_closing', dalmore: '#apsW_closing', docs: '#apsDocList', closer: '#apsCloseSignoff', priorities: '#apsPriList' },
         tpl ? { name: '#aptName', suburbs: '#aptSuburbs' } : { tabs: '#apsTabsMissing', preparedFor: '#apsFor', suburb: '#apsSuburb', suburbLink: '#apsLink', ranges: '#apsParts', campaign: '#apsWeeksWrap', methodText: '#apsMethodText', startDate: '#apsStart', private_notes: '#apsPrivate' }),
-      seen: () => { JDIRTY = false; }, saved: (v, ks, srv, data) => took(data.row),
+      seen: () => { if (!shell || !ABS_OPEN || !ABS_OPEN.here() || !ABS_OPEN.dirty()) JDIRTY = false; }, saved: (v, ks, srv, data) => took(data.row),   // Sections' part of a step keeps its own Save
       draw: () => { const y = scrollY; viewAppraisalSetup(id, tpl, db).then(() => scrollTo(0, y)); } });
+    // a step's own button: what waits goes, then this step's boxes as they stand, so the choices he left as they were suggested are kept too.
+    // A box still empty is left alone (the step says what it needs); one that can't be used is named
+    APS_STEP = shell && sv ? { here: () => shell.isConnected, save: async () => {
+      const fe = feeField(); if (fe) return fe; const n = +shell.dataset.n, why = apsKeepCheck(tpl); let r;
+      try { await KEEP.flushAll(); if (KEEP.clash(KK, rec.id)) return 'You changed something here on two devices. Choose which to keep first.';
+        const all = readAll(), raw = apsRaw(db, tpl), p = {}, was = {};
+        for (const k of APST.setKeys(n, tpl)) { if (!(k in all) || all[k] == null || (k === 'ranges' && all[k].every(x => !String(x.low).trim() && !String(x.high).trim()))) continue; const no = why(k, all[k]); if (no) return no; p[k] = all[k]; was[k] = raw[k]; }
+        if (!Object.keys(p).length) return ''; r = await apsKeepSend(rec.id, { p, was }, tpl); } catch (e) { r = { error: e }; }
+      if (r.error || !r.data) return netErr(r.error) ? 'Not saved. Check you have signal, then try again. Your words are kept on this device.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.');
+      if (!r.data.ok) return 'This was changed on your other device while it was open here. Open the page again to see it.';
+      took(r.data.row); return ''; } } : null;
     // 048: a template saves its name, its suburbs and its set-up (set-up only: the database keeps nothing else)
     if (sv && tpl) sv.addEventListener('click', async () => {
       { const fe = feeField(); if (fe) { atBtn(sv, fe, 'err'); return; } }
@@ -34044,12 +34277,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (await putNow()) atBtn(sv, 'Saved. The appraisal is written in the agreed order: open it or present it below.', 'ok');
     });
     // 073: the home's timeline card, under the jump links (Tim's working screen for an appraisal)
-    if (!tpl && okId(rec.property_id) && $('#apsJumps')) { $('#apsJumps').insertAdjacentHTML('afterend', tlCardSlot(rec.property_id, true, true)); tlMount($('#tlCard'), rec.property_id); }
-    top();
+    if (!shell && !tpl && okId(rec.property_id) && $('#apsJumps')) { $('#apsJumps').insertAdjacentHTML('afterend', tlCardSlot(rec.property_id, true, true)); tlMount($('#tlCard'), rec.property_id); }
+    if (shell) STP.cutHere(KK, rec.id, tpl); else top();
   }
   // an appraisal written from its set-up: the page itself (the same drawing as the presentation), Tim's tools and his private notes
   // 113: something he typed on the set-up isn't in the appraisal: no signal, or it can't be used as it stands
-  const apsKeptHTML = rec => KEEP.peek('appr', rec.id) ? `<div class="card warnc tight no-print" id="apsKept"><p class="small" style="margin:0">Something you typed on the set-up isn't in this appraisal yet. Your words are kept on this device. ${plink(`appraisals/${rec.id}/setup`, 'Open the set-up', 'btn link')}</p></div>` : '';
+  const apsKeptHTML = rec => KEEP.peek('appr', rec.id) ? `<div class="card warnc tight no-print" id="apsKept"><p class="small" style="margin:0">Something you typed on the set-up isn't in this appraisal yet. Your words are kept on this device. ${plink(`appraisals/${rec.id}/check`, 'See what it is', 'btn link')}</p></div>` : '';
   async function apsShow(rec, present) {
     const bd = await buyFollow(rec);   // 085: a draft that uses buyer development follows it; a sent one is never touched
     const ev = await apvEvidence(rec);   // LW3 phase C: the comparables, their photos and the market report (none: drawn as phase A)
@@ -34073,7 +34306,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const wayLink = (to, text) => `<a href="${esc(PORTAL_BASE + `appraisals/${rec.id}/sections`)}" data-plink="${esc(`appraisals/${rec.id}/sections`)}" data-abs-go="${to}" class="btn link">${text}</a>`;
     const mockWay = !present && !sent && (noPh || noAd) ? `<p class="small no-print" id="apvWay" style="margin:0 0 8px">${noPh ? 'No photos on the mockup yet. ' + wayLink('absHomeH', 'Choose photos') : ''}${noPh && noAd ? ' ' : ''}${noAd ? 'The advertisement is not ticked for them to see yet. ' + wayLink('absAdHead', 'Finish it') : ''}</p>` : '';
     ABS_GO = null;
-    const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${plink(`appraisals/${rec.id}/setup`, sent ? 'The set-up' : 'Change the set-up', sent ? 'btn ghost' : 'btn primary')}${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost')}${qm('Their home as a mockup listing (photos, key details, the advertisement), what you heard, the ideal buyers and the other parts of the appraisal.')}${plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost')}${okId(rec.property_id) ? '<button class="btn ghost" type="button" data-bdopen>Buyer development</button>' : ''}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
+    const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${sent ? plink(`appraisals/${rec.id}/setup`, 'The set-up', 'btn ghost') + plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost') + plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost') : plink(`appraisals/${rec.id}/steps`, 'Change the set-up', 'btn primary')}${okId(rec.property_id) ? '<button class="btn ghost" type="button" data-bdopen>Buyer development</button>' : ''}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
       ${present || sent ? '' : apsKeptHTML(rec)}${mockWay}
       ${prompts.length ? `<div class="card note tight no-print" id="apvPrompts">${prompts.map(p => `<p class="small" style="margin:0 0 6px">${p}</p>`).join('')}</div>` : ''}
       ${sd ? apPendingHTML(rec) + apSentHTML(rec, sd) : ''}
@@ -35988,12 +36221,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a function's answer, also when it came back with an error status (its JSON body says why)
   const fnJson = async (data, error) => { if (data) return data; try { return error && error.context && typeof error.context.json === 'function' ? await error.context.json() : null; } catch (_) { return null; } };
   async function viewAppraisalComps(id, keep, opt) {
-    const gen = ++CMP_GEN;
-    header('Comparables', '', 0); actions(false); document.body.classList.remove('apv-present');
-    if (!keep) { CMP_PK.forEach(p => p.stop()); CMP_PK = new Map(); CMP_ORD_BUSY = false; CMP_EDIT = null; CMP_PICK = null; CMP_FS = null; CMP_LIB = {}; CMP_BRING = Object.fromEntries(Object.entries(CMP_BRING).filter(([, v]) => v.state === 'busy')); main().innerHTML = '<div class="loading">Loading...</div>'; }
+    const gen = ++CMP_GEN, shell = $('#stPage');
+    if (!shell) { header('Comparables', '', 0); actions(false); } document.body.classList.remove('apv-present');
+    if (!keep) { CMP_PK.forEach(p => p.stop()); CMP_PK = new Map(); CMP_ORD_BUSY = false; CMP_EDIT = null; CMP_PICK = null; CMP_FS = null; CMP_LIB = {}; CMP_BRING = Object.fromEntries(Object.entries(CMP_BRING).filter(([, v]) => v.state === 'busy')); apsHost().innerHTML ='<div class="loading">Loading...</div>'; }
     let rec = null, readFailed = false; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; readFailed = true; }
     await siteReady();   // the contact switches, for the {{reach}} check on save and draft
-    if (!keep && !$('#main .loading')) return;
+    if (shell !== $('#stPage') || (!keep && !$('#main .loading'))) return;
     // a redraw after a photo move that could not read the appraisal (no signal): the screen stays, and the move says what happened
     if (!rec && keep && readFailed && opt && opt.stay && $('#cmpPage')) return;
     if (!rec) return viewPortalMissing();
@@ -36035,7 +36268,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if ((rec.status === 'draft' || rec.status === 'ready') && comps.some(c => c.status === 'listed' && c.for_sale_id && !c.sold_seen_at)) {
         try { const r = await sb.rpc('agent_for_sale_needs'); if (!r.error && Array.isArray(r.data)) fsSold = r.data.filter(x => String(x.appraisal_id) === String(id) && comps.some(c => c.id === x.comp_id && c.status === 'listed')); } catch (_) { fsSold = []; } }
     }
-    if (!keep && !$('#main .loading')) return;
+    if (shell !== $('#stPage') || (!keep && !$('#main .loading'))) return;
     if (keep && !$('#cmpPage')) return;
     if (gen !== CMP_GEN) return;   // a newer redraw has been asked for since this one read the database: that one draws
     const sent = rec.status === 'sent', ro = sent || failed;
@@ -36239,7 +36472,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${ms.length ? `<h4>Market figures</h4><ul class="cmp-files cmp-rv">${ms.map(m => `<li><label class="choice cb"><input type="checkbox" data-rv-m="${esc(m.id)}"><span class="mark"></span><span><span class="ct" translate="no">${esc(m.area)}, ${esc(MKT.monthName(m.month + '-01'))}</span><span class="cd">Page ${esc(m.page)}: ${esc(mline(m) || 'no figures printed')}</span></span></label></li>`).join('')}</ul>` : ''}
         <div class="toolbar"><button class="btn primary" type="button" data-rv-imp="${esc(rp.id)}" id="rvImp-${esc(rp.id)}">Bring in the ticked items</button><button class="btn link" type="button" data-rv-skip="${esc(rp.id)}" id="rvSkip-${esc(rp.id)}">Set this report aside</button></div></div>`; };
     CMP_DREW = gen; const typed = keep && CMP_EDIT ? cmpTyped() : null;
-    main().innerHTML = `<div class="view-pad cmp" id="cmpPage" data-aid="${esc(rec.id)}"><span class="agent-flag af-plain">Only you see this</span><h1>Comparables</h1>
+    apsHost().innerHTML = `<div class="view-pad cmp" id="cmpPage" data-aid="${esc(rec.id)}"><span class="agent-flag af-plain">Only you see this</span><h1>Comparables</h1>
       <p class="lede" translate="no">${esc(rec.address || rec.title || '')}</p>
       <div class="toolbar no-print">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}</div>
       ${sent ? '<div class="card warnc tight"><p class="small" style="margin:0">This appraisal has been sent, so its comparables can\'t be changed. A sent copy never changes.</p></div>' : ''}
@@ -36280,7 +36513,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar"><button class="btn ghost" type="button" id="grpAdd">Add to the list</button></div></div>
       <div id="cmpSelBar"></div>
     </div>`;
-    if (!keep) top();
+    if (!keep && !shell) top();
     rqLoad().then(rqPaint);   // 080: photos still on this phone, shown under their comparable until they are filed
     if (!ro && Object.values(photos).some(l => l.some(m => !m.filed && !CMP_PV.skip.has(m.id)))) cmpMakePreviews(id);   // 080: quietly, after the screen is drawn
     // a redraw only onto this appraisal's own Comparables screen: if Tim has gone to another appraisal's while something finished, nothing is drawn
@@ -38193,10 +38426,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // appraisal (uploads, a video address, the lines heard, photos, the advertisement, the ideal buyers or private notes)
   async function viewAppraisalSections(id, keep, tpl) {
     // still the address on screen: he may open another appraisal's Sections before this one has loaded, and it is loading too
-    const mine = () => CUR === `appraisals/${tpl ? 'templates/' : ''}${id}/sections`; if (!mine()) return;
-    header('Sections', '', 0); actions(false); document.body.classList.remove('apv-present');
+    const own_ = `appraisals/${tpl ? 'templates/' : ''}${id}/`, shell = $('#stPage'), stp = stN(), mine = () => shell ? shell === $('#stPage') : CUR === own_ + 'sections'; if (!mine()) return;
+    if (!shell) { header('Sections', '', 0); actions(false); } document.body.classList.remove('apv-present');
     const nav = NAV_SEQ;   // another page opened while this one loads (another appraisal's Sections too): this one never draws under its address
-    if (!keep) { ABS_PK = null; ABS_ADD = null; } if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
+    if (!keep) { ABS_PK = null; ABS_ADD = null; } if (!keep) absHost().innerHTML ='<div class="loading">Loading...</div>';
     let rec = null; if (tpl) rec = await tplRec(id); else try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
     await siteReady();   // the contact switches, for the {{reach}} check on save
     if (nav !== NAV_SEQ || !mine() || (!keep && !$('#main .loading'))) return;
@@ -38291,11 +38524,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const absPlanRead = async () => { try { bdDoc = await buyRead1(pid); const r = buyRead(pid); if (r && BUYD.pending(r) && r.server) bdDoc = BUYD.doc(r); } catch (_) { } };
     const draw = () => {
       const hA = assetOf('header'), iA = assetOf('intro'), hp = header_();
-      main().innerHTML = `<div class="view-pad abs${tpl ? ' abs-tpl' : ''}" id="absPage" data-aid="${esc(rec.id)}"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template sections' : 'Sections'}</h1>
+      absHost().innerHTML = `<div class="view-pad abs${tpl ? ' abs-tpl' : ''}" id="absPage" data-aid="${esc(rec.id)}"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template sections' : 'Sections'}</h1>
       <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
       <p class="small">${tpl ? 'What every appraisal from this template starts with. The photos, the advertisement, the lines you heard and the ideal buyers belong to each appraisal, so they are chosen there.' : 'Each section shows on their appraisal only once it has something in it: a photo or video chosen, or a line you have ticked. Nothing here is sent to anyone.'}</p>
       ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
-      <div class="abs-cols"><div class="abs-grp">
+      <div class="abs-cols"><div class="abs-grp${stG(1)}">
       <h2>Header photo or video</h2>
       <div class="card tight" id="absHeader"><div class="choices">${(tpl ? ['claude'] : ['claude', 'own']).map(k => `<label class="choice"><input type="radio" name="absHeader" value="${k}"${S.header === k ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">${k === 'claude' ? 'Leave it to Claude' : 'Use my own'}</span><span class="cd">${k === 'claude' ? 'A photo or footage from the Dunedin NZ Visual Library, credited DunedinNZ' : 'A photo or video you upload'}</span></span></label>`).join('')}</div>
         ${S.header === 'claude' ? hlPickerHTML(lib, urls, S.headerOpt, 'absClip', dis)
@@ -38304,7 +38537,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <label class="f" for="absHeaderFile">Your photo or video <span class="opt">(JPEG, PNG or WebP photo; MP4, WebM or MOV video)</span></label><input type="file" id="absHeaderFile" accept="${AB_PHOTO_TYPES.concat(AB_VIDEO_TYPES).join(',')}"${dis}>
           ${hA ? `<p class="small" style="margin:6px 0 0">Using ${esc(hA.file_name || (hA.kind === 'video' ? 'your video' : 'your photo'))}${hA.kind === 'video' && !hA.still_path ? '. No still frame could be taken from it, so paper copies show no header' : ''}.</p><button class="btn link" type="button" id="absHeaderRm"${dis}>Remove it</button>` : '<p class="small" style="margin:6px 0 0">Nothing uploaded yet, so no header is shown.</p>'}`}
         <div id="absPrev">${previewHTML(hp)}</div></div>
-      </div><div class="abs-grp">
+      </div><div class="abs-grp st-late${stG(2)}">
       ${tpl ? '' : `<h2>Video introduction</h2>
       <div class="card tight" id="absPv"><p class="small" style="margin:0 0 6px">A personal message on YouTube or Vimeo: paste its link and it sits above your letter. They press play to watch it; nothing loads from YouTube or Vimeo until they do. Without a link, nothing shows.${S.intro.asset ? ' With a link here, it shows in place of the video you uploaded below.' : ''}</p>
         <label class="f" for="absPvUrl" style="margin-top:0">YouTube or Vimeo link <span class="opt">(youtube.com, youtu.be or vimeo.com)</span></label><input type="url" id="absPvUrl" inputmode="url" value="${esc(pvShown())}" placeholder="https://youtu.be/..."${dis}>
@@ -38312,14 +38545,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="card tight" id="absIntro"><p class="small" style="margin:0 0 6px">Or upload a short hello from you, which they play themselves. Without one, nothing shows.</p>
         <label class="f" for="absIntroFile" style="margin-top:0">Your video <span class="opt">(MP4, WebM or MOV, up to 50 MB: about a minute, or recorded at 720p on your phone)</span></label><input type="file" id="absIntroFile" accept="${AB_VIDEO_TYPES.join(',')}"${dis}>
         ${iA ? `<p class="small" style="margin:6px 0 0">Using ${esc(iA.file_name || 'your video')}.</p>${urls[iA.id] ? `<div class="apv-intro-box" style="margin-top:6px"><video controls playsinline preload="metadata"${urls[iA.id].still ? ` poster="${esc(urls[iA.id].still)}"` : ''}><source src="${esc(urls[iA.id].url)}"></video></div>` : ''}<button class="btn link" type="button" id="absIntroRm"${dis}>Remove it</button>` : ''}</div>
-      </div><div class="abs-grp">
+      </div><div class="abs-grp${stG(2)}">
       <h2>What I heard from you</h2>
       <div class="card tight" id="absHeard"><p class="small" style="margin:0 0 6px">The AI rewrites their answers (Questions before we meet and the first visit), why they wanted to talk and your notes, in your voice. It never reads the client heart. Tick each line you want them to see.</p>
         ${drafted('heard', S.heard.lines.length ? 'Draft again with AI' : 'Draft with AI')}${probs('heard')}
         <div id="absLines">${S.heard.lines.map((l, i) => `<div class="abs-line" data-abline="${i}"><label class="f" for="absL${i}" style="margin-top:0">Line ${i + 1}</label><textarea id="absL${i}" data-abl="${i}" rows="2"${dis}>${esc(l.text || '')}</textarea>
           <div class="choices"><label class="choice cb"><input type="checkbox" data-abt="${i}"${l.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Show this line</span></span></label></div><button class="btn link" type="button" data-abr="${i}"${dis}>Remove this line</button></div>`).join('') || '<p class="small" style="margin:8px 0 0">No lines yet.</p>'}</div>
         ${ADDER.pill(`id="absHeardAdd"${dis}`, 'Add a line')}${privBox('heard')}</div>`}
-      </div><div class="abs-grp">
+      </div><div class="abs-grp${stG(6)}">
       <h2 id="absHomeH">Their home as a mockup listing</h2>
       <div class="card tight" id="absHome"><div class="choices"><label class="choice cb"><input type="checkbox" id="absHomeOn"${S.home.on ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Show the mockup listing</span><span class="cd">Labelled on their page as a mockup, not live. It shows once it has a photo or a ticked advertisement.</span></span></label></div>
         ${tpl ? '</div>' : `
@@ -38337,25 +38570,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="f" for="absAdBody">Wording <span class="opt">(a blank line starts a new paragraph)</span></label><textarea id="absAdBody" rows="7"${dis}>${esc(S.home.ad.body || '')}</textarea>
         <p class="small" id="absAdHint" style="margin:4px 0 0">${esc(adHint())}</p><div class="abs-adnote" id="absAdNote" role="status" aria-live="polite">${adNoteHTML()}</div>
         <div class="choices"><label class="choice cb"><input type="checkbox" id="absAdTick"${S.home.ad.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Ready for them to see</span></span></label></div>${privBox('ad')}</div>`}
-      </div><div class="abs-grp">
+      </div><div class="abs-grp${stG(6)}">
       ${tpl ? '' : `<h2>The ideal buyers</h2>
       <div class="card tight" id="absBuyers"><p class="small" style="margin:0 0 6px">A short summary, in your voice, of their story and the ideal buyers you brainstormed at the first visit.</p>
         ${absPlanHTML()}${S.buyers.plan ? '' : `${drafted('buyers', S.buyers.text ? 'Draft again with AI' : 'Draft with AI')}${probs('buyers')}
         <label class="f" for="absBuyText">Summary</label><textarea id="absBuyText" rows="4"${dis}>${esc(S.buyers.text || '')}</textarea>
         <label class="f" for="absBuyTags">Ideal for <span class="opt">(separate with commas)</span></label><input type="text" id="absBuyTags" value="${esc((S.buyers.tags || []).join(', '))}"${dis}>`}
         <div class="choices"><label class="choice cb"><input type="checkbox" id="absBuyTick"${S.buyers.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Ready for them to see</span></span></label></div>${privBox('buyers')}</div>`}
-      </div><div class="abs-grp">
+      </div><div class="abs-grp${stG(6)}">
       <h2>Google reviews</h2>
       <div class="card tight" id="absReviews"><div class="choices"><label class="choice cb"><input type="checkbox" id="absRevOn"${S.reviews.on ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Show my ticked Google reviews</span><span class="cd">${nTicked ? nTicked + ' ticked to show, the newest six on the page' : 'None ticked yet, so none would show'}</span></span></label></div>
         <div class="toolbar">${plink('appraisals/reviews', 'Choose which reviews show', 'btn link')}</div></div>
-      </div><div class="abs-grp">
+      </div><div class="abs-grp${stG()}">
       ${tpl ? '' : `<h2>Private notes</h2>
       <div class="card tight"><label class="f" for="absPrivate" style="margin-top:0">Only you see these <span class="opt">(weak points of the home go here, never on their page)</span></label><textarea id="absPrivate" rows="4"${dis}>${esc(notes != null ? notes : rec.private_notes || '')}</textarea></div>`}
       </div></div>
       ${sent ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="absSave">${tpl ? 'Save the template' : 'Save and write the appraisal'}</button></div>`}
       <div class="toolbar no-print">${tpl ? plink(`appraisals/templates/${rec.id}`, 'Template set-up', 'btn ghost') + plink('appraisals/templates', 'All templates', 'btn ghost')
         : plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost') + plink(`appraisals/${rec.id}/setup`, 'Set-up', 'btn ghost') + plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}</div><div id="absSelBar"></div></div>`;
-      page = $('#absPage'); ABS_OPEN = VIEW; wire(); if (!tpl && !sent) wordsKeep(); Object.keys(busy).forEach(r => tell(r, busy[r], 'busy'));
+      page = $('#absPage'); ABS_OPEN = VIEW; wire(); if (!tpl && !sent) { wordsKeep(); if (shell) STP.cutHere('absw', rec.id); } Object.keys(busy).forEach(r => tell(r, busy[r], 'busy'));
     };
     // what is on screen, into S (before any redraw and before saving)
     const read = () => {
@@ -38379,7 +38612,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (v('#absPvUrl') != null) { pvTyped = v('#absPvUrl').trim().slice(0, 500); const e = APPR.videoEmbed(pvTyped); if (e || !pvTyped) S.pvideo = e ? Object.assign({ provider: e.provider, id: e.id }, e.hash ? { hash: e.hash } : {}) : null; }
     };
     const wordsNow = () => { read(); return JSON.parse(JSON.stringify(absWords(S, notes != null ? notes : rec.private_notes, pvShown()))); };
-    const wordsKeep = () => KEEP.mount({ kind: 'absw', id: rec.id, name: 'Appraisal sections: ' + (rec.address || rec.title || ''), path: `appraisals/${rec.id}/sections`, srv: wordsSrv(), slot: '#absWordsKeep', area: '#absPage', top: '#absPage h1', bare: ['lines', 'adTitle', 'adBody', 'buyText', 'buyTags', 'pv', 'notes'], read: wordsNow, draw: () => { },
+    const wordsKeep = () => KEEP.mount({ kind: 'absw', id: rec.id, name: 'Appraisal sections: ' + (rec.address || rec.title || ''), path: shell ? CUR : `appraisals/${rec.id}/sections`, srv: wordsSrv(), slot: '#absWordsKeep', area: '#absPage', top: '#absPage h1', bare: ['lines', 'adTitle', 'adBody', 'buyText', 'buyTags', 'pv', 'notes'], read: wordsNow, draw: () => { },
       at: Object.assign({ lines: '#absLines', adTitle: '#absAdTitle', adBody: '#absAdBody', notes: '#absPrivate' }, $('#absPvUrl') ? { pv: '#absPvUrl' } : {}, $('#absBuyText') ? { buyText: '#absBuyText', buyTags: '#absBuyTags' } : {}) });
     const redraw = () => { read(); const y = window.scrollY; draw(); window.scrollTo(0, y); };
     // a redraw he didn't ask for (a save or an upload has finished): he is put back in the box he was typing in
@@ -38390,8 +38623,34 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let inSave = null;
     const inTurn = async (job, left) => { while (inSave) await inSave; if (!here()) return left; const p = job(), q = inSave = p.then(() => { }, () => { }); try { return await p; } finally { if (inSave === q) inSave = null; } };
     const save = (btn, okMsg) => inTurn(() => save1(live(btn), okMsg), false);
+    // In a step only its own parts of this screen are saved, onto the record as it is now, as the set-up beside it saves by itself. held: those
+    // parts as last saved, to know whether he has changed any (null: words of his are still waiting)
+    let held = null; const own = () => { read(); return JSON.stringify([APST.secKeys(stp).map(k => S[k]), stp === 2 ? pvTyped || '' : '', String(notes != null ? notes : rec.private_notes || '').trim(), !!hoMoved]); };
+    const stepSave = async btn => {
+      const no = m => { btn = live(btn); btn.disabled = false; atBtn(btn, m, 'err'); return { bad: true }; }, trim = x => String(x || '').trim();
+      await KEEP.flushAll();
+      for (let n = 0; n < 4; n++) {
+        const q = await sb.from(tpl ? 'appraisal_templates' : 'appraisal_views').select('*').eq('id', id), row = !q.error && q.data ? q.data[0] : null; if (q.error) return { error: q.error };
+        if (!row) return no('Not saved. It isn\'t there any more.'); if (tpl ? row.archived_at : row.status === 'sent') return no(tpl ? 'This template is archived, so it can\'t be changed.' : 'This appraisal has been sent, and a sent copy never changes.');
+        const T = Object.assign({}, row.setup, { v: 1 }); APST.secKeys(stp).forEach(k => { if (S[k] == null) delete T[k]; else T[k] = JSON.parse(JSON.stringify(S[k])); });
+        let r;
+        if (tpl) r = await sb.rpc('agent_appraisal_template_keep', { p_id: id, p_seen: row.updated_at, p_name: row.name, p_suburbs: row.suburbs, p_setup: T });
+        else {
+          const bad = APPR.checkSections(T); if (bad) { if (stp === 6 && APPR.adRefusals(S.home.ad.title, S.home.ad.body).length) { adNoteOn = 'save'; refreshAdNote(true); } return no(bad); }
+          const w = abWrite(row, T), a = w.args(null); if (w.bad) return no(w.bad);
+          // a private note he added from here goes onto his notes as they are now
+          const me = trim(notes != null ? notes : rec.private_notes), was = trim(rec.private_notes), now = trim(row.private_notes), pn = me === was || me === now ? null : now === was ? me : now + '\n\n' + (me.startsWith(was) ? trim(me.slice(was.length)) : me);
+          r = await sb.rpc('agent_appraisal_keep', { p_id: id, p_seen: row.updated_at, p_setup: T, p_fields: a.p_fields, p_sections: a.p_sections, p_title: a.p_title, p_prepared_for: null, p_private_notes: pn });
+        }
+        if (r.error || !r.data) return { error: r.error }; if (r.data.moved) continue; return { data: r.data.row };
+      }
+      return { error: { message: 'it is being changed on your other device. Try again.' } };
+    };
     const save1 = async (btn, okMsg) => {
       read();
+      if (tpl && shell) { btn.disabled = true; atBtn(btn, 'Saving...', 'busy'); const r = await stepSave(btn); if (r.bad) return false; btn = live(btn); btn.disabled = false;
+        if (!r.data) { atBtn(btn, netErr(r.error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.'), 'err'); return false; }
+        rec.setup = Object.assign({}, r.data.setup || {}, { v: 1 }); if (here()) { JDIRTY = false; held = own(); atBtn(btn, okMsg || 'Saved.', 'ok'); } return true; }
       if (tpl) {   // 048: the template's set-up (the database keeps set-up only)
         btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
         const { data, error } = await sb.rpc('agent_appraisal_template_save', { p_id: rec.id, p_name: null, p_suburbs: null, p_setup: S });
@@ -38399,12 +38658,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (error || !data) { atBtn(btn, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); return false; }
         rec.setup = Object.assign({}, data.setup || {}, { v: 1 }); if (!here()) return true; JDIRTY = false; atBtn(btn, okMsg || 'Saved. New appraisals from this template start with these.', 'ok'); return true;
       }
-      const bad = APPR.checkSections(S); if (bad) { if (APPR.adRefusals(S.home.ad.title, S.home.ad.body).length) { adNoteOn = 'save'; refreshAdNote(true); } atBtn(btn, bad, 'err'); return false; }
-      if (pvTyped && !APPR.videoEmbed(pvTyped)) { atBtn(btn, 'The video link must be a YouTube or Vimeo video (youtube.com, youtu.be or vimeo.com), starting https://. Fix it or clear it, then save.', 'err'); return false; }
+      const bad = shell ? '' : APPR.checkSections(S); if (bad) { if (APPR.adRefusals(S.home.ad.title, S.home.ad.body).length) { adNoteOn = 'save'; refreshAdNote(true); } atBtn(btn, bad, 'err'); return false; }   // (a step checks what it saves: stepSave)
+      if ((!shell || stp === 2) && pvTyped &&!APPR.videoEmbed(pvTyped)) { atBtn(btn, 'The video link must be a YouTube or Vimeo video (youtube.com, youtu.be or vimeo.com), starting https://. Fix it or clear it, then save.', 'err'); return false; }
       S.home.details = offer.filter(x => factOn(x.key)).map(x => [x.label, x.value]); inOrder();
       // saved as it is on screen now: he may go on typing, ticking or moving photos while it saves (now_ tells afterwards whether he did)
-      const w = abWrite(rec, JSON.parse(JSON.stringify(S))), ready = w.ready; if (w.bad) { atBtn(btn, w.bad, 'err'); return false; }
-      const now_ = () => JSON.stringify([S, notes, pvTyped]), asked = now_(), went = wordsNow(), args = w.args(notes != null ? notes.trim() : null), chose = chosen(), moved = hoMoved, first = hoFirst; let placed = !moved || !pid; hoMoved = hoFirst = false;
+      const w = abWrite(rec, JSON.parse(JSON.stringify(S))), ready = w.ready; if (w.bad && !shell) { atBtn(btn, w.bad, 'err'); return false; }
+      const now_ = () => JSON.stringify([S, notes, pvTyped]), asked = now_(), allW = wordsNow(), went = shell ? Object.fromEntries(APST.wordKeys(stp).concat('notes').map(k => [k, allW[k]])) : allW, args = w.args(notes != null ? notes.trim() : null), chose = chosen(), moved = hoMoved, first = hoFirst; let placed = !moved || !pid; hoMoved = hoFirst = false;
       btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
       const notSaved = e => { if (!placed) { hoMoved = hoMoved || moved; hoFirst = hoFirst || first; } btn = live(btn); btn.disabled = false; atBtn(btn, netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.'), 'err'); return false; };
       // 080: a photo moved here moves for the whole home: the home's order first, so this appraisal is saved in it
@@ -38414,13 +38673,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const at = homePhotos(L).map(d => d.id), mine = chose.filter(x => at.includes(x)); let want = homeOrderWith(at, mine); if (first && mine.length) want = homeOrderWith(want, mine, { by: 'first', id: mine[0] });
         if (want.length && !(moved === 'list' && L.some(d => d.position))) { const o = await homeOrderCall(pid, want); if (o.error || !o.data) return notSaved(o.error); }
         placed = want.length > 0; }
-      const { data, error } = await sb.rpc('agent_appraisal_save', args);
+      const { data, error, bad: refused } = shell ? await stepSave(btn) : await sb.rpc('agent_appraisal_save', args); if (refused) return false;
       if (error || !data) return notSaved(error);
       KEEP.put('absw', rec.id, absWords(data.setup || {}, data.private_notes, APPR.videoUrl(APPR.pvOf((data.setup || {}).pvideo))), went);
       // what he did while it saved stays on the screen, and stays unsaved
       if (!here()) return true;   // gone to another screen meanwhile: saved, and nothing here to draw
       btn = live(btn); read(); const more = !!hoMoved || now_() !== asked;
-      btn.disabled = false; Object.assign(rec, data); JDIRTY = more;
+      btn.disabled = false; Object.assign(rec, data); JDIRTY = more; held = more ? null : own();
       // the order the database holds (the home's photos may have been moved on another screen since this one was opened), unless he has just moved one here
       { const L = (((data.setup || {}).home || {}).photos || []).filter(x => HO.includes(x)); if (!hoMoved && L.length > 1 && L.join() !== chosen().join()) { HO = homeOrderWith(HO, L); inOrder(); redrawKeep(); btn = live(btn); } }
       const nT = ABS_PK ? ABS_PK.ids().length : 0, wait = (more ? ' What you changed while it saved isn\'t saved yet: save again.' : '') + (nT ? ` ${photoN(nT)} still ticked ${nT === 1 ? 'isn\'t' : 'aren\'t'} on the mockup: tap Add, then save again.` : '');
@@ -38433,7 +38692,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // busy: the ones going, by role, and what each says; told: how each last ended (shown again after a redraw he didn't ask for)
     const busy = {}, told = {};
     const tell = (role, msg, kind) => { if (kind === 'busy') busy[role] = msg; else told[role] = [msg, kind]; if (!here()) return; const b = $(role === 'header' ? '#absHeaderFile' : '#absIntroFile'); if (b) atBtn(b, msg, kind); else if (kind === 'err') toastOnly(msg); };
-    const VIEW = { here, going: () => here() && Object.keys(busy).length > 0, settle: async () => { const wait = ms => new Promise(r => setTimeout(r, ms)); const end = Date.now() + 8000, t = setTimeout(() => toastOnly('Finishing the save first...'), 500); while (inSave && Date.now() < end) { await Promise.race([inSave, wait(end - Date.now())]); await wait(0); } clearTimeout(t); },
+    const VIEW = { here, save, dirty: () => here() && !sent && own() !== held, going: () => here() && Object.keys(busy).length > 0, settle: async () => { const wait = ms => new Promise(r => setTimeout(r, ms)); const end = Date.now() + 8000, t = setTimeout(() => toastOnly('Finishing the save first...'), 500); while (inSave && Date.now() < end) { await Promise.race([inSave, wait(end - Date.now())]); await wait(0); } clearTimeout(t); },
       stop: () => { if (VIEW.going() && !confirm('A photo or video on this page is still going up. If you leave now it stops, and it won\'t be on the appraisal. Leave anyway?')) return false; gone = true;
         // greyed and out of reach until the next page is drawn (slow signal): nothing typed or tapped here now would be kept
         page.inert = true; page.style.opacity = '.45'; page.style.pointerEvents = 'none'; if (document.activeElement && page.contains(document.activeElement)) document.activeElement.blur(); return true; } };
@@ -38586,7 +38845,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('[data-abnote]').forEach(b => b.addEventListener('click', () => { const p = pending[b.dataset.abnote]; const ta = $('#absPrivate'); if (!p || !ta) return; ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + p.private_note; p.private_note = ''; JDIRTY = true; atBtn(b, 'Added to your private notes. Save to keep it.', 'ok'); }));
       $('#absSave').addEventListener('click', e => save(e.currentTarget));
     };
-    draw(); if (!keep) top();
+    draw(); if (!keep && !shell) top(); if (!wordsKept || !Object.keys(wordsKept).some(f => APST.wordKeys(stp).includes(f))) held = own();
     if (!keep && ABS_GO && !tpl) { const to = document.getElementById(ABS_GO); ABS_GO = null; if (to) to.scrollIntoView({ block: 'start', behavior: 'auto' }); }   // from the line on the appraisal's page
   }
 
