@@ -862,6 +862,8 @@
     if (bds && !window.confirm(`Buyer development for ${bds === 1 ? 'a home isn\'t' : bds + ' homes isn\'t'} saved yet. ${Object.keys(BUY.mem).length ? 'This browser can\'t keep a copy, so your changes are lost if you sign out now. Sign out anyway?' : 'Your changes stay on this device until you sign in here again. Sign out now?'}`)) return;
     const kps = IS_AGENT && PORTAL ? (await KEEP.flushAll(), KEEP.waiting()) : 0;   // 113: the same for a page that saves as he types
     if (kps && !window.confirm(`What you typed on ${kps === 1 ? 'one page isn\'t' : kps + ' pages isn\'t'} saved yet. It stays on this device until you sign in here again. Sign out now?`)) return;
+    const shs = IS_AGENT && PORTAL ? await SHI.count() : 0;   // Share to Portal: links and photos shared and not filed yet
+    if (shs && !window.confirm(`${shs === 1 ? 'Something you shared to the portal isn\'t' : shs + ' things you shared to the portal aren\'t'} filed yet. ${shs === 1 ? 'It stays' : 'They stay'} on this phone for next time you sign in. Sign out now?`)) return;
     INS_EPOCH++;   // a save still on its way finishes without writing anything back to the phone
     try { inspIds().forEach(id => localStorage.removeItem('inspQ:' + id)); localStorage.removeItem('inspOpen'); localStorage.removeItem(AGENT_MARK); } catch (_) { }
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
@@ -2127,7 +2129,8 @@ function lawyerForm(id, title, blurb) {
       name = name.replace(/\.[^.]*$/, '') + (mime === 'image/png' ? '.png' : '.jpg');
     }
     if (blob.size > REPO.MAX_BYTES) throw new Error('Files can be up to 25 MB.');
-    const key = crypto.randomUUID(), sha = await REPO.sha256(await blob.arrayBuffer()), p = ctx.cid ? REPO.paths(ctx.cid, key, kind, name, mime, !!thumb, 'people') : REPO.paths(ctx.pid, key, kind, name, mime, !!thumb);
+    // ctx.key: a photo shared from the phone keeps the key it was given then, so one sent twice is filed once
+    const key = ctx.key || crypto.randomUUID(), sha = await REPO.sha256(await blob.arrayBuffer()), p = ctx.cid ? REPO.paths(ctx.cid, key, kind, name, mime, !!thumb, 'people') : REPO.paths(ctx.pid, key, kind, name, mime, !!thumb);
     // LW1: a caption, and hold (the first visit's id) while the visit's property isn't on file yet: nothing is sent until it is
     // 063: cid, a file with a person (a buyer's): kept on the phone with the person, and filed with them when it sends
     return { key, pid: ctx.cid ? null : ctx.pid, cid: ctx.cid || null, inspection_id: ctx.inspection_id || null, room: ctx.room || '', caption: ctx.caption || '', hold: ctx.hold || null, kind, name: name.slice(0, 200), title: REPO.titleFrom(file.name),
@@ -13649,8 +13652,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   let NEW_LINK = null;
   const SHI = window.SHAREINUI({ $, $$, esc, sb, okId, atBtn, toast, netErr, main, top, header, actions, at: () => CUR, nav: p => portalNav(p), plink: (p, t, c) => plink(p, t, c), me: () => capMe(), off: () => dyOff(), ask: (n, a) => dyAsk(n, a), rpc: (n, a) => bgRpc(n, a), pool: () => dyPool(), visits: () => fvAll(),
     refused: e => { if (e) lkRefused(e); }, clean: () => { JDIRTY = false; }, flush: () => KEEP.flushAll(), fmtDT: t => fmtDT(t), shortDay: t => shortDay(t), tileAddr: a => tileAddr(a), addrMatch: (a, b) => APPR.addrMatch(a, b), suburbOf: a => APPR.suburbOf(a), dncLoad: () => dncLoad(), dncTag: id => dncTag(id),
-    keep: (p, place) => capKeep(Object.assign({ client_key: crypto.randomUUID() }, p), null, place, { fn: 'share_link' }), newLead: (link, done) => { NEW_LINK = { link, done }; portalNav('leads/new'); },
-    kind: f => leadShotKind(f), addPhotos: (files, ctx) => rqAdd(files, ctx), again: async it => { try { await rqPut(it); } catch (_) { } },   // again: one the phone had no room for, now that its original is let go of
+    keep: (p, place) => capKeep(Object.assign({ client_key: crypto.randomUUID() }, p), null, place, { fn: 'share_link' }), unkeep: key => capDrop(key), newLead: (link, words, done) => { NEW_LINK = { link, words, done }; portalNav('leads/new'); },
+    kind: f => leadShotKind(f), settled: items => rqSettled(items),
+    addPhotos: async (files, ctx) => { await rqLoad(); const it = RQ.items.get(ctx.key); return it && it.pid === (ctx.pid || null) && it.cid === (ctx.cid || null) ? { added: 1, refused: [], items: [it] } : rqAdd(files, ctx); },   // one already on its way there isn't started again
     visitCtx: async v => { if (!v.pid) { v.pid = fvUid(); await fvPut(v); } return { pid: v.pid, hold: v.server ? null : v.id }; } });
   // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
   const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
@@ -14030,7 +14034,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       fromCap = from.key;
       const it = from.shot ? RQ.items.get(from.shot) : null;
       if (it && it.blob) { try { setShot(new File([it.blob], it.name || 'screenshot', { type: it.mime })); } catch (_) { } }
-    } else { setStart('property'); if (shared) { $('#ldLink').value = shared.link; src = 'online'; pressed(); JDIRTY = true; } }
+    } else { setStart('property'); if (shared) { $('#ldLink').value = shared.link; $('#ldNotes').value = shared.words || ''; src = 'online'; pressed(); JDIRTY = true; } }
     // a database without 099has nowhere to keep a source or signs, so they are not asked for; until it has said yes once on this phone, it is asked
     const askTells = async () => { if (LEAD_TELLS || OFF.on || navigator.onLine === false) return; try { const { data, error } = await sb.rpc('agent_tags'); if (!error && Array.isArray(data)) { leadTellsOn(); if ($('#ldSrcRow')) forKind(); } } catch (_) { } };
     askTells(); window.addEventListener('online', () => { if ($('#ldSrcRow')) askTells(); });

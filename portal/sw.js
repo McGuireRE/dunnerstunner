@@ -17,7 +17,7 @@ const OWN = ["manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maska
 // Share to Portal (Tim, 30 December 2026, "Build now"): the phone's Share button posts a link or photos to share-in (manifest.webmanifest).
 // They are put on this phone, in IndexedDB 'mre-share', and the portal opens on its page for them (src/sharein-ui.js), with signal or
 // without. Nothing is sent anywhere from here. Something that can't be kept opens the same page, which says to share it again.
-const SHARE_MAX = 100;   // photos in one share
+const SHARE_MAX = 100, SHARE_WAIT = 30;   // photos in one share; shares waiting to be opened (another website could post here too: it can't fill the phone)
 const isShare = req => req.method === "POST" && req.url.split(/[?#]/)[0] === new URL("share-in", scopeUrl()).href;
 const shareDb = () => new Promise((ok, no) => {
   const r = indexedDB.open("mre-share", 1);
@@ -31,8 +31,9 @@ async function takeShare(req) {
     const files = f.getAll("photos").filter(x => typeof x !== "string" && x.size), key = crypto.randomUUID(), db = await shareDb();
     await new Promise((ok, no) => {
       const tx = db.transaction(["shares", "files"], "readwrite");
+      const n = tx.objectStore("shares").count(); n.onsuccess = () => { if (n.result >= SHARE_WAIT) { to = "full"; tx.abort(); } };
       tx.objectStore("shares").put({ key, at: new Date().toISOString(), title: word("title"), text: word("text"), url: word("url"), over: Math.max(0, files.length - SHARE_MAX) });
-      files.slice(0, SHARE_MAX).forEach((file, i) => tx.objectStore("files").put({ key: `${key}:${String(i).padStart(3, "0")}`, share: key, name: file.name || "", type: file.type || "", file }));
+      files.slice(0, SHARE_MAX).forEach((file, i) => tx.objectStore("files").put({ key: `${key}:${String(i).padStart(3, "0")}`, share: key, id: crypto.randomUUID(), name: file.name || "", type: file.type || "", file }));
       tx.oncomplete = ok; tx.onerror = tx.onabort = () => no(tx.error);
     });
     db.close(); to = key;

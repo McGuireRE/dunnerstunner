@@ -9,28 +9,41 @@
   const NZ = { timeZone: 'Pacific/Auckland' }, FIRST = 'with the link', OTHER = 'with a new link', AGAIN = 'the same link again', BEFORE = 'The link before: ';
   const day = t => new Date(t).toLocaleDateString('en-NZ', Object.assign({ day: 'numeric', month: 'long', year: 'numeric' }, NZ));
   const url = s => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) && u.hostname.includes('.') && !u.username && !u.password ? u : null; } catch (_) { return null; } };
+  // a sentence's own full stop or bracket after a web address isn't part of it; one the address opened itself is
+  const trim = m => { let s = m; for (;;) { const t = s.replace(/[.,;:!?'\u2019\u201d\]]+$/, ''), u = t.endsWith(')') && (t.match(/\(/g) || []).length < (t.match(/\)/g) || []).length ? t.slice(0, -1) : t; if (u === s) return s; s = u; } };
   // the first web address in what came across. A phone puts it in the words as often as in the box meant for it
   function linkIn(...parts) {
-    for (const p of parts) for (const m of String(p || '').match(/https?:\/\/[^\s<>"]+/gi) || []) { const s = m.replace(/[)\].,;:!?'\u2019\u201d]+$/, ''); if (s.length <= 1000 && url(s)) return s; }
+    for (const p of parts) for (const m of String(p || '').match(/https?:\/\/[^\s<>"]+/gi) || []) { const s = trim(m); if (s.length <= 1000 && url(s)) return s; }
     return '';
   }
-  // one listing, however its address is dressed: the numbers for a Trade Me ad, else the page without what only says how he got there
+  // one listing, however its address is dressed: its number on a site known here, else the whole address without the names (these exactly) that only
+  // say how he got there. Two that can't be told to be one are two: then nothing of either is lost
+  const TRACK = /^(utm_\w+|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|gad_source|gad_campaignid|msclkid|mc_cid|mc_eid|igsh|igshid|mibextid|ref_src|ref_url|_ga|_gl|rf)$/i;
   function keyOf(link) {
     const u = url(String(link || '').trim()); if (!u) return ''; const h = u.hostname.toLowerCase().replace(/^(www|m|touch)\./, '');
     const tm = /(^|\.)trademe\.(co\.nz|nz)$/.test(h) && (/(?:\/listing\/|listing-|[?&]id=)(\d{6,})/i.exec(u.href) || [])[1]; if (tm) return 'trademe:' + tm;
-    const q = [...u.searchParams].filter(([k]) => !/^(utm_|fb|gclid|gad_|mc_|ref|rf$|share|source$|src$|si$|mibextid|igsh)/i.test(k)).map(([k, v]) => k + '=' + v).sort().join('&');
-    return h + u.pathname.replace(/\/+$/, '') + (q ? '?' + q : '');
+    const re = h === 'realestate.co.nz' && (/^\/(\d{6,})(?:\/|$)/.exec(u.pathname) || [])[1]; if (re) return 'realestate:' + re;
+    const q = [...u.searchParams].filter(([k]) => !TRACK.test(k)).map(([k, v]) => k + '=' + v).sort().join('&');
+    return h + u.pathname.replace(/\/+$/, '') + (q ? '?' + q : '') + (/^#!?\//.test(u.hash) ? u.hash.replace(/\/+$/, '') : '');
   }
-  const LISTS = /(^|\.)(trademe\.(co\.nz|nz)|realestate\.co\.nz|oneroof\.co\.nz|homes\.co\.nz|hougarden\.com|facebook\.com|fb\.me)$/;
-  const isAd = link => { const u = url(link); return !!u && LISTS.test(u.hostname.toLowerCase()); };
-  // street addresses in the words or the link, as plain text ("14 sample street"), for finding a lead he already has. Nothing else is kept
+  // photos of his own sometimes come with a link to the album they are in. Any other link with a picture is taken as an ad, and its picture stays with it
+  const ALBUM = /(^|\.)(photos\.google\.com|photos\.app\.goo\.gl|icloud\.com|onedrive\.live\.com|1drv\.ms|dropbox\.com)$/;
+  const isAd = link => { const u = url(link); return !!u && !ALBUM.test(u.hostname.toLowerCase()); };
+  // street addresses in the words or the link, with the suburb when it is given straight after ("14 sample street|kenmure"), only for finding a lead he
+  // already has. Nothing else is kept. A flat in a link is 2-14-sample-street: read as 2/14, never as 14
   const TYPE = 'street|st|road|rd|avenue|ave|crescent|cres|place|pl|terrace|tce|drive|dr|lane|ln|highway|court|ct|parade|pde|square|close|esplanade|way|grove|rise|view|heights|quay|mews|track|loop|row|hill|bank';
   function streets(...parts) {
-    const out = [], plain = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['\u2019]/g, '');
-    parts.forEach(p => { const t = plain(p), words = t.replace(/https?:\/\/\S+/g, m => { const u = url(m); return u ? ' . ' + decode(u.pathname).replace(/\//g, ' . ').replace(/[-_+]+/g, ' ') + ' . ' : ' '; });
-      const re = new RegExp(`(?:^|[^a-z0-9/])(\\d{1,4}[a-z]?(?:/\\d{1,4}[a-z]?)?)\\s+((?:[a-z]+\\s+){1,3}?(?:${TYPE}))(?![a-z])`, 'g'); let m;
-      while ((m = re.exec(words))) { const a = m[1] + ' ' + m[2].replace(/\s+/g, ' '); if (!out.includes(a)) out.push(a); if (out.length > 5) return; } });
+    const out = [], add = (t, near) => { const re = new RegExp(`(?:^|[^a-z0-9/-])(\\d{1,4}[a-z]?(?:[/-]\\d{1,4}[a-z]?)?)\\s+((?:[a-z]+\\s+){1,3}?(?:${TYPE}))(?![a-z])(?:${near}([a-z]+(?: [a-z]+){0,2}))?`, 'g'); let m;
+      while ((m = re.exec(t)) && out.length < 6) { const a = m[1] + ' ' + m[2].replace(/\s+/g, ' ') + '|' + plainSub(m[3]); if (!out.some(x => x.startsWith(a.split('|')[0] + '|') && (x === a || a.endsWith('|')))) out.push(a); } };
+    parts.forEach(p => { const t = String(p || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['\u2019]/g, '');
+      (t.match(/https?:\/\/\S+/g) || []).forEach(m => { const u = url(m); if (u) decode(u.pathname).split('/').forEach(x => add(x.replace(/(^|-)(\d{1,4}[a-z]?)-(\d{1,4}[a-z]?)-(?=[a-z])/, '$1$2/$3-').replace(/[-_+\s]+/g, ' '), '\\s+')); });
+      add(t.replace(/https?:\/\/\S+/g, ' . '), '\\s*,\\s*'); });
     return out;
+  }
+  // that address and a lead's: 'same', 'maybe' (offered, never chosen for him) or ''. match: the portal's own address match
+  function sameStreet(x, address, suburb, match) {
+    const [a, near] = String(x).split('|'); if (!match(a, address)) return ''; const sub = plainSub(suburb);
+    return near === sub || (near && sub && near.startsWith(sub + ' ')) ? 'same' : 'maybe';
   }
   const decode = s => { try { return decodeURIComponent(s); } catch (_) { return s; } };
   // the suburb a Trade Me link names (its app hands over no street address): "saint clair"
@@ -50,22 +63,25 @@
     const [own, ...rest] = String(notes || '').split(ENTRY);
     return { own: own.trim(), shares: rest.map(t => { const m = new RegExp(`^(\\d{1,2} [A-Z][a-z]+ \\d{4}), (${FIRST}|${OTHER}|${AGAIN})(?: \\(asking ([^()]*)\\))?(?:: ([\\s\\S]*))?$`).exec(t.trim()); return m ? { on: m[1], how: m[2], asking: m[3] || '', words: (m[4] || '').trim() } : { on: '', how: '', asking: '', words: t.trim() }; }) };
   }
-  // what is known of a link already on a lead: when it first came, and the last price he noted since
-  function before(row) {
-    const S = read((row || {}).notes).shares, at = S.map(s => s.how !== AGAIN).lastIndexOf(true), from = S.slice(Math.max(at, 0));
-    return { on: at >= 0 ? S[at].on : from.length ? from[0].on : '', asking: from.map(s => s.asking).filter(Boolean).pop() || '', seen: from.length > 1 ? from[from.length - 1].on : '' };
+  // the shares of one link: each new link starts a group, and the one after it says which link it took the place of
+  function groups(row) {
+    const G = []; read((row || {}).notes).shares.forEach(s => { if (s.how !== AGAIN || !G.length) G.push({ link: '', list: [], over: s.words.includes(BEFORE) ? s.words.split(BEFORE).pop().trim() : '' }); G[G.length - 1].list.push(s); });
+    G.forEach((g, i) => { g.link = i === G.length - 1 ? (row || {}).link || '' : G[i + 1].over; }); return G;
   }
+  const sharesOf = (row, link) => { const k = keyOf(link); return groups(row).filter(g => !!k && keyOf(g.link) === k).flatMap(g => g.list); };
+  // what is known of a link already on a lead: when it first came, and the last price he noted for it
+  function before(row, link) { const L = sharesOf(row, link); return { on: L.length ? L[0].on : '', asking: L.map(s => s.asking).filter(Boolean).pop() || '' }; }
   const holds = (row, link) => { const k = keyOf(link); return !!k && [row.link].concat(String(row.notes || '').match(/https?:\/\/\S+/g) || []).some(x => x && keyOf(x) === k); };
   // one share onto a lead as the database has it now: { p, was } for agent_lead_keep, or { done } when it is there already (its answer was lost).
   // The new words go under everything he has; nothing of his is changed. A different link takes the old one's place, and the old one stays in the words
   function add(row, s) {
-    const had = String(row.link || '').trim(), same = !!had && keyOf(had) === keyOf(s.link), on = day(s.at), asking = price(s.asking), words = line(s.words, 4000), own = w => w.split(BEFORE)[0].trim().replace(/\.$/, '');
-    if (same && read(row.notes).shares.some(e => e.on === on && e.asking === asking && own(e.words) === own(words))) return { done: true };
+    const had = String(row.link || '').trim(), same = !!had && keyOf(had) === keyOf(s.link), on = day(s.at), asking = price(s.asking), words = line(s.words, 8000), own = w => w.split(BEFORE)[0].trim().replace(/\.$/, '');
+    if ((same || asking || words) && sharesOf(row, s.link).some(e => e.on === on && e.asking === asking && own(e.words) === own(words))) return { done: true };
     const old = had && !same ? BEFORE + had : '', body = [words, old].filter(Boolean).join(words && !/[.!?]$/.test(words) ? '. ' : ' ');
     const text = `\u2022 ${on}, ${same ? AGAIN : had ? OTHER : FIRST}${asking ? ` (asking ${asking})` : ''}${body ? ': ' + body : ''}`, notes = String(row.notes || '');
     const p = { notes: (notes.trim() ? notes.trimEnd() + ' ' : '') + text }, was = { notes }; if (!same) { p.link = s.link; was.link = had; }
     return { p, was };
   }
-  root.SHAREIN = { linkIn, keyOf, isAd, streets, suburbIn, plainSub, kind, line, price, read, before, holds, add, day };
+  root.SHAREIN = { linkIn, keyOf, isAd, streets, suburbIn, plainSub, sameStreet, trim, kind, line, price, read, before, holds, add, day };
   if (typeof module === 'object' && module.exports) module.exports = root.SHAREIN;
 })(typeof window === 'object' ? window : globalThis);

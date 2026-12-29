@@ -22,17 +22,20 @@
     async function drop(key) { if (!key) return; try { await store('files', 'readwrite', s => { s.delete(range(key)); }); await store('shares', 'readwrite', s => { s.delete(key); }); } catch (_) { } }
     // what it is, looked at once: then only the link and any street address in it are left, never the words that came with it
     async function look(key) {
-      const r = await store('shares', 'readonly', s => s.get(key)); if (!r) return null; const files = await filesOf(key); if (r.is) return Object.assign(r, { files });
-      const k = S.kind(r, files), o = { key, at: r.at, is: k.is, link: k.link || '', left: k.left || 0, over: r.over || 0, streets: k.is === 'link' ? S.streets(r.title, r.text, r.link, k.link) : [] };
+      const r = await store('shares', 'readonly', s => s.get(key)); if (!r || !H.me() || (r.by && r.by !== H.me())) return null; const files = await filesOf(key); if (r.is) return Object.assign(r, { files });   // by: the sign-in that first opened it
+      const k = S.kind(r, files), o = { key, at: r.at, by: H.me(), is: k.is, link: k.link || '', left: k.left || 0, over: r.over || 0, streets: k.is === 'link' ? S.streets(r.title, r.text, r.link, k.link) : [] };
       if (k.is !== 'photos') await store('files', 'readwrite', s => { s.delete(range(key)); });
       await store('shares', 'readwrite', s => { s.put(o); }); return Object.assign({ files: k.is === 'photos' ? files : [] }, o);
     }
     async function needs() {
       let L = []; try { L = (await store('shares', 'readonly', s => s.getAll())) || []; } catch (_) { return []; } const out = [];
-      for (const r of L.sort((a, b) => a.at < b.at ? -1 : 1)) { const x = await look(r.key).catch(() => null); if (!x) continue; if (x.is === 'none' || (x.is === 'photos' && !x.files.length)) { await drop(r.key); continue; }
+      for (const r of L.filter(r => !ADDING.has(r.key)).sort((a, b) => a.at < b.at ? -1 : 1)) { const x = await look(r.key).catch(() => null); if (!x) continue; if (x.is === 'none' || (x.is === 'photos' && !x.files.length)) { await drop(r.key); continue; }
         out.push({ what: x.is === 'link' ? 'A link you shared isn\'t on a lead yet' : `${n_(x.files.length, 'photo')} you shared ${x.files.length === 1 ? 'isn\'t' : 'aren\'t'} filed yet`, where: x.is === 'link' ? short(x.link) : '', sub: 'On this phone, ' + H.fmtDT(x.at), hot: true, go: () => H.nav('share/' + r.key) }); }
       return out;
     }
+
+    const count = async () => (await needs()).length;
+    const ADDING = new Map();   // photos on their way to the uploader now: share -> { i, n }. It carries on when he leaves the page
 
     // ── the ones he opened last, on this phone: which and when, never a name ──
     const OPK = () => 'mreOpened:' + H.me(), openedAll = () => { try { const L = JSON.parse(localStorage.getItem(OPK()) || '[]'); return Array.isArray(L) ? L : []; } catch (_) { return []; } };
@@ -54,7 +57,7 @@
     const firstOf = n => String(n || '').trim().split(/\s+/)[0] || '', short = l => { const x = String(l).replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, ''), a = x.split('/'); return x.length <= 46 ? x : a.length > 2 && a[0].length + a[a.length - 1].length < 50 ? a[0] + '/.../' + a[a.length - 1] : x.slice(0, 43) + '...'; };
     const byAt = (a, b) => (b.op - a.op) || (a.at < b.at ? 1 : -1);
     // one address and another: the same home, or the same street and number where one doesn't say its suburb
-    const sameAs = (x, l) => l.address ? (x.streets || []).map(s => H.addrMatch(s, l.address)).find(Boolean) : '';
+    const sameAs = (x, l) => { const f = l.address ? (x.streets || []).map(s => S.sameStreet(s, l.address, H.suburbOf(l.address), H.addrMatch)) : []; return f.includes('same') ? 'same' : f.find(Boolean) || ''; };
 
     // ── the page's pieces ──
     const page = (id, h, inner) => { H.header(h, '', 0); H.actions(false); H.main().innerHTML = `<div class="view-pad si-page" id="${id}"><span class="agent-flag af-plain">Only you see this</span><h1>${h}</h1>${inner}</div>`; H.top(); };
@@ -67,7 +70,8 @@
     function chooser(host, { rows, all, sel, word, changed }) {
       const F = window.SEARCH, by = new Map(all.concat(rows).map(r => [r.key || r.id, r])); let shown = rows.slice(), q = '';
       host.innerHTML = `<div class="choices" role="radiogroup" aria-labelledby="siWhich" id="siRows"></div><label class="sr" for="siFind">${word}</label><input type="search" id="siFind" autocomplete="off" placeholder="${word}" data-nodirty><p class="small" id="siNone" role="status"></p>`;
-      const draw = () => { const L = q ? all.filter(r => F.has(r.find, q)).sort((a, b) => F.has(b.t, q) - F.has(a.t, q)).slice(0, 8) : shown; $('#siRows').innerHTML = L.map(r => pick(r, (r.key || r.id) === sel)).join(''); $('#siNone').textContent = q && F.enough(q) && !L.length ? 'Nothing matches.' : ''; };
+      // the one chosen is always in sight, whatever is searched for
+      const draw = () => { const now = by.get(sel), hits = q ? all.filter(r => F.has(r.find, q)).sort((a, b) => F.has(b.t, q) - F.has(a.t, q)).slice(0, 8) : [], L = !q ? shown : now && !hits.includes(now) ? hits.concat(now) : hits; $('#siRows').innerHTML = L.map(r => pick(r, (r.key || r.id) === sel)).join(''); $('#siNone').textContent = q && F.enough(q) && !hits.length ? 'Nothing matches.' : ''; };
       host.addEventListener('change', e => { if (e.target.name !== 'siWho') return; sel = e.target.value; const r = by.get(sel); if (q && !shown.includes(r)) shown = [r].concat(shown); changed(r); });
       $('#siFind').addEventListener('input', () => { q = $('#siFind').value.trim(); if (q && !F.enough(q)) return; draw(); });
       draw(); if (sel) changed(by.get(sel));
@@ -80,7 +84,8 @@
     async function put(p) {
       for (let i = 0; i < 4; i++) {
         let r; try { r = await sb.from('leads').select('id,link,notes,closed_reason').eq('id', p.lead).limit(1); } catch (e) { r = { error: e }; } if (r.error) return { error: r.error };
-        const row = (r.data || [])[0]; if (!row) return { error: { message: 'That lead isn\'t there now. Choose another one.' } };
+        // no row is the answer to a sign-in that needs its code again, too: only the lead's own function says that it has gone
+        const row = (r.data || [])[0]; if (!row) { let g; try { g = await H.rpc('agent_lead_get', { p_id: p.lead }); } catch (e) { g = { error: e }; } return g.error && !/not found/i.test(g.error.message || '') ? { error: g.error } : { error: { message: g.error || !g.data ? 'That lead isn\'t there now. Choose another one.' : 'Busy, try again' } }; }
         if (row.closed_reason === 'joined') return { error: { message: 'That lead has been joined to another one since. Choose the lead again.' } };
         const a = S.add(row, p); if (a.done) return { data: { id: p.lead } };
         let k; try { k = await H.rpc('agent_lead_keep', { p_id: p.lead, p: a.p, p_was: a.was }); } catch (e) { k = { error: e }; } if (k.error) return { error: k.error };
@@ -99,7 +104,7 @@
     }
     function which(x, L) {
       const sub = S.suburbIn(x.link), rows = (L || []).map(l => { const s = sameAs(x, l), op = openedAt(l.keys), near = !s && !!sub && !l.closed && S.plainSub(H.suburbOf(l.address)) === sub; return Object.assign({}, l, { s: s === 'same' ? 2 : s ? 1 : 0, near, op, why: near ? 'Same suburb as the link' + (op ? '. ' + openedSay(op) : '') : s === 'same' ? 'Same address as the link' : s ? 'Same street and number as the link' : op ? openedSay(op) : l.closed ? 'Closed' : '' }); });
-      const hit = rows.filter(r => r.s).sort((a, b) => (a.closed - b.closed) || (b.s - a.s) || byAt(a, b)), rest = rows.filter(r => !r.s && !r.closed).sort((a, b) => (b.near - a.near) || byAt(a, b)), offer = hit.slice(0, 3).concat(rest).slice(0, Math.max(5, Math.min(hit.length, 3) + 2)), one = x.chosen || (hit.length && !hit[0].closed && hit.filter(h => h.s === hit[0].s && !h.closed).length === 1 ? hit[0].id : '');
+      const hit = rows.filter(r => r.s).sort((a, b) => (a.closed - b.closed) || (b.s - a.s) || byAt(a, b)), rest = rows.filter(r => !r.s && !r.closed).sort((a, b) => (b.near - a.near) || byAt(a, b)), offer = hit.slice(0, 3).concat(rest).slice(0, Math.max(5, Math.min(hit.length, 3) + 2)), one = x.chosen || (hit.length && hit[0].s === 2 && !hit[0].closed && hit.filter(h => h.s === 2 && !h.closed).length === 1 ? hit[0].id : '');
       if (x.chosen && !offer.some(r => r.id === x.chosen)) { const r = rows.find(r => r.id === x.chosen); if (r) offer.unshift(r); }
       page('siLink', 'Save this link', `${linkHTML(x)}${x.left ? '<p class="small">Only the link comes across. The ad\'s photos and wording stay with the ad.</p>' : ''}
         ${L ? `<h2 id="siWhich">Which lead?</h2><div id="siPick"></div>` : '<p class="small" id="siNoSig">Your leads need signal. This link is kept on this phone, and your leads show here when the signal returns.</p>'}
@@ -107,13 +112,13 @@
       let sel = null; if (L) { chooser($('#siPick'), { rows: offer, all: rows.sort(byAt), sel: one, word: 'Search your leads', changed: r => { sel = r; } });
         $('#siNext').addEventListener('click', async () => { const b = $('#siNext'); if (!sel) return atBtn(b, 'Choose the lead first.', 'err'); x.chosen = sel.id; let row = null; if (!off()) { b.disabled = true; try { row = ((await sb.from('leads').select('id,link,notes').eq('id', sel.id).limit(1)).data || [])[0] || null; } catch (_) { } if (!b.isConnected) return; } words(x, sel, row && S.holds(row, x.link) ? row : null, L); }); }
       else whenBack('siLink', () => viewLink(x));
-      $('#siNew').addEventListener('click', () => { H.clean(); H.newLead(x.link, () => finished(x)); }); wireDrop(x.key, x.kept);
+      $('#siNew').addEventListener('click', () => { H.clean(); const ask = S.price(x.asking); H.newLead(x.link, [ask ? `Asking ${ask}.` : '', String(x.words || '').trim()].filter(Boolean).join(' '), () => finished(x)); }); wireDrop(x.key, x.kept);
     }
     // it has gone where it was going: taken off this phone
     const finished = async x => { await drop(x.key); if (x.kept) await x.kept(); };
     // row: the lead as it is, when it holds this link already
     function words(x, l, row, L) {
-      const was = row ? S.before(row) : null, mine = l.first ? `${l.first}'s lead` : 'this lead', at = H.at();
+      const was = row ? S.before(row, x.link) : null, mine = l.first ? `${l.first}'s lead` : 'this lead', at = H.at();
       page('siWords', 'Save this link', `${linkHTML(x)}${row ? `<p class="si-again" id="siAgain">${was.on ? `You saved this on ${esc(was.on)}` : 'This link is on this lead already'}</p>` : ''}
         <p class="si-who" translate="no"><strong>${l.who ? H.dncTag(l.who.contact_id) : ''}${esc(l.t)}</strong>${l.sub ? `<span class="small">${esc(l.sub)}</span>` : ''}</p>
         ${row ? `<p class="small si-then">Asking then: <strong translate="no" id="siThen">${esc(was.asking || 'Not noted')}</strong></p>` : ''}
@@ -126,10 +131,11 @@
       $('#siOther').addEventListener('click', () => { take(); which(x, L); });
       $('#siSave').addEventListener('click', async () => {
         const b = $('#siSave'); take(); b.disabled = true; atBtn(b, 'Saving...', 'busy'); await H.flush();   // what he typed on that lead goes first
-        const p = { lead: l.id, link: x.link, asking: S.price(x.asking), words: S.line(x.words, 4000), at: new Date().toISOString() }, r = off() ? { net: true } : await put(p);
-        if (r.net || (r.error && H.netErr(r.error))) { try { await H.keep(p, [l.t, l.sub].filter(Boolean).join(', ')); } catch (_) { b.disabled = false; return atBtn(b, 'Not kept. Everything you typed is still here.', 'err'); }
+        const p = { lead: l.id, link: x.link, asking: S.price(x.asking), words: S.line(x.words, 8000), at: new Date().toISOString() }, r = off() ? { net: true } : await put(p);
+        if (r.net || (r.error && H.netErr(r.error))) { let c = null; try { c = await H.keep(p, [l.t, l.sub].filter(Boolean).join(', ')); } catch (_) { }
+          if (!c || c.memOnly) { if (c) await H.unkeep(c.key); b.disabled = false; return atBtn(b, 'Not kept: this phone is out of space. Everything you typed is still here, so save it once you have signal.', 'err'); }
           await finished(x); H.clean(); if (H.at() === at) nothing('siKept', 'Save this link', 'Kept on this phone. It saves by itself when the signal returns.'); return; }
-        if (r.error) { H.refused(r.error); b.disabled = false; return atBtn(b, 'Not saved. ' + (r.error.message || 'Try again.'), 'err'); }
+        if (r.error) { H.refused(r.error); b.disabled = false; return atBtn(b, 'Not saved. ' + (/agent only|jwt|expired/i.test(r.error.message || '') ? 'Sign in again, then tap this again.' : r.error.message || 'Try again.'), 'err'); }
         await finished(x); H.clean(); if (H.at() !== at) return; await H.nav('leads/' + l.id); H.toast(row ? 'Added under your last note.' : 'Link saved.');
       });
       if (window.matchMedia('(min-width: 900px)').matches) $('#siAsk').focus();
@@ -137,29 +143,44 @@
 
     // ── photos ──
     async function viewPhotos(x) {
-      const at = H.at(), n = x.files.length; if (!n) { await drop(x.key); return viewGone(); }
+      const at = H.at(), n = x.files.length; if (ADDING.has(x.key)) return busy(x.key); if (!n) { await drop(x.key); return viewGone(); }
       const [L, pool, V] = await Promise.all([leads(), H.pool(), H.visits()]); if (H.at() !== at) return;
       const M = new Map(), put = r => { const o = M.get(r.key); if (o) { ['why', 'who'].forEach(k => { if (!o[k]) o[k] = r[k]; }); o.today = o.today || r.today; o.find += ' ' + r.find; } else M.set(r.key, r); };
-      V.filter(v => [v.started_at, v.updated_at].some(t => t && nzDay(t) === today())).forEach(v => put({ key: v.server && okId(v.pid) ? 'p:' + v.pid : 'v:' + v.id, visit: v.server ? null : v, t: v.address ? H.tileAddr(v.address) : 'First visit, no address yet', sub: '', why: 'Today\'s visit', today: 2, find: v.address || '', to: v.server && okId(v.pid) ? 'properties/' + v.pid : 'processes/first-visit/' + v.id }));
-      (L || []).filter(l => l.kind === 'buyer' ? l.cid : l.pid).forEach(l => { const buy = l.kind === 'buyer', due = l.due && nzDay(l.due.due_at) === today(), home = l.address ? H.tileAddr(l.address) : ''; put({ key: buy ? 'c:' + l.cid : 'p:' + l.pid, shot: true, who: buy ? l.who : null, t: buy ? l.t : home || l.t, sub: buy ? l.sub : [home && l.who ? l.who.name : '', l.closed ? 'Closed lead' : 'Lead'].filter(Boolean).join(' · '), why: due ? 'Today: ' + l.due.title : '', today: due ? 1 : 0, find: l.find, at: l.at, to: 'leads/' + l.id, closed: l.closed }); });
+      V.filter(v => v.started_at && nzDay(v.started_at) === today()).forEach(v => put({ key: v.server && okId(v.pid) ? 'p:' + v.pid : 'v:' + v.id, visit: v.server ? null : v, t: v.address ? H.tileAddr(v.address) : 'First visit, no address yet', sub: '', why: 'Today\'s visit', today: 2, find: v.address || '', to: v.server && okId(v.pid) ? 'properties/' + v.pid : 'processes/first-visit/' + v.id }));
+      (L || []).filter(l => l.kind === 'buyer' ? l.cid : l.pid).sort((a, b) => (a.closed - b.closed) || (!!b.due - !!a.due)).forEach(l => { const buy = l.kind === 'buyer', due = l.due && nzDay(l.due.due_at) === today(), home = l.address ? H.tileAddr(l.address) : ''; put({ key: buy ? 'c:' + l.cid : 'p:' + l.pid, shot: true, who: buy ? l.who : null, t: buy ? l.t : home || l.t, sub: buy ? l.sub : [home && l.who ? l.who.name : '', l.closed ? 'Closed lead' : 'Lead'].filter(Boolean).join(' · '), why: due ? 'Today: ' + l.due.title : '', today: due ? 1 : 0, find: l.find, at: l.at, to: 'leads/' + l.id, closed: l.closed }); });
       (pool || []).filter(t => t.kind !== 'lead').forEach(t => put({ key: (t.kind === 'person' ? 'c:' : 'p:') + t.id, shot: t.kind === 'person', who: t.kind === 'person' ? { contact_id: t.id } : null, t: t.kind === 'person' ? t.label : H.tileAddr(t.label), sub: t.sub || '', find: [t.label].concat(t.names || []).join(' '), at: '', to: (t.kind === 'person' ? 'people/' : 'properties/') + t.id }));
       const all = [...M.values()].map(r => { r.op = openedAt([r.key]); if (!r.why && r.op) r.why = openedSay(r.op); r.today = r.today || 0; r.at = r.at || ''; return r; }).sort((a, b) => (b.today - a.today) || byAt(a, b)), rows = all.filter(r => (r.today || r.op) && !r.closed).slice(0, 5), top = rows.filter(r => r.today === (rows[0] || {}).today), one = rows.length && rows[0].today && top.length === 1 ? rows[0].key : '';
       const show = n > 4 ? 3 : n, urls = x.files.slice(0, show).map(f => URL.createObjectURL(f.file));
       page('siPhotos', `Add ${n_(n, 'photo')}`, `<div class="si-pics">${urls.map((u, i) => `<img src="${esc(u)}" alt="Photo ${i + 1}" decoding="async">`).join('')}${n > show ? `<span class="si-more">+${n - show}</span>` : ''}</div>${x.over ? `<p class="small rq-err">Only the first ${n} came across. Share the other ${x.over} again.</p>` : ''}
         ${all.length ? '<h2 id="siWhich">Which home or person?</h2><div id="siPick"></div>' : '<p class="small">Your homes and people need signal. These are kept on this phone, and your homes show here when the signal returns.</p>'}
         ${all.length ? '<div class="toolbar"><button class="btn primary" type="button" id="siAdd">Add them</button></div><p class="small" id="siSay" role="status">Private until you share them.</p>' : ''}${dropBtn(n === 1 ? 'it' : 'them')}`);
-      $$('.si-pics img').forEach(i => i.addEventListener('error', () => { i.replaceWith(Object.assign(document.createElement('span'), { className: 'si-more', textContent: 'Photo' })); }));
+      $$('.si-pics img').forEach(i => { i.addEventListener('load', () => URL.revokeObjectURL(i.src)); i.addEventListener('error', () => { URL.revokeObjectURL(i.src); i.replaceWith(Object.assign(document.createElement('span'), { className: 'si-more', textContent: 'Photo' })); }); });
       wireDrop(x.key); if (!L || !pool) whenBack('siPhotos', () => viewPhotos(x)); if (!all.length) return;
       let sel = null; const name = r => r.key[0] === 'c' ? firstOf(r.t) : r.t.split(',')[0]; chooser($('#siPick'), { rows, all, sel: one, word: 'Search homes and people', changed: r => { sel = r; const b = $('#siAdd'); if (b) b.innerHTML = `Add ${n_(n, 'photo')} to <span translate="no">${esc(name(r))}</span>`; } });
       $('#siAdd').addEventListener('click', async () => {
         const b = $('#siAdd'), r = sel; if (!r) return atBtn(b, 'Choose a home or a person first.', 'err'); b.disabled = true; $$('#siPhotos input, #siDrop').forEach(i => { i.disabled = true; });
-        const ctx = r.visit ? await H.visitCtx(r.visit) : r.key[0] === 'c' ? { cid: r.key.slice(2) } : { pid: r.key.slice(2) }; let n1 = 0; const no = [];
-        // one at a time, each let go of here once the uploader has it: a phone that shuts part way is left with only the rest to add
-        for (const f of x.files) { atBtn(b, `Getting them ready: ${n1 + no.length + 1} of ${n}`, 'busy'); const file = f.file.name ? f.file : new File([f.file], f.name || 'photo.jpg', { type: f.type }), a = await H.addPhotos([file], Object.assign({ kind: r.shot ? H.kind(file) : 'Photo' }, ctx)); if (a.added) n1++; else no.push(a.refused[0] || 'A photo couldn\'t be read.');
-          try { await store('files', 'readwrite', s => { s.delete(f.key); }); } catch (_) { } for (const it of a.items || []) if (it.memOnly) await H.again(it); }
-        await drop(x.key); H.clean(); urls.forEach(u => URL.revokeObjectURL(u)); if (H.at() !== at) return;
-        nothing('siDone', n1 ? 'Photos added' : 'Not added', `${n1 ? `${n_(n1, 'photo')} added to <strong translate="no">${esc(r.t)}</strong>. ${off() ? 'They upload when the signal returns.' : 'They upload by themselves.'} Private until you share them.` : ''}${no.length ? ` ${n_(no.length, 'photo')} couldn't be added: ${esc([...new Set(no.map(m => m.replace(/^[^:]*:\s*/, '')))].join(' '))}` : ''}`, `<div class="toolbar">${H.plink(r.to, r.key[0] === 'c' ? 'Open the person' : r.visit ? 'Open the visit' : 'Open the home', 'btn ghost')}</div>`);
+        // one adding at a time for a share, on this page or another tab: a second tap waits its turn and finds nothing left to add
+        const one = f => navigator.locks ? navigator.locks.request('mre-share:' + x.key, { ifAvailable: true }, k => k ? f() : null) : f(); ADDING.set(x.key, { i: 0, n });
+        let R = null, broke = false; try { R = await one(() => add(x, r, i => { ADDING.set(x.key, { i, n }); atBtn(b, `Getting them ready: ${i} of ${n}`, 'busy'); const s = $('#siBusy .lede'); if (s) s.textContent = busySay(x.key); })); } catch (_) { broke = true; } finally { ADDING.delete(x.key); }
+        if (H.at() !== at) return; H.clean(); if (broke) { H.toast('That stopped part way. The ones still here can be added again.', 'err'); return view(x.key); } if (!R) return nothing('siDone', 'Already on their way', 'These are being added in another window of the portal.');
+        nothing('siDone', R.n1 ? 'Photos added' : 'Not added', `${R.n1 ? `${n_(R.n1, 'photo')} added to <strong translate="no">${esc(r.t)}</strong>. ${R.held ? '' : off() ? 'They upload when the signal returns. ' : 'They upload by themselves. '}Private until you share them.` : ''}${R.held ? ' This phone is short of space, so leave the portal open until they have uploaded. If you close it first, Home still has them to add.' : ''}${R.no.length ? ` ${n_(R.no.length, 'photo')} couldn't be added: ${esc([...new Set(R.no.map(m => m.replace(/^[^:]*:\s*/, '')))].join(' '))}` : ''}`, `<div class="toolbar">${H.plink(r.to, r.key[0] === 'c' ? 'Open the person' : r.visit ? 'Open the visit' : 'Open the home', 'btn ghost')}</div>`);
       });
+    }
+    const busySay = key => { const a = ADDING.get(key) || {}; return `Your photos are being added: ${a.i || 1} of ${a.n || 1}. You can leave this page.`; };
+    const busy = key => nothing('siBusy', 'Adding your photos', busySay(key));
+    // each photo keeps one key from the moment it was shared, so the database files it once however often it is sent. The original here is let go of
+    // only when the uploader has its own copy stored; one the phone has no room for stays here until it has uploaded
+    async function add(x, r, tell) {
+      const ctx = r.visit ? await H.visitCtx(r.visit) : r.key[0] === 'c' ? { cid: r.key.slice(2) } : { pid: r.key.slice(2) }, no = [], held = []; let n1 = 0, i = 0;
+      const gone = async f => { await store('files', 'readwrite', s => { s.delete(f.key); }).catch(() => { }); }, left = async () => (await filesOf(x.key).catch(() => [])).length;
+      const now = new Set((await filesOf(x.key)).map(f => f.key));
+      for (const f of x.files) { tell(++i); if (!now.has(f.key)) continue;
+        const file = f.file.name ? f.file : new File([f.file], f.name || 'photo.jpg', { type: f.type }), a = await H.addPhotos([file], Object.assign({ kind: r.shot ? H.kind(file) : 'Photo', key: f.id }, ctx));
+        if (!a.added) { no.push(a.refused[0] || 'A photo couldn\'t be read.'); await gone(f); continue; }
+        n1++; if (a.items[0].memOnly) held.push([a.items[0], f]); else await gone(f); }
+      if (!held.length) await drop(x.key);
+      else H.settled(held.map(h => h[0])).then(async () => { for (const [it, f] of held) if (it.state === 'saved') await gone(f); if (!(await left())) await drop(x.key); });
+      return { n1, no, held: held.length };
     }
 
     const viewGone = () => nothing('siGone', 'Share to Portal', 'Nothing is waiting here. It has been filed, or it was taken off this phone.');
@@ -168,12 +189,13 @@
       H.main().innerHTML = '<div class="loading">Loading...</div>';
       if (kept) return viewLink({ key: null, link: kept.p.link, asking: kept.p.asking, words: kept.p.words, streets: [], chosen: kept.p.lead, lead: kept.p.lead, kept: kept.gone });
       if (key === 'lost') return nothing('siLost', 'Share to Portal', 'That didn\'t come across. Go back and share it again.');
+      if (key === 'full') return nothing('siLost', 'Share to Portal', 'That wasn\'t kept. There are already 30 things you shared waiting here. File some of them, or tap Don\'t keep, then share it again. They are listed on Home.');
       let x = null; try { x = key ? await look(key) : null; } catch (_) { return nothing('siLost', 'Share to Portal', 'This phone couldn\'t open what you shared. Share it again.'); }
       if (!x) return viewGone(); if (x.is === 'link') return viewLink(x); if (x.is === 'photos') return viewPhotos(x);
       await drop(key); nothing('siNothing', 'Share to Portal', 'There was no link or photo in that, so nothing was kept. Portal takes a link to a listing, or photos.');
     }
-    const notesHTML = t => { const r = S.read(t); if (!r.own && !r.shares.length) return 'None yet'; const web = w => esc(w).replace(/https?:\/\/[^\s<>"]+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${short(u)}</a>`);
+    const notesHTML = t => { const r = S.read(t); if (!r.own && !r.shares.length) return 'None yet'; const web = w => String(w).split(/(https?:\/\/[^\s<>"]+)/g).map((t, i) => { if (i % 2 === 0) return esc(t); const u = S.trim(t); return `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(short(u))}</a>${esc(t.slice(u.length))}`; }).join('');
       return `${r.own ? `<span class="si-own">${esc(r.own)}</span>` : ''}${r.shares.map(s => `<span class="si-note">${web([s.asking ? `Asking ${s.asking}.` : '', s.words].filter(Boolean).join(' ')) || 'Seen again'}${s.on ? `<span class="small">${esc(s.on)}, ${esc(s.how)}</span>` : ''}</span>`).join('')}`; };
-    return { view, put, needs, opened, notesHTML };
+    return { view, put, needs, count, opened, notesHTML };
   };
 })();
