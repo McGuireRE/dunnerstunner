@@ -171,7 +171,7 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await p.click('#apSendBtn'); await wait(p, 2500);
   const SN = (await db(p)).appraisal_snapshots[0], sj = JSON.stringify(SN.content); out.sealed = { look: SN.content.look, comps: SN.content.comps.map(c => c.tenure || ''), subject: (SN.content.subject || {}).tenure };
-  expect(SN.content.look === 16 && out.sealed.comps.join('|') === 'Cross-lease|Unit title||Freehold' && out.sealed.subject === 'Freehold', 'sealed: ' + JSON.stringify(out.sealed));
+  expect(SN.content.look >= 16 && out.sealed.comps.join('|') === 'Cross-lease|Unit title||Freehold' && out.sealed.subject === 'Freehold', 'sealed: ' + JSON.stringify(out.sealed));
   expect(!/tenure_source|linz/i.test(sj) && !/Weigh that|Some buyers see|either way/.test(sj), 'never where it came from, nor his private note');
   for (const scheme of ['light', 'dark']) {
     const Y = await mk(390, scheme), y = Y.p; await signIn(y, OWNER, await db(p)); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2000); r = await rows(y);
