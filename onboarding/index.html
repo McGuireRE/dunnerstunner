@@ -2951,10 +2951,10 @@ button.ps-row:hover { border-color: var(--accent); }
    the wrapper divs in the markup are plain stacked blocks. */
 @media screen and (min-width: 900px) {
   body.pnav-on main:has(> .pf-page > .pf-two), body.pnav-on main:has(> #hmPage), body.pnav-on main:has(> #ppPage), body.pnav-on main:has(> #pPropList),
-  body.pnav-on main:has(> #pPeople), body.pnav-on main:has(> #prosPage), body.pnav-on main:has(> #apvList), body.pnav-on main:has(> #slPage),
+  body.pnav-on main:has(> #pPeople), body.pnav-on main:has(> #prosPage), body.pnav-on main:has(> #apvList), body.pnav-on main:has(> #arList), body.pnav-on main:has(> #slPage),
   body.pnav-on main:has(> #apsPage), body.pnav-on main:has(> #absPage), body.pnav-on main:has(> #cmpPage) { max-width: 1180px; }
   body:has(main > .pf-page > .pf-two) :is(.p-up-row, .off-bar), body:has(main > #hmPage) :is(.p-up-row, .off-bar), body:has(main > #ppPage) :is(.p-up-row, .off-bar),
-  body:has(main > #pPropList) :is(.p-up-row, .off-bar), body:has(main > #pPeople) :is(.p-up-row, .off-bar), body:has(main > #prosPage) :is(.p-up-row, .off-bar), body:has(main > #apvList) :is(.p-up-row, .off-bar),
+  body:has(main > #pPropList) :is(.p-up-row, .off-bar), body:has(main > #pPeople) :is(.p-up-row, .off-bar), body:has(main > #prosPage) :is(.p-up-row, .off-bar), body:has(main > #apvList) :is(.p-up-row, .off-bar), body:has(main > #arList) :is(.p-up-row, .off-bar),
   body:has(main > #slPage) :is(.p-up-row, .off-bar), body:has(main > #apsPage) :is(.p-up-row, .off-bar), body:has(main > #absPage) :is(.p-up-row, .off-bar),
   body:has(main > #cmpPage) :is(.p-up-row, .off-bar) { max-width: 1180px; }
   /* a property file: the next step and the work on the left, the property and its owners (open from the start) on the right */
@@ -31563,7 +31563,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^directory(\/|$)/.test(path)) return ['', 'Home'];
     if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
-    if (path === 'area-reports') return ['appraisals', 'Appraisals'];
+    if (path === 'area-reports') return null;   // beside Appraisals, by the tabs at the top of Reports
     if (/^area-reports\/.+/.test(path)) return ['area-reports', 'Area reports'];
     return null;
   }
@@ -31629,7 +31629,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (nav) {
       nav.hidden = !on || inp || stepBar;
       const sec = CUR == null ? null : CUR.split('/')[0];
-      $$('a', nav).forEach(a => { const here = sec !== null && a.dataset.plink === (sec === 'translations' ? '-' : sec === 'leads' ? 'prospecting' : sec === 'diary' ? '' : sec); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+      $$('a', nav).forEach(a => { const here = sec !== null && a.dataset.plink === (sec === 'translations' ? '-' : sec === 'leads' ? 'prospecting' : sec === 'area-reports' ? 'appraisals' : sec === 'diary' ? '' : sec); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     }
     const u = on && !inp ? upOf(CUR) : null;
     if (upRow && up) { upRow.hidden = !u; if (u) { up.href = PORTAL_BASE + u[0]; up.dataset.plink = u[0]; up.querySelector('span').textContent = u[1]; } }
@@ -31658,7 +31658,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     hb.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>';
     $('#actions .actions-in').prepend(hb); hb.addEventListener('click', () => portalNav(''));
     const nav = document.createElement('nav'); nav.className = 'pnav no-print'; nav.id = 'pNav'; nav.setAttribute('aria-label', 'Portal menu'); nav.hidden = true;
-    nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['properties', 'Properties'], ['people', 'People'], ['prospecting', 'Prospecting'], ['appraisals', 'Appraisals']].map(([p, t]) => plink(p, t)).join('')}</div>`;   // 059: Leads took the Processes place; it is now a tab of Prospecting. The Diary is part of Home
+    nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['properties', 'Properties'], ['people', 'People'], ['prospecting', 'Prospecting'], ['appraisals', 'Reports']].map(([p, t]) => plink(p, t)).join('')}</div>`;   // 059: Leads took the Processes place; it is now a tab of Prospecting. The Diary is part of Home. Reports holds Appraisals and Area reports
     document.body.appendChild(nav);
     acctMount();
     // any portal link: a plain click moves within the portal (with the unsaved-work check); a new tab or window opens the address itself
@@ -35243,12 +35243,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function arStart(b, from, id, kind) { const r = await leadCall(b, 'agent_area_report_new', { p: { from, id, kind: kind || 'seller' } }, 'Starting...'); if (r && okId(r.id)) { AR_SAVED = null; await portalNav(arGo(r.id, 'setup')); return r; } return null; }
 
+  // Reports (Tim, 29 December 2026: "instead of a header appraisals, make the header reports. And then have a couple of tabs"): the Appraisals
+  // list and the Area reports list are its two tabs, each at the address it had. The same switch as People and Professionals
+  const repTabs = on => `<nav class="pros-seg no-print" id="repTabs" aria-label="Appraisals or area reports">${[['appraisals', 'Appraisals'], ['area-reports', 'Area reports']].map(([to, t]) => to === on ? plink(to, t).replace('<a ', '<a aria-current="page" ') : plink(to, t)).join('')}</nav>`;
+
   // the list: every report, the newest first, with New, "Update it" where sales have come in since, and the visits
   async function viewAreaReports() {
-    header('Area reports', '', 0); actions(false); main().innerHTML = '<div class="loading">Loading...</div>';
+    header('Reports', '', 0); actions(false); main().innerHTML = '<div class="loading">Loading...</div>';
     const rows = await arList(); if (CUR !== 'area-reports') return;
     main().innerHTML = `<div class="view-pad" id="arList"><span class="agent-flag af-plain">Only you see this</span>
-      <div class="p-head"><h1>Area reports</h1><button class="btn primary" type="button" id="arNew" aria-expanded="false" aria-controls="arNewBox">+ New</button></div>
+      <div class="p-head"><h1>Reports</h1><button class="btn primary" type="button" id="arNew" aria-expanded="false" aria-controls="arNewBox">+ New</button></div>
+      ${repTabs('area-reports')}
       <div class="card tight" id="arNewBox" hidden><label class="f" for="arNewQ" style="margin-top:0">Who is it for?</label><input type="text" id="arNewQ" maxlength="120" autocomplete="off" placeholder="Part of their name" data-nodirty><ul class="needs" id="arNewHits" aria-live="polite"></ul>
         <p class="small" style="margin:8px 0 0">Or open the ${plink('leads', 'lead')} or the ${plink('properties', 'property')} and tap "Make an area report" there.</p></div>
       ${!rows ? '<div class="card warnc tight"><p class="small" style="margin:0">The reports didn\'t load. Check you have signal, then open this page again.</p></div>'
@@ -35745,7 +35750,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // Appraisals: picture tiles under the chips Drafts, Sent and Archived, one "more" button a tile; Removed as plain rows; the libraries in one fold
   let APV_TAB = 'drafts';
   async function viewPortalAppraisals(keep) {
-    header('Appraisals', '', 0); actions(false);
+    header('Reports', '', 0); actions(false);
     if (keep !== true) main().innerHTML = '<div class="loading">Loading...</div>';
     let rows = []; try { rows = (await must(sb.from('appraisal_views').select('id,property_id,title,address,status,updated_at,prepared_for').order('updated_at', { ascending: false }))) || []; } catch (_) { rows = []; }
     const shelf = await shelfRows('appraisal');
@@ -35782,12 +35787,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <td style="text-align:right">${withFile ? plink('properties', 'Its file', 'btn link') : `<button class="btn ghost" type="button" style="white-space:nowrap" data-apvdo="restore" data-id="${esc(s.record_id)}">Bring back</button>`}</td></tr>`; };
     const cur = lists[APV_TAB], body = APV_TAB === 'removed' ? cur.map(gone).join('') : cur.map(row).join('');
     main().innerHTML = `<div class="view-pad" id="apvList"><span class="agent-flag af-plain">Only you see this</span>
-      <div class="p-head" id="apvNewRow"><h1>Appraisals</h1>${plink('appraisals/new', '+ New', 'btn primary')}</div>
-      <div class="chip-row" role="tablist">${TABS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${APV_TAB === k}" data-apvtab="${k}" style="${APV_TAB === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${lists[k].length}</span></button>`).join('')}</div>
+      <div class="p-head" id="apvNewRow"><h1>Reports</h1>${plink('appraisals/new', '+ New', 'btn primary')}</div>
+      ${repTabs('appraisals')}
+      <div class="chip-row" role="tablist" style="margin-top:12px">${TABS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${APV_TAB === k}" data-apvtab="${k}" style="${APV_TAB === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${lists[k].length}</span></button>`).join('')}</div>
       ${cur.length ? APV_TAB === 'removed' ? `<div class="card tight" style="margin-top:10px"><table class="tbl" style="width:100%" id="apvRows"><tbody>${body}</tbody></table></div>` : `<ul class="lt-grid" id="apvRows">${body}</ul>`
         : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${rows.length || shelf.length ? 'None here.' : 'No appraisals here yet. Start one from + New.'}</p></div>`}
       ${APV_TAB === 'removed' ? `<p class="small" style="margin-top:10px">Removed appraisals wait here for ${SHELF_DAYS} days, then they are deleted for good.</p>` : ''}
-      <p class="small no-print" style="margin-top:10px">${plink('area-reports', 'Area reports')}: a year of sales around a home, made for one person.</p>
       <details class="pfold no-print" id="apvLibs" style="margin-top:10px"><summary><span class="pfold-t">Libraries and settings</span><small class="pfold-f">Templates, sales, market, reviews</small></summary>
         <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}${plink('settings/report-picture', 'Sales report picture', 'btn ghost')}</div></div></details>
     </div>`;

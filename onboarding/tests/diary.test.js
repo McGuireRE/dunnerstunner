@@ -15,7 +15,7 @@ const WORDS = 'Rang Jo about 12 Example Street.\n\nShe <i>said</i> "maybe" in au
   // ── 1. the list, and a new entry from start to finish ──
   await part('1', async () => {
     const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(); await go('diary');
-    out.menu = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim())); expect(JSON.stringify(out.menu) === JSON.stringify(['Home', 'Properties', 'People', 'Prospecting', 'Appraisals']), '1: the menu: ' + out.menu);
+    out.menu = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim())); expect(JSON.stringify(out.menu) === JSON.stringify(['Home', 'Properties', 'People', 'Prospecting', 'Reports']), '1: the menu: ' + out.menu);
     expect(await p.$eval('#pNav a[aria-current="page"]', a => a.textContent.trim()) === 'Home', '1: the Diary is part of Home, which is lit');
     expect(await p.$$eval('#pNav a', l => l.every(a => { const r = a.getBoundingClientRect(); return r.left >= 0 && r.right <= 390 && r.height >= 44 && a.scrollWidth <= a.clientWidth + 1; })), '1: all five fit at 390 px, big enough for a thumb');
     out.old = await text('#dyList li'); expect(/^Letter to Jo Sample Golden letter sent .*From before the diary$/.test(out.old), '1: a touch from before, marked: ' + out.old);

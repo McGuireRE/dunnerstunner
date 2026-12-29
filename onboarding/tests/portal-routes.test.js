@@ -257,7 +257,7 @@ const out = {}; const errs = [];
     // Needs you is untouched, and the footer menu is as it was
     expect(/Write their updated plan/.test(await p.textContent('#pNeeds')) && !!(await p.$('#pNeeds [data-need]')), `${scheme} Home: Needs you still lists what needs Tim`);
     out.menuText = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim()));
-    expect(JSON.stringify(out.menuText) === JSON.stringify(['Home', 'Properties', 'People', 'Prospecting', 'Appraisals']), `${scheme} 059: the footer menu has Prospecting in the Processes place, and the Diary is part of Home: ${JSON.stringify(out.menuText)}`);
+    expect(JSON.stringify(out.menuText) === JSON.stringify(['Home', 'Properties', 'People', 'Prospecting', 'Reports']), `${scheme} 059: the footer menu has Prospecting in the Processes place, and the Diary is part of Home: ${JSON.stringify(out.menuText)}`);
     // the old Processes address opens Home
     await open(p, 'processes');
     expect((await at(p)) === '/portal/' && !!(await p.$('#pHome')) && !(await p.$('#pProc')), `${scheme} 059: /processes opens Home: ${await at(p)}`);
