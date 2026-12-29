@@ -363,11 +363,11 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
   const n = doc.getPageCount(), gen = nzDT(new Date());
   const isDraft = !["signed", "countersigned", "ended"].includes(ag.status);
   // some have signed and others are still to: neither a draft nor finished, and it says so
-  const part = isDraft && clientSigs.length > 0, mark = part ? "PART SIGNED: OTHERS STILL TO SIGN" : "DRAFT FOR REVIEW: NOT SIGNED";
+  const off = ag.status === "cancelled", part = isDraft && !off && clientSigs.length > 0 && unsigned.length > 0, mark = off ? "CANCELLED AGREEMENT" : part ? "PART SIGNED: OTHERS STILL TO SIGN" : "DRAFT FOR REVIEW: NOT SIGNED";
   const STAMP = rgb(0.75, 0.2, 0.1);
   doc.getPages().forEach((p, i) => {
     if (untouched.has(i)) return;
-    p.drawText(`${part ? "PART SIGNED, OTHERS STILL TO SIGN · " : isDraft ? "DRAFT FOR REVIEW, NOT SIGNED · " : "SIGNED COPY · "}${ag.ref} · ${ag.address} · copy generated ${gen} · page ${i + 1} of ${n}`, { x: 48, y: 10, size: 6.5, font: isDraft ? B : F, color: isDraft ? STAMP : GREY });
+    p.drawText(`${off ? "CANCELLED AGREEMENT · " : part ? "PART SIGNED, OTHERS STILL TO SIGN · " : isDraft ? "DRAFT FOR REVIEW, NOT SIGNED · " : "SIGNED COPY · "}${ag.ref} · ${ag.address} · copy generated ${gen} · page ${i + 1} of ${n}`, { x: 48, y: 10, size: 6.5, font: isDraft ? B : F, color: isDraft ? STAMP : GREY });
     if (isDraft) { const t = mark, w = B.widthOfTextAtSize(t, 10); p.drawRectangle({ x: 42, y: H - 30, width: w + 12, height: 18, borderColor: STAMP, borderWidth: 1.2, color: rgb(1, 1, 1) }); p.drawText(t, { x: 48, y: H - 25, size: 10, font: B, color: STAMP }); }
   });
   return await doc.save();

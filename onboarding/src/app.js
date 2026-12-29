@@ -199,7 +199,8 @@
   const copyNoteHTML = (key, name) => `<div class="card note tight sg-copy" data-copyfor="${esc(key)}"><p class="small" style="margin:0 0 6px">${esc(name)} has no email, so no copy is emailed to them. Print or hand them their signed copy.</p>
     <label class="choice cb" style="margin:0"><input type="checkbox" data-tcopy="${esc(key)}"><span class="mark"></span><span><span class="ct">I've handed ${esc(name)} their signed copy</span></span></label></div>`;
   // someone has signed: whichever copies are due go by email (fn/agreement_copies.ts), and nothing on the page waits for them
-  const copiesGo = id => { try { const p = sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: id } }); if (p && p.catch) p.catch(() => null); } catch (_) { } };
+  // sid: on the sign-up page, the sent copy it was agreed on. The agreement is still a draft that owner can't read, so that is how they are known
+  const copiesGo = (id, sid) => { try { const p = sb.functions.invoke('notify', { body: Object.assign({ type: 'signed', agreement_id: id }, sid ? { snapshot_id: sid } : {}) }); if (p && p.catch) p.catch(() => null); } catch (_) { } };
   async function copyHanded(agreementId, personId, name, what) {
     await must(sb.from('agreement_events').insert({ agreement_id: agreementId, actor: SESSION.user.email, kind: 'copy_handed_over', detail: { person_id: personId, name, document: what, note: 'Copy handed over by Tim' } }));
   }
@@ -5860,8 +5861,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${l.emailed_at ? '' : `<button class="btn ghost no-print" type="button" data-sendlaw="1" style="margin-top:8px">Send lawyer email now</button>`}</div>`).join('');
     const lawyersSec = lawyers.length ? `<h2>Lawyer links</h2>${lawyerCards}` : '';
     // once Tim has signed, the copy that counts is the finished one, with his signature on it too
-    const done = ag.status === 'countersigned', finEv = events.find(e => e.kind === 'copy_emailed' && (e.detail || {}).stage === 'finished'), copyAt = done ? finEv && finEv.at : ag.copy_sent_at;
-    const copySec = signedish ? `<h2>Signed copy</h2><div class="card tight"><div class="small">${copyAt ? (done ? 'Finished copy emailed to everyone ' : 'Emailed to everyone ') + esc(fmtDT(copyAt)) : `<strong style="color:var(--accent)">${done ? 'Finished copy not' : 'Not'} emailed yet${ag.copy_error ? ': ' + esc(ag.copy_error) : ''}</strong>`}</div>${copyAt ? '' : `<button class="btn ghost no-print" type="button" id="sendCopy" style="margin-top:8px">Email ${done ? 'finished' : 'signed'} copy now</button>`}</div>` : '';
+    const done = ag.status === 'countersigned', copyEv = (kind, stage, p) => events.find(e => e.kind === kind && (e.detail || {}).stage === stage && (!p || ((e.detail || {}).who || {}).id === p.id && new Date(e.at) >= new Date(p.signed_at)));   // newest first
+    const finEv = copyEv('copy_emailed', 'finished'), copyAt = done ? finEv && finEv.at : ag.copy_sent_at, named = people.filter(p => p.legal_name), mailed = named.filter(p => p.email), paper = named.filter(p => !p.email && p.signed_at);
+    const paperSay = paper.length ? `<div class="small">No email address for ${nt(joinNames(paper.map(p => p.legal_name)))}: print a copy for them.</div>` : '';
+    const notYet = (what, why) => `<strong style="color:var(--accent)">${what} emailed yet${why ? ': ' + esc(why) : ''}</strong>`, sendBtn = what => `<button class="btn ghost no-print" type="button" id="sendCopy" style="margin-top:8px">Email ${what} now</button>`;
+    // while some have signed and others are still to: each one's own copy
+    const partRows = pre && named.some(p => !p.signed_at) ? mailed.filter(p => p.signed_at).map(p => ({ p, at: (copyEv('copy_emailed', 'part', p) || {}).at, bad: ((copyEv('copy_failed', 'part', p) || {}).detail || {}).error })) : [], partOwed = partRows.some(r => !r.at);
+    const copySec = signedish ? `<h2>Signed copy</h2><div class="card tight">${mailed.length ? `<div class="small">${copyAt ? (done ? 'Finished copy emailed to ' : 'Emailed to ') + (mailed.length < named.length ? nt(joinNames(mailed.map(p => p.legal_name))) + ', ' : 'everyone ') + esc(fmtDT(copyAt)) : notYet(done ? 'Finished copy not' : 'Not', ag.copy_error)}</div>${copyAt ? '' : sendBtn(done ? 'finished copy' : 'signed copy')}` : ''}${paperSay}</div>`
+      : partRows.length || pre && paper.length ? `<h2>Their copies</h2><div class="card tight">${partRows.map(r => `<div class="small">${nt(r.p.legal_name)}: ${r.at ? 'emailed ' + esc(fmtDT(r.at)) : notYet('not', r.bad)}</div>`).join('')}${partOwed ? sendBtn('their copy') : ''}${paperSay}</div>` : '';
     const emailsSec = emails.length ? `<h2>Emails</h2><div class="card tight">${emails.map(m => `<div class="fact"><div class="k">${esc(fmtDT(m.at))} · ${m.ok ? 'sent' : 'FAILED'}</div><div class="v" style="font-weight:400">${esc(m.subject)} <span class="small">to ${esc(m.recipients)}${m.error ? ' · ' + esc(m.error) : ''}</span></div></div>`).join('')}</div>` : '';
     const recordRows = events.map(e => `<div class="fact"><div class="k">${esc(fmtDT(e.at))} · ${esc(e.actor)}</div><div class="v" style="font-weight:400">${esc(e.kind.replace(/_/g, ' '))}${e.detail && Object.keys(e.detail).length ? ' <span class="small">' + esc(Object.values(e.detail).filter(x => typeof x !== 'object').join(', ')) + '</span>' : ''}</div></div>`).join('');
     if (!PORTAL) main().innerHTML = `<div class="view-pad">
@@ -5928,7 +5935,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         vars: avars.some(v => ['draft', 'sent'].includes(v.status) || (v.status === 'signed' && !v.copy_sent_at)),
         notices: pans.some(x => x.status !== 'sent'),
         law: lawyers.some(l => !l.emailed_at),
-        sigs: (signedish && !copyAt) || emails.some(m => !m.ok),
+        sigs: (signedish && !copyAt) || partOwed || emails.some(m => !m.ok),
       };
       if (AG_FOLDS.id !== id) AG_FOLDS = { id, open: new Set() };
       Object.keys(need).forEach(k => { if (need[k]) AG_FOLDS.open.add(k); });
@@ -5981,7 +5988,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${fold('terms', 'Campaign and front page', varied ? 'The terms as signed' : mktText.replace(/<[^>]+>/g, ''), `<div class="pfold-b"><div class="card"><table class="sum">${frontRows}</table></div>${campaignSec}${scheduleSec}</div>`)}
         ${fold('desc', 'Property description', descFact || 'Not given', `<div class="pfold-b">${descGrid}</div>`)}
         ${fold('imp', 'Documents you dropped in', n(impFiles.length, 'file', 'files'), impDocs && `<div class="pfold-b">${impDocs}</div>`)}
-        ${fold('sigs', 'Signatures and copies', [n(sigs.length, 'signature', 'signatures'), signedish ? (copyAt ? 'copy emailed' : 'copy not emailed') : '', failed ? `${failed} failed` : ''].filter(Boolean).join(' · '), `<div class="pfold-b">${sigsSec}${copySec}${emailsSec}${crDone}</div>`)}
+        ${fold('sigs', 'Signatures and copies', [n(sigs.length, 'signature', 'signatures'), signedish && mailed.length ? (copyAt ? 'copy emailed' : 'copy not emailed') : partOwed ? 'a copy not emailed' : '', failed ? `${failed} failed` : ''].filter(Boolean).join(' · '), `<div class="pfold-b">${sigsSec}${copySec}${emailsSec}${crDone}</div>`)}
         ${fold('rec', 'Record of events', events.length ? `${events.length} · last: ${events[0].kind.replace(/_/g, ' ')}` : 'None yet', `<div class="pfold-b"><div class="card tight">${recordRows}</div></div>`)}
         ${canEnd ? fold('end', 'End agency', 'Only if it\'s ending', `<div class="pfold-b"><p class="small">For when it has settled, been withdrawn or was cancelled. You choose the reason, then confirm.</p><div class="toolbar">${endBtn}</div><div id="endBox"></div></div>`, 'pf-end no-print') : ''}
       </div>
@@ -6009,7 +6016,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pla = $('#plAns'); if (pla) pla.addEventListener('click', () => viewPrelistingAgent(cfg.prelisting_id));
     wirePdf(id); const cpb = $('#campPdf'); if (cpb) cpb.addEventListener('click', () => openPdf(id, 'campaign'));
     if ($('#afwd')) { const sender = async (n, fm, e, ph) => { await must(sb.from('lawyer_links').insert(Object.assign({ agreement_id: id, lawyer_name: n, firm: fm, email: e }, ph ? { phone: ph } : {}, { sent_by:'Tim McGuire', expires_at: new Date(Date.now() + 90 * 864e5).toISOString() }))); await must(sb.from('agreement_events').insert({ agreement_id: id, actor: SESSION.user.email, kind: 'forwarded_to_lawyer', detail: Object.assign({ lawyer: n, email: e }, ph ? { phone: ph } : {}) })); }; sender.agId = id; wireLawyerForm('afwd', sender); }
-    const callNotify = async (type) => { const { data, error } = await sb.functions.invoke('notify', { body: { type, agreement_id: id } }); if (error || (data && data.ok === false)) toast('Email failed. See the Emails list below.', 'err'); else toast('Email sent'); viewAgentDetail(id); };
+    const callNotify = async (type) => { const { data, error } = await sb.functions.invoke('notify', { body: { type, agreement_id: id } }); if (error || (data && data.ok === false)) toast('Email failed. See the Emails list below.', 'err'); else if (type === 'signed' && !(data && data.sent > 0)) toast('Nothing was sent. It may have only just gone: look again in a few minutes.', 'err'); else toast('Email sent'); viewAgentDetail(id); };
     $$('[data-sendlaw]').forEach(b => b.addEventListener('click', () => { b.disabled = true; callNotify('lawyer'); }));
     const sc = $('#sendCopy'); if (sc) sc.addEventListener('click', () => { sc.disabled = true; callNotify('signed'); });
     $$('[data-aml]').forEach(b => b.addEventListener('click', () => viewAml(id, b.dataset.aml)));
@@ -6029,7 +6036,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         await sigSaved($('#sigA'), 'Countersigned', 'Your signature is saved');
         // the finished copy, with every signature on it, to each seller
         const { data: cd, error: ce } = await sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: id } });
-        if (ce || (cd && cd.ok === false)) toast('Countersigned. The finished copy didn\'t send: see Signed copy on this page.', 'err'); else toast('Countersigned. The finished copy is on its way.');
+        if (cd && cd.sent > 0) toast('Countersigned. The finished copy has been emailed.'); else if (!mailed.length) toast('Countersigned'); else toast('Countersigned. The finished copy didn\'t send: see Signed copy on this page.', 'err');
+        if (ce) console.warn('copy email', ce);
         viewAgentDetail(id);
       });
     });
@@ -13572,7 +13580,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     front: (ag, people) => frontOf({ c: ag.config || {}, an: ag.answers || {}, people, address: ag.address, legal: (ag.legal || {}).choice }), sellers: people => joinNames(people.map(p => p.legal_name)),
     noticeHTML: (ag, people) => { const who = agClient(people, ag.answers || {}); return priorList(ag.answers || {}).map(x => noticeHTML(ag.address, who, x)).join(''); }, notices: (ag, people) => noticeSnapshot(ag.address, agClient(people, ag.answers || {}), ag.answers || {}),
     // each one agreed: their copy goes as it does when they sign by hand
-    signed: id => copiesGo(id),
+    signed: (id, sid) => copiesGo(id, sid),
     // an owner's own sign-in on Tim's device: never kept, and apart from his, so he stays signed in and the database hears from them
     second: () => window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'signup-tap' } }) });
   // 120: the way of selling a seller picks on page two, and Tim's "Use this" (sell-ui.js)

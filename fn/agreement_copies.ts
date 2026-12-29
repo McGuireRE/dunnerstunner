@@ -2,54 +2,93 @@
 //   'part'     as each one agrees or signs while others are still to: that person alone, the agreement as it stands
 //   'all'      once every seller has: the email that has always gone, to all of them (agreements.copy_sent_at)
 //   'finished' once Tim has signed too: the copy with everyone's signatures, to all of them
-// Asked for whenever someone signs, and safe to ask again: what has gone is read from the agreement's own history (agreement_events,
-// kind copy_emailed, detail.stage), so nothing goes twice. No table of its own. Everything it touches is passed in, so it is tested as it is.
+// Asked for whenever someone signs, and safe to ask again. The agreement's own history says what has gone (agreement_events: copy_started just before
+// an email goes, then copy_emailed or copy_failed; detail.stage, and detail.who.id for one person's), so two asks at once don't both send.
+// No table of its own. Everything it touches is passed in, so it is tested as it is.
 export type Person = { id: string; legal_name?: string; pref_name?: string; email?: string; signed_at?: string | null };
-type Due = { stage: "part"; person: Person; left: Person[] } | { stage: "all" | "finished" };
+export type State = { ag: any; people: Person[]; events: any[] };
+export type Unit = { stage: "part" | "all" | "finished"; person?: Person; left?: Person[] };
+const HOLD = 3 * 60000;   // an ask that never came back (the function was stopped) holds others off this long, no longer
 
 const real = (people: Person[]) => (people || []).filter((p) => p.legal_name);
 const first = (p: Person) => p.pref_name || String(p.legal_name || "").split(" ")[0];
+const ms = (t: any) => new Date(t).getTime();
 export const listed = (L: string[]) => L.length < 2 ? L.join("") : L.slice(0, -1).join(", ") + " and " + L[L.length - 1];
 
-export function dueCopies(ag: any, people: Person[], events: any[]): Due[] {
-  const all = real(people), sent = (events || []).filter((e) => e.kind === "copy_emailed");
-  if (ag.status === "countersigned") return sent.some((e) => e.detail?.stage === "finished") ? [] : [{ stage: "finished" }];
-  if (ag.status === "signed") return ag.copy_sent_at ? [] : [{ stage: "all" }];
+// this copy's own lines in the history. A copy sent before this signature was for an earlier one
+const lines = (s: State, u: Unit) => (s.events || []).filter((e) => e.detail?.stage === u.stage && (!u.person || e.detail?.who?.id === u.person.id && ms(e.at) >= ms(u.person.signed_at)));
+export function dueCopies(s: State): Unit[] {
+  const { ag, people } = s, gone = (u: Unit) => lines(s, u).some((e) => e.kind === "copy_emailed");
+  if (ag.status === "countersigned") return gone({ stage: "finished" }) ? [] : [{ stage: "finished" }];
+  if (ag.status === "signed") return ag.copy_sent_at || gone({ stage: "all" }) ? [] : [{ stage: "all" }];
   if (!["draft", "sent", "parked"].includes(ag.status)) return [];
-  const left = all.filter((p) => !p.signed_at); if (!left.length) return [];
-  // a copy sent before this signature was for an earlier one
-  const had = (p: Person) => sent.some((e) => e.detail?.stage === "part" && e.detail?.who?.id === p.id && new Date(e.at).getTime() >= new Date(p.signed_at!).getTime());
-  return all.filter((p) => p.signed_at && p.email && !had(p)).map((person) => ({ stage: "part", person, left }));
+  const all = real(people), left = all.filter((p) => !p.signed_at); if (!left.length) return [];
+  return all.filter((p) => p.signed_at && p.email).map((person) => ({ stage: "part" as const, person, left })).filter((u) => !gone(u));
 }
+// another ask is sending this one now: the earliest start still open, other than this ask's own
+const held = (s: State, u: Unit, now: number, mine?: any) => {
+  const L = lines(s, u), open = L.filter((e) => e.kind === "copy_started" && now - ms(e.at) < HOLD && !L.some((x) => x.kind === "copy_failed" && x.detail?.start === e.id));
+  return open.some((e) => mine == null || Number(e.id) < Number(mine));
+};
 
 type Deps = {
-  events: () => Promise<any[]>; pdf: () => Promise<{ filename: string; bytes: Uint8Array }>;
-  send: (kind: string, msg: any) => Promise<void>; log: (detail: any) => Promise<void>; mark: (row: any) => Promise<void>;
-  esc: (s: any) => string; wrap: (html: string) => string; allMail: () => string; tim: string;
+  read: () => Promise<State>; pdf: () => Promise<{ filename: string; bytes: Uint8Array }>;
+  send: (kind: string, msg: any) => Promise<void>;
+  log: (kind: string, detail: any) => Promise<number | string>;   // adds a line to the history and gives its id; throws when it isn't written
+  mark: (row: any) => Promise<void>;
+  esc: (s: any) => string; wrap: (html: string) => string; allMail: (s: State) => string; tim: string; now?: () => number;
 };
-export async function sendCopies(ag: any, people: Person[], d: Deps): Promise<{ ok: boolean; sent: number; error?: string; note?: string }> {
-  const due = dueCopies(ag, people, await d.events()); if (!due.length) return { ok: true, sent: 0, note: "not ready or already sent" };
-  const everyone = real(people), to = everyone.filter((p) => p.email).map((p) => p.email!);
-  if (due[0].stage !== "part" && !to.length) return { ok: false, sent: 0, error: "No seller on this agreement has an email address" };
-  let sent = 0, error = "", file: { filename: string; bytes: Uint8Array } | null = null; const e = d.esc;
-  for (const x of due) {
+export async function sendCopies(d: Deps): Promise<{ ok: boolean; sent: number; error?: string; note?: string }> {
+  const now = d.now || Date.now, e = d.esc, tried = new Set<string>(), key = (u: Unit) => u.stage + (u.person?.id || "");
+  const looks = (s: State) => JSON.stringify([s.ag.status, real(s.people).map((p) => [p.id, p.signed_at || ""])]);
+  let sent = 0, error = "", file: { filename: string; bytes: Uint8Array } | null = null, made = "";
+  const next = (s: State) => dueCopies(s).find((u) => !tried.has(key(u)) && !held(s, u, now()));
+  let s = await d.read();
+  for (let turn = 0, u = next(s); u && turn < 20; turn++, u = next(s)) {
+    let start: any = null;
+    const who = u.person ? { who: { id: u.person.id } } : {}, to = u.person ? u.person.email! : real(s.people).filter((p) => p.email).map((p) => p.email!);
+    if (!to.length) return { ok: false, sent, error: "No seller on this agreement has an email address" };
     try {
-      file = file || await d.pdf(); const attachments = [{ filename: file.filename, content: file.bytes, contentType: "application/pdf" }];
-      if (x.stage === "part") {
-        const names = x.left.map(first);
-        await d.send("part_copy", { to: x.person.email, bcc: d.tim, subject: `Your copy of the agency agreement: ${ag.address}`, attachments,
-          html: d.wrap(`<p>Kia ora ${e(first(x.person))},</p><p>Thank you for agreeing to the agency agreement for <strong>${e(ag.address)}</strong>. Your copy is attached.</p><p>${e(listed(names))} ${names.length > 1 ? "are" : "is"} still to agree. Once everyone has, I'll sign too and send you the finished copy.</p>`) });
-        await d.log({ to: x.person.email, stage: "part", who: { id: x.person.id } });
-      } else if (x.stage === "all") {
-        await d.send("signed_copy", { to, bcc: d.tim, subject: `Your signed agency agreement: ${ag.address}`, html: d.allMail(), attachments });
-        await d.mark({ copy_sent_at: new Date().toISOString(), copy_error: null }); await d.log({ to: to.join(", "), stage: "all" });
-      } else {
-        await d.send("finished_copy", { to, bcc: d.tim, subject: `Your finished agency agreement: ${ag.address}`, attachments,
-          html: d.wrap(`<p>Kia ora ${e(listed(everyone.map(first)))},</p><p>I've now signed the agency agreement for <strong>${e(ag.address)}</strong> too. Your finished copy, with everyone's signatures, is attached.</p>`) });
-        await d.log({ to: to.join(", "), stage: "finished" }); await d.mark({ copy_error: null, ...(ag.copy_sent_at ? {} : { copy_sent_at: new Date().toISOString() }) });
+      if (!file || made !== looks(s)) {
+        made = looks(s); file = null; file = await d.pdf();
+        // someone may have signed while it was being made: look again, so the email and what is attached agree
+        s = await d.read(); if (made !== looks(s)) { file = null; continue; }
+        const again = next(s); if (!again || key(again) !== key(u)) continue;
+        u = again;
       }
-      sent++;
-    } catch (x2: any) { error = String(x2?.message || x2); if (x.stage !== "part") await d.mark({ copy_error: error }).catch(() => null); }
+      start = await d.log("copy_started", { stage: u.stage, ...who });
+      s = await d.read(); if (held(s, u, now(), start)) { tried.add(key(u)); continue; }
+      const attachments = [{ filename: file.filename, content: file.bytes, contentType: "application/pdf" }], home = `<strong>${e(s.ag.address)}</strong>`;
+      if (u.stage === "part") {
+        const names = u.left!.map(first);
+        await d.send("part_copy", { to, bcc: d.tim, subject: `Your copy of the agency agreement: ${s.ag.address}`, attachments,
+          html: d.wrap(`<p>Kia ora ${e(first(u.person!))},</p><p>Thank you for agreeing to the agency agreement for ${home}. Your copy is attached.</p><p>${e(listed(names))} ${names.length > 1 ? "are" : "is"} still to agree. Once everyone has, I'll sign too and send you the finished copy.</p>`) });
+      } else if (u.stage === "all") {
+        await d.send("signed_copy", { to, bcc: d.tim, subject: `Your signed agency agreement: ${s.ag.address}`, html: d.allMail(s), attachments });
+      } else {
+        await d.send("finished_copy", { to, bcc: d.tim, subject: `Your finished agency agreement: ${s.ag.address}`, attachments,
+          html: d.wrap(`<p>Kia ora ${e(listed(real(s.people).map(first)))},</p><p>I've now signed the agency agreement for ${home} too. Your finished copy, with everyone's signatures, is attached.</p>`) });
+      }
+    } catch (x: any) {
+      error = String(x?.message || x); tried.add(key(u));
+      await d.log("copy_failed", { stage: u.stage, ...who, ...(start == null ? {} : { start }), error }).catch(() => null);
+      if (u.stage !== "part") await d.mark({ copy_error: error }).catch(() => null);
+      continue;
+    }
+    // it has gone: from here nothing says it failed. Written down with a few tries, because this is what stops it going again
+    sent++; tried.add(key(u));
+    for (let i = 0; i < 3; i++) { try { await d.log("copy_emailed", { to: [to].flat().join(", "), stage: u.stage, ...who }); break; } catch (_) { /* tried again */ } }
+    if (u.stage !== "part") for (let i = 0; i < 3; i++) { try { await d.mark({ copy_error: null, ...(s.ag.copy_sent_at ? {} : { copy_sent_at: new Date(now()).toISOString() }) }); break; } catch (_) { /* tried again */ } }
+    s = await d.read().catch(() => s);
   }
-  return error ? { ok: false, sent, error } : { ok: true, sent };
+  return error ? { ok: false, sent, error } : { ok: true, sent, ...(sent ? {} : { note: "nothing due" }) };
+}
+
+// Who may ask. The agreement is one they can read (Tim, or an owner whose sign-in is on it); or, on the sign-up page, where it stays a draft the owners
+// can't read until the last has agreed, they have agreed to it themselves: vendor_signup_state, asked with their own sign-in, says so for their sent copy.
+export async function mayAsk(agreementId: any, snapshotId: any, d: { readable: () => Promise<boolean>; state: (snapshot: string) => Promise<any> }) {
+  if (await d.readable()) return true;
+  const U = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i; if (!U.test(String(agreementId || "")) || !U.test(String(snapshotId || ""))) return false;
+  const s = await d.state(String(snapshotId)).catch(() => null);
+  return !!s?.agreed && s.agreed.agreement_id === agreementId;
 }

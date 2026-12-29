@@ -1,7 +1,7 @@
 import { admin, APP_URL, cors, esc, fmtDT, frontPageTable, json, sendMail, TIM_EMAIL, wrap } from "https://raw.githubusercontent.com/McGuireRE/dunnerstunner/5ed46cee4bf3f96b8650f875cb71a64932c7b0c1/fn/shared.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { contactMail, timTo } from "./contact_mail.ts";
-import { sendCopies } from "./agreement_copies.ts";
+import { mayAsk, sendCopies } from "./agreement_copies.ts";
 // The PDFs come from the same commit as this file (a relative import), never an older pin: the emailed agreement must be the one on screen.
 import { makeAgreementPdf, makeFormPdf, makeNoticePdf, makeVariationPdf } from "./pdfload.ts";
 
@@ -68,8 +68,9 @@ Deno.serve(async (req) => {
     if (type === "contact") return await contactNotify(req, body);
     // Check the caller is a party to this agreement, or the agent
     const userClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization") || "" } } });
-    const { data: visible } = await userClient.from("agreements").select("id").eq("id", agreement_id).maybeSingle();
-    if (!visible) return json({ error: "Not allowed" }, 403);
+    const readable = async () => !!(await userClient.from("agreements").select("id").eq("id", agreement_id).maybeSingle()).data;
+    const allowed = type === "signed" ? await mayAsk(agreement_id, body.snapshot_id, { readable, state: async (id) => { const { data, error } = await userClient.rpc("vendor_signup_state", { p_snapshot: id }); return error ? null : data; } }) : await readable();
+    if (!allowed) return json({ error: "Not allowed" }, 403);
 
     const db = admin();
     const { data: ag }: any = await db.from("agreements").select("*").eq("id", agreement_id).single();
@@ -112,13 +113,14 @@ Deno.serve(async (req) => {
 
     // each seller's copy (agreement_copies.ts): asked for whenever someone signs, Tim included; it works out who is due one, and nothing goes twice
     if (type === "signed") {
-      const unsol = ag.config?.approach === "unsolicited";
-      const r = await sendCopies(ag, people || [], {
-        events: async () => { const { data, error } = await db.from("agreement_events").select("at,kind,detail").eq("agreement_id", agreement_id).eq("kind", "copy_emailed"); if (error) throw error; return data || []; },
+      const unsol = ag.config?.approach === "unsolicited", right = <T>(r: { data: T; error: any }) => { if (r.error) throw r.error; return r.data; };
+      const r = await sendCopies({
+        read: async () => ({ ag: right(await db.from("agreements").select("*").eq("id", agreement_id).single()), people: right(await db.from("agreement_people").select("*").eq("agreement_id", agreement_id).order("position")) || [],
+          events: right(await db.from("agreement_events").select("id,at,kind,detail").eq("agreement_id", agreement_id).in("kind", ["copy_started", "copy_emailed", "copy_failed"]).order("id")) || [] }),
         pdf: () => makeAgreementPdf(db, agreement_id), send: (kind, msg) => sendMail(db, agreement_id, kind, msg), esc, wrap, tim: TIM_EMAIL,
-        log: async (detail) => { await db.from("agreement_events").insert({ agreement_id, actor: "system", kind: "copy_emailed", detail }); },
-        mark: async (row) => { await db.from("agreements").update(row).eq("id", agreement_id); },
-        allMail: () => wrap(`<p>Kia ora ${esc(nameList)},</p>
+        log: async (kind, detail) => (right(await db.from("agreement_events").insert({ agreement_id, actor: "system", kind, detail }).select("id").single()) as any).id,
+        mark: async (row) => { right(await db.from("agreements").update(row).eq("id", agreement_id)); },
+        allMail: ({ ag }) => wrap(`<p>Kia ora ${esc(nameList)},</p>
         <p>Thank you. Everyone has now signed the Sole and Exclusive Agency Agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}, ${esc(ag.agreement_version)}). Your full signed agreement, including all the terms, schedules and signatures, is attached as a PDF.</p>
         ${frontPageTable(ag, people || [])}
         <p>You can see your agreement at any time, and send a copy to your lawyer, here: <a href="${APP_URL}">${APP_URL}</a></p>

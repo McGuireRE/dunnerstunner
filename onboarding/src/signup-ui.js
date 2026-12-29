@@ -166,7 +166,7 @@
         const beat = e && !cf && /happened for you too/.test(String(e.message));   // another owner agreed while this one was reading
         if (beat || e && /changed since/.test(String(e.message))) { note(beat ? 'Another owner has agreed since you opened this, so there\'s one more thing to tick. You haven\'t agreed yet.' : 'The agreement has changed since you opened this. You haven\'t agreed yet.', 'err'); go.textContent = 'Show me the page as it is now'; go.disabled = false; go.replaceWith(go.cloneNode(true)); q('[data-sg-agree]').addEventListener('click', () => o.again(), { once: true }); return; }
         if (e || !r) { go.disabled = false; return note(H.netErr(e) ? 'We couldn\'t tell if that went through. Check you have signal, then tap again. It only ever counts once.' : `Not agreed yet. ${said(e)}`, 'err'); }
-        H.signed(a.id);
+        H.signed(a.id, o.sid);
         o.done(r);
       });
     }
@@ -192,7 +192,7 @@
         state = s;
         // agreed already, whatever became of the reply: said so, and the copies asked for again, half a minute on, by when the tap's own ask has been
         // answered (they aren't sent again once they have gone)
-        if (s.agreed && mode !== 'agreed') { mode = 'agreed'; make(); tell(false); box.innerHTML = agreedHTML({ people: [] }, s.agreed); setTimeout(() => { if (alive()) H.signed(s.agreed.agreement_id); }, 30000); return; }
+        if (s.agreed && mode !== 'agreed') { mode = 'agreed'; make(); tell(false); box.innerHTML = agreedHTML({ people: [] }, s.agreed); setTimeout(() => { if (alive()) H.signed(s.agreed.agreement_id, o.sid); }, 30000); return; }
         if (s.open) make(); if (doc.dataset.on === '3') told = true; tell(s.open && !told && mode !== 'agreed'); if (!box || mode === 'agreed') return;
         if (!s.open) { if (mode === 'page' || mode === 'code') { box.innerHTML = lockedHTML('This page has locked again. Tim can open it when you\'re next talking it through.'); } mode = 'locked'; told = false; return; }
         if (doc.dataset.on && doc.dataset.on !== '3') return;   // read only once they go there: he is told when they have
