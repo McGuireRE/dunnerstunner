@@ -13,9 +13,9 @@ const day = d => new Date(Date.now() + (d || 0) * 864e5).toLocaleDateString('en-
 (async () => {
   const b = await chromium.launch();
   for (const [width, scheme] of [[390, 'light'], [390, 'dark'], [1200, 'light']]) {
-    const T = await H.open(b, { width, scheme, errs }), p = T.p, tag = `${width} ${scheme}: `; const full = width === 390 && scheme === 'light';
+    const T = await H.open(b, { width, scheme, errs, scale: process.env.SHOTS ? 2 : 1 }), p = T.p, tag = `${width} ${scheme}: `; const full = width === 390 && scheme === 'light';
     const { set, share, held, signal, lead } = K.kit(T), gone = id => p.evaluate(id => { window.__gone = id; }, id);   // gone: that lead has gone, on another device
-    const sideways = async m => ok(!(await T.side()), tag + 'no sideways scroll: ' + m), snap = async n => { if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, `${n}-${width}-${scheme}.png`), fullPage: true }); };
+    const sideways = async m => ok(!(await T.side()), tag + 'no sideways scroll: ' + m), snap = async n => { if (!process.env.SHOTS) return; const v = p.viewportSize(); await p.setViewportSize({ width, height: 1080 }); await T.wait(250); await p.screenshot({ path: path.join(process.env.SHOTS, `${n}-${width}-${scheme}.png`) }); await p.setViewportSize(v); };
     const notes = '\u2022';
 
     // another device that saves at the very moment this one does: window.__race(DB) runs once, just before the lead's save arrives. window.__gone: that lead reads as not there
