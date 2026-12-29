@@ -104,6 +104,28 @@ expect(t3.includes("DRAFT FOR REVIEW: NOT SIGNED") && !t3.includes("PART SIGNED"
 // a guide list without a version is ignored (a version is never made up)
 globalThis.fetch = (async (u: any) => String(u).endsWith("guides.json") ? new Response(JSON.stringify({ agency: { file: "a.pdf" }, sale_purchase: { file: "b.pdf", version: " " } }), { status: 200 }) : new Response("", { status: 404 })) as any;
 expect(Object.keys(await LOAD.guideList()).length === 0, "guide entries without a version are ignored");
+
+// A copy that is emailed once (whole): it stops, to be tried again, rather than go out with something missing. An ordinary download is as it was.
+{
+  const list = { agency: { file: "test-guide.pdf", version: "TEST-1" }, sale_purchase: { file: "sale.pdf", version: "S-1" } }, OK = () => new Response(JSON.stringify(list), { status: 200 }), G = () => new Response(fakeBytes, { status: 200 }), down = () => new Response("", { status: 503 }), none = () => new Response("", { status: 404 }), cutOff = () => { throw new Error("no network"); };
+  let asked = 0;
+  const net = (json: () => Response, guide: () => Response) => { asked = 0; globalThis.fetch = (async (u: any) => { const url = String(u); if (url.endsWith("guides/guides.json")) { asked++; return json(); } if (url.includes("/guides/")) { asked++; return guide(); } return new Response(asset(url.split("/").pop()!), { status: 200 }); }) as any; };
+  const fdb = (o: any = {}) => ({ from: (t: string) => { const data: any = { agreements: ag, agreement_people: people, signatures: o.sigs || newSigs, agreement_variations: [] }[t], res = { data: o.fail === t ? null : data, error: o.fail === t ? { message: "no" } : null }, q: any = { select: () => q, eq: () => q, order: async () => res, single: async () => res }; return q; }, storage: { from: () => ({ download: async (p: string) => o.lost === p ? { data: null, error: {} } : { data: new Blob([png]), error: null } }) } });
+  const make = async (whole: boolean, o: any = {}) => { try { return await pages((await LOAD.makeAgreementPdf(fdb(o), "A1", undefined, whole)).bytes); } catch (x: any) { return String(x.message); } };
+  net(OK, G); const full = await make(true); expect(typeof full === "number" && full === await make(false), "whole: with everything there, the same PDF as a download: " + full);
+  for (const [n, j, g] of [["the guide list is down", down, G], ["the guide list can't be reached", cutOff, G], ["the guide list is cut short", () => new Response('{"agency":', { status: 200 }), G], ["the guide file is down", OK, down], ["the guide file can't be reached", OK, cutOff]] as any) {
+    net(j, g); const w = await make(true); expect(/guide/i.test(String(w)) && /wasn't made/.test(String(w)), `whole: ${n}, so no PDF: ${w}`); net(j, g); expect(typeof await make(false) === "number", `a download still opens when ${n}`);
+  }
+  let n = 0; net(() => n++ ? OK() : down(), G); expect(await make(true) === full, "whole: a hiccup is tried again there and then");
+  net(OK, none); expect(typeof await make(true) === "number" && asked === 3, "whole: a guide file that is gone for good doesn't hold the copy up, or get asked for again: " + asked);
+  net(none, none); expect(typeof await make(true) === "number", "whole: nor does having no guide list");
+  net(() => new Response(JSON.stringify({ agency: { file: "newer.pdf", version: "N" } }), { status: 200 }), G); expect(typeof await make(true) === "number", "whole: nor does a guide no longer listed");
+  net(OK, () => new Response(png, { status: 200 })); expect(typeof await make(true) === "number", "whole: nor does a guide that isn't the file they were shown");
+  net(OK, G);
+  for (const [o, m] of [[{ fail: "agreement_variations" }, "changes to the agreement"], [{ fail: "signatures" }, "couldn't be read"], [{ fail: "agreement_people" }, "couldn't be read"], [{ lost: "a.png" }, "signature didn't load"]] as any) { expect(String(await make(true, o)).includes(m), "whole: stops, and says why: " + m); expect(typeof await make(false, o) === "number", "a download is as it was: " + m); }
+  expect(typeof await make(true, { sigs: newSigs.map((s: any) => ({ ...s, image_path: null })) }) === "number", "whole: signatures with no picture (tapped) are fine");
+  net(cutOff, cutOff); expect(typeof await make(true, { sigs: oldSigs }) === "number", "whole: an agreement from before the guides asks for none");
+}
 globalThis.fetch = realFetch;
 
 // 4. A signed form prints from the stored record, with the wording fixed by its version, not the page's copy

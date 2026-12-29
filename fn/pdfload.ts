@@ -19,46 +19,56 @@ async function assets() {
 const GUIDE_FILE = /^[A-Za-z0-9._-]+\.pdf$/;
 type Guide = { file: string; version: string; title?: string };
 const okGuide = (g: any): g is Guide => !!g && typeof g.file === "string" && GUIDE_FILE.test(g.file) && typeof g.version === "string" && !!g.version.trim();
-async function guideJson() { try { const r = await fetch(RAW + "guides/guides.json"); return r.ok ? await r.json() : null; } catch (_) { return null; } }
+// A guide file, or null. whole (see makeAgreementPdf): tried three times, then it stops, unless GitHub answers that there is no such file,
+// which won't change by trying again.
+async function guideGet(name: string, whole = false): Promise<Uint8Array | null> {
+  for (let i = 0; i < (whole ? 3 : 1); i++) {
+    if (i) await new Promise((z) => setTimeout(z, 400 * i));
+    try { const r = await fetch(RAW + "guides/" + name); if (r.ok) return new Uint8Array(await r.arrayBuffer()); if (r.status === 404) return null; } catch (_) { /* tried again */ }
+  }
+  if (whole) throw new Error("The REA guide didn't load, so the PDF wasn't made");
+  return null;
+}
+async function guideJson(whole = false) { const b = await guideGet("guides.json", whole); try { return b && JSON.parse(new TextDecoder().decode(b)); } catch (_) { if (whole) throw new Error("The list of REA guides couldn't be read, so the PDF wasn't made"); return null; } }
 // the current guide of each kind
-export async function guideList(): Promise<Record<string, Guide>> {
-  const j = await guideJson(), out: Record<string, Guide> = {};
+export async function guideList(whole = false): Promise<Record<string, Guide>> {
+  const j = await guideJson(whole), out: Record<string, Guide> = {};
   for (const k of ["agency", "sale_purchase"]) { const g = j?.[k]; if (okGuide(g)) out[k] = { file: g.file, version: g.version.trim(), title: typeof g.title === "string" ? g.title : undefined }; }
   return out;
 }
 // every version Tim has listed for a kind, current and earlier
-async function guideListed(kind: string): Promise<Guide[]> {
-  const g = (await guideJson())?.[kind];
+async function guideListed(kind: string, whole = false): Promise<Guide[]> {
+  const g = (await guideJson(whole))?.[kind];
   if (!g) return [];
   return [g, ...(Array.isArray(g.earlier) ? g.earlier : [])].filter(okGuide).map((x: any) => ({ file: x.file, version: x.version.trim(), title: typeof g.title === "string" ? g.title : undefined }));
 }
-async function guideBytes(file: string) { if (!GUIDE_FILE.test(file)) return undefined; try { return await get("guides/" + file); } catch (_) { return undefined; } }
+async function guideBytes(file: string, whole = false) { return GUIDE_FILE.test(file) ? (await guideGet(file, whole)) || undefined : undefined; }
 export async function sha256Hex(b: Uint8Array) { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(b)))).map((x) => x.toString(16).padStart(2, "0")).join(""); }
 
 // Which format an agreement's PDF uses. Signed before phase 2 (the first client signature records no
 // appendices): exactly the old format. Signed on it, or not signed yet: the Vendor Guide and Complaints
 // procedure, and the REA guide, but only a guide the server has checked: listed with that version, the same
 // file (SHA-256) when one was recorded, and, for an unsigned draft, actually there.
-export async function appendixFor(sigs: any[]): Promise<Appendix | undefined> {
+export async function appendixFor(sigs: any[], whole = false): Promise<Appendix | undefined> {
   const first = [...(sigs || [])].filter((s) => s.signer_role === "client").sort((a, b) => a.signed_at < b.signed_at ? -1 : 1)[0];
   if (first && !first.snapshot?.appendices) return undefined;
   const set = first ? String(first.snapshot.appendices.set || APPENDIX_SET) : APPENDIX_SET;
   if (!first) {
-    const g = (await guideList()).agency;
-    const bytes = g ? await guideBytes(g.file) : undefined;
+    const g = (await guideList(whole)).agency;
+    const bytes = g ? await guideBytes(g.file, whole) : undefined;
     return { set, reaGuide: g && bytes ? { ...g, bytes, sha256: await sha256Hex(bytes) } : null };
   }
-  const saleListed = await guideListed("sale_purchase");   // receipts for the sale and purchase guide print only for a listed version
+  const saleListed = await guideListed("sale_purchase", whole);   // receipts for the sale and purchase guide print only for a listed version
   const claimed = first.snapshot.appendices.rea_agency_guide;
   if (!claimed || typeof claimed.file !== "string" || !GUIDE_FILE.test(claimed.file) || typeof claimed.version !== "string") return { set, reaGuide: null, saleListed };
-  const listed = (await guideListed("agency")).find((g) => g.file === claimed.file && g.version === claimed.version);
+  const listed = (await guideListed("agency", whole)).find((g) => g.file === claimed.file && g.version === claimed.version);
   if (!listed) return { set, reaGuide: null, saleListed };
-  let bytes = await guideBytes(listed.file);
+  let bytes = await guideBytes(listed.file, whole);
   if (bytes && claimed.sha256 && (await sha256Hex(bytes)) !== claimed.sha256) bytes = undefined;   // not the file they were shown
   return { set, reaGuide: { ...listed, sha256: claimed.sha256, received: true, bytes }, saleListed };
 }
 
-// whole: for a copy that is emailed once (agreement_copies.ts). It stops, to be tried again, rather than go out with a signature missing
+// whole: for a copy that is emailed once (agreement_copies.ts). It stops, to be tried again, rather than go out with a signature, a guide they were given or a signed change missing
 export async function makeAgreementPdf(db: any, agreementId: string, part?: string, whole = false) {
   const { data: ag }: any = await db.from("agreements").select("*").eq("id", agreementId).single();
   const { data: people, error: pe } = await db.from("agreement_people").select("*").eq("agreement_id", agreementId).order("position");
@@ -71,8 +81,9 @@ export async function makeAgreementPdf(db: any, agreementId: string, part?: stri
     if (whole && !data) throw new Error("A signature didn't load, so the PDF wasn't made");
     if (data) sigImages[s.id] = new Uint8Array(await data.arrayBuffer());
   }
-  const { data: variations } = await db.from("agreement_variations").select("*").eq("agreement_id", agreementId).order("number");
-  const appendix = part === "campaign" ? undefined : await appendixFor(sigs || []);
+  const { data: variations, error: ve } = await db.from("agreement_variations").select("*").eq("agreement_id", agreementId).order("number");
+  if (whole && ve) throw new Error("The changes to the agreement couldn't be read, so the PDF wasn't made");
+  const appendix = part === "campaign" ? undefined : await appendixFor(sigs || [], whole);
   const input = { ...(await assets()), ag, people: people || [], sigs: sigs || [], sigImages, variations: variations || [], appendix };
   const safe = String(ag.address || "agreement").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
   if (part === "campaign") return { bytes: await buildCampaignPdf(input), filename: `McGuire-Campaign-${safe}.pdf`, ag };
