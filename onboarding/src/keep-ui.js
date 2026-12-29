@@ -95,7 +95,8 @@
         L.forEach(f => { K.edit(x, f, now[f], M.typedAt); delete x.soft[f]; }); write(x); paint(key); if (!M.typing || typeOf(x, M.typing) === 'words') soon(key, ev === 'input' ? 1500 : 250); };
       // (after the page's own answer to a tap: taking a part away makes the box in it report a change half way through)
       M.root = $(o.area); if (!KINDS[o.kind].local) M.root.setAttribute('data-nodirty', '');
-      M.root.addEventListener('input', () => scan('input')); M.root.addEventListener('change', () => setTimeout(() => scan('change'), 0)); M.root.addEventListener('click', () => setTimeout(() => scan('click'), 0)); M.scan = scan;
+      M.root.addEventListener('input', e => scan(/^(radio|checkbox)$/.test(e.target.type) ? 'change' : 'input'));   // a tick is not typing: there is no box to leave
+      M.root.addEventListener('change', () => setTimeout(() => scan('change'), 0)); M.root.addEventListener('click', () => setTimeout(() => scan('click'), 0)); M.scan = scan;
       M.root.addEventListener('focusout', () => { const x = read(key); M.typing = null; if (x && K.pending(x)) soon(key, 250); });
       frame(M); banner(key); clashDraw(key); cutTo(key, o); paint(key); if (K.pending(r)) soon(key, 200);
       if (again && again.last && (o.carry === undefined ? KINDS[o.kind].local : o.carry)) { M.last = again.last; scan('draw'); }   // drawn again by its own page, with what he has just added or taken away
