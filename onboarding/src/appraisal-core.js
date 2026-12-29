@@ -276,7 +276,7 @@
       { key: 'ask', name: 'Asking price', fig: true, what: 'One clear figure.', more: 'It can also set a ceiling on offers.' },
       { key: 'negotiation', name: 'By negotiation', what: 'No figure shown. Buyers offer when they\'re ready.', more: 'With no set day, offers can take longer.' }] }];
   const WAY_LIST = WAYS.flatMap(g => g.items), wayOf = k => WAY_LIST.find(w => w.key === k) || null, OPEN = 'open';   // OPEN: none picked for them
-  const wayFigure = (s, k) => { const n = Math.round(+String((s || {}).methodFigure || '').replace(/[$,\s]/g, '')); return (wayOf(k) || {}).fig && n >= 1 && n <= 1e8 ? n : 0; };
+  const wayFigure = (s, k) => { const t = String((s || {}).methodFigure || '').replace(/[$,\s]/g, ''), n = /^\d+$/.test(t) ? +t : 0; return (wayOf(k) || {}).fig && n >= 10000 && n <= 1e8 ? n : 0; };   // "620.000" or "620" is a slip, never $620
   const wayItems = s => WAY_LIST.map(w => { const n = s && s.method === w.key ? wayFigure(s, w.key) : 0; return { key: w.key, name: w.name + (n ? ' ' + dollars(n) : ''), how: w.what, suits: '', know: w.more }; });
   // the card itself. A draft written before look 18 holds the old five: it takes these words, and its own method as the one picked. Drawn shut
   // (disabled): sell-ui.js opens it for the sellers, and for Tim when he presents

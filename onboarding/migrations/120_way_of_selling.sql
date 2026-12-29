@@ -8,10 +8,13 @@
 --   method_used     Tim tapped "Use this": { method }. A draft agreement takes it, and the campaign's calendar and a new agreement read it
 -- New: ap_way_words, vendor_method_state, vendor_method_choose, agent_method_use.
 -- Replaced, checked first: appraisal_snapshot_build (the sealed copy's look, 17 to 18, and nothing else). Copies already sent never change.
+-- vendor_appraisal_proceed (one line: the sale method on Questions before we meet is the way Tim last used, or the sealed one, in the agreement's words).
 set local lock_timeout = '5s';
 do $x$ begin
   if md5((select prosrc from pg_proc where oid = 'public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure)) <> '2595d33b193e104d7ca52486103f9c41' then
     raise exception 'appraisal_snapshot_build has changed since 120 was written. Bring its new lines in first'; end if;
+  if md5((select prosrc from pg_proc where oid = 'public.vendor_appraisal_proceed(uuid)'::regprocedure)) <> 'fc8db9d250c8778259f2ddf9b9b6d86d' then
+    raise exception 'vendor_appraisal_proceed has changed since 120 was written. Bring its new lines in first'; end if;
 end $x$;
 
 alter table public.appraisal_events drop constraint appraisal_events_kind_check;
@@ -56,7 +59,7 @@ end $$;
 -- "Use this": Tim takes a way of selling for a sent appraisal. The copy itself never changes. This round's draft agreement takes the words, unless someone has
 -- agreed to it (held) or it has already gone to be signed (out): then it is left alone and he is told
 create function public.agent_method_use(p_snapshot uuid, p_method text) returns jsonb language plpgsql security definer set search_path = public as $$
-declare s public.appraisal_snapshots; ag public.agreements; w text := public.ap_way_words(p_method); me text := lower(coalesce(auth.jwt()->>'email', 'agent')); said text := 'none'; ev bigint;
+declare s public.appraisal_snapshots; ag public.agreements; w text := public.ap_way_words(p_method); me text := lower(coalesce(auth.jwt()->>'email', 'agent')); said text := 'none'; dated text := ''; ev bigint;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if w is null then raise exception 'That isn''t one of the ways of selling'; end if;
@@ -70,15 +73,25 @@ begin
     select * into ag from public.agreements a where a.property_id = s.property_id and a.status = 'draft' and public.timeline_in_cycle(s.property_id, a.created_at) order by a.created_at desc limit 1 for no key update;
     if ag.id is not null and ag.status = 'draft' then
       if ag.signed_at is not null or exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and p.signed_at is not null) then said := 'held';
-      else said := 'used'; if ag.config->>'method' is distinct from w then update public.agreements set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('method', w) where id = ag.id; end if; end if;
+      else said := 'used'; if ag.config->>'method' is distinct from w then dated := btrim(coalesce(ag.config->>'methodDate', ''));   -- a date set for the old way isn't the new one's: it goes, and he is told
+        update public.agreements set config = (coalesce(config, '{}'::jsonb) - 'methodDate') || jsonb_build_object('method', w) where id = ag.id; end if; end if;
+    elsif public.appraisal_plan_closed(s.property_id) then said := 'out';   -- it went while this waited for it
     end if;
   end if;
   insert into public.appraisal_events (snapshot_id, chain_id, property_id, kind, actor, detail, notified_at, seen_at, seen_by) values (s.id, s.chain_id, s.property_id, 'method_used', me, jsonb_build_object('method', p_method), now(), now(), me) returning id into ev;
   update public.appraisal_events set seen_at = now(), seen_by = me where chain_id = s.chain_id and kind = 'method_chosen' and seen_at is null;
-  return jsonb_build_object('ok', true, 'method', p_method, 'agreement', said, 'words', w, 'event_id', ev,
+  return jsonb_build_object('ok', true, 'method', p_method, 'agreement', said, 'words', w, 'undated', dated, 'event_id', ev,
     -- the home's calendar has a sale method of its own running: it goes by that one
     'campaign', exists (select 1 from public.timeline_methods m join public.property_timelines t on t.id = m.timeline_id where t.property_id = s.property_id and t.closed_at is null and m.ended_on is null));
 end $$;
+
+-- "I'd like to proceed": the agreement's words for the way Tim last used, or the one sealed. A copy sealed before look 18 reads as it always has
+do $x$ declare d text; a text := '''method'', s.content->''fields''->''method''->>''name'','; begin
+  d := pg_get_functiondef('public.vendor_appraisal_proceed(uuid)'::regprocedure);
+  if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception '120: vendor_appraisal_proceed isn''t as expected'; end if;
+  execute replace(d, a, '''method'', case when coalesce((s.content->>''look'')::int, 1) < 18 then s.content->''fields''->''method''->>''name'' else public.ap_way_words(coalesce(
+            (select e.detail->>''method'' from public.appraisal_events e where e.snapshot_id = s.id and e.kind = ''method_used'' order by e.id desc limit 1), s.content->''fields''->''method''->>''key'')) end,');
+end $x$;
 
 -- the sealed copy: look 18
 do $x$ declare d text; begin

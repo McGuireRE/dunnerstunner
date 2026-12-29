@@ -11794,7 +11794,7 @@ window.JOURNEY_MEDIA_HINTS = {
       { key: 'ask', name: 'Asking price', fig: true, what: 'One clear figure.', more: 'It can also set a ceiling on offers.' },
       { key: 'negotiation', name: 'By negotiation', what: 'No figure shown. Buyers offer when they\'re ready.', more: 'With no set day, offers can take longer.' }] }];
   const WAY_LIST = WAYS.flatMap(g => g.items), wayOf = k => WAY_LIST.find(w => w.key === k) || null, OPEN = 'open';   // OPEN: none picked for them
-  const wayFigure = (s, k) => { const n = Math.round(+String((s || {}).methodFigure || '').replace(/[$,\s]/g, '')); return (wayOf(k) || {}).fig && n >= 1 && n <= 1e8 ? n : 0; };
+  const wayFigure = (s, k) => { const t = String((s || {}).methodFigure || '').replace(/[$,\s]/g, ''), n = /^\d+$/.test(t) ? +t : 0; return (wayOf(k) || {}).fig && n >= 10000 && n <= 1e8 ? n : 0; };   // "620.000" or "620" is a slip, never $620
   const wayItems = s => WAY_LIST.map(w => { const n = s && s.method === w.key ? wayFigure(s, w.key) : 0; return { key: w.key, name: w.name + (n ? ' ' + dollars(n) : ''), how: w.what, suits: '', know: w.more }; });
   // the card itself. A draft written before look 18 holds the old five: it takes these words, and its own method as the one picked. Drawn shut
   // (disabled): sell-ui.js opens it for the sellers, and for Tim when he presents
@@ -16558,7 +16558,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const send = async () => { if (busy) return; busy = true;
         while (want) { const k = want; want = null; let r; try { r = await sb.rpc('vendor_method_choose', { p_snapshot: o.sid, p_method: k }); } catch (e) { r = { error: e }; }
           if (!c.isConnected) return; if (want) continue;
-          if (r.error || !r.data) say(c, H.netErr(r.error) ? 'Not saved: there\'s no signal. Tap it again when you have it.' : 'Not saved: ' + String((r.error && r.error.message) || 'tap it again').replace(/\.?$/, '.'), true);
+          if (r.error && /not found/i.test(r.error.message || '')) { open(c, false); say(c, 'Not saved: this page has changed since you opened it. Open it again.', true); }
+          else if (r.error || !r.data) say(c, H.netErr(r.error) ? 'Not saved: there\'s no signal. Tap it again when you have it.' : 'Not saved: ' + String((r.error && r.error.message) || 'tap it again').replace(/\.?$/, '.'), true);
           else if (!r.data.ok) { open(c, false); await read(); say(c, 'Your agreement has gone to be signed, so this can\'t be changed here.', true); }
           else say(c, 'Saved.'); }
         busy = false; };
@@ -16567,10 +16568,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       read();
     }
 
+    // one draft's set-up takes a way of selling, read afresh so nothing the caller holds can be out of date. True once it is kept there
+    async function put(id, k) {
+      try { const s = await H.setupOf(id), was = x => (x == null ? null : x); if (!s || !s.v) return false; if (s.method === k) return true;
+        const r = await H.keep(id, { p: { method: k, methodFigure: null }, was: { method: was(s.method), methodFigure: was(s.methodFigure) } }); return !r.error && !!(r.data && r.data.ok); } catch (_) { return false; }
+    }
+
     // Tim's "Use this": this appraisal's own set-up while it is still a draft, and the newest copy they have, if one has been sent. { ok, msg }
     async function use(rec, sd, k) {
       if (!A.wayOf(k)) return { ok: false, msg: 'Not saved: choose one first.' };
-      const s = rec.setup || {}, draft = rec.status !== 'sent', snap = ((sd && sd.snaps) || [])[0]; let said = null;
+      const s = rec.setup || {}, draft = rec.status !== 'sent', last = ((sd && sd.snaps) || [])[0], snap = last && !(draft && H.withdrawn(sd, last)) ? last : null; let said = null, also = '';
       if (draft && s.method !== k) {
         if (!s.v) return { ok: false, msg: 'This appraisal has no set-up steps, so there is nothing to change.' };
         const r = await H.keep(rec.id, { p: { method: k, methodFigure: null }, was: { method: s.method == null ? null : s.method, methodFigure: s.methodFigure == null ? null : s.methodFigure } });
@@ -16579,12 +16586,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         if (r.data.row) Object.assign(rec, r.data.row);
       }
       if (snap) {
+        // an updated version he has already started takes it as well, or the next one they get would go back to the old way
+        const next = !draft && sd.draft && sd.draft.id !== rec.id ? sd.draft.id : null;
         let r; try { r = await sb.rpc('agent_method_use', { p_snapshot: snap.id, p_method: k }); } catch (e) { r = { error: e }; }
         if (r.error || !r.data) { const t = H.netErr(r.error) ? 'there\'s no signal. Try again when you have it.' : String((r.error && r.error.message) || 'try again').replace(/\.?$/, '.'); return { ok: false, msg: (draft ? 'Saved on this appraisal, but not on the one they have: ' : 'Not saved: ') + t }; }
-        said = r.data; if (sd && sd.evs) sd.evs.unshift({ id: said.event_id, snapshot_id: snap.id, kind: 'method_used', actor: '', at: new Date().toISOString(), detail: { method: k } });
+        said = r.data; if (next && !(await put(next, k))) also = 'The updated version you\'ve started didn\'t take it. Set it there, in step 5.'; if (sd && sd.evs) sd.evs.unshift({ id: said.event_id, snapshot_id: snap.id, kind: 'method_used', actor: '', at: new Date().toISOString(), detail: { method: k } });
       }
       const g = said && said.agreement;
-      return { ok: true, msg: [g === 'used' ? `Saved. Your draft agreement now says "${said.words}".` : 'Saved.', g === 'held' ? 'Someone has already agreed to the agreement, so its method stays as it was.' : g === 'out' ? 'The agreement has gone to be signed, so its method stays as it was.' : '',
+      return { ok: true, msg: [g === 'used' ? `Saved. Your draft agreement now says "${said.words}".${said.undated ? ` The date it had (${said.undated}) was for the old way, so it's cleared.` : ''}` : 'Saved.', also, g === 'held' ? 'Someone has already agreed to the agreement, so its method stays as it was.' : g === 'out' ? 'The agreement has gone to be signed, so its method stays as it was.' : '',
         said && said.campaign ? 'Your campaign has its own sale method. Change it there if you need to.' : ''].filter(Boolean).join(' ') };
     }
 
@@ -16611,8 +16620,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     // an updated version is a copy of the set-up as it was sent: the way Tim has used since goes with it. True unless it couldn't be kept
     async function carry(rec, id) {
       let sd; try { sd = await H.sentData(rec.id); } catch (_) { return false; }
-      const s = rec.setup || {}, k = usedOn(sd, rec.id), was = x => (x == null ? null : x); if (!k || k === s.method) return true;
-      try { const r = await H.keep(id, { p: { method: k, methodFigure: null }, was: { method: was(s.method), methodFigure: was(s.methodFigure) } }); return !r.error && !!(r.data && r.data.ok); } catch (_) { return false; }
+      const k = usedOn(sd, rec.id); return !k || put(id, k);
     }
     return { vendor, present, told, carry, picks, usedOn, name };
   };
@@ -21994,7 +22002,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // 120: how a seller would like to sell: one line for each, their newest pick
       if (e.kind === 'method_used') return;
       if (e.kind === 'method_chosen') { const g = aevs.filter(x => x.kind === e.kind && x.chain_id === e.chain_id && x.actor === e.actor); if (g[0] !== e) return;
-        needs.push({ what: `${apWho(s, e.actor) || 'A seller'} would like to sell by: ${WAY.name((e.detail || {}).method).toLowerCase()}`, where: (pr && pr.address) || 'Appraisal', sub: 'Their appraisal, ' + fmtDT(e.at), news: true, apEvent: e.id,
+        needs.push({ what: `${apWho(s, e.actor) || 'A seller'} picked a way of selling: ${WAY.name((e.detail || {}).method)}`, where: (pr && pr.address) || 'Appraisal', sub: 'Their appraisal, ' + fmtDT(e.at), news: true, apEvent: e.id,
           go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
         return; }
       if (e.kind === 'change_asked') { const x = e.detail || {}, t =String(x.text || '').replace(/\s+/g, ' ').trim();   // 092
@@ -32213,7 +32221,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // an owner's own sign-in on Tim's device: never kept, and apart from his, so he stays signed in and the database hears from them
     second: () => window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'signup-tap' } }) });
   // 120: the way of selling a seller picks on page two, and Tim's "Use this" (sell-ui.js)
-  const WAY = window.SELLUI({ sb, esc, netErr, sentData: id => apSentData(id, true), who: (s, em) => apWho(s, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), keep: (id, s) => apsKeepSend(id, s, false) });
+  const WAY = window.SELLUI({ sb, esc, netErr, sentData: id => apSentData(id, true), who: (s, em) => apWho(s, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), keep: (id, s) => apsKeepSend(id, s, false), setupOf: async id => { const d = await must(sb.from('appraisal_views').select('id,setup').eq('id', id)); return ((Array.isArray(d) ? d[0] : d) || {}).setup || null; } });
   // the marketing plan sellers build on page two of their appraisal, Tim's check of it, and the example pictures (plan-ui.js, and plan-core.js for the rules)
   const PLU = window.PLANUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, okId, toast, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, when: t => fmtDT(t), look: o => window.LBX && LBX.open(o), pubUrl: p => sitePublicUrl(p), image: (f, edge) => rqImage(f, edge),
     rand: () => crypto.randomUUID().replace(/-/g, '').slice(0, 20), sentData: id => apSentData(id, true), campTotal: k => Math.round((computeCampaign(k).total + LIM_IN_PACKAGE) * 100) / 100,who: (snap, em) => apWho(snap, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s),
@@ -36534,7 +36542,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const chain = all ? ((await sure(sb.from('appraisal_versions').select('appraisal_id,chain_id').eq('appraisal_id', aid)))[0] || { chain_id: aid }).chain_id : await apChainOf(aid);
     const [snaps, evs, plans, vers, shares, wds] = await Promise.all([
       sure(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,recipients,left_out,sent_at,sent_by,sealed_at,seal_sha256,valid_until:content->>valid_until').eq('chain_id', chain).order('version', { ascending: false })),
-      safe(sb.from('appraisal_events').select('id,snapshot_id,kind,actor,at,detail,seen_at').eq('chain_id', chain).order('at', { ascending: false })),
+      sure(sb.from('appraisal_events').select('id,snapshot_id,kind,actor,at,detail,seen_at').eq('chain_id', chain).order('at', { ascending: false })),
       sure(sb.from('appraisal_vendor_plans').select('id,snapshot_id,email,plan,created_at,superseded_at').eq('chain_id', chain).is('superseded_at', null).order('created_at', { ascending: false })),
       safe(sb.from('appraisal_versions').select('appraisal_id,previous_id,chain_id,made_at').eq('chain_id', chain)),
       // 092: who it is shared with, and whether he withdrew it
@@ -37304,7 +37312,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   // who did it: a seller by the copy's own name for them; a person it was shared with, and whose
   const apEvTim = (s, e) => ['shared', 'share_stopped', 'withdrawn', 'fee_offered', 'method_used'].includes(e.kind) && apWho(s, e.actor) === e.actor;   // Tim's own: he is never one of the people it was sent to
   const apEvWho = (s, e) => { const x = (e && e.detail) || {}; return x.share_id && ['opened', 'change_asked', 'update_asked'].includes(e.kind) ? `${x.name}, ${apAsOf(x.by, x.as)}` : apEvTim(s, e) ? 'You' : apWho(s, e.actor); };
-  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : e.kind === 'fee_offered' ? `offered ${apWho(s, x.to)} a fee chat` : e.kind === 'method_chosen' ? `would like to sell by: ${WAY.name(x.method).toLowerCase()}` : e.kind === 'method_used' ? `used ${WAY.name(x.method).toLowerCase()} as the way of selling` : AP_EV[e.kind] || e.kind; };
+  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : e.kind === 'fee_offered' ? `offered ${apWho(s, x.to)} a fee chat` : e.kind === 'method_chosen' ? `picked a way of selling: ${WAY.name(x.method)}` : e.kind === 'method_used' ? `set the way of selling: ${WAY.name(x.method)}` : AP_EV[e.kind] || e.kind; };
   function apSharesHTML(sd, newest) {
     const gone = !!apWithdrawalOf(sd, newest);
     // what each of them can open now, in words: the newest copy, an older one only, or nothing

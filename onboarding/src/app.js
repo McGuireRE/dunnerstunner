@@ -3348,7 +3348,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // 120: how a seller would like to sell: one line for each, their newest pick
       if (e.kind === 'method_used') return;
       if (e.kind === 'method_chosen') { const g = aevs.filter(x => x.kind === e.kind && x.chain_id === e.chain_id && x.actor === e.actor); if (g[0] !== e) return;
-        needs.push({ what: `${apWho(s, e.actor) || 'A seller'} would like to sell by: ${WAY.name((e.detail || {}).method).toLowerCase()}`, where: (pr && pr.address) || 'Appraisal', sub: 'Their appraisal, ' + fmtDT(e.at), news: true, apEvent: e.id,
+        needs.push({ what: `${apWho(s, e.actor) || 'A seller'} picked a way of selling: ${WAY.name((e.detail || {}).method)}`, where: (pr && pr.address) || 'Appraisal', sub: 'Their appraisal, ' + fmtDT(e.at), news: true, apEvent: e.id,
           go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
         return; }
       if (e.kind === 'change_asked') { const x = e.detail || {}, t =String(x.text || '').replace(/\s+/g, ' ').trim();   // 092
@@ -13567,7 +13567,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // an owner's own sign-in on Tim's device: never kept, and apart from his, so he stays signed in and the database hears from them
     second: () => window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'signup-tap' } }) });
   // 120: the way of selling a seller picks on page two, and Tim's "Use this" (sell-ui.js)
-  const WAY = window.SELLUI({ sb, esc, netErr, sentData: id => apSentData(id, true), who: (s, em) => apWho(s, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), keep: (id, s) => apsKeepSend(id, s, false) });
+  const WAY = window.SELLUI({ sb, esc, netErr, sentData: id => apSentData(id, true), who: (s, em) => apWho(s, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), keep: (id, s) => apsKeepSend(id, s, false), setupOf: async id => { const d = await must(sb.from('appraisal_views').select('id,setup').eq('id', id)); return ((Array.isArray(d) ? d[0] : d) || {}).setup || null; } });
   // the marketing plan sellers build on page two of their appraisal, Tim's check of it, and the example pictures (plan-ui.js, and plan-core.js for the rules)
   const PLU = window.PLANUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, okId, toast, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, when: t => fmtDT(t), look: o => window.LBX && LBX.open(o), pubUrl: p => sitePublicUrl(p), image: (f, edge) => rqImage(f, edge),
     rand: () => crypto.randomUUID().replace(/-/g, '').slice(0, 20), sentData: id => apSentData(id, true), campTotal: k => Math.round((computeCampaign(k).total + LIM_IN_PACKAGE) * 100) / 100,who: (snap, em) => apWho(snap, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s),
@@ -17110,7 +17110,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const chain = all ? ((await sure(sb.from('appraisal_versions').select('appraisal_id,chain_id').eq('appraisal_id', aid)))[0] || { chain_id: aid }).chain_id : await apChainOf(aid);
     const [snaps, evs, plans, vers, shares, wds] = await Promise.all([
       sure(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,recipients,left_out,sent_at,sent_by,sealed_at,seal_sha256,valid_until:content->>valid_until').eq('chain_id', chain).order('version', { ascending: false })),
-      safe(sb.from('appraisal_events').select('id,snapshot_id,kind,actor,at,detail,seen_at').eq('chain_id', chain).order('at', { ascending: false })),
+      sure(sb.from('appraisal_events').select('id,snapshot_id,kind,actor,at,detail,seen_at').eq('chain_id', chain).order('at', { ascending: false })),
       sure(sb.from('appraisal_vendor_plans').select('id,snapshot_id,email,plan,created_at,superseded_at').eq('chain_id', chain).is('superseded_at', null).order('created_at', { ascending: false })),
       safe(sb.from('appraisal_versions').select('appraisal_id,previous_id,chain_id,made_at').eq('chain_id', chain)),
       // 092: who it is shared with, and whether he withdrew it
@@ -17880,7 +17880,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   // who did it: a seller by the copy's own name for them; a person it was shared with, and whose
   const apEvTim = (s, e) => ['shared', 'share_stopped', 'withdrawn', 'fee_offered', 'method_used'].includes(e.kind) && apWho(s, e.actor) === e.actor;   // Tim's own: he is never one of the people it was sent to
   const apEvWho = (s, e) => { const x = (e && e.detail) || {}; return x.share_id && ['opened', 'change_asked', 'update_asked'].includes(e.kind) ? `${x.name}, ${apAsOf(x.by, x.as)}` : apEvTim(s, e) ? 'You' : apWho(s, e.actor); };
-  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : e.kind === 'fee_offered' ? `offered ${apWho(s, x.to)} a fee chat` : e.kind === 'method_chosen' ? `would like to sell by: ${WAY.name(x.method).toLowerCase()}` : e.kind === 'method_used' ? `used ${WAY.name(x.method).toLowerCase()} as the way of selling` : AP_EV[e.kind] || e.kind; };
+  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : e.kind === 'fee_offered' ? `offered ${apWho(s, x.to)} a fee chat` : e.kind === 'method_chosen' ? `picked a way of selling: ${WAY.name(x.method)}` : e.kind === 'method_used' ? `set the way of selling: ${WAY.name(x.method)}` : AP_EV[e.kind] || e.kind; };
   function apSharesHTML(sd, newest) {
     const gone = !!apWithdrawalOf(sd, newest);
     // what each of them can open now, in words: the newest copy, an older one only, or nothing

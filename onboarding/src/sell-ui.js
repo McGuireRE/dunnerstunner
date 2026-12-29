@@ -35,7 +35,8 @@
       const send = async () => { if (busy) return; busy = true;
         while (want) { const k = want; want = null; let r; try { r = await sb.rpc('vendor_method_choose', { p_snapshot: o.sid, p_method: k }); } catch (e) { r = { error: e }; }
           if (!c.isConnected) return; if (want) continue;
-          if (r.error || !r.data) say(c, H.netErr(r.error) ? 'Not saved: there\'s no signal. Tap it again when you have it.' : 'Not saved: ' + String((r.error && r.error.message) || 'tap it again').replace(/\.?$/, '.'), true);
+          if (r.error && /not found/i.test(r.error.message || '')) { open(c, false); say(c, 'Not saved: this page has changed since you opened it. Open it again.', true); }
+          else if (r.error || !r.data) say(c, H.netErr(r.error) ? 'Not saved: there\'s no signal. Tap it again when you have it.' : 'Not saved: ' + String((r.error && r.error.message) || 'tap it again').replace(/\.?$/, '.'), true);
           else if (!r.data.ok) { open(c, false); await read(); say(c, 'Your agreement has gone to be signed, so this can\'t be changed here.', true); }
           else say(c, 'Saved.'); }
         busy = false; };
@@ -44,10 +45,16 @@
       read();
     }
 
+    // one draft's set-up takes a way of selling, read afresh so nothing the caller holds can be out of date. True once it is kept there
+    async function put(id, k) {
+      try { const s = await H.setupOf(id), was = x => (x == null ? null : x); if (!s || !s.v) return false; if (s.method === k) return true;
+        const r = await H.keep(id, { p: { method: k, methodFigure: null }, was: { method: was(s.method), methodFigure: was(s.methodFigure) } }); return !r.error && !!(r.data && r.data.ok); } catch (_) { return false; }
+    }
+
     // Tim's "Use this": this appraisal's own set-up while it is still a draft, and the newest copy they have, if one has been sent. { ok, msg }
     async function use(rec, sd, k) {
       if (!A.wayOf(k)) return { ok: false, msg: 'Not saved: choose one first.' };
-      const s = rec.setup || {}, draft = rec.status !== 'sent', snap = ((sd && sd.snaps) || [])[0]; let said = null;
+      const s = rec.setup || {}, draft = rec.status !== 'sent', last = ((sd && sd.snaps) || [])[0], snap = last && !(draft && H.withdrawn(sd, last)) ? last : null; let said = null, also = '';
       if (draft && s.method !== k) {
         if (!s.v) return { ok: false, msg: 'This appraisal has no set-up steps, so there is nothing to change.' };
         const r = await H.keep(rec.id, { p: { method: k, methodFigure: null }, was: { method: s.method == null ? null : s.method, methodFigure: s.methodFigure == null ? null : s.methodFigure } });
@@ -56,12 +63,14 @@
         if (r.data.row) Object.assign(rec, r.data.row);
       }
       if (snap) {
+        // an updated version he has already started takes it as well, or the next one they get would go back to the old way
+        const next = !draft && sd.draft && sd.draft.id !== rec.id ? sd.draft.id : null;
         let r; try { r = await sb.rpc('agent_method_use', { p_snapshot: snap.id, p_method: k }); } catch (e) { r = { error: e }; }
         if (r.error || !r.data) { const t = H.netErr(r.error) ? 'there\'s no signal. Try again when you have it.' : String((r.error && r.error.message) || 'try again').replace(/\.?$/, '.'); return { ok: false, msg: (draft ? 'Saved on this appraisal, but not on the one they have: ' : 'Not saved: ') + t }; }
-        said = r.data; if (sd && sd.evs) sd.evs.unshift({ id: said.event_id, snapshot_id: snap.id, kind: 'method_used', actor: '', at: new Date().toISOString(), detail: { method: k } });
+        said = r.data; if (next && !(await put(next, k))) also = 'The updated version you\'ve started didn\'t take it. Set it there, in step 5.'; if (sd && sd.evs) sd.evs.unshift({ id: said.event_id, snapshot_id: snap.id, kind: 'method_used', actor: '', at: new Date().toISOString(), detail: { method: k } });
       }
       const g = said && said.agreement;
-      return { ok: true, msg: [g === 'used' ? `Saved. Your draft agreement now says "${said.words}".` : 'Saved.', g === 'held' ? 'Someone has already agreed to the agreement, so its method stays as it was.' : g === 'out' ? 'The agreement has gone to be signed, so its method stays as it was.' : '',
+      return { ok: true, msg: [g === 'used' ? `Saved. Your draft agreement now says "${said.words}".${said.undated ? ` The date it had (${said.undated}) was for the old way, so it's cleared.` : ''}` : 'Saved.', also, g === 'held' ? 'Someone has already agreed to the agreement, so its method stays as it was.' : g === 'out' ? 'The agreement has gone to be signed, so its method stays as it was.' : '',
         said && said.campaign ? 'Your campaign has its own sale method. Change it there if you need to.' : ''].filter(Boolean).join(' ') };
     }
 
@@ -88,8 +97,7 @@
     // an updated version is a copy of the set-up as it was sent: the way Tim has used since goes with it. True unless it couldn't be kept
     async function carry(rec, id) {
       let sd; try { sd = await H.sentData(rec.id); } catch (_) { return false; }
-      const s = rec.setup || {}, k = usedOn(sd, rec.id), was = x => (x == null ? null : x); if (!k || k === s.method) return true;
-      try { const r = await H.keep(id, { p: { method: k, methodFigure: null }, was: { method: was(s.method), methodFigure: was(s.methodFigure) } }); return !r.error && !!(r.data && r.data.ok); } catch (_) { return false; }
+      const k = usedOn(sd, rec.id); return !k || put(id, k);
     }
     return { vendor, present, told, carry, picks, usedOn, name };
   };

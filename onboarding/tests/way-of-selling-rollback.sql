@@ -20,7 +20,7 @@ begin
   select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_agr from public.agreements q; select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_sig from public.signatures q;
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_ev from public.appraisal_events q; select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_snaps from public.appraisal_snapshots q;
   select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_views from public.appraisal_views q;
-  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> 'appraisal_snapshot_build';
+  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('appraisal_snapshot_build', 'vendor_appraisal_proceed');
   select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) into b_trg from pg_trigger where not tgisinternal; select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) into b_pol from pg_policies q where schemaname = 'public';
   select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) into b_tab from information_schema.columns c where c.table_schema = 'public';
 
@@ -33,7 +33,7 @@ __MIGRATION__
   CHECK('no sent copy changed', b_snaps = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_snapshots q));
   CHECK('no appraisal changed', b_views = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_views q));
   CHECK('no other function changed', b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('appraisal_snapshot_build', 'ap_way_words', 'vendor_method_state', 'vendor_method_choose', 'agent_method_use')));
+    and p.proname not in ('appraisal_snapshot_build', 'vendor_appraisal_proceed', 'ap_way_words', 'vendor_method_state', 'vendor_method_choose', 'agent_method_use')));
   CHECK('no trigger changed', b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal));
   CHECK('no policy changed', b_pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public'));
   CHECK('no table and no column added', b_tab = (select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) from information_schema.columns c where c.table_schema = 'public'));
@@ -68,6 +68,7 @@ __MIGRATION__
   REFUSED('a copy that isn''t there', format('select public.vendor_method_choose(%L, %L)', gen_random_uuid(), 'tender'), 'Not found');
 
   -- ── picking ──
+  begin j := public.vendor_appraisal_proceed(sid); CHECK('proceeding with none used carries the sealed one', (select appraisal->>'method' = 'Deadline sale' from public.prelistings where id = (j->>'prelisting_id')::uuid)); raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nPROCEED SEALED: ' || sqlerrm; end if; end;
   j := public.vendor_method_state(sid); CHECK('nothing picked yet: as the copy says', j->'method' = 'null'::jsonb and j->'closed' = 'false'::jsonb);
   j := public.vendor_method_choose(sid, 'tender'); CHECK('picked', j = '{"ok":true,"method":"tender"}'); CHECK('and there next time', public.vendor_method_state(sid)->>'method' = 'tender');
   CHECK('kept as theirs, for Tim to see', (select count(*) = 1 and bool_and(actor = 'rb-owner@example.com' and detail = '{"method":"tender"}' and seen_at is null and chain_id = chain and property_id = pid) from public.appraisal_events where snapshot_id = sid and kind = 'method_chosen'));
@@ -84,6 +85,11 @@ __MIGRATION__
   perform set_config('request.jwt.claims', owner1, true); CHECK('both sellers now see the one he used', public.vendor_method_state(sid)->>'method' = 'over'); perform set_config('request.jwt.claims', owner2, true); CHECK('the other too', public.vendor_method_state(sid)->>'method' = 'over');
   perform public.vendor_method_choose(sid, 'auction'); CHECK('and may pick another after', public.vendor_method_state(sid)->>'method' = 'auction' and (select count(*) = 1 from public.appraisal_events where chain_id = chain and kind = 'method_chosen' and seen_at is null));
   perform set_config('request.jwt.claims', agent, true); select updated_at into at0 from public.agreements where id = ag; j := public.agent_method_use(sid, 'from'); CHECK('the same words again leave the draft untouched', j->>'agreement' = 'used' and (select updated_at = at0 from public.agreements where id = ag));
+  -- a date set for the old way goes with it, and only then
+  begin update public.agreements set config = config || '{"method":"Auction","methodDate":"RB Thursday, 4pm"}' where id = ag; j := public.agent_method_use(sid, 'auction'); CHECK('the same way keeps its date', j->>'undated' = '' and (select config->>'methodDate' = 'RB Thursday, 4pm' from public.agreements where id = ag));
+    j := public.agent_method_use(sid, 'tender'); CHECK('another way: the old date goes, and he is told', j->>'undated' = 'RB Thursday, 4pm' and (select config = '{"method":"Tender","agent_notes":"RB private"}' from public.agreements where id = ag)); raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nTHE DATE: ' || sqlerrm; end if; end;
+  -- "I'd like to proceed"
+  begin perform public.agent_method_use(sid, 'tender'); perform set_config('request.jwt.claims', owner1, true); j := public.vendor_appraisal_proceed(sid); CHECK('proceeding carries the way Tim used', (select appraisal->>'method' = 'Tender' and appraisal->>'price' = '$520,000 to $575,000' from public.prelistings where id = (j->>'prelisting_id')::uuid)); raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nPROCEED: ' || sqlerrm; end if; end;
   -- the fees offered on it (119) aren't disturbed
   begin insert into public.signup_offers (agreement_id, offers, set_by) values (ag, '[{"aboveType":"whole","pct":"1"},{"aboveType":"none","flat":"1,000"}]', 'rb'); perform public.agent_method_use(sid, 'auction');
     CHECK('the fees they are choosing between stay', (select jsonb_array_length(offers) = 2 from public.signup_offers where agreement_id = ag) and (select config->>'method' = 'Auction' from public.agreements where id = ag)); raise exception 'back'; exception when others then if sqlerrm <> 'back' then raise; end if; end;

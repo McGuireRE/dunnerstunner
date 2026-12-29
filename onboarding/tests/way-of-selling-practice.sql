@@ -20,7 +20,7 @@ begin
   select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_agr from public.agreements q; select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_sig from public.signatures q;
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_ev from public.appraisal_events q; select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_snaps from public.appraisal_snapshots q;
   select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_views from public.appraisal_views q;
-  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> 'appraisal_snapshot_build';
+  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('appraisal_snapshot_build', 'vendor_appraisal_proceed');
   select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) into b_trg from pg_trigger where not tgisinternal; select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) into b_pol from pg_policies q where schemaname = 'public';
   select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) into b_tab from information_schema.columns c where c.table_schema = 'public';
 
@@ -28,6 +28,8 @@ set local lock_timeout = '5s';
 do $x$ begin
   if md5((select prosrc from pg_proc where oid = 'public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure)) <> '2595d33b193e104d7ca52486103f9c41' then
     raise exception 'appraisal_snapshot_build has changed since 120 was written. Bring its new lines in first'; end if;
+  if md5((select prosrc from pg_proc where oid = 'public.vendor_appraisal_proceed(uuid)'::regprocedure)) <> 'fc8db9d250c8778259f2ddf9b9b6d86d' then
+    raise exception 'vendor_appraisal_proceed has changed since 120 was written. Bring its new lines in first'; end if;
 end $x$;
 
 alter table public.appraisal_events drop constraint appraisal_events_kind_check;
@@ -66,7 +68,7 @@ begin
 end $$;
 
 create function public.agent_method_use(p_snapshot uuid, p_method text) returns jsonb language plpgsql security definer set search_path = public as $$
-declare s public.appraisal_snapshots; ag public.agreements; w text := public.ap_way_words(p_method); me text := lower(coalesce(auth.jwt()->>'email', 'agent')); said text := 'none'; ev bigint;
+declare s public.appraisal_snapshots; ag public.agreements; w text := public.ap_way_words(p_method); me text := lower(coalesce(auth.jwt()->>'email', 'agent')); said text := 'none'; dated text := ''; ev bigint;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if w is null then raise exception 'That isn''t one of the ways of selling'; end if;
@@ -80,14 +82,23 @@ begin
     select * into ag from public.agreements a where a.property_id = s.property_id and a.status = 'draft' and public.timeline_in_cycle(s.property_id, a.created_at) order by a.created_at desc limit 1 for no key update;
     if ag.id is not null and ag.status = 'draft' then
       if ag.signed_at is not null or exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and p.signed_at is not null) then said := 'held';
-      else said := 'used'; if ag.config->>'method' is distinct from w then update public.agreements set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('method', w) where id = ag.id; end if; end if;
+      else said := 'used'; if ag.config->>'method' is distinct from w then dated := btrim(coalesce(ag.config->>'methodDate', ''));   -- a date set for the old way isn't the new one's: it goes, and he is told
+        update public.agreements set config = (coalesce(config, '{}'::jsonb) - 'methodDate') || jsonb_build_object('method', w) where id = ag.id; end if; end if;
+    elsif public.appraisal_plan_closed(s.property_id) then said := 'out';   -- it went while this waited for it
     end if;
   end if;
   insert into public.appraisal_events (snapshot_id, chain_id, property_id, kind, actor, detail, notified_at, seen_at, seen_by) values (s.id, s.chain_id, s.property_id, 'method_used', me, jsonb_build_object('method', p_method), now(), now(), me) returning id into ev;
   update public.appraisal_events set seen_at = now(), seen_by = me where chain_id = s.chain_id and kind = 'method_chosen' and seen_at is null;
-  return jsonb_build_object('ok', true, 'method', p_method, 'agreement', said, 'words', w, 'event_id', ev,
+  return jsonb_build_object('ok', true, 'method', p_method, 'agreement', said, 'words', w, 'undated', dated, 'event_id', ev,
     'campaign', exists (select 1 from public.timeline_methods m join public.property_timelines t on t.id = m.timeline_id where t.property_id = s.property_id and t.closed_at is null and m.ended_on is null));
 end $$;
+
+do $x$ declare d text; a text := '''method'', s.content->''fields''->''method''->>''name'','; begin
+  d := pg_get_functiondef('public.vendor_appraisal_proceed(uuid)'::regprocedure);
+  if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception '120: vendor_appraisal_proceed isn''t as expected'; end if;
+  execute replace(d, a, '''method'', case when coalesce((s.content->>''look'')::int, 1) < 18 then s.content->''fields''->''method''->>''name'' else public.ap_way_words(coalesce(
+            (select e.detail->>''method'' from public.appraisal_events e where e.snapshot_id = s.id and e.kind = ''method_used'' order by e.id desc limit 1), s.content->''fields''->''method''->>''key'')) end,');
+end $x$;
 
 do $x$ declare d text; begin
   d := replace(pg_get_functiondef('public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure), '''look'', 17,', '''look'', 18,');
@@ -105,7 +116,7 @@ grant execute on function public.vendor_method_state(uuid), public.vendor_method
   if coalesce(( b_snaps = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_snapshots q)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no sent copy changed'); end if;
   if coalesce(( b_views = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_views q)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no appraisal changed'); end if;
   if coalesce(( b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('appraisal_snapshot_build', 'ap_way_words', 'vendor_method_state', 'vendor_method_choose', 'agent_method_use'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no other function changed'); end if;
+    and p.proname not in ('appraisal_snapshot_build', 'vendor_appraisal_proceed', 'ap_way_words', 'vendor_method_state', 'vendor_method_choose', 'agent_method_use'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no other function changed'); end if;
   if coalesce(( b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no trigger changed'); end if;
   if coalesce(( b_pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no policy changed'); end if;
   if coalesce(( b_tab = (select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) from information_schema.columns c where c.table_schema = 'public')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no table and no column added'); end if;
@@ -140,6 +151,7 @@ grant execute on function public.vendor_method_state(uuid), public.vendor_method
   begin execute  format('select public.vendor_method_choose(%L, %L)', gen_random_uuid(), 'tender'); bad := bad || E'\n' || upper('a copy that isn''t there') || ' WAS ALLOWED'; exception when others then if position('Not found' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a copy that isn''t there') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
 
   -- ── picking ──
+  begin j := public.vendor_appraisal_proceed(sid); if coalesce(( (select appraisal->>'method' = 'Deadline sale' from public.prelistings where id = (j->>'prelisting_id')::uuid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('proceeding with none used carries the sealed one'); end if; raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nPROCEED SEALED: ' || sqlerrm; end if; end;
   j := public.vendor_method_state(sid); if coalesce(( j->'method' = 'null'::jsonb and j->'closed' = 'false'::jsonb), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nothing picked yet: as the copy says'); end if;
   j := public.vendor_method_choose(sid, 'tender'); if coalesce(( j = '{"ok":true,"method":"tender"}'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('picked'); end if; if coalesce(( public.vendor_method_state(sid)->>'method' = 'tender'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and there next time'); end if;
   if coalesce(( (select count(*) = 1 and bool_and(actor = 'rb-owner@example.com' and detail = '{"method":"tender"}' and seen_at is null and chain_id = chain and property_id = pid) from public.appraisal_events where snapshot_id = sid and kind = 'method_chosen')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('kept as theirs, for Tim to see'); end if;
@@ -156,6 +168,11 @@ grant execute on function public.vendor_method_state(uuid), public.vendor_method
   perform set_config('request.jwt.claims', owner1, true); if coalesce(( public.vendor_method_state(sid)->>'method' = 'over'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('both sellers now see the one he used'); end if; perform set_config('request.jwt.claims', owner2, true); if coalesce(( public.vendor_method_state(sid)->>'method' = 'over'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the other too'); end if;
   perform public.vendor_method_choose(sid, 'auction'); if coalesce(( public.vendor_method_state(sid)->>'method' = 'auction' and (select count(*) = 1 from public.appraisal_events where chain_id = chain and kind = 'method_chosen' and seen_at is null)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and may pick another after'); end if;
   perform set_config('request.jwt.claims', agent, true); select updated_at into at0 from public.agreements where id = ag; j := public.agent_method_use(sid, 'from'); if coalesce(( j->>'agreement' = 'used' and (select updated_at = at0 from public.agreements where id = ag)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same words again leave the draft untouched'); end if;
+  -- a date set for the old way goes with it, and only then
+  begin update public.agreements set config = config || '{"method":"Auction","methodDate":"RB Thursday, 4pm"}' where id = ag; j := public.agent_method_use(sid, 'auction'); if coalesce(( j->>'undated' = '' and (select config->>'methodDate' = 'RB Thursday, 4pm' from public.agreements where id = ag)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same way keeps its date'); end if;
+    j := public.agent_method_use(sid, 'tender'); if coalesce(( j->>'undated' = 'RB Thursday, 4pm' and (select config = '{"method":"Tender","agent_notes":"RB private"}' from public.agreements where id = ag)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('another way: the old date goes, and he is told'); end if; raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nTHE DATE: ' || sqlerrm; end if; end;
+  -- "I'd like to proceed"
+  begin perform public.agent_method_use(sid, 'tender'); perform set_config('request.jwt.claims', owner1, true); j := public.vendor_appraisal_proceed(sid); if coalesce(( (select appraisal->>'method' = 'Tender' and appraisal->>'price' = '$520,000 to $575,000' from public.prelistings where id = (j->>'prelisting_id')::uuid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('proceeding carries the way Tim used'); end if; raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nPROCEED: ' || sqlerrm; end if; end;
   -- the fees offered on it (119) aren't disturbed
   begin insert into public.signup_offers (agreement_id, offers, set_by) values (ag, '[{"aboveType":"whole","pct":"1"},{"aboveType":"none","flat":"1,000"}]', 'rb'); perform public.agent_method_use(sid, 'auction');
     if coalesce(( (select jsonb_array_length(offers) = 2 from public.signup_offers where agreement_id = ag) and (select config->>'method' = 'Auction' from public.agreements where id = ag)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the fees they are choosing between stay'); end if; raise exception 'back'; exception when others then if sqlerrm <> 'back' then raise; end if; end;
