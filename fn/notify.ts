@@ -1,6 +1,7 @@
 import { admin, APP_URL, cors, esc, fmtDT, frontPageTable, json, sendMail, TIM_EMAIL, wrap } from "https://raw.githubusercontent.com/McGuireRE/dunnerstunner/5ed46cee4bf3f96b8650f875cb71a64932c7b0c1/fn/shared.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { contactMail, timTo } from "./contact_mail.ts";
+import { sendCopies } from "./agreement_copies.ts";
 // The PDFs come from the same commit as this file (a relative import), never an older pin: the emailed agreement must be the one on screen.
 import { makeAgreementPdf, makeFormPdf, makeNoticePdf, makeVariationPdf } from "./pdfload.ts";
 
@@ -94,7 +95,7 @@ Deno.serve(async (req) => {
         : wrap(`<p>Kia ora ${esc(l.lawyer_name.split(" ")[0])},</p>
         <p>${esc(who)} asked me to send you the draft agency agreement for <strong>${esc(ag.address)}</strong> before signing it. The full draft, with all terms and the client's answers so far, is attached as a PDF.</p>
         <p><a href="${url}" style="display:inline-block;background:#D9432C;color:#fff;padding:11px 18px;border-radius:6px;text-decoration:none;font-weight:600">View it online</a></p>
-        <p>The link is read-only and expires in 30 days. Nothing has been signed.</p>
+        <p>The link is read-only and expires in 30 days.${signedBy ? "" : " Nothing has been signed."}</p>
         ${frontPageTable(ag, people || [])}
         <p>If you'd like anything changed, please reply to this email or call me, and I'll update the agreement for your client.</p>`);
       try {
@@ -109,25 +110,21 @@ Deno.serve(async (req) => {
       }
     }
 
+    // each seller's copy (agreement_copies.ts): asked for whenever someone signs, Tim included; it works out who is due one, and nothing goes twice
     if (type === "signed") {
-      if (!["signed", "countersigned"].includes(ag.status) || ag.copy_sent_at) return json({ ok: true, note: "not ready or already sent" });
       const unsol = ag.config?.approach === "unsolicited";
-      const html = wrap(`<p>Kia ora ${esc(nameList)},</p>
+      const r = await sendCopies(ag, people || [], {
+        events: async () => { const { data, error } = await db.from("agreement_events").select("at,kind,detail").eq("agreement_id", agreement_id).eq("kind", "copy_emailed"); if (error) throw error; return data || []; },
+        pdf: () => makeAgreementPdf(db, agreement_id), send: (kind, msg) => sendMail(db, agreement_id, kind, msg), esc, wrap, tim: TIM_EMAIL,
+        log: async (detail) => { await db.from("agreement_events").insert({ agreement_id, actor: "system", kind: "copy_emailed", detail }); },
+        mark: async (row) => { await db.from("agreements").update(row).eq("id", agreement_id); },
+        allMail: () => wrap(`<p>Kia ora ${esc(nameList)},</p>
         <p>Thank you. Everyone has now signed the Sole and Exclusive Agency Agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}, ${esc(ag.agreement_version)}). Your full signed agreement, including all the terms, schedules and signatures, is attached as a PDF.</p>
         ${frontPageTable(ag, people || [])}
         <p>You can see your agreement at any time, and send a copy to your lawyer, here: <a href="${APP_URL}">${APP_URL}</a></p>
-        <p style="color:#6E6A65;font-size:13.5px">Your cooling-off period ends ${unsol ? "at the end of " : "5pm, "}${esc(fmtDT(ag.cooling_off_until))}. If you need to change or cancel this agreement, sign in at the link above and choose "start here" at the bottom of the page, and I'll call you to talk it through.</p>`);
-      const to = (people || []).filter((p: any) => p.email).map((p: any) => p.email);
-      try {
-        const pdf = await makeAgreementPdf(db, agreement_id);
-        await sendMail(db, agreement_id, "signed_copy", { to, bcc: TIM_EMAIL, subject: `Your signed agency agreement: ${ag.address}`, html, attachments: [{ filename: pdf.filename, content: pdf.bytes, contentType: "application/pdf" }] });
-        await db.from("agreements").update({ copy_sent_at: new Date().toISOString(), copy_error: null }).eq("id", agreement_id);
-        await db.from("agreement_events").insert({ agreement_id, actor: "system", kind: "copy_emailed", detail: { to: to.join(", ") } });
-        return json({ ok: true });
-      } catch (e: any) {
-        await db.from("agreements").update({ copy_error: String(e?.message || e) }).eq("id", agreement_id);
-        return json({ ok: false, error: String(e?.message || e) }, 500);
-      }
+        <p style="color:#6E6A65;font-size:13.5px">Your cooling-off period ends ${unsol ? "at the end of " : "5pm, "}${esc(fmtDT(ag.cooling_off_until))}. If you need to change or cancel this agreement, sign in at the link above and choose "start here" at the bottom of the page, and I'll call you to talk it through.</p>`),
+      });
+      return json(r, r.ok ? 200 : 500);
     }
     // A document signed after the agreement (Vendor Declaration, Healthy Homes): make the PDF, file it on the
     // property, and email it to Tim only. Vendors are never emailed from here.

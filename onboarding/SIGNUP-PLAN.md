@@ -57,8 +57,12 @@ Sits on ed8bf2c7 (parts 1 and 2, migration 118). Takes migration 119. Full revie
 - Your priorities: the question about other agents is reworded (`QA.newer` for drafts and templates; 119's section 8 for the standard set). Sent copies keep theirs: 119
   stops if one has no question list of its own, or if an agreement is already signed with one set amount (its guide page would read differently). Both were none on 29 December.
 - Checked: `tests/sign-up-rollback.sql` (180), `sign-up.test.js`, `signup-core.test.js`, `fee-core.test.js`, undone exactly. Reviewed independently ten times.
+- **Sellers' copies** (Tim, 29 December 2026: "The sellers need a copy of the agency agreement sent to them"; his card: "When each agrees, and once you sign"):
+  `fn/agreement_copies.ts`, called by notify's `signed` whenever anyone signs, by hand too. Each owner's own copy as they agree while others are still to; the usual
+  email once all have; the finished copy once Tim has signed (section 126, Real Estate Agents Act: a copy signed by the agent within 48 hours). What has gone is in
+  `agreement_events` (copy_emailed, `detail.stage`), so asking again is safe. No migration. notify must go live with the page: an old notify sends only the usual email.
 - Go-live: practice run `tests/sign-up-practice.sql`; 119 after 118; main straight after; then notify, the functions that make agreement PDFs, and
-  lawyer-view, pinned to the commit, each with the sign-in setting it had. Prove a real emailed code first: the check reads the sign-in's own time (`amr`).
+  lawyer-view, pinned to the commit, each with the sign-in setting it had. Then prove a real emailed code, to Tim's own address, before the page is opened for a seller: the code's email is part of the new notify, so it can't be tried earlier.
 
 ## Order
 1. Fee rules (done), then the private setting and his step 7. 2. The request and who's there. 3. The lock and the page. 4. Terms and summaries.

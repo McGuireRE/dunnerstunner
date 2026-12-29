@@ -93,6 +93,10 @@ expect(!!ap3 && ap3.reaGuide === null, "unsigned draft: phase 2 format, no REA g
 const draft = await NEW.buildAgreementPdf({ ...base, ag: { ...ag, status: "sent", signed_at: null, cooling_off_until: null }, sigs: [], appendix: ap3 });
 const t3 = (await text(draft, "draft-no-guides")).replace(/\s+/g, " ");
 expect(t3.includes("Step 6") && !t3.includes("TEST FIXTURE") && !/guide to agency agreements \(version/.test(t3), "draft without guide files: appendices only");
+// the first of two has signed (their own copy goes then): it says so on every page, and is neither a draft nor finished
+const t4 = (await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, status: "sent", signed_at: null, cooling_off_until: null }, sigs: [oldSigs[0]], appendix: ap3 }), "part-signed")).replace(/\s+/g, " ");
+expect(t4.includes("PART SIGNED: OTHERS STILL TO SIGN") && t4.includes("PART SIGNED, OTHERS STILL TO SIGN ·") && !/DRAFT FOR REVIEW|SIGNED COPY/.test(t4) && t4.includes("Not yet signed: Robert Smith"), "part signed: said so");
+expect(t3.includes("DRAFT FOR REVIEW: NOT SIGNED") && !t3.includes("PART SIGNED"), "a draft nobody has signed still says draft");
 // a guide list without a version is ignored (a version is never made up)
 globalThis.fetch = (async (u: any) => String(u).endsWith("guides.json") ? new Response(JSON.stringify({ agency: { file: "a.pdf" }, sale_purchase: { file: "b.pdf", version: " " } }), { status: 200 }) : new Response("", { status: 404 })) as any;
 expect(Object.keys(await LOAD.guideList()).length === 0, "guide entries without a version are ignored");

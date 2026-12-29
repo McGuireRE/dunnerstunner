@@ -166,11 +166,11 @@
         const beat = e && !cf && /happened for you too/.test(String(e.message));   // another owner agreed while this one was reading
         if (beat || e && /changed since/.test(String(e.message))) { note(beat ? 'Another owner has agreed since you opened this, so there\'s one more thing to tick. You haven\'t agreed yet.' : 'The agreement has changed since you opened this. You haven\'t agreed yet.', 'err'); go.textContent = 'Show me the page as it is now'; go.disabled = false; go.replaceWith(go.cloneNode(true)); q('[data-sg-agree]').addEventListener('click', () => o.again(), { once: true }); return; }
         if (e || !r) { go.disabled = false; return note(H.netErr(e) ? 'We couldn\'t tell if that went through. Check you have signal, then tap again. It only ever counts once.' : `Not agreed yet. ${said(e)}`, 'err'); }
-        if (r.remaining === 0) H.signed(a.id);
+        H.signed(a.id);
         o.done(r);
       });
     }
-    const agreedHTML = (V, r) => { const left = V.people.filter(p => !p.agreed && p.id !== V.person_id), all = r && r.remaining != null ? r.remaining === 0 : !left.length; return `<section class="apv-card sg-done"><h3 class="apv-h3" tabindex="-1">You've agreed</h3><p>${all ? `Everyone has agreed. ${r && r.already ? 'Your own copy comes by email.' : 'Your own copy is on its way by email, and Tim signs next.'}` : `${left.length ? `Still to agree: ${nm(and(left.map(first)))}` : 'Not everyone has agreed yet'}. Once everyone has, you each get your own copy by email, and Tim signs too.`}</p></section>`; };
+    const agreedHTML = (V, r) => { const left = V.people.filter(p => !p.agreed && p.id !== V.person_id), all = r && r.remaining != null ? r.remaining === 0 : !left.length; return `<section class="apv-card sg-done"><h3 class="apv-h3" tabindex="-1">You've agreed</h3><p>${all ? `Everyone has agreed. ${r && r.already ? 'Your own copy comes by email.' : 'Your own copy is on its way by email, and Tim signs next.'}` : `${left.length ? `Still to agree: ${nm(and(left.map(first)))}` : 'Not everyone has agreed yet'}. ${r && r.already ? 'Your own copy comes by email' : 'Your own copy is on its way by email'}. Once everyone has agreed and Tim has signed, you each get the finished one.`}</p></section>`; };
     const lockedHTML = t => `<div class="apv-card"><h3 class="apv-h3" tabindex="-1">Tim will open this with you</h3><p>${t || 'This page is for when you\'re talking it through together, in person or on a call.'}</p></div>`;
     const codeForm = (id, to) => `<label class="f" for="${id}">The code in the email</label><div class="sg-code"><input type="text" id="${id}" data-nodirty inputmode="numeric" autocomplete="one-time-code" maxlength="12" data-sg-code><button type="button" class="apv-cp-btn" data-sg-check>Check it</button></div><button type="button" class="btn link" data-sg-again>Send another code</button><p data-sg-note role="status">${to}</p>`;
     // what the email says went wrong, in words
@@ -192,7 +192,7 @@
         state = s;
         // agreed already, whatever became of the reply: said so, and the copies asked for again, half a minute on, by when the tap's own ask has been
         // answered (they aren't sent again once they have gone)
-        if (s.agreed && mode !== 'agreed') { mode = 'agreed'; make(); tell(false); box.innerHTML = agreedHTML({ people: [] }, s.agreed); if (s.agreed.remaining === 0) setTimeout(() => { if (alive()) H.signed(s.agreed.agreement_id); }, 30000); return; }
+        if (s.agreed && mode !== 'agreed') { mode = 'agreed'; make(); tell(false); box.innerHTML = agreedHTML({ people: [] }, s.agreed); setTimeout(() => { if (alive()) H.signed(s.agreed.agreement_id); }, 30000); return; }
         if (s.open) make(); if (doc.dataset.on === '3') told = true; tell(s.open && !told && mode !== 'agreed'); if (!box || mode === 'agreed') return;
         if (!s.open) { if (mode === 'page' || mode === 'code') { box.innerHTML = lockedHTML('This page has locked again. Tim can open it when you\'re next talking it through.'); } mode = 'locked'; told = false; return; }
         if (doc.dataset.on && doc.dataset.on !== '3') return;   // read only once they go there: he is told when they have
