@@ -17281,8 +17281,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const { data, error } = await sb.rpc('agent_appraisal_new_version', { p_id: rec.id });
     if (error || !data) { btn.disabled = false; atBtn(btn, netErr(error) ? 'No signal. Try again when you have signal; nothing was made.' : (error && error.message) || 'Not made. Try again.', 'err'); return; }
     // the copying is the same step "Finish copying photos and videos" runs, so a copy cut short carries on from where it stopped
-    const nid = data.appraisal_id, r = await apFinishCopy(nid);
-    atBtn(btn, r.left ? `The updated version is made, but ${apPendingWords(r.q)} didn't copy yet. Its page offers "Finish copying photos and videos".` : 'The updated version is made. Opening its set-up...', r.left ? 'err' : 'ok');
+    const nid = data.appraisal_id, wayOk = data.existing || await WAY.carry(rec, nid), r = await apFinishCopy(nid);
+    if (!r.left && !wayOk) { atBtn(btn, 'The updated version is made, but the way of selling you used didn\'t come with it. Set it in step 5.', 'err'); setTimeout(() => apsOpenSetup(nid), 3500); return; }
+    atBtn(btn, r.left ?`The updated version is made, but ${apPendingWords(r.q)} didn't copy yet. Its page offers "Finish copying photos and videos".` : 'The updated version is made. Opening its set-up...', r.left ? 'err' : 'ok');
     setTimeout(() => apsOpenSetup(nid), r.left ? 2500 : 600);
   }
 

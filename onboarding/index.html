@@ -12800,7 +12800,7 @@ window.JOURNEY_MEDIA_HINTS = {
       while (on2.length < parts.length) on2.push(pg);
       if (paged) pg = pageOf(secs, i, pg);
       const s0 = secs[i], nx = secs[i + 1] || {}, nx2 = secs[i + 2] || {};
-      const s = written && (live || ways) && OLD_LOOK >= 2 && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
+      const s = written && (live || (ways && String(s0.text || '').trim() === SELL_HEADING_OLD)) && OLD_LOOK >= 2 && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
       if (s.type === 'header') continue;
       // the note reads as the sample's letter: no heading over it, and the signature line after its last paragraph
       if (s.type === 'heading' && String(s.text || '').trim() === NOTE_HEADING) { letter = written; continue; }
@@ -16528,6 +16528,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 //     .vendor(o)            a seller's own page: { doc, sid }. Each tap is kept by itself
 //     .present(rec, o)      while Tim presents: { doc, done() }. A tap shows "Use this"
 //     .told(host, rec, sd, done)   "What they'd like", for Tim: what each seller has picked that he hasn't used. Empty when there is nothing
+//     .carry(rec, id)       the way he has used goes to the updated version he has just made
 //     .picks(sd)            the newest pick of each seller since he last used one: [{ actor, method, e }]
 //     .usedOn(sd, aid)      the way he has used for that sent appraisal, or null
 //     .name(key)            its name
@@ -16545,7 +16546,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const now = (rec, sd) => { const s = rec.setup || {}; return (rec.status === 'sent' && usedOn(sd, rec.id)) || (A.wayOf(s.method) ? s.method : ''); };
     const show = (c, k) => c.querySelectorAll('.apv-way').forEach(l => { const on = l.dataset.way === k; l.classList.toggle('on', on); l.querySelector('input').checked = on; });
     const open = (c, on) => c.querySelectorAll('input[name="apvWay"]').forEach(i => { i.disabled = !on; });
-    const say = (c, t, bad) => { const n = c.querySelector('[data-way-note]'); n.textContent = t; n.dataset.kind = bad ? 'err' : ''; return n; };
+    const say = (c, t, bad) => { const n = c.querySelector('[data-way-note]'); n.textContent = t; if (bad) n.dataset.kind = 'err'; else delete n.dataset.kind; return n; };
 
     function vendor(o) {
       const c = card(o.doc); if (!c) return; let want = null, busy = false;
@@ -16607,7 +16608,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         if (!r.ok) { all.forEach(x => { x.disabled = false; }); const n = host.querySelector('#wayNote'); n.hidden = false; n.textContent = r.msg; return; }
         host.innerHTML = `<section class="card" id="wayTold"><h2>What they'd like</h2><p role="status">${esc(r.msg)}</p></section>`; if (done) done(L[+b.dataset.wayTake].method); }));
     }
-    return { vendor, present, told, picks, usedOn, name };
+    // an updated version is a copy of the set-up as it was sent: the way Tim has used since goes with it. True unless it couldn't be kept
+    async function carry(rec, id) {
+      let sd; try { sd = await H.sentData(rec.id); } catch (_) { return false; }
+      const s = rec.setup || {}, k = usedOn(sd, rec.id), was = x => (x == null ? null : x); if (!k || k === s.method) return true;
+      try { const r = await H.keep(id, { p: { method: k, methodFigure: null }, was: { method: was(s.method), methodFigure: was(s.methodFigure) } }); return !r.error && !!(r.data && r.data.ok); } catch (_) { return false; }
+    }
+    return { vendor, present, told, carry, picks, usedOn, name };
   };
 })();
 
@@ -36697,8 +36704,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const { data, error } = await sb.rpc('agent_appraisal_new_version', { p_id: rec.id });
     if (error || !data) { btn.disabled = false; atBtn(btn, netErr(error) ? 'No signal. Try again when you have signal; nothing was made.' : (error && error.message) || 'Not made. Try again.', 'err'); return; }
     // the copying is the same step "Finish copying photos and videos" runs, so a copy cut short carries on from where it stopped
-    const nid = data.appraisal_id, r = await apFinishCopy(nid);
-    atBtn(btn, r.left ? `The updated version is made, but ${apPendingWords(r.q)} didn't copy yet. Its page offers "Finish copying photos and videos".` : 'The updated version is made. Opening its set-up...', r.left ? 'err' : 'ok');
+    const nid = data.appraisal_id, wayOk = data.existing || await WAY.carry(rec, nid), r = await apFinishCopy(nid);
+    if (!r.left && !wayOk) { atBtn(btn, 'The updated version is made, but the way of selling you used didn\'t come with it. Set it in step 5.', 'err'); setTimeout(() => apsOpenSetup(nid), 3500); return; }
+    atBtn(btn, r.left ?`The updated version is made, but ${apPendingWords(r.q)} didn't copy yet. Its page offers "Finish copying photos and videos".` : 'The updated version is made. Opening its set-up...', r.left ? 'err' : 'ok');
     setTimeout(() => apsOpenSetup(nid), r.left ? 2500 : 600);
   }
 

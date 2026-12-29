@@ -1,5 +1,5 @@
 // The headings are about the seller and the recommendation, not about Tim (Tim, 30 November 2026), in Node with invented data only:
-// "How I would sell it" is now "Recommended marketing method" (written so, and an appraisal written before is drawn so, on the live page
+// "How I would sell it" became "Recommended marketing method", now "Your campaign" (120) (written so, and an appraisal written before is drawn so, on the live page
 // and in a sealed copy alike, since both use this one drawing); "The buyers I have in mind" is now "Which buyers would be attracted to
 // your property"; the price dots' key says "The range" ("The ranges"), not "My range, shaded". Kept as Tim's: "What I heard from you",
 // his letter, his video, and the statement that the price is his opinion, not a registered valuation. The drafting prompts for the
@@ -17,16 +17,16 @@ const expect = (c, m) => { if (!c) errs.push(m); };
     buyers: { ticked: true, text: 'RB buyers who love a garden.', tags: ['Gardeners'] } };
   const w = APPR.writeStandard(SETUP, [{ key: 'A', option: 'Your home', low: 510000, high: 560000 }], { address: 'RB 3 Heading Road, Rbvale', preparedOn: '2026-11-30', cat });
   const heads = w.sections.filter(s => s.type === 'heading').map(s => s.text);
-  expect(heads.includes('Recommended marketing method') && !heads.includes('How I would sell it'), 'written: "Recommended marketing method": ' + heads.join('|'));
+  expect(heads.includes('Your campaign') && !heads.includes('How I would sell it'), 'written: "Your campaign": ' + heads.join('|'));
   const h2 = h => [...h.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map(m => m[1].replace(/<[^>]+>/g, ''));
   const chips = h => [...h.matchAll(/data-apv-go="[^"]*"[^>]*>([^<]*)<\/a>/g)].map(m => m[1]);
   const rec = { address: 'RB 3 Heading Road, Rbvale', prepared_on: '2026-11-30', setup: { v: 1 }, fields: w.fields, sections: w.sections };
   const now = APPR.render(rec, {});
   out.now = h2(now); out.nowChips = chips(now);
-  expect(out.now.includes('Recommended marketing method') && out.now.includes('Which buyers would be attracted to your property') && !/How I would sell it|The buyers I have in mind/.test(now), 'drawn: the new headings: ' + out.now.join('|'));
+  expect(out.now.includes('Your campaign') && out.now.includes('Which buyers would be attracted to your property') && !/How I would sell it|The buyers I have in mind/.test(now), 'drawn: the new headings: ' + out.now.join('|'));
   expect(out.nowChips.includes('Campaign') && out.nowChips.includes('Your buyers'), 'their jump chips keep their short names: ' + out.nowChips.join('|'));
   // an appraisal written before (its sections say "How I would sell it") is drawn with the new words, the rest as it was
-  const old = Object.assign({}, rec, { sections: w.sections.map(s => s.type === 'heading' && s.text === 'Recommended marketing method' ? { type: 'heading', text: 'How I would sell it' } : s) });
+  const old = Object.assign({}, rec, { sections: w.sections.map(s => s.type === 'heading' && s.text === 'Your campaign' ? { type: 'heading', text: 'How I would sell it' } : s) });
   const oldH = APPR.render(old, {});
   expect(oldH === now, 'an appraisal written before is drawn exactly as one written now');
   // a heading Tim typed himself that merely contains the words is left alone

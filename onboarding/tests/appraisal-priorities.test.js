@@ -1,6 +1,6 @@
 // The closing panel and "Your priorities" (Tim, 1 December 2026, with his changes of 4:22pm; migration 050, look 8), against the mock
 // database with invented data only.
-// A. The panel: heading, blurb, both ranges named, three tiles (sale method, proposed start, marketing), the button, the sign-off; Tim's
+// A. The panel: heading, blurb, both ranges named, two tiles (proposed start, marketing), the button, the sign-off; Tim's
 //    words from the set-up and from a template; no fee, rate or commission figure anywhere.
 // B. The editor (appraisal and template): title, opening line, thank-you; each question's wording, answer type, choices, tick, helper,
 //    counts toward and on or off; add, remove, reorder, reset; "Preview as the seller" saves nothing; a template's set copied to a new
@@ -86,7 +86,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   const edit = (p, fn) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, fn);
   const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-' + em.length, email: em } })); }, [seed || null, email, TIM]); };
   // 118: on a sent copy Tim only reads what is in a plan, so those buttons say so and "Build your own" is away (checked in appraisal-before-you-sell.test.js)
-  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild, .apv-doc-opened').forEach(x => x.remove()); d.querySelectorAll('[data-ways] input').forEach(x => { x.disabled = true; x.setAttribute('disabled', ''); if (!x.getAttribute('style')) x.removeAttribute('style'); }); d.querySelectorAll('[data-plan-build]').forEach(x => { x.hidden = false; if (x.dataset.planBuild !== 'custom') x.textContent = 'PLAN'; }); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
+  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild, .apv-doc-opened').forEach(x => x.remove()); d.querySelectorAll('[data-ways] input').forEach(x => { x.disabled = false; if (!x.getAttribute('style')) x.removeAttribute('style'); }); d.querySelectorAll('[data-plan-build]').forEach(x => { x.hidden = false; if (x.dataset.planBuild !== 'custom') x.textContent = 'PLAN'; }); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
   const click = (p, sel) => p.evaluate(s => document.querySelector(s).click(), sel);
   const panel = p => p.evaluate(() => { const c = document.querySelector('#apvDoc .apv-cp'); if (!c) return null;
@@ -161,7 +161,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   expect(P && P.order.join(',') === 'h2.,p.apv-cp-blurb,div.apv-cp-range,ul.apv-cp-tiles,p.apv-cp-act no-print,p.apv-cp-sign', 'the order: heading, blurb, range, tiles, button, sign-off: ' + JSON.stringify(P && P.order));
   expect(P && P.heading === 'When you\'re ready, so is Tim' && P.button === 'Request a fee discussion' && P.sign === 'RB Looking forward to working with you' && P.blurb === S0.blurb, 'Tim\'s words, the standard ones where he left them');
   expect(P && P.ranges.join('|') === 'As it is$520,000 to $560,000|With the work done$565,000 to $610,000', 'both ranges, named: ' + JSON.stringify(P && P.ranges));
-  expect(P && P.tiles.length === 3 && /^Sale method/.test(P.tiles[0]) && P.tiles[1] === 'Proposed start15 February 2027' && /^Marketing expenses\$[\d,]+.*incl\. GST$/.test(P.tiles[2]), 'three tiles from the records: ' + JSON.stringify(P && P.tiles));
+  expect(P && P.tiles.length === 2 && P.tiles[0] === 'Proposed start15 February 2027' && /^Marketing expenses\$[\d,]+.*incl\. GST$/.test(P.tiles[1]), 'two tiles (120: the way of selling is theirs to pick, so its tile is gone) from the records: ' + JSON.stringify(P && P.tiles));
   expect(P && P.last, 'the panel ends the appraisal');
   // every sentence on the page that names a fee, a rate or commission holds no figure (the buyer-visit graph's percentages are not fees)
   out.feeFig = await p.evaluate(() => { const D = document.querySelector('#apvDoc'), t = D.innerText.replace(/Ways to pay[\s\S]*?recommends them on merit\./, '');   // 118: what paying through List Now costs isn't Tim's fee

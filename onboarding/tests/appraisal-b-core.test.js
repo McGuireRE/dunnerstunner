@@ -35,8 +35,12 @@ const unWord = j => OLD_OF.reduce((t, [n, o]) => t.split(n).join(o), j);
 // and (049, look 7) Key documents is written last: taken off before comparing
 // and (118, look 16) the steps of the campaign say when each happens: the earlier core's steps put back before comparing
 const oldSteps = wOld.sections.find(x => x.type === 'list' && x.items.some(t => /^Open homes through the first/.test(t)));
-const noWords = w0 => noWords1(Object.assign({}, w0, { sections: w0.sections.map(x => x.type === 'list' && x.items.some(t => /^Before it goes live: /.test(t)) ? oldSteps : x) }));
-const noWords1 = w => unWord(JSON.stringify(Object.assign({}, w, { sections: w.sections.filter(x => x.type !== 'docs' && x.type !== 'closer').map(x => x.type === 'opinion' ? { type: 'opinion' } : x.type === 'heading' && x.text === 'Recommended marketing method' ? { type: 'heading', text: 'How I would sell it' } : x) })));
+// and (120, look 18) the ways to sell are the sellers' to pick, and nothing is recommended: the earlier core's sentence, wave and three method parts put back
+const oldAt = t => wOld.sections.find(x => x.type === t), oldWays = wOld.sections.filter((x, i) => x.type === 'methodcards' || (wOld.sections[i + 1] || {}).type === 'methodcards' || (wOld.sections[i + 2] || {}).type === 'methodcards');
+expect(oldWays.map(x => x.type).join() === 'heading,para,methodcards' && wNew.fields.method.text === '' && wNew.fields.method.key === 'deadline' && !wNew.sections.some(x => /recommend/i.test(JSON.stringify(x.items && x.type === 'methodcards' ? x.items : x.text || ''))), 'nothing recommended in what the set-up writes; the one picked is kept: ' + JSON.stringify(wNew.fields.method));
+const noWords = w00 => { const w0 = Object.assign({}, w00, { fields: Object.assign({}, w00.fields, { method: wOld.fields.method }), sections: w00.sections.flatMap((x, i, L) => (L[i + 1] || {}).type === 'methodcards' ? [] : x.type === 'methodcards' ? oldWays : x.type === 'campaign' ? [oldAt('campaign')] : [x]) }); return noWords2(w0); };
+const noWords2 = w0 => noWords1(Object.assign({}, w0, { sections: w0.sections.map(x => x.type === 'list' && x.items.some(t => /^Before it goes live: /.test(t)) ? oldSteps : x) }));
+const noWords1 = w => unWord(JSON.stringify(Object.assign({}, w, { sections: w.sections.filter(x => x.type !== 'docs' && x.type !== 'closer').map(x => x.type === 'opinion' ? { type: 'opinion' } : x.type === 'heading' && x.text === 'Your campaign' ? { type: 'heading', text: 'How I would sell it' } : x) })));
 const opN = wNew.sections.find(x => x.type === 'opinion');
 expect(noWords(wNew) === JSON.stringify(wOld) && opN.wording === NEW.PRICE_WORDING, 'a phase A set-up is written exactly as before, plus the price wording');
 expect(/^How buyers set the price\. /.test(NEW.PRICE_WORDING) && /It is a guide, not a ceiling, and nothing pleases me more than proving it wrong\.$/.test(NEW.PRICE_WORDING) && !/cherr|How I think about price/i.test(NEW.PRICE_WORDING), 'the default price wording is the one Tim approved on 28 November 2026 (8:00pm), with no cherry wording');
@@ -54,7 +58,8 @@ const { lost } = require('./apv-nothing-lost.js');
 out.lostHand = lost(OLD.render(HAND), NEW.render(HAND));
 expect(!out.lostHand.length, 'the hand-loaded kind of record: nothing lost in the new look: ' + JSON.stringify(out.lostHand));
 // with its address and date, so the new heading is covered: the address as the title, "Appraisal · date" over it
-const recA = { title: wNew.title, address: ctx.address, prepared_on: ctx.preparedOn, setup: SETUP_A, fields: wNew.fields, sections: wNew.sections };
+// (120) drawn as a copy sealed at look 17, the last with the methods explained and one marked; look 18 has its own test (way-of-selling)
+const recA = { title: wOld.title, address: ctx.address, prepared_on: ctx.preparedOn, setup: SETUP_A, look: 17, fields: Object.assign({}, wNew.fields, { method: Object.assign({}, wNew.fields.method, { text: NEW.methodSentence(SETUP_A.campaign, 'deadline') }) }), sections: wNew.sections.flatMap((x, i, L) => (L[i + 1] || {}).type === 'methodcards' ? [] : x.type === 'methodcards' ? oldWays.map(NEW.reword) : x.type === 'campaign' ? [oldAt('campaign')] : x.type === 'heading' && x.text === 'Your campaign' ? [{ type: 'heading', text: 'Recommended marketing method' }] : [x]) };
 // (118) a step drawn as when, then what: found as its two parts
 const steps = (L, h) => L.filter(x => { const m = /^text: ([^:]+): (.)(.*)$/.exec(x); return !(m && /^(Before it goes live|Weeks? |After )/.test(m[1]) && h.includes('<strong>' + m[1] + '</strong>') && h.includes(m[2].toUpperCase() + m[3])); });
 out.lostA = lost(OLD.render(recA, { comps: [], photos: {}, months: [], market: false }), NEW.render(recA, { comps: [], photos: {}, months: [], market: false }));
@@ -91,7 +96,7 @@ const EMPTY_SECS = [{ type: 'heading', text: 'Lonely heading' }, { type: 'headin
   { type: 'heading', text: 'Every way to sell, explained' }, { type: 'para', text: 'Whichever way you choose.' }, { type: 'methodcards', rec: 'deadline', items: [] }, { type: 'heading', text: 'Marketing plans' }, { type: 'plans', items: [], included: 'Every plan includes: photos.' }, { type: 'heading', text: 'Last and empty' }];
 const he = NEW.render({ title: 'RB 9 Empty Road: Market Appraisal', address: 'RB 9 Empty Road', prepared_on: '2026-11-28', setup: SETUP_A, fields: wNew.fields, sections: EMPTY_SECS }, {});
 out.empty = { chips: (he.match(/class="apv-chip"/g) || []).map(() => 1).length, h2: (he.match(/<h2[^>]*>[^<]*/g) || []).map(x => x.replace(/<h2[^>]*>/, '')) };
-expect(!/Lonely heading|Last and empty|Every way to sell|Whichever way|settled\.govt\.nz|Marketing plans|apv-plans|Every plan includes|Swipe|Use the arrows/.test(he) && out.empty.chips === 4,   // 049, 050: the price, the campaign, Key documents and the closing panel
+expect(!/Lonely heading|Last and empty|Every way to sell|Whichever way|settled\.govt\.nz|Marketing plans|apv-plans|Every plan includes|Swipe|Use the arrows/.test(he) && out.empty.chips === 3,   // 049, 050: the price, (120: no empty campaign), Key documents and the closing panel
   'no plans, no methods, or a heading alone: no heading, no line, no strip, and no chip: ' + JSON.stringify(out.empty));
 // the Sections screen's preview of the header: the header alone, no title over it and no Pause button
 const vidSec = NEW.phaseB(Object.assign({}, SETUP_A, { header: 'own', headerOpt: { asset: 'h1', kind: 'video' } })).header, vidEv = { assets: { h1: { url: 'https://img.example.test/h.webm', still: 'https://img.example.test/h.jpg', mime: 'video/webm' } } };

@@ -30,8 +30,8 @@ declare s public.appraisal_snapshots; em text := lower(coalesce(auth.jwt()->>'em
 begin
   if auth.uid() is null or em = '' or not coalesce(public.appraisal_vendor_ok(p_snapshot), false) then raise exception 'Not found'; end if;
   select * into s from public.appraisal_snapshots where id = p_snapshot;
-  return jsonb_build_object('method', (select e.detail->>'method' from public.appraisal_events e where e.chain_id = s.chain_id
-      and ((e.kind = 'method_chosen' and e.actor = em) or (e.kind = 'method_used' and e.snapshot_id = s.id)) order by e.id desc limit 1),
+  return jsonb_build_object('method', (select case when e.kind = 'method_chosen' or e.snapshot_id = s.id then e.detail->>'method' end from public.appraisal_events e
+      where e.chain_id = s.chain_id and ((e.kind = 'method_chosen' and e.actor = em) or e.kind = 'method_used') order by e.id desc limit 1),   -- used on an older version: this copy says it
     'closed', public.appraisal_plan_closed(s.property_id));
 end $$;
 

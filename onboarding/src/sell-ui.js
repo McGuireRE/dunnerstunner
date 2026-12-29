@@ -5,6 +5,7 @@
 //     .vendor(o)            a seller's own page: { doc, sid }. Each tap is kept by itself
 //     .present(rec, o)      while Tim presents: { doc, done() }. A tap shows "Use this"
 //     .told(host, rec, sd, done)   "What they'd like", for Tim: what each seller has picked that he hasn't used. Empty when there is nothing
+//     .carry(rec, id)       the way he has used goes to the updated version he has just made
 //     .picks(sd)            the newest pick of each seller since he last used one: [{ actor, method, e }]
 //     .usedOn(sd, aid)      the way he has used for that sent appraisal, or null
 //     .name(key)            its name
@@ -22,7 +23,7 @@
     const now = (rec, sd) => { const s = rec.setup || {}; return (rec.status === 'sent' && usedOn(sd, rec.id)) || (A.wayOf(s.method) ? s.method : ''); };
     const show = (c, k) => c.querySelectorAll('.apv-way').forEach(l => { const on = l.dataset.way === k; l.classList.toggle('on', on); l.querySelector('input').checked = on; });
     const open = (c, on) => c.querySelectorAll('input[name="apvWay"]').forEach(i => { i.disabled = !on; });
-    const say = (c, t, bad) => { const n = c.querySelector('[data-way-note]'); n.textContent = t; n.dataset.kind = bad ? 'err' : ''; return n; };
+    const say = (c, t, bad) => { const n = c.querySelector('[data-way-note]'); n.textContent = t; if (bad) n.dataset.kind = 'err'; else delete n.dataset.kind; return n; };
 
     function vendor(o) {
       const c = card(o.doc); if (!c) return; let want = null, busy = false;
@@ -84,6 +85,12 @@
         if (!r.ok) { all.forEach(x => { x.disabled = false; }); const n = host.querySelector('#wayNote'); n.hidden = false; n.textContent = r.msg; return; }
         host.innerHTML = `<section class="card" id="wayTold"><h2>What they'd like</h2><p role="status">${esc(r.msg)}</p></section>`; if (done) done(L[+b.dataset.wayTake].method); }));
     }
-    return { vendor, present, told, picks, usedOn, name };
+    // an updated version is a copy of the set-up as it was sent: the way Tim has used since goes with it. True unless it couldn't be kept
+    async function carry(rec, id) {
+      let sd; try { sd = await H.sentData(rec.id); } catch (_) { return false; }
+      const s = rec.setup || {}, k = usedOn(sd, rec.id), was = x => (x == null ? null : x); if (!k || k === s.method) return true;
+      try { const r = await H.keep(id, { p: { method: k, methodFigure: null }, was: { method: was(s.method), methodFigure: was(s.methodFigure) } }); return !r.error && !!(r.data && r.data.ok); } catch (_) { return false; }
+    }
+    return { vendor, present, told, carry, picks, usedOn, name };
   };
 })();
