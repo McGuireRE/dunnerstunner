@@ -2135,7 +2135,7 @@ function lawyerForm(id, title, blurb) {
     // 063: cid, a file with a person (a buyer's): kept on the phone with the person, and filed with them when it sends
     return { key, pid: ctx.cid ? null : ctx.pid, cid: ctx.cid || null, inspection_id: ctx.inspection_id || null, room: ctx.room || '', caption: ctx.caption || '', hold: ctx.hold || null, kind, name: name.slice(0, 200), title: REPO.titleFrom(file.name),
       mime, size: blob.size, sha256: sha, blob, thumb, width, height, taken_at: new Date(file.lastModified || Date.now()).toISOString(),
-      path: p.path, thumb_path: p.thumb, state: 'waiting', error: '', added_at: new Date().toISOString(), tries: 0, by: rqMe() };
+      path: p.path, thumb_path: p.thumb, state: 'waiting', error: '', added_at: new Date().toISOString(), tries: 0, by: ctx.by || rqMe() };   // ctx.by: whose they were when he tapped Add, if he signs out part way
   }
   // each item belongs to the sign-in that added it: only that sign-in sends it (another sees a plain note)
   const rqMe = () => String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase();
@@ -14073,6 +14073,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const old = fromCap ? CAP.mem.get(fromCap) : null;
         let c; try { c = await capKeep(p, pic, v || p.name || p.notes.slice(0, 60) || p.place, { start }); }   // the same key: it takes the old record's place
         catch (e) { b.disabled = false; return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
+        // a link shared to the portal is let go of only once it is stored: with no room, it and all he typed stay where they are
+        if (shared && c.memOnly) { await capDrop(c.key); b.disabled = false; return atBtn(b, 'Not kept: this phone is out of space. Everything you typed is still here, so save it once you have signal.', 'err'); }
         if (fromCap) { if (old && old.shot && old.shot !== c.shot) capShotGone(old.shot, fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
         sharedIn(); b.disabled = false; JDIRTY = false; clearForm(); capPaint();
         const said = atBtn(b, ['Kept on this phone. It saves by itself when the signal returns.', lostSay, 'Ready for the next one.'].filter(Boolean).join(' '), lost ? 'err' : 'ok'); if (said && !lost) said.dataset.cap = c.key; $('#ldPlace').focus();   // the line goes once that one has sent; one that says a photo was not kept stays

@@ -35,15 +35,17 @@
   function streets(...parts) {
     const out = [], add = (t, near) => { const re = new RegExp(`(?:^|[^a-z0-9/-])(\\d{1,4}[a-z]?(?:[/-]\\d{1,4}[a-z]?)?)\\s+((?:[a-z]+\\s+){1,3}?(?:${TYPE}))(?![a-z])(?:${near}([a-z]+(?: [a-z]+){0,2}))?`, 'g'); let m;
       while ((m = re.exec(t)) && out.length < 6) { const a = m[1] + ' ' + m[2].replace(/\s+/g, ' ') + '|' + plainSub(m[3]); if (!out.some(x => x.startsWith(a.split('|')[0] + '|') && (x === a || a.endsWith('|')))) out.push(a); } };
-    parts.forEach(p => { const t = String(p || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['\u2019]/g, '');
-      (t.match(/https?:\/\/\S+/g) || []).forEach(m => { const u = url(m); if (u) decode(u.pathname).split('/').forEach(x => add(x.replace(/(^|-)(\d{1,4}[a-z]?)-(\d{1,4}[a-z]?)-(?=[a-z])/, '$1$2/$3-').replace(/[-_+\s]+/g, ' '), '\\s+')); });
-      add(t.replace(/https?:\/\/\S+/g, ' . '), '\\s*,\\s*'); });
+    parts.forEach(p => { const t = String(p || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['\u2019]/g, ''), flat = x => x.replace(/\b(?:unit|flat|apartment|apt)[\s-]+(\d{1,4}[a-z]?)[\s,-]+(?=\d)/g, '$1/');
+      (t.match(/https?:\/\/\S+/g) || []).forEach(m => { const u = url(m); if (u) decode(u.pathname).split('/').forEach(x => add(flat(x).replace(/(^|-)(\d{1,4}[a-z]?)-(\d{1,4}[a-z]?)-(?=[a-z])/, '$1$2/$3-').replace(/[-_+\s]+/g, ' '), '\\s+')); });
+      add(flat(t.replace(/https?:\/\/\S+/g, ' . ')), '\\s*,\\s*'); });
     return out;
   }
-  // that address and a lead's: 'same', 'maybe' (offered, never chosen for him) or ''. match: the portal's own address match
-  function sameStreet(x, address, suburb, match) {
-    const [a, near] = String(x).split('|'); if (!match(a, address)) return ''; const sub = plainSub(suburb);
-    return near === sub || (near && sub && near.startsWith(sub + ' ')) ? 'same' : 'maybe';
+  // the addresses that came across and a lead's: 'same', 'maybe' (offered, never chosen for him) or ''. The same is the number, the street and the suburb,
+  // with nothing else that came across saying otherwise (another address, another suburb, or the one a Trade Me link names).
+  // match: the portal's own address match, on number and street
+  function sameHome(list, link, address, suburb, match) {
+    const sub = plainSub(suburb), named = suburbIn(link), at = (list || []).map(x => { const [a, near] = String(x).split('|'); return !match(a, address) ? '' : near && sub && (near + ' ').startsWith(sub + ' ') ? 'same' : near ? 'other' : 'maybe'; });
+    return !at.some(Boolean) ? '' : at.includes('same') && !at.includes('') && !at.includes('other') && (!named || named === sub) ? 'same' : 'maybe';
   }
   const decode = s => { try { return decodeURIComponent(s); } catch (_) { return s; } };
   // the suburb a Trade Me link names (its app hands over no street address): "saint clair"
@@ -82,6 +84,6 @@
     const p = { notes: (notes.trim() ? notes.trimEnd() + ' ' : '') + text }, was = { notes }; if (!same) { p.link = s.link; was.link = had; }
     return { p, was };
   }
-  root.SHAREIN = { linkIn, keyOf, isAd, streets, suburbIn, plainSub, sameStreet, trim, kind, line, price, read, before, holds, add, day };
+  root.SHAREIN = { linkIn, keyOf, isAd, streets, suburbIn, plainSub, sameHome, trim, kind, line, price, read, before, holds, add, day };
   if (typeof module === 'object' && module.exports) module.exports = root.SHAREIN;
 })(typeof window === 'object' ? window : globalThis);
