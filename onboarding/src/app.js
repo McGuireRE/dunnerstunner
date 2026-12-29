@@ -17112,7 +17112,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       sure(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,recipients,left_out,sent_at,sent_by,sealed_at,seal_sha256,valid_until:content->>valid_until').eq('chain_id', chain).order('version', { ascending: false })),
       sure(sb.from('appraisal_events').select('id,snapshot_id,kind,actor,at,detail,seen_at').eq('chain_id', chain).order('at', { ascending: false })),
       sure(sb.from('appraisal_vendor_plans').select('id,snapshot_id,email,plan,created_at,superseded_at').eq('chain_id', chain).is('superseded_at', null).order('created_at', { ascending: false })),
-      safe(sb.from('appraisal_versions').select('appraisal_id,previous_id,chain_id,made_at').eq('chain_id', chain)),
+      sure(sb.from('appraisal_versions').select('appraisal_id,previous_id,chain_id,made_at').eq('chain_id', chain)),
       // 092: who it is shared with, and whether he withdrew it
       safe(sb.from('named_shares').select('id,copies,person_name,person_email,person_as,person_firm,shared_by_email,shared_by_name,created_at,expires_at,stopped_at').eq('subject_id', chain).order('created_at', { ascending: false })),
       sure(sb.from('appraisal_withdrawals').select('id,snapshot_id,up_to_version,reason,message,private_note,held,withdrawn_at').eq('chain_id', chain))]);
@@ -17120,7 +17120,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let opens = {}; if (shares.some(apShareLive)) { try { const { data, error } = await sb.rpc('agent_appraisal_shares_open', { p_chain: chain }); opens = !error && data && typeof data === 'object' ? data : null; } catch (_) { opens = null; } }
     const smails = snaps.length ? await safe(sb.from('appraisal_share_mail').select('id,kind,share_id,withdrawal_id,to_email,to_name,status,error,made_at').in('snapshot_id', snaps.map(s => s.id))) : [];
     const mails = snaps.length ? await safe(sb.from('appraisal_mail').select('id,snapshot_id,to_addr,subject,status,sent_at,error').in('snapshot_id', snaps.map(s => s.id))) : [];
-    const views = vers.length ? await safe(sb.from('appraisal_views').select('id,status').in('id', vers.map(v => v.appraisal_id))) : [];
+    const views = vers.length ? await sure(sb.from('appraisal_views').select('id,status').in('id', vers.map(v => v.appraisal_id))) : [];
     const draft = vers.map(v => views.find(x => x.id === v.appraisal_id)).find(x => x && x.status !== 'sent') || null;
     return { chain, snaps, evs, plans, mails, draft, shares, opens, wds, smails };
   }
@@ -17282,7 +17282,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (error || !data) { btn.disabled = false; atBtn(btn, netErr(error) ? 'No signal. Try again when you have signal; nothing was made.' : (error && error.message) || 'Not made. Try again.', 'err'); return; }
     // the copying is the same step "Finish copying photos and videos" runs, so a copy cut short carries on from where it stopped
     const nid = data.appraisal_id, wayOk = data.existing || await WAY.carry(rec, nid), r = await apFinishCopy(nid);
-    if (!r.left && !wayOk) { atBtn(btn, 'The updated version is made, but the way of selling you used didn\'t come with it. Set it in step 5.', 'err'); setTimeout(() => apsOpenSetup(nid), 3500); return; }
+    if (!r.left && !wayOk) { atBtn(btn, 'The updated version is made. Check its way of selling in step 5.', 'err'); setTimeout(() => apsOpenSetup(nid), 3500); return; }
     atBtn(btn, r.left ?`The updated version is made, but ${apPendingWords(r.q)} didn't copy yet. Its page offers "Finish copying photos and videos".` : 'The updated version is made. Opening its set-up...', r.left ? 'err' : 'ok');
     setTimeout(() => apsOpenSetup(nid), r.left ? 2500 : 600);
   }
@@ -17880,7 +17880,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   // who did it: a seller by the copy's own name for them; a person it was shared with, and whose
   const apEvTim = (s, e) => ['shared', 'share_stopped', 'withdrawn', 'fee_offered', 'method_used'].includes(e.kind) && apWho(s, e.actor) === e.actor;   // Tim's own: he is never one of the people it was sent to
   const apEvWho = (s, e) => { const x = (e && e.detail) || {}; return x.share_id && ['opened', 'change_asked', 'update_asked'].includes(e.kind) ? `${x.name}, ${apAsOf(x.by, x.as)}` : apEvTim(s, e) ? 'You' : apWho(s, e.actor); };
-  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : e.kind === 'fee_offered' ? `offered ${apWho(s, x.to)} a fee chat` : e.kind === 'method_chosen' ? `picked a way of selling: ${WAY.name(x.method)}` : e.kind === 'method_used' ? `set the way of selling: ${WAY.name(x.method)}` : AP_EV[e.kind] || e.kind; };
+  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : e.kind === 'fee_offered' ? `offered ${apWho(s, x.to)} a fee chat` : e.kind === 'method_chosen' ? `picked a way of selling: ${WAY.name(x.method)}` : e.kind === 'method_used' ? `set the way of selling: ${WAY.name(x.method)}${x.undated ? ` (the agreement's date for the old way, ${x.undated}, was cleared)` : ''}` : AP_EV[e.kind] || e.kind; };
   function apSharesHTML(sd, newest) {
     const gone = !!apWithdrawalOf(sd, newest);
     // what each of them can open now, in words: the newest copy, an older one only, or nothing

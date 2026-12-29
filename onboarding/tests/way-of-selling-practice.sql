@@ -80,14 +80,14 @@ begin
   if public.appraisal_plan_closed(s.property_id) then said := 'out';
   else
     select * into ag from public.agreements a where a.property_id = s.property_id and a.status = 'draft' and public.timeline_in_cycle(s.property_id, a.created_at) order by a.created_at desc limit 1 for no key update;
-    if ag.id is not null and ag.status = 'draft' then
+    if public.appraisal_plan_closed(s.property_id) then said := 'out';   -- one went to be signed while this waited: every draft is left alone
+    elsif ag.id is not null then
       if ag.signed_at is not null or exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and p.signed_at is not null) then said := 'held';
       else said := 'used'; if ag.config->>'method' is distinct from w then dated := btrim(coalesce(ag.config->>'methodDate', ''));   -- a date set for the old way isn't the new one's: it goes, and he is told
         update public.agreements set config = (coalesce(config, '{}'::jsonb) - 'methodDate') || jsonb_build_object('method', w) where id = ag.id; end if; end if;
-    elsif public.appraisal_plan_closed(s.property_id) then said := 'out';   -- it went while this waited for it
     end if;
   end if;
-  insert into public.appraisal_events (snapshot_id, chain_id, property_id, kind, actor, detail, notified_at, seen_at, seen_by) values (s.id, s.chain_id, s.property_id, 'method_used', me, jsonb_build_object('method', p_method), now(), now(), me) returning id into ev;
+  insert into public.appraisal_events (snapshot_id, chain_id, property_id, kind, actor, detail, notified_at, seen_at, seen_by) values (s.id, s.chain_id, s.property_id, 'method_used', me, jsonb_strip_nulls(jsonb_build_object('method', p_method, 'undated', nullif(dated, ''))), now(), now(), me) returning id into ev;
   update public.appraisal_events set seen_at = now(), seen_by = me where chain_id = s.chain_id and kind = 'method_chosen' and seen_at is null;
   return jsonb_build_object('ok', true, 'method', p_method, 'agreement', said, 'words', w, 'undated', dated, 'event_id', ev,
     'campaign', exists (select 1 from public.timeline_methods m join public.property_timelines t on t.id = m.timeline_id where t.property_id = s.property_id and t.closed_at is null and m.ended_on is null));
@@ -96,8 +96,8 @@ end $$;
 do $x$ declare d text; a text := '''method'', s.content->''fields''->''method''->>''name'','; begin
   d := pg_get_functiondef('public.vendor_appraisal_proceed(uuid)'::regprocedure);
   if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception '120: vendor_appraisal_proceed isn''t as expected'; end if;
-  execute replace(d, a, '''method'', case when coalesce((s.content->>''look'')::int, 1) < 18 then s.content->''fields''->''method''->>''name'' else public.ap_way_words(coalesce(
-            (select e.detail->>''method'' from public.appraisal_events e where e.snapshot_id = s.id and e.kind = ''method_used'' order by e.id desc limit 1), s.content->''fields''->''method''->>''key'')) end,');
+  execute replace(d, a, '''method'', case when coalesce((s.content->>''look'')::int, 1) < 18 then s.content->''fields''->''method''->>''name'' else coalesce(public.ap_way_words(coalesce(
+            (select e.detail->>''method'' from public.appraisal_events e where e.snapshot_id = s.id and e.kind = ''method_used'' order by e.id desc limit 1), s.content->''fields''->''method''->>''key'')), (select x from unnest(array[''Deadline sale'', ''Auction'', ''Tender'', ''Expressions of interest'']) x where x = s.content->''fields''->''method''->>''name'')) end,');
 end $x$;
 
 do $x$ declare d text; begin
@@ -170,7 +170,7 @@ grant execute on function public.vendor_method_state(uuid), public.vendor_method
   perform set_config('request.jwt.claims', agent, true); select updated_at into at0 from public.agreements where id = ag; j := public.agent_method_use(sid, 'from'); if coalesce(( j->>'agreement' = 'used' and (select updated_at = at0 from public.agreements where id = ag)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same words again leave the draft untouched'); end if;
   -- a date set for the old way goes with it, and only then
   begin update public.agreements set config = config || '{"method":"Auction","methodDate":"RB Thursday, 4pm"}' where id = ag; j := public.agent_method_use(sid, 'auction'); if coalesce(( j->>'undated' = '' and (select config->>'methodDate' = 'RB Thursday, 4pm' from public.agreements where id = ag)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same way keeps its date'); end if;
-    j := public.agent_method_use(sid, 'tender'); if coalesce(( j->>'undated' = 'RB Thursday, 4pm' and (select config = '{"method":"Tender","agent_notes":"RB private"}' from public.agreements where id = ag)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('another way: the old date goes, and he is told'); end if; raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nTHE DATE: ' || sqlerrm; end if; end;
+    j := public.agent_method_use(sid, 'tender'); if coalesce(( (select detail = '{"method":"tender","undated":"RB Thursday, 4pm"}' from public.appraisal_events where id = (j->>'event_id')::bigint) and j->>'undated' = 'RB Thursday, 4pm' and (select config = '{"method":"Tender","agent_notes":"RB private"}' from public.agreements where id = ag)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('another way: the old date goes, and he is told'); end if; raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nTHE DATE: ' || sqlerrm; end if; end;
   -- "I'd like to proceed"
   begin perform public.agent_method_use(sid, 'tender'); perform set_config('request.jwt.claims', owner1, true); j := public.vendor_appraisal_proceed(sid); if coalesce(( (select appraisal->>'method' = 'Tender' and appraisal->>'price' = '$520,000 to $575,000' from public.prelistings where id = (j->>'prelisting_id')::uuid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('proceeding carries the way Tim used'); end if; raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nPROCEED: ' || sqlerrm; end if; end;
   -- the fees offered on it (119) aren't disturbed

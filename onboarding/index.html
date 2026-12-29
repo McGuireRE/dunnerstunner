@@ -16568,6 +16568,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       read();
     }
 
+    // what "Use this" did while he was presenting, kept for his own page: never said in front of the sellers. It goes once he has read it
+    const LEFT = id => 'mre-way-note:' + id, leave = (id, t) => { try { sessionStorage.setItem(LEFT(id), t); } catch (_) { } }, left = id => { try { return sessionStorage.getItem(LEFT(id)) || ''; } catch (_) { return ''; } };
+
     // one draft's set-up takes a way of selling, read afresh so nothing the caller holds can be out of date. True once it is kept there
     async function put(id, k) {
       try { const s = await H.setupOf(id), was = x => (x == null ? null : x); if (!s || !s.v) return false; if (s.method === k) return true;
@@ -16587,13 +16590,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       }
       if (snap) {
         // an updated version he has already started takes it as well, or the next one they get would go back to the old way
-        const next = !draft && sd.draft && sd.draft.id !== rec.id ? sd.draft.id : null;
+        let next = null; if (!draft) { try { const f = await H.sentData(rec.id); next = f.draft && f.draft.id !== rec.id ? f.draft.id : null; } catch (_) { also = 'If you\'ve started an updated version, check its way of selling in step 5.'; } }   // read now: it may have been started on his other device
         let r; try { r = await sb.rpc('agent_method_use', { p_snapshot: snap.id, p_method: k }); } catch (e) { r = { error: e }; }
         if (r.error || !r.data) { const t = H.netErr(r.error) ? 'there\'s no signal. Try again when you have it.' : String((r.error && r.error.message) || 'try again').replace(/\.?$/, '.'); return { ok: false, msg: (draft ? 'Saved on this appraisal, but not on the one they have: ' : 'Not saved: ') + t }; }
         said = r.data; if (next && !(await put(next, k))) also = 'The updated version you\'ve started didn\'t take it. Set it there, in step 5.'; if (sd && sd.evs) sd.evs.unshift({ id: said.event_id, snapshot_id: snap.id, kind: 'method_used', actor: '', at: new Date().toISOString(), detail: { method: k } });
       }
       const g = said && said.agreement;
-      return { ok: true, msg: [g === 'used' ? `Saved. Your draft agreement now says "${said.words}".${said.undated ? ` The date it had (${said.undated}) was for the old way, so it's cleared.` : ''}` : 'Saved.', also, g === 'held' ? 'Someone has already agreed to the agreement, so its method stays as it was.' : g === 'out' ? 'The agreement has gone to be signed, so its method stays as it was.' : '',
+      // note: something besides the agreement taking the new words
+      return { ok: true, note: !!(also || (said && (said.undated || said.campaign)) || g === 'held' || g === 'out'), msg: [g === 'used' ? `Saved. Your draft agreement now says "${said.words}".${said.undated ? ` The date it had (${said.undated}) was for the old way, so it's cleared.` : ''}` : 'Saved.', also, g === 'held' ? 'Someone has already agreed to the agreement, so its method stays as it was.' : g === 'out' ? 'The agreement has gone to be signed, so its method stays as it was.' : '',
         said && said.campaign ? 'Your campaign has its own sale method. Change it there if you need to.' : ''].filter(Boolean).join(' ') };
     }
 
@@ -16601,7 +16605,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const c = card(o.doc); if (!c || !(rec.setup || {}).v) return; let sd = null, ready = false;
       const act = k => { const n = say(c, ''); if (!ready || !A.wayOf(k) || k === now(rec, sd)) return;
         n.insertAdjacentHTML('beforeend', '<button type="button" class="btn ghost" data-way-use>Use this</button>'); const b = n.querySelector('button');
-        b.addEventListener('click', async () => { b.disabled = true; open(c, false); const r = await use(rec, sd, k); if (!c.isConnected) return; open(c, true); if (r.ok) say(c, 'Saved.'); else { act(k); c.querySelector('[data-way-note]').insertAdjacentHTML('beforeend', `<span class="apv-way-e">${esc(r.msg)}</span>`); } }); };
+        b.addEventListener('click', async () => { b.disabled = true; open(c, false); const r = await use(rec, sd, k); if (!c.isConnected) return; open(c, true); if (r.ok) { if (r.note) leave(rec.id, r.msg); say(c, !r.note ? 'Saved.' : 'Saved. There\'s a note for you on your own page.'); } else { act(k); c.querySelector('[data-way-note]').insertAdjacentHTML('beforeend', `<span class="apv-way-e">${esc(r.msg)}</span>`); } }); };
       // the pick stays through a redraw of the page: o.at holds it
       c.addEventListener('change', e => { if (e.target.name === 'apvWay') { show(c, e.target.value); o.at.way = e.target.value; act(e.target.value); } });
       Promise.resolve(H.sentData(rec.id)).then(x => { if (!c.isConnected) return; sd = x; ready = true; const k = o.at.way || now(rec, sd); if (k) show(c, k); open(c, true); act(k); },
@@ -16610,6 +16614,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
     function told(host, rec, sd, done) {
       if (!host) return; const cur = now(rec, sd), L = picks(sd).filter(p => p.method !== cur), wd = sd && sd.snaps[0] && H.withdrawn(sd, sd.snaps[0]);
+      const was = left(rec.id); if (was) { host.innerHTML = `<section class="card" id="wayTold"><h2>Way of selling</h2><p role="status">${esc(was)}</p><button type="button" class="btn ghost" data-way-read>Got it</button></section>`;
+        host.querySelector('button').addEventListener('click', () => { try { sessionStorage.removeItem(LEFT(rec.id)); } catch (_) { } told(host, rec, sd, done); }); return; }
       host.innerHTML = !L.length || wd ? '' : `<section class="card" id="wayTold"><h2>What they'd like</h2>${L.map((p, i) => { const s = sd.snaps.find(x => x.id === p.e.snapshot_id);
         return `<div class="way-row"><div><strong><span translate="no">${esc(H.who(s, p.actor))}</span>: ${esc(name(p.method))}</strong><span class="small">${cur ? 'You had ' + esc(low(name(cur))) : 'You hadn\'t picked one'}</span></div><button type="button" class="btn ghost" data-way-take="${i}">Use this</button></div>`; }).join('')}<p class="small" id="wayNote" role="status" hidden></p></section>`;
       host.querySelectorAll('[data-way-take]').forEach(b => b.addEventListener('click', async () => {
@@ -36544,7 +36550,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       sure(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,recipients,left_out,sent_at,sent_by,sealed_at,seal_sha256,valid_until:content->>valid_until').eq('chain_id', chain).order('version', { ascending: false })),
       sure(sb.from('appraisal_events').select('id,snapshot_id,kind,actor,at,detail,seen_at').eq('chain_id', chain).order('at', { ascending: false })),
       sure(sb.from('appraisal_vendor_plans').select('id,snapshot_id,email,plan,created_at,superseded_at').eq('chain_id', chain).is('superseded_at', null).order('created_at', { ascending: false })),
-      safe(sb.from('appraisal_versions').select('appraisal_id,previous_id,chain_id,made_at').eq('chain_id', chain)),
+      sure(sb.from('appraisal_versions').select('appraisal_id,previous_id,chain_id,made_at').eq('chain_id', chain)),
       // 092: who it is shared with, and whether he withdrew it
       safe(sb.from('named_shares').select('id,copies,person_name,person_email,person_as,person_firm,shared_by_email,shared_by_name,created_at,expires_at,stopped_at').eq('subject_id', chain).order('created_at', { ascending: false })),
       sure(sb.from('appraisal_withdrawals').select('id,snapshot_id,up_to_version,reason,message,private_note,held,withdrawn_at').eq('chain_id', chain))]);
@@ -36552,7 +36558,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let opens = {}; if (shares.some(apShareLive)) { try { const { data, error } = await sb.rpc('agent_appraisal_shares_open', { p_chain: chain }); opens = !error && data && typeof data === 'object' ? data : null; } catch (_) { opens = null; } }
     const smails = snaps.length ? await safe(sb.from('appraisal_share_mail').select('id,kind,share_id,withdrawal_id,to_email,to_name,status,error,made_at').in('snapshot_id', snaps.map(s => s.id))) : [];
     const mails = snaps.length ? await safe(sb.from('appraisal_mail').select('id,snapshot_id,to_addr,subject,status,sent_at,error').in('snapshot_id', snaps.map(s => s.id))) : [];
-    const views = vers.length ? await safe(sb.from('appraisal_views').select('id,status').in('id', vers.map(v => v.appraisal_id))) : [];
+    const views = vers.length ? await sure(sb.from('appraisal_views').select('id,status').in('id', vers.map(v => v.appraisal_id))) : [];
     const draft = vers.map(v => views.find(x => x.id === v.appraisal_id)).find(x => x && x.status !== 'sent') || null;
     return { chain, snaps, evs, plans, mails, draft, shares, opens, wds, smails };
   }
@@ -36714,7 +36720,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (error || !data) { btn.disabled = false; atBtn(btn, netErr(error) ? 'No signal. Try again when you have signal; nothing was made.' : (error && error.message) || 'Not made. Try again.', 'err'); return; }
     // the copying is the same step "Finish copying photos and videos" runs, so a copy cut short carries on from where it stopped
     const nid = data.appraisal_id, wayOk = data.existing || await WAY.carry(rec, nid), r = await apFinishCopy(nid);
-    if (!r.left && !wayOk) { atBtn(btn, 'The updated version is made, but the way of selling you used didn\'t come with it. Set it in step 5.', 'err'); setTimeout(() => apsOpenSetup(nid), 3500); return; }
+    if (!r.left && !wayOk) { atBtn(btn, 'The updated version is made. Check its way of selling in step 5.', 'err'); setTimeout(() => apsOpenSetup(nid), 3500); return; }
     atBtn(btn, r.left ?`The updated version is made, but ${apPendingWords(r.q)} didn't copy yet. Its page offers "Finish copying photos and videos".` : 'The updated version is made. Opening its set-up...', r.left ? 'err' : 'ok');
     setTimeout(() => apsOpenSetup(nid), r.left ? 2500 : 600);
   }
@@ -37312,7 +37318,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   // who did it: a seller by the copy's own name for them; a person it was shared with, and whose
   const apEvTim = (s, e) => ['shared', 'share_stopped', 'withdrawn', 'fee_offered', 'method_used'].includes(e.kind) && apWho(s, e.actor) === e.actor;   // Tim's own: he is never one of the people it was sent to
   const apEvWho = (s, e) => { const x = (e && e.detail) || {}; return x.share_id && ['opened', 'change_asked', 'update_asked'].includes(e.kind) ? `${x.name}, ${apAsOf(x.by, x.as)}` : apEvTim(s, e) ? 'You' : apWho(s, e.actor); };
-  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : e.kind === 'fee_offered' ? `offered ${apWho(s, x.to)} a fee chat` : e.kind === 'method_chosen' ? `picked a way of selling: ${WAY.name(x.method)}` : e.kind === 'method_used' ? `set the way of selling: ${WAY.name(x.method)}` : AP_EV[e.kind] || e.kind; };
+  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : e.kind === 'fee_offered' ? `offered ${apWho(s, x.to)} a fee chat` : e.kind === 'method_chosen' ? `picked a way of selling: ${WAY.name(x.method)}` : e.kind === 'method_used' ? `set the way of selling: ${WAY.name(x.method)}${x.undated ? ` (the agreement's date for the old way, ${x.undated}, was cleared)` : ''}` : AP_EV[e.kind] || e.kind; };
   function apSharesHTML(sd, newest) {
     const gone = !!apWithdrawalOf(sd, newest);
     // what each of them can open now, in words: the newest copy, an older one only, or nothing

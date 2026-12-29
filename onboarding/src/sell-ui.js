@@ -45,6 +45,9 @@
       read();
     }
 
+    // what "Use this" did while he was presenting, kept for his own page: never said in front of the sellers. It goes once he has read it
+    const LEFT = id => 'mre-way-note:' + id, leave = (id, t) => { try { sessionStorage.setItem(LEFT(id), t); } catch (_) { } }, left = id => { try { return sessionStorage.getItem(LEFT(id)) || ''; } catch (_) { return ''; } };
+
     // one draft's set-up takes a way of selling, read afresh so nothing the caller holds can be out of date. True once it is kept there
     async function put(id, k) {
       try { const s = await H.setupOf(id), was = x => (x == null ? null : x); if (!s || !s.v) return false; if (s.method === k) return true;
@@ -64,13 +67,14 @@
       }
       if (snap) {
         // an updated version he has already started takes it as well, or the next one they get would go back to the old way
-        const next = !draft && sd.draft && sd.draft.id !== rec.id ? sd.draft.id : null;
+        let next = null; if (!draft) { try { const f = await H.sentData(rec.id); next = f.draft && f.draft.id !== rec.id ? f.draft.id : null; } catch (_) { also = 'If you\'ve started an updated version, check its way of selling in step 5.'; } }   // read now: it may have been started on his other device
         let r; try { r = await sb.rpc('agent_method_use', { p_snapshot: snap.id, p_method: k }); } catch (e) { r = { error: e }; }
         if (r.error || !r.data) { const t = H.netErr(r.error) ? 'there\'s no signal. Try again when you have it.' : String((r.error && r.error.message) || 'try again').replace(/\.?$/, '.'); return { ok: false, msg: (draft ? 'Saved on this appraisal, but not on the one they have: ' : 'Not saved: ') + t }; }
         said = r.data; if (next && !(await put(next, k))) also = 'The updated version you\'ve started didn\'t take it. Set it there, in step 5.'; if (sd && sd.evs) sd.evs.unshift({ id: said.event_id, snapshot_id: snap.id, kind: 'method_used', actor: '', at: new Date().toISOString(), detail: { method: k } });
       }
       const g = said && said.agreement;
-      return { ok: true, msg: [g === 'used' ? `Saved. Your draft agreement now says "${said.words}".${said.undated ? ` The date it had (${said.undated}) was for the old way, so it's cleared.` : ''}` : 'Saved.', also, g === 'held' ? 'Someone has already agreed to the agreement, so its method stays as it was.' : g === 'out' ? 'The agreement has gone to be signed, so its method stays as it was.' : '',
+      // note: something besides the agreement taking the new words
+      return { ok: true, note: !!(also || (said && (said.undated || said.campaign)) || g === 'held' || g === 'out'), msg: [g === 'used' ? `Saved. Your draft agreement now says "${said.words}".${said.undated ? ` The date it had (${said.undated}) was for the old way, so it's cleared.` : ''}` : 'Saved.', also, g === 'held' ? 'Someone has already agreed to the agreement, so its method stays as it was.' : g === 'out' ? 'The agreement has gone to be signed, so its method stays as it was.' : '',
         said && said.campaign ? 'Your campaign has its own sale method. Change it there if you need to.' : ''].filter(Boolean).join(' ') };
     }
 
@@ -78,7 +82,7 @@
       const c = card(o.doc); if (!c || !(rec.setup || {}).v) return; let sd = null, ready = false;
       const act = k => { const n = say(c, ''); if (!ready || !A.wayOf(k) || k === now(rec, sd)) return;
         n.insertAdjacentHTML('beforeend', '<button type="button" class="btn ghost" data-way-use>Use this</button>'); const b = n.querySelector('button');
-        b.addEventListener('click', async () => { b.disabled = true; open(c, false); const r = await use(rec, sd, k); if (!c.isConnected) return; open(c, true); if (r.ok) say(c, 'Saved.'); else { act(k); c.querySelector('[data-way-note]').insertAdjacentHTML('beforeend', `<span class="apv-way-e">${esc(r.msg)}</span>`); } }); };
+        b.addEventListener('click', async () => { b.disabled = true; open(c, false); const r = await use(rec, sd, k); if (!c.isConnected) return; open(c, true); if (r.ok) { if (r.note) leave(rec.id, r.msg); say(c, !r.note ? 'Saved.' : 'Saved. There\'s a note for you on your own page.'); } else { act(k); c.querySelector('[data-way-note]').insertAdjacentHTML('beforeend', `<span class="apv-way-e">${esc(r.msg)}</span>`); } }); };
       // the pick stays through a redraw of the page: o.at holds it
       c.addEventListener('change', e => { if (e.target.name === 'apvWay') { show(c, e.target.value); o.at.way = e.target.value; act(e.target.value); } });
       Promise.resolve(H.sentData(rec.id)).then(x => { if (!c.isConnected) return; sd = x; ready = true; const k = o.at.way || now(rec, sd); if (k) show(c, k); open(c, true); act(k); },
@@ -87,6 +91,8 @@
 
     function told(host, rec, sd, done) {
       if (!host) return; const cur = now(rec, sd), L = picks(sd).filter(p => p.method !== cur), wd = sd && sd.snaps[0] && H.withdrawn(sd, sd.snaps[0]);
+      const was = left(rec.id); if (was) { host.innerHTML = `<section class="card" id="wayTold"><h2>Way of selling</h2><p role="status">${esc(was)}</p><button type="button" class="btn ghost" data-way-read>Got it</button></section>`;
+        host.querySelector('button').addEventListener('click', () => { try { sessionStorage.removeItem(LEFT(rec.id)); } catch (_) { } told(host, rec, sd, done); }); return; }
       host.innerHTML = !L.length || wd ? '' : `<section class="card" id="wayTold"><h2>What they'd like</h2>${L.map((p, i) => { const s = sd.snaps.find(x => x.id === p.e.snapshot_id);
         return `<div class="way-row"><div><strong><span translate="no">${esc(H.who(s, p.actor))}</span>: ${esc(name(p.method))}</strong><span class="small">${cur ? 'You had ' + esc(low(name(cur))) : 'You hadn\'t picked one'}</span></div><button type="button" class="btn ghost" data-way-take="${i}">Use this</button></div>`; }).join('')}<p class="small" id="wayNote" role="status" hidden></p></section>`;
       host.querySelectorAll('[data-way-take]').forEach(b => b.addEventListener('click', async () => {

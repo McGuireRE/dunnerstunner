@@ -12,8 +12,8 @@ do $x$ declare d text; begin
     raise exception 'appraisal_snapshot_build has been changed again since 120. Nothing was undone: take its line out by hand'; end if;
 end $x$;
 do $x$ declare d text; begin
-  d := replace(pg_get_functiondef('public.vendor_appraisal_proceed(uuid)'::regprocedure), '''method'', case when coalesce((s.content->>''look'')::int, 1) < 18 then s.content->''fields''->''method''->>''name'' else public.ap_way_words(coalesce(
-            (select e.detail->>''method'' from public.appraisal_events e where e.snapshot_id = s.id and e.kind = ''method_used'' order by e.id desc limit 1), s.content->''fields''->''method''->>''key'')) end,', '''method'', s.content->''fields''->''method''->>''name'',');
+  d := replace(pg_get_functiondef('public.vendor_appraisal_proceed(uuid)'::regprocedure), '''method'', case when coalesce((s.content->>''look'')::int, 1) < 18 then s.content->''fields''->''method''->>''name'' else coalesce(public.ap_way_words(coalesce(
+            (select e.detail->>''method'' from public.appraisal_events e where e.snapshot_id = s.id and e.kind = ''method_used'' order by e.id desc limit 1), s.content->''fields''->''method''->>''key'')), (select x from unnest(array[''Deadline sale'', ''Auction'', ''Tender'', ''Expressions of interest'']) x where x = s.content->''fields''->''method''->>''name'')) end,', '''method'', s.content->''fields''->''method''->>''name'',');
   execute d;
   if md5((select prosrc from pg_proc where oid = 'public.vendor_appraisal_proceed(uuid)'::regprocedure)) <> 'fc8db9d250c8778259f2ddf9b9b6d86d' then
     raise exception 'vendor_appraisal_proceed has been changed again since 120. Nothing was undone: take its line out by hand'; end if;
