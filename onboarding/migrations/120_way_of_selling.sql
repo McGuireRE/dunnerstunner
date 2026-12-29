@@ -90,7 +90,7 @@ do $x$ declare d text; a text := '''method'', s.content->''fields''->''method''-
   d := pg_get_functiondef('public.vendor_appraisal_proceed(uuid)'::regprocedure);
   if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception '120: vendor_appraisal_proceed isn''t as expected'; end if;
   execute replace(d, a, '''method'', case when coalesce((s.content->>''look'')::int, 1) < 18 then s.content->''fields''->''method''->>''name'' else coalesce(public.ap_way_words(coalesce(
-            (select e.detail->>''method'' from public.appraisal_events e where e.snapshot_id = s.id and e.kind = ''method_used'' order by e.id desc limit 1), s.content->''fields''->''method''->>''key'')), (select x from unnest(array[''Deadline sale'', ''Auction'', ''Tender'', ''Expressions of interest'']) x where x = s.content->''fields''->''method''->>''name'')) end,');
+            (select e.detail->>''method'' from public.appraisal_events e where e.snapshot_id = s.id and e.kind = ''method_used'' order by e.id desc limit 1), s.content->''fields''->''method''->>''key'')), (select x from unnest(array[''Auction'', ''Tender'', ''Deadline sale'', ''Price by negotiation'', ''Fixed price'', ''Expressions of interest'', ''Timed sale'', ''Ballot'']) x where x = s.content->''fields''->''method''->>''name'')) end,');
 end $x$;
 
 -- the sealed copy: look 18

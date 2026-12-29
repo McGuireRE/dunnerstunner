@@ -46,7 +46,7 @@
     }
 
     // what "Use this" did while he was presenting, kept for his own page: never said in front of the sellers. It goes once he has read it
-    const LEFT = id => 'mre-way-note:' + id, leave = (id, t) => { try { sessionStorage.setItem(LEFT(id), t); } catch (_) { } }, left = id => { try { return sessionStorage.getItem(LEFT(id)) || ''; } catch (_) { return ''; } };
+    const LEFT = id => 'mre-way-note:' + id, leave = (id, x) => { try { sessionStorage.setItem(LEFT(id), JSON.stringify(x)); } catch (_) { } }, left = id => { try { return JSON.parse(sessionStorage.getItem(LEFT(id))) || {}; } catch (_) { return {}; } };
 
     // one draft's set-up takes a way of selling, read afresh so nothing the caller holds can be out of date. True once it is kept there
     async function put(id, k) {
@@ -74,15 +74,20 @@
       }
       const g = said && said.agreement;
       // note: something besides the agreement taking the new words
-      return { ok: true, note: !!(also || (said && (said.undated || said.campaign)) || g === 'held' || g === 'out'), msg: [g === 'used' ? `Saved. Your draft agreement now says "${said.words}".${said.undated ? ` The date it had (${said.undated}) was for the old way, so it's cleared.` : ''}` : 'Saved.', also, g === 'held' ? 'Someone has already agreed to the agreement, so its method stays as it was.' : g === 'out' ? 'The agreement has gone to be signed, so its method stays as it was.' : '',
-        said && said.campaign ? 'Your campaign has its own sale method. Change it there if you need to.' : ''].filter(Boolean).join(' ') };
+      const tell = un => [g === 'used' ? `Saved. Your draft agreement now says "${said.words}".` : 'Saved.', un ? `The date it had (${un}) was for the old way, so it's cleared.` : '', also,
+        g === 'held' ? 'Someone has already agreed to the agreement, so its method stays as it was.' : g === 'out' ? 'The agreement has gone to be signed, so its method stays as it was.' : '',
+        said && said.campaign ? 'Your campaign has its own sale method. Change it there if you need to.' : ''].filter(Boolean).join(' '), un = (said && said.undated) || '';
+      return { ok: true, tell, undated: un, msg: tell(un), note: !!(also || (said && (said.undated || said.campaign)) || g === 'held' || g === 'out') };
     }
 
     function present(rec, o) {
       const c = card(o.doc); if (!c || !(rec.setup || {}).v) return; let sd = null, ready = false;
       const act = k => { const n = say(c, ''); if (!ready || !A.wayOf(k) || k === now(rec, sd)) return;
         n.insertAdjacentHTML('beforeend', '<button type="button" class="btn ghost" data-way-use>Use this</button>'); const b = n.querySelector('button');
-        b.addEventListener('click', async () => { b.disabled = true; open(c, false); const r = await use(rec, sd, k); if (!c.isConnected) return; open(c, true); if (r.ok) { if (r.note) leave(rec.id, r.msg); say(c, !r.note ? 'Saved.' : 'Saved. There\'s a note for you on your own page.'); } else { act(k); c.querySelector('[data-way-note]').insertAdjacentHTML('beforeend', `<span class="apv-way-e">${esc(r.msg)}</span>`); } }); };
+        b.addEventListener('click', async () => { b.disabled = true; open(c, false); const r = await use(rec, sd, k), was = left(rec.id), un = r.undated || was.un || '';
+          // a second change of mind before he has read the first: one note, with what is true now and any date that went
+          if (r.ok && (r.note || was.msg)) leave(rec.id, { msg: r.tell(un), un });
+          if (!c.isConnected) return; open(c, true); if (r.ok) { say(c, !r.note ? 'Saved.' : 'Saved. There\'s a note for you on your own page.'); } else { act(k); c.querySelector('[data-way-note]').insertAdjacentHTML('beforeend', `<span class="apv-way-e">${esc(r.msg)}</span>`); } }); };
       // the pick stays through a redraw of the page: o.at holds it
       c.addEventListener('change', e => { if (e.target.name === 'apvWay') { show(c, e.target.value); o.at.way = e.target.value; act(e.target.value); } });
       Promise.resolve(H.sentData(rec.id)).then(x => { if (!c.isConnected) return; sd = x; ready = true; const k = o.at.way || now(rec, sd); if (k) show(c, k); open(c, true); act(k); },
@@ -91,7 +96,7 @@
 
     function told(host, rec, sd, done) {
       if (!host) return; const cur = now(rec, sd), L = picks(sd).filter(p => p.method !== cur), wd = sd && sd.snaps[0] && H.withdrawn(sd, sd.snaps[0]);
-      const was = left(rec.id); if (was) { host.innerHTML = `<section class="card" id="wayTold"><h2>Way of selling</h2><p role="status">${esc(was)}</p><button type="button" class="btn ghost" data-way-read>Got it</button></section>`;
+      const was = left(rec.id).msg; if (was) { host.innerHTML = `<section class="card" id="wayTold"><h2>Way of selling</h2><p role="status">${esc(was)}</p><button type="button" class="btn ghost" data-way-read>Got it</button></section>`;
         host.querySelector('button').addEventListener('click', () => { try { sessionStorage.removeItem(LEFT(rec.id)); } catch (_) { } told(host, rec, sd, done); }); return; }
       host.innerHTML = !L.length || wd ? '' : `<section class="card" id="wayTold"><h2>What they'd like</h2>${L.map((p, i) => { const s = sd.snaps.find(x => x.id === p.e.snapshot_id);
         return `<div class="way-row"><div><strong><span translate="no">${esc(H.who(s, p.actor))}</span>: ${esc(name(p.method))}</strong><span class="small">${cur ? 'You had ' + esc(low(name(cur))) : 'You hadn\'t picked one'}</span></div><button type="button" class="btn ghost" data-way-take="${i}">Use this</button></div>`; }).join('')}<p class="small" id="wayNote" role="status" hidden></p></section>`;

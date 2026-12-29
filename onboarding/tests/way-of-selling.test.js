@@ -22,11 +22,15 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   appraisal_comps: [], appraisal_media: [], storage_objects: {}, site_profile: [{ id: true, name: 'RB Tim', licence: 'RB licence line', phone: '027 000 1111', email: 'rb-tim@example.com', photo_path: null, about: {}, channels: [{ key: 'call', on: true }, { key: 'text', on: true }], updated_at: now }],
   suburb_groups: [], market_months: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [], contact_messages: [], appraisal_reports: [], market_sales: [] });
 
+// window.__cutReads: every read answers as the real client does with no signal (a returned error, not a throw), and counts itself
+const CUT = `(() => { const make = window.supabase.createClient; window.supabase.createClient = (...a) => { const c = make(...a), from0 = c.from.bind(c); c.from = t => { if (window.__cutReads == null) return from0(t); window.__cutReads++;
+  const q = new Proxy({}, { get: (_, k) => k === 'then' ? (f, g) => Promise.resolve({ data: null, error: { message: 'TypeError: Failed to fetch' } }).then(f, g) : () => q }); return q; }; return c; }; })();`;
+
 (async () => {
   const b = await chromium.launch();
   const mk = async (w, scheme) => {
     const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500, deviceScaleFactor: 2 }); ctx.setDefaultTimeout(10000);
-    await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
+    await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock + '\n;' + CUT }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' })); await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell })); await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(OB + '**', r => r.fulfill({ contentType: 'text/html', body: html })); await ctx.route(OB + 'portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
     await ctx.route(OB + 'assets/**', r => { const f = path.join(AS, decodeURIComponent(new URL(r.request().url()).pathname.replace('/onboarding/assets/', ''))); return f.startsWith(AS) && fs.existsSync(f) && fs.statSync(f).isFile() ? r.fulfill({ path: f, headers: { 'Access-Control-Allow-Origin': '*' } }) : r.fulfill({ status: 404, body: '' }); });
@@ -94,8 +98,12 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
 
   // what it did besides is kept for his own page, not said in front of them
   await edit(p, `d.agreements[0].config.methodDate = 'RB Friday, 2pm';`); await go(p, PB + `appraisals/${AV}/present`, 2500); await two(p); await tap(p, 'eoi'); await p.click('[data-way-use]'); await wait(p, 1200); expect(await note(p) === "Saved. There's a note for you on your own page." && !/RB Friday/.test(await txt(p, 'body')), 'presenting with a date set: ' + await note(p));
-  await go(p, PB + 'appraisals/' + AV, 3000); await has(p, '#apTold', /now says "Expressions of interest"\. The date it had \(RB Friday, 2pm\) was for the old way, so it's cleared\. Got it/, 'then told on his own page'); await p.click('[data-way-read]'); await wait(p, 300); expect(!(await p.$('#wayTold')), 'and gone once read');
+  await tap(p, 'auction'); await p.click('[data-way-use]'); await wait(p, 1200);
+  await go(p, PB + 'appraisals/' + AV, 3000); await has(p, '#apTold', /now says "Auction"\. The date it had \(RB Friday, 2pm\) was for the old way, so it's cleared\. Got it/, 'then told on his own page'); await p.click('[data-way-read]'); await wait(p, 300); expect(!(await p.$('#wayTold')), 'and gone once read');
   await go(p, PB + `appraisals/${AV}/present`, 2500); await two(p); await tap(p, 'ask'); await p.click('[data-way-use]'); await wait(p, 1200); await go(p, PB + 'appraisals/' + AV, 2500); if (await p.$('[data-way-read]')) await p.click('[data-way-read]');
+  // a read that fails while he presents never puts an error in front of the sellers
+  await go(p, PB + `appraisals/${AV}/present`, 2500); await two(p); await tap(p, 'tender'); await p.evaluate(() => { localStorage.setItem('mockWayFail', '1'); window.__toasts = []; new MutationObserver(m => m.forEach(x => x.addedNodes.forEach(n => window.__toasts.push(n.textContent || '')))).observe(document.body, { childList: true, subtree: true }); }); await p.evaluate(() => { window.__cutReads = 0; }); await p.click('[data-way-use]'); await wait(p, 1200); const cut = await p.evaluate(() => { const n = window.__cutReads; delete window.__cutReads; return n; });
+  { const t = await p.evaluate(() => window.__toasts.join(' | ')); expect(cut > 0 && !/TypeError|Failed to fetch/.test(t + await txt(p, 'body')) && /Not saved: there's no signal/.test(await note(p)), 'no signal while presenting: said plainly, once: ' + JSON.stringify([cut, await note(p), t.slice(0, 200)])); } await p.evaluate(() => localStorage.removeItem('mockWayFail'));
   const kept = await p.evaluate(() => localStorage.getItem('mockdb'));
   // ── 6. an updated version takes the one he used ──
   await go(p, PB + 'appraisals/' + AV, 2500); { const n0 = (await db(p)).appraisal_views.length; await p.click('#apNewVer, [data-ap-newver], button:has-text("Make an updated version")'); await wait(p, 3500); const V = (await db(p)).appraisal_views; const v = V.find(a => a.status === 'draft'); expect(V.length === n0 + 1 && v.setup.method === 'ask' && !v.setup.methodFigure, 'the new draft: ' + JSON.stringify(v && [v.setup.method, v.setup.methodFigure])); }

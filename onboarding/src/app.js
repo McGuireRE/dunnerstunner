@@ -13567,7 +13567,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // an owner's own sign-in on Tim's device: never kept, and apart from his, so he stays signed in and the database hears from them
     second: () => window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'signup-tap' } }) });
   // 120: the way of selling a seller picks on page two, and Tim's "Use this" (sell-ui.js)
-  const WAY = window.SELLUI({ sb, esc, netErr, sentData: id => apSentData(id, true), who: (s, em) => apWho(s, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), keep: (id, s) => apsKeepSend(id, s, false), setupOf: async id => { const d = await must(sb.from('appraisal_views').select('id,setup').eq('id', id)); return ((Array.isArray(d) ? d[0] : d) || {}).setup || null; } });
+  // quietly: he may be presenting, so a read that fails is only ever said in the card's own words, never in a red line in front of the sellers
+  const hush = async q => { const { data, error } = await q; if (error) throw error; return data; };
+  const WAY = window.SELLUI({ sb, esc, netErr, sentData: id => apSentData(id, true, hush), who: (s, em) => apWho(s, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), keep: async (id, s) => { try { return await apsKeepSend(id, s, false, hush); } catch (e) { return { error: e }; } }, setupOf: async id => { const d = await hush(sb.from('appraisal_views').select('id,setup').eq('id', id)); return ((Array.isArray(d) ? d[0] : d) || {}).setup || null; } });
   // the marketing plan sellers build on page two of their appraisal, Tim's check of it, and the example pictures (plan-ui.js, and plan-core.js for the rules)
   const PLU = window.PLANUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, okId, toast, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, when: t => fmtDT(t), look: o => window.LBX && LBX.open(o), pubUrl: p => sitePublicUrl(p), image: (f, edge) => rqImage(f, edge),
     rand: () => crypto.randomUUID().replace(/-/g, '').slice(0, 20), sentData: id => apSentData(id, true), campTotal: k => Math.round((computeCampaign(k).total + LIM_IN_PACKAGE) * 100) / 100,who: (snap, em) => apWho(snap, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s),
@@ -16558,9 +16560,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const apsPrepBad = l => (l || []).some(x => !String(x.what || '').trim() && [x.why, x.cost, x.who].some(t => String(t || '').trim())) ? 'Each recommendation in Before you sell needs what to do.' : '';
   // what he changed goes into the record as it is now, so a change made elsewhere to another part of it is never lost; a part changed on both
   // devices comes back to him. Complete: the sections are written from it. Not complete yet: the set-up alone is kept, unless the sections are written
-  async function apsKeepSend(id, s, tpl) {
+  async function apsKeepSend(id, s, tpl, read) {
     for (let n = 0; n < 4; n++) {
-      const d = await must(sb.from(tpl ? 'appraisal_templates' : 'appraisal_views').select('*').eq('id', id)), row = Array.isArray(d) ? d[0] : d;
+      const d = await (read || must)(sb.from(tpl ? 'appraisal_templates' : 'appraisal_views').select('*').eq('id', id)), row = Array.isArray(d) ? d[0] : d;
       if (!row) return { error: { message: tpl ? 'This template has gone.' : 'This appraisal has gone.' } };
       if (tpl ? row.archived_at : row.status === 'sent') return { error: { message: tpl ? 'This template is archived, so it can\'t be changed.' : 'This appraisal has been sent, and a sent copy never changes.' } };
       const stale = keepStale(apsRaw(row, tpl), s); if (stale) return { data: { ok: false, stale } };
@@ -17105,8 +17107,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function apChainOf(aid) { try { const { data, error } = await sb.from('appraisal_versions').select('appraisal_id,chain_id').eq('appraisal_id', aid); return !error && data && data[0] ? data[0].chain_id : aid; } catch (_) { return aid; } }
   // the sent copies of an appraisal's chain (newest first), their emails, what the vendors did, the plans they built, the open update
   // all: a read that fails is thrown, never an empty list (the marketing plan's pages: "Not sent yet" must never be only a lost signal)
-  async function apSentData(aid, all) {
-    const safe = async q => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (_) { return []; } }, sure = all ? async q => (await must(q)) || [] : safe;
+  async function apSentData(aid, all, read) {
+    const safe = async q => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (_) { return []; } }, sure = all ? async q => (await (read || must)(q)) || [] : safe;
     const chain = all ? ((await sure(sb.from('appraisal_versions').select('appraisal_id,chain_id').eq('appraisal_id', aid)))[0] || { chain_id: aid }).chain_id : await apChainOf(aid);
     const [snaps, evs, plans, vers, shares, wds] = await Promise.all([
       sure(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,recipients,left_out,sent_at,sent_by,sealed_at,seal_sha256,valid_until:content->>valid_until').eq('chain_id', chain).order('version', { ascending: false })),
