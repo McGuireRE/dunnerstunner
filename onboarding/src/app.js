@@ -12800,6 +12800,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('settings/security', 'security', () => viewSecurity()),   // 100: the lock on this device, and the sign-in code
     // 111: Claude: approve it, see it, turn it off. And the photo link's landing: the home itself, with one card at the top
     R('claude(?:\\?connect=([A-Za-z0-9_-]{43})&state=([A-Za-z0-9._~!\'()*%-]{0,9000}))?', 'claude', (c, s) => { let st = ''; try { st = decodeURIComponent(s || ''); } catch (_) { } return CLU.view(c, st); }),
+    R('share(?:/:id)?', 'share', k => { const c = CAP_OPEN; CAP_OPEN = null; return SHI.view(k, !k && capShare(c) ? { p: c.p, gone: () => capDrop(c.key) } : null); }),
     R('properties/:id/photos', 'viewProperty', async p => { setAddr('properties/' + p, 'replace'); await RAW.viewProperty(p); const h = $('#main .pf-ht h1'); if (CUR === 'properties/' + p && h) CLU.photos(p, h.textContent.trim()); }),
     R('settings/dwellhub', 'dwellhub', () => viewDwellhub()),   // 056: the DwellHub connection
     R('settings/timeline', 'timelineTemplates', () => viewTimelineTemplates()),   // 073: Tim's timeline templates
@@ -12825,7 +12826,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // 058: every page of a property file in Removed (its agreement, its questions, a new check) shows the file's notice instead
       const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
       if (pm && !OFF.on) { const gone = (await propsGoneQuick()).has(pm[1]); if (!on() || (gone && await propGoneShow(pm[1])) || !on()) return; }   // (060: opened with no signal, a First visit on the phone opens as it is)
-      await hit[2](...hit[0].slice(1)); if (ROUTE_OPENING === tok || CUR === path) KEEP.wordsOpen(CUR); }
+      await hit[2](...hit[0].slice(1)); if (ROUTE_OPENING === tok || CUR === path) { KEEP.wordsOpen(CUR); if (!$('#pMissing')) SHI.opened(path, CUR); } }
     catch (e) { console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing('This page didn\'t open. Check you have signal, then try again.'); }
     finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; dyMissing(); portalChrome(); }
   }
@@ -12890,6 +12891,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ((m = /^people\/professionals\/(lawyer|agent)\//.exec(path))) return [`people/professionals/${m[1]}s`, m[1] === 'lawyer' ? 'Lawyers' : 'Agents'];
     if ((m = new RegExp(`^people/${id}(/|$)`).exec(path))) return PRU.from(m[1]) || ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
+    if (/^share(\/|$)/.test(path)) return ['', 'Home'];
     if ((m = new RegExp(`^prospecting/batch/${id}/${id}$`).exec(path))) return [`prospecting/batch/${m[1]}`, 'Batch'];
     if (/^prospecting\/(?!outreach$).+/.test(path)) return ['prospecting/outreach', 'Prospecting'];
     if (path === 'doubles') return ['', 'Home'];
@@ -13049,7 +13051,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { return null; }
   }
   // pages that work from the phone alone
-  const offOk = path => path === '' || path === 'settings/security' || path === 'leads' || path === 'leads/new' || path === 'diary' || /^diary\/new(\?|$)/.test(path) || /^leads\/met(\/(door|event|one))?$/.test(path) || /^prospecting(\/outreach|\/batch\/[A-Za-z0-9_-]{1,64})?$/.test(path) || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
+  const offOk = path => path === '' || path === 'settings/security' || path === 'leads' || path === 'leads/new' || path === 'diary' || /^share(\/|$)/.test(path) || /^diary\/new(\?|$)/.test(path) || /^leads\/met(\/(door|event|one))?$/.test(path) || /^prospecting(\/outreach|\/batch\/[A-Za-z0-9_-]{1,64})?$/.test(path) || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
     || buyHas((/^properties\/([A-Za-z0-9_-]{1,64})\/buyers$/.exec(path) || [])[1]);   // 085: Buyer development, once it has opened on this device
   // the one line at the top of every page while it is on
   function offBar() {
@@ -13643,6 +13645,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 111: Tell Claude, Tim's side (claude-ui.js)
   const CLU = window.CLAUDEUI({ $, $$, esc, sb, okId, atBtn, toast, netErr, main, top, header, actions, address: SB_URL + '/functions/v1/tell-claude', at: () => CUR, plink: (p, t, c) => plink(p, t, c), setAddr: (p, m) => setAddr(p, m), go: u => location.assign(u), shortDay: t => shortDay(t), fmtDT: t => fmtDT(t), nzIntl: p => nzIntl(p),
     refused: e => { if (e) lkRefused(e); }, gone: el => TYPED.gone(el), diary: () => { if ($('#dyList')) dyListLoad(true); }, addPhotos: (files, pid) => rqAdd(files, { pid, kind: 'Photo' }) });
+  // Share to Portal (Tim, 30 December 2026, "Build now"): the page the phone's Share button opens (sharein-ui.js). NEW_LINK: a link on its way to a new lead
+  let NEW_LINK = null;
+  const SHI = window.SHAREINUI({ $, $$, esc, sb, okId, atBtn, toast, netErr, main, top, header, actions, at: () => CUR, nav: p => portalNav(p), plink: (p, t, c) => plink(p, t, c), me: () => capMe(), off: () => dyOff(), ask: (n, a) => dyAsk(n, a), rpc: (n, a) => bgRpc(n, a), pool: () => dyPool(), visits: () => fvAll(),
+    refused: e => { if (e) lkRefused(e); }, clean: () => { JDIRTY = false; }, flush: () => KEEP.flushAll(), fmtDT: t => fmtDT(t), shortDay: t => shortDay(t), tileAddr: a => tileAddr(a), addrMatch: (a, b) => APPR.addrMatch(a, b), suburbOf: a => APPR.suburbOf(a), dncLoad: () => dncLoad(), dncTag: id => dncTag(id),
+    keep: (p, place) => capKeep(Object.assign({ client_key: crypto.randomUUID() }, p), null, place, { fn: 'share_link' }), newLead: (link, done) => { NEW_LINK = { link, done }; portalNav('leads/new'); },
+    kind: f => leadShotKind(f), addPhotos: (files, ctx) => rqAdd(files, ctx), again: async it => { try { await rqPut(it); } catch (_) { } },   // again: one the phone had no room for, now that its original is let go of
+    visitCtx: async v => { if (!v.pid) { v.pid = fvUid(); await fvPut(v); } return { pid: v.pid, hold: v.server ? null : v.id }; } });
   // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
   const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
   // 114: one search bar (search-ui.js): Home's, and the magnifier's beside his picture
@@ -13928,7 +13937,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // Save carries a fresh key made here, so a send repeated after a lost reply is the same lead.
     header('New lead', '', 0); actions(false);
     let chosen = null, shot = null, fromCap = null;
-    const from = capMet(CAP_OPEN) ? null : CAP_OPEN; CAP_OPEN = null;   // 060: a kept capture the database refused, put back here to fix ("Open it"); 101: never someone he met, who has a form of their own
+    let shared = NEW_LINK; NEW_LINK = null;   // Share to Portal, "Start a new lead": the link he shared, let go of on the phone once a lead holds it
+    const sharedIn = () => { const s = shared; shared = null; if (s) s.done(); };
+    const from = capMet(CAP_OPEN) || capShare(CAP_OPEN) ? null : CAP_OPEN; CAP_OPEN = null;  // 060: a kept capture the database refused, put back here to fix ("Open it"); 101: never someone he met, who has a form of their own
     // 099 (Tim, 22 December 2026): the photo first, then what he starts from (a person, a property or only a description), where it came
     // from and what tipped him off. A place is always a seller's; Selling or Buying is asked only of a person
     let start = 'property', src = '', signs = [];
@@ -14019,7 +14030,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       fromCap = from.key;
       const it = from.shot ? RQ.items.get(from.shot) : null;
       if (it && it.blob) { try { setShot(new File([it.blob], it.name || 'screenshot', { type: it.mime })); } catch (_) { } }
-    } else setStart('property');
+    } else { setStart('property'); if (shared) { $('#ldLink').value = shared.link; src = 'online'; pressed(); JDIRTY = true; } }
     // a database without 099has nowhere to keep a source or signs, so they are not asked for; until it has said yes once on this phone, it is asked
     const askTells = async () => { if (LEAD_TELLS || OFF.on || navigator.onLine === false) return; try { const { data, error } = await sb.rpc('agent_tags'); if (!error && Array.isArray(data)) { leadTellsOn(); if ($('#ldSrcRow')) forKind(); } } catch (_) { } };
     askTells(); window.addEventListener('online', () => { if ($('#ldSrcRow')) askTells(); });
@@ -14059,7 +14070,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         let c; try { c = await capKeep(p, pic, v || p.name || p.notes.slice(0, 60) || p.place, { start }); }   // the same key: it takes the old record's place
         catch (e) { b.disabled = false; return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
         if (fromCap) { if (old && old.shot && old.shot !== c.shot) capShotGone(old.shot, fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
-        b.disabled = false; JDIRTY = false; clearForm(); capPaint();
+        sharedIn(); b.disabled = false; JDIRTY = false; clearForm(); capPaint();
         const said = atBtn(b, ['Kept on this phone. It saves by itself when the signal returns.', lostSay, 'Ready for the next one.'].filter(Boolean).join(' '), lost ? 'err' : 'ok'); if (said && !lost) said.dataset.cap = c.key; $('#ldPlace').focus();   // the line goes once that one has sent; one that says a photo was not kept stays
       };
       if (navigator.onLine === false || OFF.on) return keepIt();
@@ -14071,7 +14082,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (await readProps() && $('#ldNew')) pick.draw();
         return;
       }
-      if (!r || !okId(r.id)) return;
+      if (!r || !okId(r.id)) return; sharedIn();
       // (third review) quick capture never writes onto a property file: at a file's address the screenshot stays here, with where to add it
       if (pic && r.file && okId(r.property_id)) {
         JDIRTY = false; b.disabled = true; atBtn(b, ''); $('#ldRefDiffRow').style.display = 'none'; keptView = true;
@@ -14134,7 +14145,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // 101: someone he met on a run is kept in the same store with the function that saves it (fn); a quick capture has none and goes to quick
   // capture's own, as it always did. start (099): what the new lead started from, for the form if it comes back
-  const CAP_FN = ['agent_lead_create', 'agent_met_save'], capFn = c => CAP_FN.includes(c.fn) ? c.fn : CAP_FN[0], capMet = c => !!c && c.fn === 'agent_met_save';
+  // share_link (Share to Portal): a listing's link for a lead he has. No function of the database's own: SHI.put reads the lead as it is and adds to it
+  const CAP_FN = ['agent_lead_create', 'agent_met_save', 'share_link'], capFn = c => CAP_FN.includes(c.fn) ? c.fn : CAP_FN[0], capMet = c => !!c && c.fn === 'agent_met_save', capShare = c => !!c && c.fn === 'share_link';
   async function capKeep(p, shot, place, { start, fn, busy } = {}) {
     const c = { key: p.client_key, by: capMe(), at: p.at || new Date().toISOString(), fn: fn || CAP_FN[0], p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), start: start || '', state: 'waiting', reason: '', match: '', shot: null, busy: !!busy };
     if (shot) { const r = await rqAdd([shot], { pid: null, kind: leadShotKind(shot), hold: 'cap:' + c.key }); c.shot = (r.keys || [])[0] || null; }
@@ -14163,7 +14175,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // one send; 'net' stops the round (no signal), anything else lets the next one go
   async function capSend(c) {
     c.state = 'sending'; c.reason = ''; c.busy = false; capPaint();
-    let r; try { r = await bgRpc(capFn(c), { p: c.p }); } catch (e) { r = { error: e }; }
+    let r; try { r = await (capShare(c) ? SHI.put(c.p) : bgRpc(capFn(c), { p: c.p })); } catch (e) { r = { error: e }; }
     if (r.error) {
       const m = String(r.error.message || r.error || '');
       if (capBusy(r.error)) {   // 101: someone else is saving to the same person this second: the next round sends it, until it has been busy too often
@@ -14206,7 +14218,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 101: people he met are one line however many there were, with the way to the person when it is one
     if (capMet(c)) { let p = $('[data-capmet]', box); const n = p ? +p.dataset.capmet + 1 : 1; if (!p) { p = document.createElement('p'); box.appendChild(p); } p.dataset.capmet = n;
       p.innerHTML = n > 1 ? `${n} people you met saved.` : `Saved: ${okId(d.lead_id) || okId(d.contact_id) ? plink(okId(d.lead_id) ? 'leads/' + d.lead_id : 'people/' + d.contact_id, `<span translate="no">${esc(metWords(c.p, c.place))}</span>`) : esc(metWords(c.p, c.place))}`; return; }
-    box.insertAdjacentHTML('beforeend', `<p>Saved to Leads: ${plink('leads/' + d.id, `<span translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</span>`)}</p>`);
+    box.insertAdjacentHTML('beforeend', `<p>${capShare(c) ? 'Link saved' : 'Saved to Leads'}: ${plink('leads/' + d.id, `<span translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</span>`)}</p>`);
   }
   // a capture saved while the Leads list is on screen: the list is read again
   function capSavedOne() { clearTimeout(capSavedOne.t); capSavedOne.t = setTimeout(() => { if (CUR === 'leads' && $('#ldList') && !OFF.on) viewLeads(LEADS && LEADS.q); }, 400); }   // 099: a search being typed stays
@@ -14230,7 +14242,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function capNeeds() {
     if (!IS_AGENT) return [];
     return (await capAll()).filter(c => c.state === 'tap' || c.state === 'refused').map(c => ({ what: c.state === 'tap' ? 'Kept capture: same place or a different property?' : 'Kept capture didn\'t save', where: c.place || 'Place not noted', sub: 'On this phone, ' + fmtDT(c.at), hot: true, capture: c.key, go: () => portalNav('leads') }))
-      .concat((await dyAll()).filter(c => c.state === 'refused').map(c => ({ what: 'Diary entry didn\'t save', where: (c.tags || []).map(t => t.label).filter(Boolean).join(', '), sub: 'On this phone, ' + fmtDT(c.at), hot: true, diaryKept: c.key, go: () => portalNav('diary') })));
+      .concat((await dyAll()).filter(c => c.state === 'refused').map(c => ({ what: 'Diary entry didn\'t save', where: (c.tags || []).map(t => t.label).filter(Boolean).join(', '), sub: 'On this phone, ' + fmtDT(c.at), hot: true, diaryKept: c.key, go: () => portalNav('diary') })), await SHI.needs());
   }
   const capWhen = c => fmtDT(c.at);
   const capSay = c => c.state === 'sending' ? 'Saving' : c.state === 'tap' ? 'Needs your tap' : c.state === 'refused' ? 'Didn\'t save' : c.state === 'file' ? 'Saved' : navigator.onLine === false || OFF.on ? 'Waiting for signal' : c.busy ? 'Trying again' : 'Waiting';
@@ -14264,7 +14276,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const html = !L.length ? '' : `<div class="card tight cap-box" role="region" aria-label="Captures kept on this phone">
         <p class="small cap-sum" role="status">${esc(parts.join(' '))}${n && !off && !CAP.running ? ' <button class="btn link" type="button" data-cap-send>Send now</button>' : ''}</p>
         ${tap.concat(bad, file, said).map(card).join('')}
-        ${!F.length ? '' : `<details class="cap-fold"><summary>Kept on this phone <span class="small">${F.length}</span></summary><ul class="cap-list">${F.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${esc(capMet(c) ? c.p.who || 'Someone you met' : c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller')} · ${esc(capWhen(c))}${c.shot ? ` · with a ${shotWord(c)}` : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details>`}</div>`;
+        ${!F.length ? '' : `<details class="cap-fold"><summary>Kept on this phone <span class="small">${F.length}</span></summary><ul class="cap-list">${F.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${esc(capShare(c) ? 'Link to a listing' : capMet(c) ? c.p.who || 'Someone you met' : c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller')} · ${esc(capWhen(c))}${c.shot ? ` · with a ${shotWord(c)}` : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details>`}</div>`;
       // on Home with no signal (data-capbox="line") only the line and the fold: what needs him is on Needs you there. What a saved one had to
       // tell him shows on both, and is all Home shows with signal (data-capbox="said")
       $$('[data-capbox]').forEach(box => { if (box.dataset.capbox === 'said') { box.innerHTML = said.length ? `<div class="card tight cap-box cap-only" role="region" aria-label="Kept on this phone, now saved">${said.map(card).join('')}</div>` : ''; return; }
@@ -14275,7 +14287,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const t = e.target.closest && e.target.closest('[data-cap-send],[data-cap-same],[data-cap-diff],[data-cap-open],[data-cap-drop],[data-cap-done]'); if (!t || !IS_AGENT) return;
     if (t.dataset.capSend !== undefined) return capSendAll();
     const key = t.dataset.capSame || t.dataset.capDiff || t.dataset.capOpen || t.dataset.capDrop || t.dataset.capDone, c = CAP.mem.get(key); if (!c || c.by !== capMe()) return;
-    if (t.dataset.capOpen) { CAP_OPEN = c; return portalNav(capMet(c) ? 'leads/met/one' : 'leads/new'); }
+    if (t.dataset.capOpen) { CAP_OPEN = c; return portalNav(capShare(c) ? 'share' : capMet(c) ? 'leads/met/one' : 'leads/new'); }
     if (t.dataset.capDone) return capDrop(key);
     if (t.dataset.capDrop) { if (!window.confirm('Don\'t keep this capture? It is taken off this phone and isn\'t saved.')) return; return capDrop(key); }
     if (navigator.onLine === false || OFF.on) return atBtn(t, 'This needs signal. It waits here until you have it.', 'err');
@@ -15255,7 +15267,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${d.told_by || d.told_by_person ? `<div class="pf-fact"><span class="k">Who told you</span><span class="v">${d.told_by_person ? plink('people/' + d.told_by_person.id, dncTag(d.told_by_person.id) + esc(d.told_by_person.name)) : esc(d.told_by)}</span></div>` : ''}
           ${d.link ? `<div class="pf-fact w"><span class="k">Link</span><span class="v"><a href="${esc(d.link)}" target="_blank" rel="noopener noreferrer">${esc(d.link.replace(/^https?:\/\//, '').slice(0, 60))}</a></span></div>` : ''}
           ${d.said ? `<div class="pf-fact w"><span class="k">What they said</span><span class="v" style="font-weight:400;white-space:pre-wrap">${esc(d.said)}</span></div>` : ''}
-          <div class="pf-fact w"><span class="k">Your notes</span><span class="v" style="font-weight:400;white-space:pre-wrap" id="ldNotesV">${esc(d.notes || 'None yet')}</span></div>
+          <div class="pf-fact w"><span class="k">Your notes</span><span class="v" style="font-weight:400;white-space:pre-wrap" id="ldNotesV">${SHI.notesHTML(d.notes)}</span></div>
         </div>
         ${rsu.length ? `<details class="pf-edit ld-report" id="ldReport" open><summary>From the sales report</summary>${rsu.map(s => reportSignupHTML(s)).join('')}</details>` : ''}
         <details class="pf-edit add-src" id="ldSeenFold"><summary>Edit the sighting</summary>
@@ -15370,7 +15382,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ($('#ldKeep')) { const went = keepFold('#ldSeenFold', () => redraw()), W = c ? (d.kind === 'seller' ? { motivation: '#lwMot', timeframe: '#lwTime', price_expectation: '#lwHope', note: '#lwNote' } : { price_min: '#lwMin', price_max: '#lwMax', suburbs: '#lwAreas', bedrooms_min: '#lwBeds', note: '#lwNote' }) : {};
       const all = wantBoxes('want_', d.want || {}), boxes = { place: '#ldEPlace', came_from: '#ldEFrom', told_by: '#ldETold', link: '#ldELink', said: '#ldESaid', notes: '#ldENotes' }, srv = Object.fromEntries(Object.keys(boxes).map(k => [k, d[k] || '']));
       Object.keys(W).forEach(k => { boxes['want_' + k] = W[k]; srv['want_' + k] = all['want_' + k]; });
-      KEEP.mount({ kind: 'lead', id, name: leadPlace(d), path: 'leads/' + id, srv, boxes, slot: '#ldKeep', saved: v => { went(); const n = $('#ldNotesV'); if (n) n.textContent = v.notes || 'None yet'; } }); }
+      KEEP.mount({ kind: 'lead', id, name: leadPlace(d), path: 'leads/' + id, srv, boxes, slot: '#ldKeep', saved: v => { went(); const n = $('#ldNotesV'); if (n) n.innerHTML = SHI.notesHTML(v.notes); } }); }
     const ps = $('#ldPSave'); if (ps) ps.addEventListener('click', async () => { const got = ($('input[name="ldPGot"]:checked') || {}).value || 'given', where = got === 'found' ? $('#ldPWhere').value.trim() : '';
       const typed = { email: $('#ldPEmail').value.trim(), phone: $('#ldPPhone').value.trim() };
       const r = await leadCall(ps, 'agent_lead_person', { p_id: id, p: { as: $('#ldPAs').value, name: $('#ldPName').value.trim(), ...typed, email_got: got, phone_got: got, email_where: where, phone_where: where } });

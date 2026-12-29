@@ -3635,7 +3635,7 @@ body.acct-on:not(.home-on) .hdr-find:not([hidden]) { display: block; }
 .dy-top .btn.link, .dy-rows .toolbar .btn.link { min-height: 44px; }
 .dy-top .btn.link { text-decoration: none; font-weight: 600; flex: none; display: inline-flex; align-items: center; }
 .dy-pad label.f, .dy-pad legend.f { font-size: 15px; font-weight: 400; color: var(--muted); }
-.dy-pad input[type=search], .dy-pad input[type=time] { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 17px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; }
+.dy-pad input[type=search], .si-page input[type=search], .dy-pad input[type=time] { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 17px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; }
 .dy-pad .toolbar .btn.link { text-decoration: underline; }
 .dy-taps .btn-note { flex: 1 0 100%; margin: 0; }
 .dy-set .chip input[type=radio] { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
@@ -4119,6 +4119,19 @@ details.add-src:not([open]), button.add-src:not([aria-expanded="true"]) { displa
 #prosFoot { margin-top: 22px; }
 @media screen and (min-width: 900px) { body.pnav-on #prosPage :is(.pros-seg, #prosQ, #prosAdd, #prosCheck) { max-width: 620px; } }
 @media (min-width: 900px) { body.pnav-on .pros-said { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); } }
+/* Share to Portal: the page the phone's Share button opens, and the shares in a lead's notes */
+.si-page h2 { font-size: 21px; margin: 14px 0 0; }
+.si-link { margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 15px; overflow-wrap: anywhere; }
+.si-page .choice { min-width: 0; } .si-page .choice > span:last-child { min-width: 0; overflow-wrap: anywhere; } .si-page .cd { display: block; }
+.si-page .choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+#siFind { margin: 2px 0 8px; }
+.si-why { font-weight: 600; }
+.si-again { margin: 0 0 6px; font-weight: 600; } .si-then { margin: 0 0 4px; }
+.si-who { margin: 0 0 8px; overflow-wrap: anywhere; } .si-who .small { display: block; }
+.si-drop { margin-top: 0; } .si-drop .btn { padding-left: 0; }
+.si-pics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 4px 0 8px; } .si-pics img, .si-more { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
+.si-more { display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line); font-weight: 600; font-size: 15px; }
+.si-own, .si-note, .si-note > .small { display: block; } .si-own + .si-note, .si-note + .si-note { margin-top: 8px; } .si-note { white-space: normal; overflow-wrap: anywhere; }
 </style>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -17275,6 +17288,262 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     // the way back up from a profile opened from one of these lists: that list, not People. LAST is put away once People itself is opened
     const from = cid => { const s = LAST && SIDES.find(x => x[0] === LAST); return s && (!V.d || V.d.rows.some(r => r.contact_id === cid)) ? [s[2], s[0] === 'starred' ? 'Professionals' : s[1]] : null; };
     return { from, people: () => { LAST = ''; }, reg, view, entry, switchHTML, mark, only, row, cardsHTML, wire, needs, moved, search: q => { CARRY = q; } };
+  };
+})();
+
+</script>
+<script>
+// Share to Portal (Tim, 30 December 2026, "Build now"): the rules of what comes in from the phone's Share button, with no page in them.
+// A listing's link goes on a lead with Tim's own words; photos go to a home or a person. An ad's wording, photos and contact details never come
+// across: what the phone hands over beside the link is looked at once, on the phone, for a street address, and then let go of.
+// The database keeps a lead's notes as one line, so each share is one dated piece of it, which reads plainly there and is laid out by read():
+//   • 30 December 2026, with the link (asking $649,000): Tidy, new roof by the look of it.
+// Tested in sharein-core.test.js.
+(function (root) {
+  'use strict';
+  const NZ = { timeZone: 'Pacific/Auckland' }, FIRST = 'with the link', OTHER = 'with a new link', AGAIN = 'the same link again', BEFORE = 'The link before: ';
+  const day = t => new Date(t).toLocaleDateString('en-NZ', Object.assign({ day: 'numeric', month: 'long', year: 'numeric' }, NZ));
+  const url = s => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) && u.hostname.includes('.') && !u.username && !u.password ? u : null; } catch (_) { return null; } };
+  // the first web address in what came across. A phone puts it in the words as often as in the box meant for it
+  function linkIn(...parts) {
+    for (const p of parts) for (const m of String(p || '').match(/https?:\/\/[^\s<>"]+/gi) || []) { const s = m.replace(/[)\].,;:!?'\u2019\u201d]+$/, ''); if (s.length <= 1000 && url(s)) return s; }
+    return '';
+  }
+  // one listing, however its address is dressed: the numbers for a Trade Me ad, else the page without what only says how he got there
+  function keyOf(link) {
+    const u = url(String(link || '').trim()); if (!u) return ''; const h = u.hostname.toLowerCase().replace(/^(www|m|touch)\./, '');
+    const tm = /(^|\.)trademe\.(co\.nz|nz)$/.test(h) && (/(?:\/listing\/|listing-|[?&]id=)(\d{6,})/i.exec(u.href) || [])[1]; if (tm) return 'trademe:' + tm;
+    const q = [...u.searchParams].filter(([k]) => !/^(utm_|fb|gclid|gad_|mc_|ref|rf$|share|source$|src$|si$|mibextid|igsh)/i.test(k)).map(([k, v]) => k + '=' + v).sort().join('&');
+    return h + u.pathname.replace(/\/+$/, '') + (q ? '?' + q : '');
+  }
+  const LISTS = /(^|\.)(trademe\.(co\.nz|nz)|realestate\.co\.nz|oneroof\.co\.nz|homes\.co\.nz|hougarden\.com|facebook\.com|fb\.me)$/;
+  const isAd = link => { const u = url(link); return !!u && LISTS.test(u.hostname.toLowerCase()); };
+  // street addresses in the words or the link, as plain text ("14 sample street"), for finding a lead he already has. Nothing else is kept
+  const TYPE = 'street|st|road|rd|avenue|ave|crescent|cres|place|pl|terrace|tce|drive|dr|lane|ln|highway|court|ct|parade|pde|square|close|esplanade|way|grove|rise|view|heights|quay|mews|track|loop|row|hill|bank';
+  function streets(...parts) {
+    const out = [], plain = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['\u2019]/g, '');
+    parts.forEach(p => { const t = plain(p), words = t.replace(/https?:\/\/\S+/g, m => { const u = url(m); return u ? ' . ' + decode(u.pathname).replace(/\//g, ' . ').replace(/[-_+]+/g, ' ') + ' . ' : ' '; });
+      const re = new RegExp(`(?:^|[^a-z0-9/])(\\d{1,4}[a-z]?(?:/\\d{1,4}[a-z]?)?)\\s+((?:[a-z]+\\s+){1,3}?(?:${TYPE}))(?![a-z])`, 'g'); let m;
+      while ((m = re.exec(words))) { const a = m[1] + ' ' + m[2].replace(/\s+/g, ' '); if (!out.includes(a)) out.push(a); if (out.length > 5) return; } });
+    return out;
+  }
+  const decode = s => { try { return decodeURIComponent(s); } catch (_) { return s; } };
+  // the suburb a Trade Me link names (its app hands over no street address): "saint clair"
+  const plainSub = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/^st /, 'saint ');
+  const suburbIn = link => { const u = url(link), m = u && /^trademe:/.test(keyOf(link)) && /\/property\/.*\/([a-z][a-z0-9-]*)\/([a-z][a-z0-9-]*)\/listing\//i.exec(u.pathname); return m && !/^(sale|rent|otago)$/i.test(m[1]) ? plainSub(m[2]) : ''; };
+  // what came across is a link, photos, or nothing the portal can keep. The photos of an ad stay with the ad
+  function kind(rec, files) {
+    const link = linkIn(rec.url, rec.text, rec.title), n = (files || []).filter(f => /^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || '')).length;
+    return link && (!n || isAd(link)) ? { is: 'link', link, left: n } : n ? { is: 'photos', n } : { is: 'none' };
+  }
+  // his words as one line: a new line he typed starts a new sentence
+  const line = (t, max) => { const x = String(t || '').replace(/\u2022/g, '-').split(/[\r\n]+/).map(s => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/ {2,}/g, ' ').trim()).filter(Boolean).reduce((a, s) => !a ? s : a + (/[.!?,:;]$/.test(a) ? ' ' : '. ') + s, ''); return max ? x.slice(0, max).trim() : x; };
+  const price = t => line(t, 100).replace(/[()]/g, ' ').replace(/ {2,}/g, ' ').replace(/^asking\s+/i, '').trim();
+  const ENTRY = new RegExp(`(?:^|\\s)\u2022\\s+(?=\\d{1,2} [A-Z][a-z]+ \\d{4}, (?:${FIRST}|${OTHER}|${AGAIN})(?: \\(asking |: |\\s*$|\\s+\u2022))`);
+  // the notes as they are shown: his older words, then each share
+  function read(notes) {
+    const [own, ...rest] = String(notes || '').split(ENTRY);
+    return { own: own.trim(), shares: rest.map(t => { const m = new RegExp(`^(\\d{1,2} [A-Z][a-z]+ \\d{4}), (${FIRST}|${OTHER}|${AGAIN})(?: \\(asking ([^()]*)\\))?(?:: ([\\s\\S]*))?$`).exec(t.trim()); return m ? { on: m[1], how: m[2], asking: m[3] || '', words: (m[4] || '').trim() } : { on: '', how: '', asking: '', words: t.trim() }; }) };
+  }
+  // what is known of a link already on a lead: when it first came, and the last price he noted since
+  function before(row) {
+    const S = read((row || {}).notes).shares, at = S.map(s => s.how !== AGAIN).lastIndexOf(true), from = S.slice(Math.max(at, 0));
+    return { on: at >= 0 ? S[at].on : from.length ? from[0].on : '', asking: from.map(s => s.asking).filter(Boolean).pop() || '', seen: from.length > 1 ? from[from.length - 1].on : '' };
+  }
+  const holds = (row, link) => { const k = keyOf(link); return !!k && [row.link].concat(String(row.notes || '').match(/https?:\/\/\S+/g) || []).some(x => x && keyOf(x) === k); };
+  // one share onto a lead as the database has it now: { p, was } for agent_lead_keep, or { done } when it is there already (its answer was lost).
+  // The new words go under everything he has; nothing of his is changed. A different link takes the old one's place, and the old one stays in the words
+  function add(row, s) {
+    const had = String(row.link || '').trim(), same = !!had && keyOf(had) === keyOf(s.link), on = day(s.at), asking = price(s.asking), words = line(s.words, 4000), own = w => w.split(BEFORE)[0].trim().replace(/\.$/, '');
+    if (same && read(row.notes).shares.some(e => e.on === on && e.asking === asking && own(e.words) === own(words))) return { done: true };
+    const old = had && !same ? BEFORE + had : '', body = [words, old].filter(Boolean).join(words && !/[.!?]$/.test(words) ? '. ' : ' ');
+    const text = `\u2022 ${on}, ${same ? AGAIN : had ? OTHER : FIRST}${asking ? ` (asking ${asking})` : ''}${body ? ': ' + body : ''}`, notes = String(row.notes || '');
+    const p = { notes: (notes.trim() ? notes.trimEnd() + ' ' : '') + text }, was = { notes }; if (!same) { p.link = s.link; was.link = had; }
+    return { p, was };
+  }
+  root.SHAREIN = { linkIn, keyOf, isAd, streets, suburbIn, plainSub, kind, line, price, read, before, holds, add, day };
+  if (typeof module === 'object' && module.exports) module.exports = root.SHAREIN;
+})(typeof window === 'object' ? window : globalThis);
+
+</script>
+<script>
+// Share to Portal (Tim, 30 December 2026, "Build now"; drawn first, order of steps his "Yes and yes"): the page the phone's Share button opens.
+// The portal's phone helper puts what was shared in IndexedDB 'mre-share' and opens share/<its key>. A link goes on a lead, with his own words, through the
+// lead's own save (agent_lead_keep) and, with no signal, the kept captures' queue. Photos go through the one uploader. The rules are in
+// sharein-core.js. What was shared stays on this phone until it is filed or he says not to keep it, and Home says so.
+//   const SHI = window.SHAREINUI(H)
+//     .view(key)        the page
+//     .put(p)           one link onto its lead now: { data: { id } } or { error }, as a database call answers
+//     .needs()          what waits on this phone, for Home's Needs you
+//     .opened(from, at) he has opened a lead, a home or a person: remembered on this phone (which one and when, never a name) to offer first
+//     .notesHTML(text)  a lead's notes, each share under the last with its date
+(function () {
+  window.SHAREINUI = function (H) {
+    const S = window.SHAREIN, { $, $$, esc, sb, okId, atBtn } = H, n_ = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, off = () => H.off();
+    const nzDay = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }), today = () => nzDay(Date.now());
+
+    // ── what was shared, on this phone ──
+    let DB = null;
+    const db = () => DB || (DB = new Promise((ok, no) => { try { const r = indexedDB.open('mre-share', 1); r.onupgradeneeded = () => { r.result.createObjectStore('shares', { keyPath: 'key' }); r.result.createObjectStore('files', { keyPath: 'key' }); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); } catch (e) { no(e); } }).catch(e => { DB = null; throw e; }));
+    async function store(name, mode, fn) { const d = await db(); return new Promise((ok, no) => { const tx = d.transaction(name, mode); let out; const q = fn(tx.objectStore(name)); if (q) q.onsuccess = () => { out = q.result; }; tx.oncomplete = () => ok(out); tx.onerror = tx.onabort = () => no(tx.error); }); }
+    const range = key => IDBKeyRange.bound(key + ':', key + ':\uffff');
+    const filesOf = async key => (await store('files', 'readonly', s => s.getAll(range(key)))) || [];
+    async function drop(key) { if (!key) return; try { await store('files', 'readwrite', s => { s.delete(range(key)); }); await store('shares', 'readwrite', s => { s.delete(key); }); } catch (_) { } }
+    // what it is, looked at once: then only the link and any street address in it are left, never the words that came with it
+    async function look(key) {
+      const r = await store('shares', 'readonly', s => s.get(key)); if (!r) return null; const files = await filesOf(key); if (r.is) return Object.assign(r, { files });
+      const k = S.kind(r, files), o = { key, at: r.at, is: k.is, link: k.link || '', left: k.left || 0, over: r.over || 0, streets: k.is === 'link' ? S.streets(r.title, r.text, r.link, k.link) : [] };
+      if (k.is !== 'photos') await store('files', 'readwrite', s => { s.delete(range(key)); });
+      await store('shares', 'readwrite', s => { s.put(o); }); return Object.assign({ files: k.is === 'photos' ? files : [] }, o);
+    }
+    async function needs() {
+      let L = []; try { L = (await store('shares', 'readonly', s => s.getAll())) || []; } catch (_) { return []; } const out = [];
+      for (const r of L.sort((a, b) => a.at < b.at ? -1 : 1)) { const x = await look(r.key).catch(() => null); if (!x) continue; if (x.is === 'none' || (x.is === 'photos' && !x.files.length)) { await drop(r.key); continue; }
+        out.push({ what: x.is === 'link' ? 'A link you shared isn\'t on a lead yet' : `${n_(x.files.length, 'photo')} you shared ${x.files.length === 1 ? 'isn\'t' : 'aren\'t'} filed yet`, where: x.is === 'link' ? short(x.link) : '', sub: 'On this phone, ' + H.fmtDT(x.at), hot: true, go: () => H.nav('share/' + r.key) }); }
+      return out;
+    }
+
+    // ── the ones he opened last, on this phone: which and when, never a name ──
+    const OPK = () => 'mreOpened:' + H.me(), openedAll = () => { try { const L = JSON.parse(localStorage.getItem(OPK()) || '[]'); return Array.isArray(L) ? L : []; } catch (_) { return []; } };
+    function opened(from, at) {
+      const ids = []; [from, at].forEach(p => { p = String(p || ''); const m = /^leads\/(?!(?:new|lockedon|met)$)([A-Za-z0-9_-]+)$/.exec(p) || /^people\/[A-Za-z0-9_-]+\/goals\/([A-Za-z0-9_-]+)$/.exec(p), q = /^people\/(?!professionals(?:\/|$))([A-Za-z0-9_-]+)(?:\/goals\/|$)/.exec(p), h = /^properties\/([A-Za-z0-9_-]+)(?:\/|$)/.exec(p); if (m) ids.push('l:' + m[1]); if (q) ids.push('c:' + q[1]); if (h) ids.push('p:' + h[1]); });
+      if (!ids.length || !H.me()) return; const now = Date.now(), L = [...new Set(ids)].map(k => [k, now]).concat(openedAll().filter(x => !ids.includes(x[0]))).slice(0, 40); try { localStorage.setItem(OPK(), JSON.stringify(L)); } catch (_) { }
+    }
+    const openedAt = keys => Math.max(0, ...openedAll().filter(x => keys.includes(x[0])).map(x => +x[1] || 0));
+    const openedSay = t => { const d = Math.round((Date.parse(today()) - Date.parse(nzDay(t))) / 864e5); return d <= 0 ? 'Opened today' : d === 1 ? 'Opened yesterday' : d < 7 ? 'Opened on ' + new Date(t).toLocaleDateString('en-NZ', { weekday: 'long', timeZone: 'Pacific/Auckland' }) : 'Opened on ' + H.shortDay(t); };
+
+    // ── the leads, with who and where. Held in this page's memory only, so it can still be offered if the signal goes ──
+    let LEADS = null, LEADS_ME = '';
+    async function leads() {
+      if (off()) return LEADS_ME === H.me() ? LEADS : null; const r = await H.ask('agent_leads'); await H.dncLoad(); if (r.error || !Array.isArray(r.data)) return LEADS_ME === H.me() ? LEADS : null; LEADS_ME = H.me();
+      return (LEADS = r.data.filter(l => okId(l.id) && l.closed_reason !== 'joined').map(l => { const ps = (l.people || []).filter(x => x.name), p = ps.find(x => x.connect_first) || ps[0] || (l.name ? { contact_id: l.contact_id, name: l.name } : null), place = String(l.address || l.place || '').trim(), names = ps.length ? ps.map(x => x.name) : p ? [p.name] : [];
+        return { id: l.id, kind: l.kind, closed: l.status === 'closed', address: String(l.address || '').trim(), pid: okId(l.property_id) ? l.property_id : null, cid: p && okId(p.contact_id) ? p.contact_id : okId(l.contact_id) ? l.contact_id : null, who: p, first: p ? firstOf(p.name) : '', at: l.updated_at || l.created_at || '', due: l.step && l.step.due_at && l.status !== 'closed' ? l.step : null,
+          t: p ? p.name : place ? H.tileAddr(place) : 'Owner not known', sub: [l.kind === 'buyer' ? 'Buying' : '', p && place ? H.tileAddr(place) : ''].filter(Boolean).join(' · '), find: names.concat(place).join(' '), keys: ['l:' + l.id].concat(okId(l.property_id) ? ['p:' + l.property_id] : [], ps.map(x => 'c:' + x.contact_id)) }; }));
+    }
+    const firstOf = n => String(n || '').trim().split(/\s+/)[0] || '', short = l => { const x = String(l).replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, ''), a = x.split('/'); return x.length <= 46 ? x : a.length > 2 && a[0].length + a[a.length - 1].length < 50 ? a[0] + '/.../' + a[a.length - 1] : x.slice(0, 43) + '...'; };
+    const byAt = (a, b) => (b.op - a.op) || (a.at < b.at ? 1 : -1);
+    // one address and another: the same home, or the same street and number where one doesn't say its suburb
+    const sameAs = (x, l) => l.address ? (x.streets || []).map(s => H.addrMatch(s, l.address)).find(Boolean) : '';
+
+    // ── the page's pieces ──
+    const page = (id, h, inner) => { H.header(h, '', 0); H.actions(false); H.main().innerHTML = `<div class="view-pad si-page" id="${id}"><span class="agent-flag af-plain">Only you see this</span><h1>${h}</h1>${inner}</div>`; H.top(); };
+    const linkHTML = x => `<p class="si-link" translate="no">${esc(short(x.link))}</p>`;
+    const pick = (r, on) => `<label class="choice"><input type="radio" name="siWho" value="${esc(r.key || r.id)}" data-nodirty${on ? ' checked' : ''}><span class="mark"></span><span><span class="ct" translate="no">${r.who ? H.dncTag(r.who.contact_id) : ''}${esc(r.t)}</span>${[r.sub ? `<span class="cd" translate="no">${esc(r.sub)}</span>` : '', r.why ? `<span class="cd si-why">${esc(r.why)}</span>` : ''].join('')}</span></label>`;
+    const dropBtn = t => `<div class="toolbar si-drop"><button class="btn link" type="button" id="siDrop">Don't keep ${t}</button></div>`;
+    const wireDrop = (key, gone) => { const b = $('#siDrop'); if (b) b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to be sure'; return; } await drop(key); if (gone) await gone(); H.clean(); H.nav(''); }); };
+    const nothing = (id, h, say, again) => page(id, h, `<p class="lede">${say}</p>${again || ''}<div class="toolbar">${H.plink('', 'Home', 'btn primary')}</div>`);
+    // a list to choose from, with a search under it. rows: the ones offered; all: everything the search looks in. It keeps what he chose
+    function chooser(host, { rows, all, sel, word, changed }) {
+      const F = window.SEARCH, by = new Map(all.concat(rows).map(r => [r.key || r.id, r])); let shown = rows.slice(), q = '';
+      host.innerHTML = `<div class="choices" role="radiogroup" aria-labelledby="siWhich" id="siRows"></div><label class="sr" for="siFind">${word}</label><input type="search" id="siFind" autocomplete="off" placeholder="${word}" data-nodirty><p class="small" id="siNone" role="status"></p>`;
+      const draw = () => { const L = q ? all.filter(r => F.has(r.find, q)).sort((a, b) => F.has(b.t, q) - F.has(a.t, q)).slice(0, 8) : shown; $('#siRows').innerHTML = L.map(r => pick(r, (r.key || r.id) === sel)).join(''); $('#siNone').textContent = q && F.enough(q) && !L.length ? 'Nothing matches.' : ''; };
+      host.addEventListener('change', e => { if (e.target.name !== 'siWho') return; sel = e.target.value; const r = by.get(sel); if (q && !shown.includes(r)) shown = [r].concat(shown); changed(r); });
+      $('#siFind').addEventListener('input', () => { q = $('#siFind').value.trim(); if (q && !F.enough(q)) return; draw(); });
+      draw(); if (sel) changed(by.get(sel));
+    }
+    // a page that couldn't read his records opens again when the signal is back, if he is still on it
+    function whenBack(id, again) { const f = () => { if (!$('#' + id)) return window.removeEventListener('online', f); setTimeout(() => { if ($('#' + id) && !off()) { window.removeEventListener('online', f); again(); } }, 600); }; window.addEventListener('online', f); }
+
+    // ── a link ──
+    // one link onto its lead as it is now. Changed on another device meanwhile: read again, so nothing of either is lost
+    async function put(p) {
+      for (let i = 0; i < 4; i++) {
+        let r; try { r = await sb.from('leads').select('id,link,notes,closed_reason').eq('id', p.lead).limit(1); } catch (e) { r = { error: e }; } if (r.error) return { error: r.error };
+        const row = (r.data || [])[0]; if (!row) return { error: { message: 'That lead isn\'t there now. Choose another one.' } };
+        if (row.closed_reason === 'joined') return { error: { message: 'That lead has been joined to another one since. Choose the lead again.' } };
+        const a = S.add(row, p); if (a.done) return { data: { id: p.lead } };
+        let k; try { k = await H.rpc('agent_lead_keep', { p_id: p.lead, p: a.p, p_was: a.was }); } catch (e) { k = { error: e }; } if (k.error) return { error: k.error };
+        if ((k.data || {}).ok) return { data: { id: p.lead } };
+      }
+      return { error: { message: 'Busy, try again' } };
+    }
+    // the leads that hold this link already, the open and newest first
+    async function known(x, L) { if (!L || off()) return []; try { const { data, error } = await sb.from('leads').select('id,link,notes'); return error ? [] : L.map(l => ({ l, row: (data || []).find(r => r.id === l.id) })).filter(o => o.row && S.holds(o.row, x.link)).sort((a, b) => (a.l.closed - b.l.closed) || (a.l.at < b.l.at ? 1 : -1)); } catch (_) { return []; } }
+
+    async function viewLink(x) {
+      const at = H.at(), L = await leads(), K = x.lead ? [] : await known(x, L); if (H.at() !== at) return;
+      if (x.lead && L && L.some(l => l.id === x.lead)) return words(x, L.find(l => l.id === x.lead), null, L);
+      if (K.length) return words(x, K[0].l, K[0].row, L);
+      which(x, L);
+    }
+    function which(x, L) {
+      const sub = S.suburbIn(x.link), rows = (L || []).map(l => { const s = sameAs(x, l), op = openedAt(l.keys), near = !s && !!sub && !l.closed && S.plainSub(H.suburbOf(l.address)) === sub; return Object.assign({}, l, { s: s === 'same' ? 2 : s ? 1 : 0, near, op, why: near ? 'Same suburb as the link' + (op ? '. ' + openedSay(op) : '') : s === 'same' ? 'Same address as the link' : s ? 'Same street and number as the link' : op ? openedSay(op) : l.closed ? 'Closed' : '' }); });
+      const hit = rows.filter(r => r.s).sort((a, b) => (a.closed - b.closed) || (b.s - a.s) || byAt(a, b)), rest = rows.filter(r => !r.s && !r.closed).sort((a, b) => (b.near - a.near) || byAt(a, b)), offer = hit.slice(0, 3).concat(rest).slice(0, Math.max(5, Math.min(hit.length, 3) + 2)), one = x.chosen || (hit.length && !hit[0].closed && hit.filter(h => h.s === hit[0].s && !h.closed).length === 1 ? hit[0].id : '');
+      if (x.chosen && !offer.some(r => r.id === x.chosen)) { const r = rows.find(r => r.id === x.chosen); if (r) offer.unshift(r); }
+      page('siLink', 'Save this link', `${linkHTML(x)}${x.left ? '<p class="small">Only the link comes across. The ad\'s photos and wording stay with the ad.</p>' : ''}
+        ${L ? `<h2 id="siWhich">Which lead?</h2><div id="siPick"></div>` : '<p class="small" id="siNoSig">Your leads need signal. This link is kept on this phone, and your leads show here when the signal returns.</p>'}
+        <div class="toolbar">${L ? '<button class="btn primary" type="button" id="siNext">Next</button>' : ''}<button class="btn ghost" type="button" id="siNew">Start a new lead</button></div>${dropBtn('it')}`);
+      let sel = null; if (L) { chooser($('#siPick'), { rows: offer, all: rows.sort(byAt), sel: one, word: 'Search your leads', changed: r => { sel = r; } });
+        $('#siNext').addEventListener('click', async () => { const b = $('#siNext'); if (!sel) return atBtn(b, 'Choose the lead first.', 'err'); x.chosen = sel.id; let row = null; if (!off()) { b.disabled = true; try { row = ((await sb.from('leads').select('id,link,notes').eq('id', sel.id).limit(1)).data || [])[0] || null; } catch (_) { } if (!b.isConnected) return; } words(x, sel, row && S.holds(row, x.link) ? row : null, L); }); }
+      else whenBack('siLink', () => viewLink(x));
+      $('#siNew').addEventListener('click', () => { H.clean(); H.newLead(x.link, () => finished(x)); }); wireDrop(x.key, x.kept);
+    }
+    // it has gone where it was going: taken off this phone
+    const finished = async x => { await drop(x.key); if (x.kept) await x.kept(); };
+    // row: the lead as it is, when it holds this link already
+    function words(x, l, row, L) {
+      const was = row ? S.before(row) : null, mine = l.first ? `${l.first}'s lead` : 'this lead', at = H.at();
+      page('siWords', 'Save this link', `${linkHTML(x)}${row ? `<p class="si-again" id="siAgain">${was.on ? `You saved this on ${esc(was.on)}` : 'This link is on this lead already'}</p>` : ''}
+        <p class="si-who" translate="no"><strong>${l.who ? H.dncTag(l.who.contact_id) : ''}${esc(l.t)}</strong>${l.sub ? `<span class="small">${esc(l.sub)}</span>` : ''}</p>
+        ${row ? `<p class="small si-then">Asking then: <strong translate="no" id="siThen">${esc(was.asking || 'Not noted')}</strong></p>` : ''}
+        <label class="f" for="siAsk">${row ? 'Asking now' : 'Asking price'} <span class="opt">(optional)</span></label><input type="text" id="siAsk" maxlength="100" autocomplete="off" value="${esc(x.asking || '')}">
+        <label class="f" for="siNote">${row ? 'What\'s changed' : 'What you noticed'} <span class="opt">(optional)</span></label><textarea id="siNote" rows="4" maxlength="4000" autocapitalize="sentences">${esc(x.words || '')}</textarea>
+        <p class="small">${row ? 'Your note goes under the old one, with today\'s date.' : 'In your own words. The ad can be taken down at any time, and your note stays.'}</p>
+        <div class="toolbar"><button class="btn primary" type="button" id="siSave">${row ? 'Add to' : 'Save to'} <span translate="no">${esc(mine)}</span></button><button class="btn ghost" type="button" id="siOther">Another lead</button></div>
+        <p class="small">No signal? It waits on your phone and saves by itself.</p>`);
+      const take = () => { x.asking = $('#siAsk').value; x.words = $('#siNote').value; };
+      $('#siOther').addEventListener('click', () => { take(); which(x, L); });
+      $('#siSave').addEventListener('click', async () => {
+        const b = $('#siSave'); take(); b.disabled = true; atBtn(b, 'Saving...', 'busy'); await H.flush();   // what he typed on that lead goes first
+        const p = { lead: l.id, link: x.link, asking: S.price(x.asking), words: S.line(x.words, 4000), at: new Date().toISOString() }, r = off() ? { net: true } : await put(p);
+        if (r.net || (r.error && H.netErr(r.error))) { try { await H.keep(p, [l.t, l.sub].filter(Boolean).join(', ')); } catch (_) { b.disabled = false; return atBtn(b, 'Not kept. Everything you typed is still here.', 'err'); }
+          await finished(x); H.clean(); if (H.at() === at) nothing('siKept', 'Save this link', 'Kept on this phone. It saves by itself when the signal returns.'); return; }
+        if (r.error) { H.refused(r.error); b.disabled = false; return atBtn(b, 'Not saved. ' + (r.error.message || 'Try again.'), 'err'); }
+        await finished(x); H.clean(); if (H.at() !== at) return; await H.nav('leads/' + l.id); H.toast(row ? 'Added under your last note.' : 'Link saved.');
+      });
+      if (window.matchMedia('(min-width: 900px)').matches) $('#siAsk').focus();
+    }
+
+    // ── photos ──
+    async function viewPhotos(x) {
+      const at = H.at(), n = x.files.length; if (!n) { await drop(x.key); return viewGone(); }
+      const [L, pool, V] = await Promise.all([leads(), H.pool(), H.visits()]); if (H.at() !== at) return;
+      const M = new Map(), put = r => { const o = M.get(r.key); if (o) { ['why', 'who'].forEach(k => { if (!o[k]) o[k] = r[k]; }); o.today = o.today || r.today; o.find += ' ' + r.find; } else M.set(r.key, r); };
+      V.filter(v => [v.started_at, v.updated_at].some(t => t && nzDay(t) === today())).forEach(v => put({ key: v.server && okId(v.pid) ? 'p:' + v.pid : 'v:' + v.id, visit: v.server ? null : v, t: v.address ? H.tileAddr(v.address) : 'First visit, no address yet', sub: '', why: 'Today\'s visit', today: 2, find: v.address || '', to: v.server && okId(v.pid) ? 'properties/' + v.pid : 'processes/first-visit/' + v.id }));
+      (L || []).filter(l => l.kind === 'buyer' ? l.cid : l.pid).forEach(l => { const buy = l.kind === 'buyer', due = l.due && nzDay(l.due.due_at) === today(), home = l.address ? H.tileAddr(l.address) : ''; put({ key: buy ? 'c:' + l.cid : 'p:' + l.pid, shot: true, who: buy ? l.who : null, t: buy ? l.t : home || l.t, sub: buy ? l.sub : [home && l.who ? l.who.name : '', l.closed ? 'Closed lead' : 'Lead'].filter(Boolean).join(' · '), why: due ? 'Today: ' + l.due.title : '', today: due ? 1 : 0, find: l.find, at: l.at, to: 'leads/' + l.id, closed: l.closed }); });
+      (pool || []).filter(t => t.kind !== 'lead').forEach(t => put({ key: (t.kind === 'person' ? 'c:' : 'p:') + t.id, shot: t.kind === 'person', who: t.kind === 'person' ? { contact_id: t.id } : null, t: t.kind === 'person' ? t.label : H.tileAddr(t.label), sub: t.sub || '', find: [t.label].concat(t.names || []).join(' '), at: '', to: (t.kind === 'person' ? 'people/' : 'properties/') + t.id }));
+      const all = [...M.values()].map(r => { r.op = openedAt([r.key]); if (!r.why && r.op) r.why = openedSay(r.op); r.today = r.today || 0; r.at = r.at || ''; return r; }).sort((a, b) => (b.today - a.today) || byAt(a, b)), rows = all.filter(r => (r.today || r.op) && !r.closed).slice(0, 5), top = rows.filter(r => r.today === (rows[0] || {}).today), one = rows.length && rows[0].today && top.length === 1 ? rows[0].key : '';
+      const show = n > 4 ? 3 : n, urls = x.files.slice(0, show).map(f => URL.createObjectURL(f.file));
+      page('siPhotos', `Add ${n_(n, 'photo')}`, `<div class="si-pics">${urls.map((u, i) => `<img src="${esc(u)}" alt="Photo ${i + 1}" decoding="async">`).join('')}${n > show ? `<span class="si-more">+${n - show}</span>` : ''}</div>${x.over ? `<p class="small rq-err">Only the first ${n} came across. Share the other ${x.over} again.</p>` : ''}
+        ${all.length ? '<h2 id="siWhich">Which home or person?</h2><div id="siPick"></div>' : '<p class="small">Your homes and people need signal. These are kept on this phone, and your homes show here when the signal returns.</p>'}
+        ${all.length ? '<div class="toolbar"><button class="btn primary" type="button" id="siAdd">Add them</button></div><p class="small" id="siSay" role="status">Private until you share them.</p>' : ''}${dropBtn(n === 1 ? 'it' : 'them')}`);
+      $$('.si-pics img').forEach(i => i.addEventListener('error', () => { i.replaceWith(Object.assign(document.createElement('span'), { className: 'si-more', textContent: 'Photo' })); }));
+      wireDrop(x.key); if (!L || !pool) whenBack('siPhotos', () => viewPhotos(x)); if (!all.length) return;
+      let sel = null; const name = r => r.key[0] === 'c' ? firstOf(r.t) : r.t.split(',')[0]; chooser($('#siPick'), { rows, all, sel: one, word: 'Search homes and people', changed: r => { sel = r; const b = $('#siAdd'); if (b) b.innerHTML = `Add ${n_(n, 'photo')} to <span translate="no">${esc(name(r))}</span>`; } });
+      $('#siAdd').addEventListener('click', async () => {
+        const b = $('#siAdd'), r = sel; if (!r) return atBtn(b, 'Choose a home or a person first.', 'err'); b.disabled = true; $$('#siPhotos input, #siDrop').forEach(i => { i.disabled = true; });
+        const ctx = r.visit ? await H.visitCtx(r.visit) : r.key[0] === 'c' ? { cid: r.key.slice(2) } : { pid: r.key.slice(2) }; let n1 = 0; const no = [];
+        // one at a time, each let go of here once the uploader has it: a phone that shuts part way is left with only the rest to add
+        for (const f of x.files) { atBtn(b, `Getting them ready: ${n1 + no.length + 1} of ${n}`, 'busy'); const file = f.file.name ? f.file : new File([f.file], f.name || 'photo.jpg', { type: f.type }), a = await H.addPhotos([file], Object.assign({ kind: r.shot ? H.kind(file) : 'Photo' }, ctx)); if (a.added) n1++; else no.push(a.refused[0] || 'A photo couldn\'t be read.');
+          try { await store('files', 'readwrite', s => { s.delete(f.key); }); } catch (_) { } for (const it of a.items || []) if (it.memOnly) await H.again(it); }
+        await drop(x.key); H.clean(); urls.forEach(u => URL.revokeObjectURL(u)); if (H.at() !== at) return;
+        nothing('siDone', n1 ? 'Photos added' : 'Not added', `${n1 ? `${n_(n1, 'photo')} added to <strong translate="no">${esc(r.t)}</strong>. ${off() ? 'They upload when the signal returns.' : 'They upload by themselves.'} Private until you share them.` : ''}${no.length ? ` ${n_(no.length, 'photo')} couldn't be added: ${esc([...new Set(no.map(m => m.replace(/^[^:]*:\s*/, '')))].join(' '))}` : ''}`, `<div class="toolbar">${H.plink(r.to, r.key[0] === 'c' ? 'Open the person' : r.visit ? 'Open the visit' : 'Open the home', 'btn ghost')}</div>`);
+      });
+    }
+
+    const viewGone = () => nothing('siGone', 'Share to Portal', 'Nothing is waiting here. It has been filed, or it was taken off this phone.');
+    // kept: one that was kept with no signal and then refused, opened again to put right ({ lead, link, asking, words }, and what lets go of it)
+    async function view(key, kept) {
+      H.main().innerHTML = '<div class="loading">Loading...</div>';
+      if (kept) return viewLink({ key: null, link: kept.p.link, asking: kept.p.asking, words: kept.p.words, streets: [], chosen: kept.p.lead, lead: kept.p.lead, kept: kept.gone });
+      if (key === 'lost') return nothing('siLost', 'Share to Portal', 'That didn\'t come across. Go back and share it again.');
+      let x = null; try { x = key ? await look(key) : null; } catch (_) { return nothing('siLost', 'Share to Portal', 'This phone couldn\'t open what you shared. Share it again.'); }
+      if (!x) return viewGone(); if (x.is === 'link') return viewLink(x); if (x.is === 'photos') return viewPhotos(x);
+      await drop(key); nothing('siNothing', 'Share to Portal', 'There was no link or photo in that, so nothing was kept. Portal takes a link to a listing, or photos.');
+    }
+    const notesHTML = t => { const r = S.read(t); if (!r.own && !r.shares.length) return 'None yet'; const web = w => esc(w).replace(/https?:\/\/[^\s<>"]+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${short(u)}</a>`);
+      return `${r.own ? `<span class="si-own">${esc(r.own)}</span>` : ''}${r.shares.map(s => `<span class="si-note">${web([s.asking ? `Asking ${s.asking}.` : '', s.words].filter(Boolean).join(' ')) || 'Seen again'}${s.on ? `<span class="small">${esc(s.on)}, ${esc(s.how)}</span>` : ''}</span>`).join('')}`; };
+    return { view, put, needs, opened, notesHTML };
   };
 })();
 
@@ -31465,6 +31734,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('settings/security', 'security', () => viewSecurity()),   // 100: the lock on this device, and the sign-in code
     // 111: Claude: approve it, see it, turn it off. And the photo link's landing: the home itself, with one card at the top
     R('claude(?:\\?connect=([A-Za-z0-9_-]{43})&state=([A-Za-z0-9._~!\'()*%-]{0,9000}))?', 'claude', (c, s) => { let st = ''; try { st = decodeURIComponent(s || ''); } catch (_) { } return CLU.view(c, st); }),
+    R('share(?:/:id)?', 'share', k => { const c = CAP_OPEN; CAP_OPEN = null; return SHI.view(k, !k && capShare(c) ? { p: c.p, gone: () => capDrop(c.key) } : null); }),
     R('properties/:id/photos', 'viewProperty', async p => { setAddr('properties/' + p, 'replace'); await RAW.viewProperty(p); const h = $('#main .pf-ht h1'); if (CUR === 'properties/' + p && h) CLU.photos(p, h.textContent.trim()); }),
     R('settings/dwellhub', 'dwellhub', () => viewDwellhub()),   // 056: the DwellHub connection
     R('settings/timeline', 'timelineTemplates', () => viewTimelineTemplates()),   // 073: Tim's timeline templates
@@ -31490,7 +31760,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // 058: every page of a property file in Removed (its agreement, its questions, a new check) shows the file's notice instead
       const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
       if (pm && !OFF.on) { const gone = (await propsGoneQuick()).has(pm[1]); if (!on() || (gone && await propGoneShow(pm[1])) || !on()) return; }   // (060: opened with no signal, a First visit on the phone opens as it is)
-      await hit[2](...hit[0].slice(1)); if (ROUTE_OPENING === tok || CUR === path) KEEP.wordsOpen(CUR); }
+      await hit[2](...hit[0].slice(1)); if (ROUTE_OPENING === tok || CUR === path) { KEEP.wordsOpen(CUR); if (!$('#pMissing')) SHI.opened(path, CUR); } }
     catch (e) { console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing('This page didn\'t open. Check you have signal, then try again.'); }
     finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; dyMissing(); portalChrome(); }
   }
@@ -31555,6 +31825,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ((m = /^people\/professionals\/(lawyer|agent)\//.exec(path))) return [`people/professionals/${m[1]}s`, m[1] === 'lawyer' ? 'Lawyers' : 'Agents'];
     if ((m = new RegExp(`^people/${id}(/|$)`).exec(path))) return PRU.from(m[1]) || ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
+    if (/^share(\/|$)/.test(path)) return ['', 'Home'];
     if ((m = new RegExp(`^prospecting/batch/${id}/${id}$`).exec(path))) return [`prospecting/batch/${m[1]}`, 'Batch'];
     if (/^prospecting\/(?!outreach$).+/.test(path)) return ['prospecting/outreach', 'Prospecting'];
     if (path === 'doubles') return ['', 'Home'];
@@ -31714,7 +31985,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { return null; }
   }
   // pages that work from the phone alone
-  const offOk = path => path === '' || path === 'settings/security' || path === 'leads' || path === 'leads/new' || path === 'diary' || /^diary\/new(\?|$)/.test(path) || /^leads\/met(\/(door|event|one))?$/.test(path) || /^prospecting(\/outreach|\/batch\/[A-Za-z0-9_-]{1,64})?$/.test(path) || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
+  const offOk = path => path === '' || path === 'settings/security' || path === 'leads' || path === 'leads/new' || path === 'diary' || /^share(\/|$)/.test(path) || /^diary\/new(\?|$)/.test(path) || /^leads\/met(\/(door|event|one))?$/.test(path) || /^prospecting(\/outreach|\/batch\/[A-Za-z0-9_-]{1,64})?$/.test(path) || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
     || buyHas((/^properties\/([A-Za-z0-9_-]{1,64})\/buyers$/.exec(path) || [])[1]);   // 085: Buyer development, once it has opened on this device
   // the one line at the top of every page while it is on
   function offBar() {
@@ -32308,6 +32579,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 111: Tell Claude, Tim's side (claude-ui.js)
   const CLU = window.CLAUDEUI({ $, $$, esc, sb, okId, atBtn, toast, netErr, main, top, header, actions, address: SB_URL + '/functions/v1/tell-claude', at: () => CUR, plink: (p, t, c) => plink(p, t, c), setAddr: (p, m) => setAddr(p, m), go: u => location.assign(u), shortDay: t => shortDay(t), fmtDT: t => fmtDT(t), nzIntl: p => nzIntl(p),
     refused: e => { if (e) lkRefused(e); }, gone: el => TYPED.gone(el), diary: () => { if ($('#dyList')) dyListLoad(true); }, addPhotos: (files, pid) => rqAdd(files, { pid, kind: 'Photo' }) });
+  // Share to Portal (Tim, 30 December 2026, "Build now"): the page the phone's Share button opens (sharein-ui.js). NEW_LINK: a link on its way to a new lead
+  let NEW_LINK = null;
+  const SHI = window.SHAREINUI({ $, $$, esc, sb, okId, atBtn, toast, netErr, main, top, header, actions, at: () => CUR, nav: p => portalNav(p), plink: (p, t, c) => plink(p, t, c), me: () => capMe(), off: () => dyOff(), ask: (n, a) => dyAsk(n, a), rpc: (n, a) => bgRpc(n, a), pool: () => dyPool(), visits: () => fvAll(),
+    refused: e => { if (e) lkRefused(e); }, clean: () => { JDIRTY = false; }, flush: () => KEEP.flushAll(), fmtDT: t => fmtDT(t), shortDay: t => shortDay(t), tileAddr: a => tileAddr(a), addrMatch: (a, b) => APPR.addrMatch(a, b), suburbOf: a => APPR.suburbOf(a), dncLoad: () => dncLoad(), dncTag: id => dncTag(id),
+    keep: (p, place) => capKeep(Object.assign({ client_key: crypto.randomUUID() }, p), null, place, { fn: 'share_link' }), newLead: (link, done) => { NEW_LINK = { link, done }; portalNav('leads/new'); },
+    kind: f => leadShotKind(f), addPhotos: (files, ctx) => rqAdd(files, ctx), again: async it => { try { await rqPut(it); } catch (_) { } },   // again: one the phone had no room for, now that its original is let go of
+    visitCtx: async v => { if (!v.pid) { v.pid = fvUid(); await fvPut(v); } return { pid: v.pid, hold: v.server ? null : v.id }; } });
   // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
   const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
   // 114: one search bar (search-ui.js): Home's, and the magnifier's beside his picture
@@ -32593,7 +32871,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // Save carries a fresh key made here, so a send repeated after a lost reply is the same lead.
     header('New lead', '', 0); actions(false);
     let chosen = null, shot = null, fromCap = null;
-    const from = capMet(CAP_OPEN) ? null : CAP_OPEN; CAP_OPEN = null;   // 060: a kept capture the database refused, put back here to fix ("Open it"); 101: never someone he met, who has a form of their own
+    let shared = NEW_LINK; NEW_LINK = null;   // Share to Portal, "Start a new lead": the link he shared, let go of on the phone once a lead holds it
+    const sharedIn = () => { const s = shared; shared = null; if (s) s.done(); };
+    const from = capMet(CAP_OPEN) || capShare(CAP_OPEN) ? null : CAP_OPEN; CAP_OPEN = null;  // 060: a kept capture the database refused, put back here to fix ("Open it"); 101: never someone he met, who has a form of their own
     // 099 (Tim, 22 December 2026): the photo first, then what he starts from (a person, a property or only a description), where it came
     // from and what tipped him off. A place is always a seller's; Selling or Buying is asked only of a person
     let start = 'property', src = '', signs = [];
@@ -32684,7 +32964,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       fromCap = from.key;
       const it = from.shot ? RQ.items.get(from.shot) : null;
       if (it && it.blob) { try { setShot(new File([it.blob], it.name || 'screenshot', { type: it.mime })); } catch (_) { } }
-    } else setStart('property');
+    } else { setStart('property'); if (shared) { $('#ldLink').value = shared.link; src = 'online'; pressed(); JDIRTY = true; } }
     // a database without 099has nowhere to keep a source or signs, so they are not asked for; until it has said yes once on this phone, it is asked
     const askTells = async () => { if (LEAD_TELLS || OFF.on || navigator.onLine === false) return; try { const { data, error } = await sb.rpc('agent_tags'); if (!error && Array.isArray(data)) { leadTellsOn(); if ($('#ldSrcRow')) forKind(); } } catch (_) { } };
     askTells(); window.addEventListener('online', () => { if ($('#ldSrcRow')) askTells(); });
@@ -32724,7 +33004,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         let c; try { c = await capKeep(p, pic, v || p.name || p.notes.slice(0, 60) || p.place, { start }); }   // the same key: it takes the old record's place
         catch (e) { b.disabled = false; return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
         if (fromCap) { if (old && old.shot && old.shot !== c.shot) capShotGone(old.shot, fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
-        b.disabled = false; JDIRTY = false; clearForm(); capPaint();
+        sharedIn(); b.disabled = false; JDIRTY = false; clearForm(); capPaint();
         const said = atBtn(b, ['Kept on this phone. It saves by itself when the signal returns.', lostSay, 'Ready for the next one.'].filter(Boolean).join(' '), lost ? 'err' : 'ok'); if (said && !lost) said.dataset.cap = c.key; $('#ldPlace').focus();   // the line goes once that one has sent; one that says a photo was not kept stays
       };
       if (navigator.onLine === false || OFF.on) return keepIt();
@@ -32736,7 +33016,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (await readProps() && $('#ldNew')) pick.draw();
         return;
       }
-      if (!r || !okId(r.id)) return;
+      if (!r || !okId(r.id)) return; sharedIn();
       // (third review) quick capture never writes onto a property file: at a file's address the screenshot stays here, with where to add it
       if (pic && r.file && okId(r.property_id)) {
         JDIRTY = false; b.disabled = true; atBtn(b, ''); $('#ldRefDiffRow').style.display = 'none'; keptView = true;
@@ -32799,7 +33079,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // 101: someone he met on a run is kept in the same store with the function that saves it (fn); a quick capture has none and goes to quick
   // capture's own, as it always did. start (099): what the new lead started from, for the form if it comes back
-  const CAP_FN = ['agent_lead_create', 'agent_met_save'], capFn = c => CAP_FN.includes(c.fn) ? c.fn : CAP_FN[0], capMet = c => !!c && c.fn === 'agent_met_save';
+  // share_link (Share to Portal): a listing's link for a lead he has. No function of the database's own: SHI.put reads the lead as it is and adds to it
+  const CAP_FN = ['agent_lead_create', 'agent_met_save', 'share_link'], capFn = c => CAP_FN.includes(c.fn) ? c.fn : CAP_FN[0], capMet = c => !!c && c.fn === 'agent_met_save', capShare = c => !!c && c.fn === 'share_link';
   async function capKeep(p, shot, place, { start, fn, busy } = {}) {
     const c = { key: p.client_key, by: capMe(), at: p.at || new Date().toISOString(), fn: fn || CAP_FN[0], p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), start: start || '', state: 'waiting', reason: '', match: '', shot: null, busy: !!busy };
     if (shot) { const r = await rqAdd([shot], { pid: null, kind: leadShotKind(shot), hold: 'cap:' + c.key }); c.shot = (r.keys || [])[0] || null; }
@@ -32828,7 +33109,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // one send; 'net' stops the round (no signal), anything else lets the next one go
   async function capSend(c) {
     c.state = 'sending'; c.reason = ''; c.busy = false; capPaint();
-    let r; try { r = await bgRpc(capFn(c), { p: c.p }); } catch (e) { r = { error: e }; }
+    let r; try { r = await (capShare(c) ? SHI.put(c.p) : bgRpc(capFn(c), { p: c.p })); } catch (e) { r = { error: e }; }
     if (r.error) {
       const m = String(r.error.message || r.error || '');
       if (capBusy(r.error)) {   // 101: someone else is saving to the same person this second: the next round sends it, until it has been busy too often
@@ -32871,7 +33152,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 101: people he met are one line however many there were, with the way to the person when it is one
     if (capMet(c)) { let p = $('[data-capmet]', box); const n = p ? +p.dataset.capmet + 1 : 1; if (!p) { p = document.createElement('p'); box.appendChild(p); } p.dataset.capmet = n;
       p.innerHTML = n > 1 ? `${n} people you met saved.` : `Saved: ${okId(d.lead_id) || okId(d.contact_id) ? plink(okId(d.lead_id) ? 'leads/' + d.lead_id : 'people/' + d.contact_id, `<span translate="no">${esc(metWords(c.p, c.place))}</span>`) : esc(metWords(c.p, c.place))}`; return; }
-    box.insertAdjacentHTML('beforeend', `<p>Saved to Leads: ${plink('leads/' + d.id, `<span translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</span>`)}</p>`);
+    box.insertAdjacentHTML('beforeend', `<p>${capShare(c) ? 'Link saved' : 'Saved to Leads'}: ${plink('leads/' + d.id, `<span translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</span>`)}</p>`);
   }
   // a capture saved while the Leads list is on screen: the list is read again
   function capSavedOne() { clearTimeout(capSavedOne.t); capSavedOne.t = setTimeout(() => { if (CUR === 'leads' && $('#ldList') && !OFF.on) viewLeads(LEADS && LEADS.q); }, 400); }   // 099: a search being typed stays
@@ -32895,7 +33176,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function capNeeds() {
     if (!IS_AGENT) return [];
     return (await capAll()).filter(c => c.state === 'tap' || c.state === 'refused').map(c => ({ what: c.state === 'tap' ? 'Kept capture: same place or a different property?' : 'Kept capture didn\'t save', where: c.place || 'Place not noted', sub: 'On this phone, ' + fmtDT(c.at), hot: true, capture: c.key, go: () => portalNav('leads') }))
-      .concat((await dyAll()).filter(c => c.state === 'refused').map(c => ({ what: 'Diary entry didn\'t save', where: (c.tags || []).map(t => t.label).filter(Boolean).join(', '), sub: 'On this phone, ' + fmtDT(c.at), hot: true, diaryKept: c.key, go: () => portalNav('diary') })));
+      .concat((await dyAll()).filter(c => c.state === 'refused').map(c => ({ what: 'Diary entry didn\'t save', where: (c.tags || []).map(t => t.label).filter(Boolean).join(', '), sub: 'On this phone, ' + fmtDT(c.at), hot: true, diaryKept: c.key, go: () => portalNav('diary') })), await SHI.needs());
   }
   const capWhen = c => fmtDT(c.at);
   const capSay = c => c.state === 'sending' ? 'Saving' : c.state === 'tap' ? 'Needs your tap' : c.state === 'refused' ? 'Didn\'t save' : c.state === 'file' ? 'Saved' : navigator.onLine === false || OFF.on ? 'Waiting for signal' : c.busy ? 'Trying again' : 'Waiting';
@@ -32929,7 +33210,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const html = !L.length ? '' : `<div class="card tight cap-box" role="region" aria-label="Captures kept on this phone">
         <p class="small cap-sum" role="status">${esc(parts.join(' '))}${n && !off && !CAP.running ? ' <button class="btn link" type="button" data-cap-send>Send now</button>' : ''}</p>
         ${tap.concat(bad, file, said).map(card).join('')}
-        ${!F.length ? '' : `<details class="cap-fold"><summary>Kept on this phone <span class="small">${F.length}</span></summary><ul class="cap-list">${F.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${esc(capMet(c) ? c.p.who || 'Someone you met' : c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller')} · ${esc(capWhen(c))}${c.shot ? ` · with a ${shotWord(c)}` : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details>`}</div>`;
+        ${!F.length ? '' : `<details class="cap-fold"><summary>Kept on this phone <span class="small">${F.length}</span></summary><ul class="cap-list">${F.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${esc(capShare(c) ? 'Link to a listing' : capMet(c) ? c.p.who || 'Someone you met' : c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller')} · ${esc(capWhen(c))}${c.shot ? ` · with a ${shotWord(c)}` : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details>`}</div>`;
       // on Home with no signal (data-capbox="line") only the line and the fold: what needs him is on Needs you there. What a saved one had to
       // tell him shows on both, and is all Home shows with signal (data-capbox="said")
       $$('[data-capbox]').forEach(box => { if (box.dataset.capbox === 'said') { box.innerHTML = said.length ? `<div class="card tight cap-box cap-only" role="region" aria-label="Kept on this phone, now saved">${said.map(card).join('')}</div>` : ''; return; }
@@ -32940,7 +33221,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const t = e.target.closest && e.target.closest('[data-cap-send],[data-cap-same],[data-cap-diff],[data-cap-open],[data-cap-drop],[data-cap-done]'); if (!t || !IS_AGENT) return;
     if (t.dataset.capSend !== undefined) return capSendAll();
     const key = t.dataset.capSame || t.dataset.capDiff || t.dataset.capOpen || t.dataset.capDrop || t.dataset.capDone, c = CAP.mem.get(key); if (!c || c.by !== capMe()) return;
-    if (t.dataset.capOpen) { CAP_OPEN = c; return portalNav(capMet(c) ? 'leads/met/one' : 'leads/new'); }
+    if (t.dataset.capOpen) { CAP_OPEN = c; return portalNav(capShare(c) ? 'share' : capMet(c) ? 'leads/met/one' : 'leads/new'); }
     if (t.dataset.capDone) return capDrop(key);
     if (t.dataset.capDrop) { if (!window.confirm('Don\'t keep this capture? It is taken off this phone and isn\'t saved.')) return; return capDrop(key); }
     if (navigator.onLine === false || OFF.on) return atBtn(t, 'This needs signal. It waits here until you have it.', 'err');
@@ -34698,7 +34979,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${d.told_by || d.told_by_person ? `<div class="pf-fact"><span class="k">Who told you</span><span class="v">${d.told_by_person ? plink('people/' + d.told_by_person.id, dncTag(d.told_by_person.id) + esc(d.told_by_person.name)) : esc(d.told_by)}</span></div>` : ''}
           ${d.link ? `<div class="pf-fact w"><span class="k">Link</span><span class="v"><a href="${esc(d.link)}" target="_blank" rel="noopener noreferrer">${esc(d.link.replace(/^https?:\/\//, '').slice(0, 60))}</a></span></div>` : ''}
           ${d.said ? `<div class="pf-fact w"><span class="k">What they said</span><span class="v" style="font-weight:400;white-space:pre-wrap">${esc(d.said)}</span></div>` : ''}
-          <div class="pf-fact w"><span class="k">Your notes</span><span class="v" style="font-weight:400;white-space:pre-wrap" id="ldNotesV">${esc(d.notes || 'None yet')}</span></div>
+          <div class="pf-fact w"><span class="k">Your notes</span><span class="v" style="font-weight:400;white-space:pre-wrap" id="ldNotesV">${SHI.notesHTML(d.notes)}</span></div>
         </div>
         ${rsu.length ? `<details class="pf-edit ld-report" id="ldReport" open><summary>From the sales report</summary>${rsu.map(s => reportSignupHTML(s)).join('')}</details>` : ''}
         <details class="pf-edit add-src" id="ldSeenFold"><summary>Edit the sighting</summary>
@@ -34813,7 +35094,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ($('#ldKeep')) { const went = keepFold('#ldSeenFold', () => redraw()), W = c ? (d.kind === 'seller' ? { motivation: '#lwMot', timeframe: '#lwTime', price_expectation: '#lwHope', note: '#lwNote' } : { price_min: '#lwMin', price_max: '#lwMax', suburbs: '#lwAreas', bedrooms_min: '#lwBeds', note: '#lwNote' }) : {};
       const all = wantBoxes('want_', d.want || {}), boxes = { place: '#ldEPlace', came_from: '#ldEFrom', told_by: '#ldETold', link: '#ldELink', said: '#ldESaid', notes: '#ldENotes' }, srv = Object.fromEntries(Object.keys(boxes).map(k => [k, d[k] || '']));
       Object.keys(W).forEach(k => { boxes['want_' + k] = W[k]; srv['want_' + k] = all['want_' + k]; });
-      KEEP.mount({ kind: 'lead', id, name: leadPlace(d), path: 'leads/' + id, srv, boxes, slot: '#ldKeep', saved: v => { went(); const n = $('#ldNotesV'); if (n) n.textContent = v.notes || 'None yet'; } }); }
+      KEEP.mount({ kind: 'lead', id, name: leadPlace(d), path: 'leads/' + id, srv, boxes, slot: '#ldKeep', saved: v => { went(); const n = $('#ldNotesV'); if (n) n.innerHTML = SHI.notesHTML(v.notes); } }); }
     const ps = $('#ldPSave'); if (ps) ps.addEventListener('click', async () => { const got = ($('input[name="ldPGot"]:checked') || {}).value || 'given', where = got === 'found' ? $('#ldPWhere').value.trim() : '';
       const typed = { email: $('#ldPEmail').value.trim(), phone: $('#ldPPhone').value.trim() };
       const r = await leadCall(ps, 'agent_lead_person', { p_id: id, p: { as: $('#ldPAs').value, name: $('#ldPName').value.trim(), ...typed, email_got: got, phone_got: got, email_where: where, phone_where: where } });
