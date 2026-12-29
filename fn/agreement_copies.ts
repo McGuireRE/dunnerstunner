@@ -85,7 +85,7 @@ export async function sendCopies(d: Deps): Promise<{ ok: boolean; sent: number; 
     // it has gone: from here nothing says it failed. Written down with a few tries, because this is what stops it going again
     sent++; tried.add(key(u)); const again = async (f: () => Promise<any>) => { for (const w of [0, 200, 1000]) { if (w) await new Promise((z) => setTimeout(z, w)); try { await f(); return; } catch (_) { /* tried again */ } } };
     await again(() => d.log("copy_emailed", { to: [to].flat().join(", "), stage: u!.stage, ...who }));
-    if (u.stage === "all") await again(() => d.mark({ copy_error: null, copy_sent_at: new Date(now()).toISOString() })); else if (u.stage === "finished") await again(() => d.mark({ copy_error: null }));
+    if (u.stage === "all") await again(() => d.mark({ copy_error: null, copy_sent_at: new Date(now()).toISOString() })); else if (u.stage === "finished" && !tried.has("all")) await again(() => d.mark({ copy_error: null }));
     s = await d.read().catch(() => s);
   }
   return error ? { ok: false, sent, error } : { ok: true, sent, ...(sent ? {} : { note: "nothing due" }) };

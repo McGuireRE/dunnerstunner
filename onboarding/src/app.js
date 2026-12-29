@@ -5772,7 +5772,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('Agreement', '', 0);
     const ag = await must(sb.from('agreements').select('*').eq('id', id).single());
     const people = await must(sb.from('agreement_people').select('*').eq('agreement_id', id).order('position'));
-    const events = await must(sb.from('agreement_events').select('*').eq('agreement_id', id).order('at', { ascending: false }));
+    // less the working notes of an email on its way (fn/agreement_copies.ts), which say nothing to him
+    const events = (await must(sb.from('agreement_events').select('*').eq('agreement_id', id).order('at', { ascending: false }))).filter(e => !['copy_started', 'copy_stood_aside'].includes(e.kind));
     const sigs = await must(sb.from('signatures').select('*').eq('agreement_id', id).order('signed_at'));
     const lawyers = await must(sb.from('lawyer_links').select('*').eq('agreement_id', id).order('sent_at', { ascending: false }));
     const amls = await must(sb.from('aml_files').select('id,person_id,locked_at').eq('agreement_id', id));
@@ -5863,7 +5864,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // once Tim has signed, the copy that counts is the finished one, with his signature on it too
     // (from this date, as fn/agreement_copies.ts has it: an agreement he signed before there was one says what it always has)
     const done = ag.status === 'countersigned' && new Date(ag.countersigned_at || 0) >= new Date('2026-12-28T11:00:00Z'), copyEv = (kind, stage, p) => events.find(e => e.kind === kind && (e.detail || {}).stage === stage && (!p || ((e.detail || {}).who || {}).id === p.id && new Date(e.at) >= new Date(p.signed_at)));   // newest first
-    const finEv = copyEv('copy_emailed', 'finished'), copyAt = done ? finEv && ag.copy_sent_at && finEv.at : ag.copy_sent_at, named = people.filter(p => p.legal_name), mailed = named.filter(p => p.email), paper = named.filter(p => !p.email && p.signed_at);
+    const finEv = copyEv('copy_emailed', 'finished'), allAt = ag.copy_sent_at || (copyEv('copy_emailed', 'all') || {}).at, copyAt = done ? finEv && allAt && finEv.at : allAt, named = people.filter(p => p.legal_name), mailed = named.filter(p => p.email), paper = named.filter(p => !p.email && p.signed_at);
     const paperSay = paper.length ? `<div class="small">No email address for ${nt(joinNames(paper.map(p => p.legal_name)))}: print a copy for them.</div>` : '';
     const notYet = (what, why) => `<strong style="color:var(--accent)">${what} emailed yet${why ? ': ' + esc(why) : ''}</strong>`, sendBtn = what => `<button class="btn ghost no-print" type="button" id="sendCopy" style="margin-top:8px">Email ${what} now</button>`;
     // while some have signed and others are still to: each one's own copy
@@ -6037,7 +6038,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         await sigSaved($('#sigA'), 'Countersigned', 'Your signature is saved');
         // the finished copy, with every signature on it, to each seller
         const { data: cd, error: ce } = await sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: id } });
-        if (cd && cd.sent > 0) toast('Countersigned. The finished copy has been emailed.'); else if (!mailed.length) toast('Countersigned'); else toast('Countersigned. The finished copy didn\'t send: see Signed copy on this page.', 'err');
+        if (cd && cd.ok && cd.sent > 0) toast('Countersigned. The finished copy has been emailed.'); else if (!mailed.length) toast('Countersigned'); else toast('Countersigned, but an email to the sellers didn\'t send: see Signed copy on this page.', 'err');
         if (ce) console.warn('copy email', ce);
         viewAgentDetail(id);
       });

@@ -1,7 +1,7 @@
 import { admin, APP_URL, cors, esc, fmtDT, frontPageTable, json, sendMail, TIM_EMAIL, wrap } from "https://raw.githubusercontent.com/McGuireRE/dunnerstunner/5ed46cee4bf3f96b8650f875cb71a64932c7b0c1/fn/shared.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { contactMail, timTo } from "./contact_mail.ts";
-import { mayAsk, sendCopies } from "./agreement_copies.ts";
+import { listed, mayAsk, sendCopies } from "./agreement_copies.ts";
 // The PDFs come from the same commit as this file (a relative import), never an older pin: the emailed agreement must be the one on screen.
 import { makeAgreementPdf, makeFormPdf, makeNoticePdf, makeVariationPdf } from "./pdfload.ts";
 
@@ -117,12 +117,12 @@ Deno.serve(async (req) => {
       const r = await sendCopies({
         read: async () => ({ ag: right(await db.from("agreements").select("*").eq("id", agreement_id).single()), people: right(await db.from("agreement_people").select("*").eq("agreement_id", agreement_id).order("position")) || [],
           events: right(await db.from("agreement_events").select("id,at,kind,detail").eq("agreement_id", agreement_id).in("kind", ["copy_started", "copy_emailed", "copy_failed", "copy_stood_aside"]).order("id")) || [] }),
-        pdf: () => makeAgreementPdf(db, agreement_id), send: (kind, msg) => sendMail(db, agreement_id, kind, msg), esc, wrap, tim: TIM_EMAIL,
+        pdf: () => makeAgreementPdf(db, agreement_id, undefined, true), send: (kind, msg) => sendMail(db, agreement_id, kind, msg), esc, wrap, tim: TIM_EMAIL,
         log: async (kind, detail) => (right(await db.from("agreement_events").insert({ agreement_id, actor: "system", kind, detail }).select("id").single()) as any).id,
         mark: async (row) => { right(await db.from("agreements").update(row).eq("id", agreement_id)); },
-        allMail: ({ ag }) => wrap(`<p>Kia ora ${esc(nameList)},</p>
+        allMail: ({ ag, people }) => wrap(`<p>Kia ora ${esc(listed(people.filter((p: any) => p.legal_name).map((p: any) => p.pref_name || p.legal_name.split(" ")[0])))},</p>
         <p>Thank you. Everyone has now signed the Sole and Exclusive Agency Agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}, ${esc(ag.agreement_version)}). Your full signed agreement, including all the terms, schedules and signatures, is attached as a PDF.</p>
-        ${frontPageTable(ag, people || [])}
+        ${frontPageTable(ag, people)}
         <p>You can see your agreement at any time, and send a copy to your lawyer, here: <a href="${APP_URL}">${APP_URL}</a></p>
         <p style="color:#6E6A65;font-size:13.5px">Your cooling-off period ends ${unsol ? "at the end of " : "5pm, "}${esc(fmtDT(ag.cooling_off_until))}. If you need to change or cancel this agreement, sign in at the link above and choose "start here" at the bottom of the page, and I'll call you to talk it through.</p>`),
       });

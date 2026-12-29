@@ -58,14 +58,17 @@ export async function appendixFor(sigs: any[]): Promise<Appendix | undefined> {
   return { set, reaGuide: { ...listed, sha256: claimed.sha256, received: true, bytes }, saleListed };
 }
 
-export async function makeAgreementPdf(db: any, agreementId: string, part?: string) {
+// whole: for a copy that is emailed once (agreement_copies.ts). It stops, to be tried again, rather than go out with a signature missing
+export async function makeAgreementPdf(db: any, agreementId: string, part?: string, whole = false) {
   const { data: ag }: any = await db.from("agreements").select("*").eq("id", agreementId).single();
-  const { data: people } = await db.from("agreement_people").select("*").eq("agreement_id", agreementId).order("position");
-  const { data: sigs } = await db.from("signatures").select("*").eq("agreement_id", agreementId).order("signed_at");
+  const { data: people, error: pe } = await db.from("agreement_people").select("*").eq("agreement_id", agreementId).order("position");
+  const { data: sigs, error: se } = await db.from("signatures").select("*").eq("agreement_id", agreementId).order("signed_at");
+  if (whole && (!ag || pe || se)) throw new Error("The agreement couldn't be read to make the PDF");
   const sigImages: Record<string, Uint8Array> = {};
   for (const s of sigs || []) {
     if (!s.image_path) continue;
     const { data } = await db.storage.from("private").download(s.image_path);
+    if (whole && !data) throw new Error("A signature didn't load, so the PDF wasn't made");
     if (data) sigImages[s.id] = new Uint8Array(await data.arrayBuffer());
   }
   const { data: variations } = await db.from("agreement_variations").select("*").eq("agreement_id", agreementId).order("number");
