@@ -110,7 +110,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   // ── Tim's live appraisal on a phone ──
   const X = await mk(390, 'light'); const p = X.p;
   await signIn(X.p); await p.goto(PB + 'appraisals/AVL'); await wait(p, 1800);
-  const drawnNow = () => p.evaluate(() => document.querySelector('#apvDoc').innerHTML.replace(/<span class="apv-car-at"[^>]*>[^<]*<\/span>/g, ''));   // the carousels' counts follow the photo in view
+  const drawnNow = () => p.evaluate(() => document.querySelector('#apvDoc').innerHTML.replace(/<span class="apv-car-at"[^>]*>[^<]*<\/span>/g, '').replace(/ style=""/g, ''));   // the carousels' counts follow the photo in view; a screenshot leaves an empty style on each radio button
   const before = await drawnNow();
   const c2 = await srcs(p, '.apv-comp[data-n="2"]'); out.c2 = c2.length;
   expect(c2.length === 3, 'comparable 2 has three photos to open: ' + c2.length);
