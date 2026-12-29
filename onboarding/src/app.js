@@ -13654,7 +13654,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     refused: e => { if (e) lkRefused(e); }, clean: () => { JDIRTY = false; }, flush: () => KEEP.flushAll(), fmtDT: t => fmtDT(t), shortDay: t => shortDay(t), tileAddr: a => tileAddr(a), addrMatch: (a, b) => APPR.addrMatch(a, b), suburbOf: a => APPR.suburbOf(a), dncLoad: () => dncLoad(), dncTag: id => dncTag(id),
     keep: (p, place) => capKeep(Object.assign({ client_key: crypto.randomUUID() }, p), null, place, { fn: 'share_link' }), unkeep: key => capDrop(key), newLead: (link, words, done) => { NEW_LINK = { link, words, done }; portalNav('leads/new'); },
     kind: f => leadShotKind(f), settled: items => rqSettled(items),
-    addPhotos: async (files, ctx) => { await rqLoad(); const it = RQ.items.get(ctx.key); return it && it.pid === (ctx.pid || null) && it.cid === (ctx.cid || null) ? { added: 1, refused: [], items: [it] } : rqAdd(files, ctx); },   // one already on its way there isn't started again
+    addPhotos: async (files, ctx) => { await rqLoad(); const it = RQ.items.get(ctx.key); return it && ['waiting', 'uploading'].includes(it.state) && it.pid === (ctx.pid || null) && it.cid === (ctx.cid || null) ? { added: 1, refused: [], items: [it] } : rqAdd(files, ctx); },   // one already on its way there isn't started again
     visitCtx: async v => { if (!v.pid) { v.pid = fvUid(); await fvPut(v); } return { pid: v.pid, hold: v.server ? null : v.id }; } });
   // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
   const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
@@ -14011,7 +14011,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // The kept card keeps its own copy of the screenshot. From then on nothing he types or picks is cleared: his first input on any
     // field turns Save back on and removes only the kept card. A screenshot is never uploaded onto a property file.
     let keptView = false;
-    const clearForm = () => { chosen = null; src = ''; signs = []; $('#ldShot').value = ''; setShot(null); pressed();
+    let sentKey = null;
+    const clearForm = () => { chosen = null; src = ''; signs = []; sentKey = null; $('#ldShot').value = ''; setShot(null); pressed();
       ['ldPlace', 'ldNotes', 'ldLink', 'ldName', 'ldEmail', 'ldPhone', 'ldSocial', 'ldSocialL', 'ldWhere', 'ldFrom', 'ldTold'].forEach(i => { $('#' + i).value = ''; }); const g = $('input[name="ldGot"][value="given"]'); if (g) g.checked = true;
       forceDiff = false; refRow.style.display = 'none'; wasFile(); pick.draw(); };
     const leaveKept = () => { if (!keptView) return; keptView = false; const k = $('#ldShotKept'); if (k) k.remove(); $('#ldSave').disabled = false; };
@@ -14067,14 +14068,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // 060: a fresh key made on this phone for every Save: sent again (after a lost reply, or kept and sent later) it is the same lead
       // (after the review) a capture back from the phone ("Open it") keeps ITS key: if its first send had in fact saved (an answer that
       // was not a lost signal, after the database had finished), this Save is that same lead, never a second one
-      p.client_key = fromCap || crypto.randomUUID();
+      p.client_key = fromCap || sentKey || crypto.randomUUID();   // sentKey: the last Save's, when its answer was lost and there was no room to keep it
       const keepIt = async () => {
         b.disabled = true; atBtn(b, 'Keeping it on this phone...', 'busy');
         const old = fromCap ? CAP.mem.get(fromCap) : null;
         let c; try { c = await capKeep(p, pic, v || p.name || p.notes.slice(0, 60) || p.place, { start }); }   // the same key: it takes the old record's place
         catch (e) { b.disabled = false; return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
         // a link shared to the portal is let go of only once it is stored: with no room, it and all he typed stay where they are
-        if (shared && c.memOnly) { await capDrop(c.key); b.disabled = false; return atBtn(b, 'Not kept: this phone is out of space. Everything you typed is still here, so save it once you have signal.', 'err'); }
+        if (shared && c.memOnly) { await capDrop(c.key); sentKey = c.key; b.disabled = false; return atBtn(b, 'Not kept: this phone is out of space. Everything you typed is still here, so save it once you have signal.', 'err'); }
         if (fromCap) { if (old && old.shot && old.shot !== c.shot) capShotGone(old.shot, fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
         sharedIn(); b.disabled = false; JDIRTY = false; clearForm(); capPaint();
         const said = atBtn(b, ['Kept on this phone. It saves by itself when the signal returns.', lostSay, 'Ready for the next one.'].filter(Boolean).join(' '), lost ? 'err' : 'ok'); if (said && !lost) said.dataset.cap = c.key; $('#ldPlace').focus();   // the line goes once that one has sent; one that says a photo was not kept stays
