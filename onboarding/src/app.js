@@ -3345,7 +3345,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         needs.push({ what: (apWho(s, e.actor) || 'A seller') + ' changed ' + (qs.length > 1 ? qs.length + ' answers' : 'an answer'), where: (pr && pr.address) || 'Appraisal', sub: `${qs.join(' ')}${qs.length ? ' ' : ''}What they say now is on the appraisal, ${fmtDT(e.at)}`, news: true, apEvent: e.id,
           go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
         return; }
-      if (e.kind === 'change_asked') { const x = e.detail || {}, t = String(x.text || '').replace(/\s+/g, ' ').trim();   // 092
+      // 120: how a seller would like to sell: one line for each, their newest pick
+      if (e.kind === 'method_used') return;
+      if (e.kind === 'method_chosen') { const g = aevs.filter(x => x.kind === e.kind && x.chain_id === e.chain_id && x.actor === e.actor); if (g[0] !== e) return;
+        needs.push({ what: `${apWho(s, e.actor) || 'A seller'} would like to sell by: ${WAY.name((e.detail || {}).method).toLowerCase()}`, where: (pr && pr.address) || 'Appraisal', sub: 'Their appraisal, ' + fmtDT(e.at), news: true, apEvent: e.id,
+          go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
+        return; }
+      if (e.kind === 'change_asked') { const x = e.detail || {}, t =String(x.text || '').replace(/\s+/g, ' ').trim();   // 092
         needs.push({ what: `${x.name || 'A person it is shared with'} asked for changes`, where: (pr && pr.address) || 'Appraisal', sub: `"${t.length > 160 ? t.slice(0, 157) + '...' : t}" ${fmtDT(e.at)}`, hot: true, apEvent: e.id, go: apOpenPage(s.appraisal_id),
           goes: [{ label: 'Make an updated version', go: b => apNewVersion({ id: s.appraisal_id }, b) }, { label: 'Reply by email', go: () => { location.href = apReplyUrl(e, { address: pr && pr.address }); } }],
           done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: [e.id] })); } }); return; }
@@ -4559,6 +4565,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       q(sb.rpc('agent_campaign_show', { p_property: pid })), q(sb.from('appraisal_priorities').select('id,email,together,members').eq('property_id', pid)), q(sb.from('property_people').select('email,legal_name,pref_name,role').eq('property_id', pid).order('position'))]);
     const cy = ((ps || [])[0] || {}).cycle_at || '', round = (x, k) => !cy || String(x[k] || '') >= cy;   // this round of owners only
     C.T = T; C.L = L || []; C.V = V || {}; C.said = cpWhose(C, (said || []).filter(x => round(x, 'answered_at')), pri || [], pp || []); C.ap = (avs || []).filter(x => round(x, 'updated_at'))[0] || null; C.ags = (ags || []).filter(x => round(x, 'created_at') && !['ended', 'cancelled'].includes(x.status));
+    // 120: a sent appraisal's set-up never changes, so the way he has used for it since is read beside it
+    if (C.ap && C.ap.status === 'sent') { const ss = ((await q(sb.from('appraisal_snapshots').select('id,appraisal_id').eq('property_id', pid))) || []).filter(x => x.appraisal_id === C.ap.id).map(x => x.id);
+      const us = ss.length ? await q(sb.from('appraisal_events').select('id,detail').in('snapshot_id', ss).eq('kind', 'method_used').order('id', { ascending: false }).limit(1)) : []; C.ap.used = (((us || [])[0] || {}).detail || {}).method || ''; }
   }
   // each answer with whose it is, for his own page to name. Presenting: only the ones whoever is answering gave, or gave with the others; with
   // nobody chosen (or all of them together), only what every owner on the file gave together, or the one owner's own when there is only one
@@ -4613,8 +4622,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   /* Calendar: works back from the date they gave (TLC.planBack), with one picker for each part from his own templates */
-  const CP_METHOD = { deadline: 'deadline', tender: 'tender', auction: 'auction', negotiation: 'negotiation' };   // the appraisal's method, by the timeline's names
-  function cpMethod(C) { const run = TLC.method(C.T), k = run ? run.method : CP_METHOD[((C.ap || {}).setup || {}).method] || null; return k ? { key: k, from: run ? 'timeline' : 'appraisal', name: (TLC.METHODS[k] || {}).name || k } : null; }
+  const CP_METHOD = { deadline: 'deadline', tender: 'tender', auction: 'auction', negotiation: 'negotiation', over: 'negotiation', from: 'negotiation', ask: 'negotiation' };   // the appraisal's method, by the timeline's names
+  function cpMethod(C) { const run = TLC.method(C.T), k = run ? run.method : CP_METHOD[(C.ap || {}).used || ((C.ap || {}).setup || {}).method] || null; return k ? { key: k, from: run ? 'timeline' : 'appraisal', name: (TLC.METHODS[k] || {}).name || k } : null; }
   function cpPlan(C) {   // what the timeline would become: { rows, listBy, spare, past, same }
     const T = C.T, tl = T.timeline, theirs = CPN.theirDates(C.said.filter(x => x.question_key === 'pri_date').map(x => ({ value: x.value, at: x.answered_at, who: x.who, with: x.with }))), set = tl.target_kind !== 'none' && tl.target_date;
     const p = C.plan ||= { kind: set ? tl.target_kind : 'settled', date: set ? tl.target_date : theirs.length ? theirs[0].date : '' }; p.theirs = theirs;
@@ -13557,6 +13566,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     signed: id => { try { const p = sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: id } }); if (p && p.catch) p.catch(() => null); } catch (_) { } },
     // an owner's own sign-in on Tim's device: never kept, and apart from his, so he stays signed in and the database hears from them
     second: () => window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'signup-tap' } }) });
+  // 120: the way of selling a seller picks on page two, and Tim's "Use this" (sell-ui.js)
+  const WAY = window.SELLUI({ sb, esc, netErr, sentData: id => apSentData(id, true), who: (s, em) => apWho(s, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), keep: (id, s) => apsKeepSend(id, s, false) });
   // the marketing plan sellers build on page two of their appraisal, Tim's check of it, and the example pictures (plan-ui.js, and plan-core.js for the rules)
   const PLU = window.PLANUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, okId, toast, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, when: t => fmtDT(t), look: o => window.LBX && LBX.open(o), pubUrl: p => sitePublicUrl(p), image: (f, edge) => rqImage(f, edge),
     rand: () => crypto.randomUUID().replace(/-/g, '').slice(0, 20), sentData: id => apSentData(id, true), campTotal: k => Math.round((computeCampaign(k).total + LIM_IN_PACKAGE) * 100) / 100,who: (snap, em) => apWho(snap, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s),
@@ -13586,12 +13597,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       send: (id, s) => bgRpc('agent_profile_keep', { p_property: id, p: s.p, p_was: s.was }) });
     // an appraisal's set-up, and a template's: each part of it is a box
     const dollar = v => num(v) ? APPR.dollars(Math.round(num(v))) : 'no figure', named = (l, k) => (l.find(x => x.key === k) || {}).name || k, AF = (label, say, o) => Object.assign({ label, say: say || KEEP_SAY }, o);
-    const WB = { both: true }, both = { note: AF('Your note', 0, WB), priceWording: AF('Your price wording', 0, WB), method: AF('The sale method', v => named(APPR.METHODS, v)), basis: AF('The pricing basis'), plan: AF('The marketing plan', v => ((typeof PACKAGES !== 'undefined' ? PACKAGES : {})[v] || {}).name || 'Build your own'), plansOff: AF('The plans offered', v => 'Not offered: ' + KEEP_SAY(v)),
+    const WB = { both: true }, both = { note: AF('Your note', 0, WB), priceWording: AF('Your price wording', 0, WB), method: AF('The way of selling', v => (APPR.wayOf(v) || {}).name || 'Left open'), basis: AF('The pricing basis'), plan: AF('The marketing plan', v => ((typeof PACKAGES !== 'undefined' ? PACKAGES : {})[v] || {}).name || 'Build your own'), plansOff: AF('The plans offered', v => 'Not offered: ' + KEEP_SAY(v)),
       header: AF('The header', v => v === 'own' ? 'Use my own' : 'Leave it to Claude'), clip: AF('The header clip', () => 'Another clip from the library'), prep: AF('Before you sell'), order: AF('The order of the sections', v => (v || []).map(k => APPR.TPL_BLOCKS[k] || k).join(', ')), off: AF('The sections switched off', v => Object.keys(v || {}).map(k => APPR.TPL_BLOCKS[k] || k).join(', ')),
       words: AF('The headings and standard wording'), dalmore: AF('Mention where you live', v => v === false ? 'Not mentioned' : 'Mentioned'), docs: AF('Key documents', v => (v || []).map(d => d.title).join(', ')), closer: AF('The closing panel'), priorities: AF('Your priorities') };
     KEEP.kind('appr', { check: apsKeepCheck(false), send: (id, s) => apsKeepSend(id, s, false), fields: Object.assign({ tabs: AF('The tabs you have open', v => Object.keys(v || {}).filter(k => v[k]).join(', ') || 'None'), preparedFor: AF('Prepared for'), suburb: AF('The suburb'), suburbLink: AF('Your link to this suburb'),
       ranges: AF('Your range', l => (l || []).map(r => `${r.option || 'A part'}: ${dollar(r.low)} to ${dollar(r.high)}`).join('\n'), { type: 'fig' }), campaign: AF('The campaign length', c => c && c.kind === 'weeks' ? c.weeks + ' weeks' : (APS_CAMPAIGN.find(x => x[0] === (c || {}).kind) || [])[1] || ''),
-      methodText: AF('How you\'d sell it', 0, WB), startDate: AF('The proposed start date'), private_notes: AF('Private notes', 0, WB), fee: AF('Your fee', v => window.FEE.missing(v) ? KEEP_SAY(v) : window.FEE.full(v)) }, both) });
+      methodFigure: AF('The figure they\'ll see', 0, { type: 'fig' }), methodText: AF('How you\'d sell it', 0, WB), startDate: AF('The proposed start date'), private_notes: AF('Private notes', 0, WB), fee: AF('Your fee', v => window.FEE.missing(v) ? KEEP_SAY(v) : window.FEE.full(v)) }, both) });
     // a draft agreement: the agreement's own words for the ones he is likeliest to change on two devices
     { const N = { 'c:ask': 'The price for the commission example', 'c:flat': 'The commission', 'c:thr': 'The commission', 'c:pct': 'The commission', 'c:aboveAmt': 'The commission', 'c:aboveType': 'How the commission works', 'c:thr2': 'The commission', 'c:pct2': 'The commission', 'c:min': 'The commission', 'c:start': 'The commencement date', 'c:method': 'The method of sale', 'c:title': 'The title reference', 'c:owners': 'The registered owners', campaign: 'The marketing campaign', schedule: 'The steps', address: 'The address', people: 'Who\'s selling', 'a:pLove': 'What buyers will love' }, 
         // these go when he leaves the box, never half typed: the figures, and what the property's own file takes from the agreement
@@ -16101,14 +16112,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!pick) return { allArchived: true };   // sent copies exist, but every one is archived or removed
     const one = await sb.from('appraisal_snapshots').select('content').eq('id', pick.id);
     if (one.error) throw one.error;
-    return Object.assign({}, pick, { content: ((one.data || [])[0] || {}).content || {} });
+    // 120: the way of selling he has used for this copy since ("Use this"), in place of the one it was sealed with
+    const uq = await sb.from('appraisal_events').select('id,detail').eq('snapshot_id', pick.id).eq('kind', 'method_used').order('id', { ascending: false }).limit(1); if (uq.error) throw uq.error;
+    return Object.assign({}, pick, { content: ((one.data || [])[0] || {}).content || {}, used: (((uq.data || [])[0] || {}).detail || {}).method || '' });
   }
   // what a sealed copy says, in the words the boxes take. Price: one range as it is. Two ranges from look 6 (047: a pair is the home in
   // current condition and with preparation) as "<range> in current condition, <range> with preparation" (Tim: "Both, labelled"; never
   // "as is"). Otherwise several ranges are different parts of the property, each named by its own part ("<range> (House only)"); if any
   // part has no usable name, nothing is filled or offered for the price (Tim types it: no name is made up). Marketing: the recommended
   // plan's name and price, never a fee or commission. The link: the copy's own permanent link, as clause 23.1 uses.
-  const AP_METHOD_OF = { deadline: 'Deadline sale', tender: 'Tender', auction: 'Auction', eoi: 'Expressions of interest', negotiation: 'Price by negotiation' };
+  const AP_METHOD_OF = { deadline: 'Deadline sale', tender: 'Tender', auction: 'Auction', eoi: 'Expressions of interest', negotiation: 'Price by negotiation', over: 'Price by negotiation', from: 'Price by negotiation', ask: 'Price by negotiation' };   // as 120's ap_way_words
   const AP_METHOD_LIST = ['Auction', 'Tender', 'Deadline sale', 'Price by negotiation', 'Fixed price', 'Expressions of interest', 'Timed sale', 'Ballot'];
   const apDayWords = d => { const x = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? d + 'T12:00:00' : d); return isNaN(x) ? '' : x.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Pacific/Auckland' }); };
   function apFacts(s) {
@@ -16116,7 +16129,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!s || s.allArchived || !s.chain_id || !(+s.version >= 1) || !s.sent_at || !apDayWords(s.sent_at)) return null;
     const c = (s && s.content) || {}, f = c.fields || {}, secs = Array.isArray(c.sections) ? c.sections : [];
     const rs = (Array.isArray(f.ranges) ? f.ranges : []).filter(r => r && +r.low > 0 && +r.high > 0), rng = r => APPR.fmtRange(r);
-    const m = f.method || {}, nm = String(m.name || '').trim(), method = AP_METHOD_OF[m.key] || (AP_METHOD_LIST.includes(nm) ? nm : '');
+    const m = f.method || {}, nm = String(m.name || '').trim(), method = AP_METHOD_OF[s.used] || AP_METHOD_OF[m.key] || (AP_METHOD_LIST.includes(nm) ? nm : '');
     const partName = r => { const o = String(r.option || '').replace(/\s+/g, ' ').trim(); return o && !APPR.wordingProblem(o) ? o : ''; };
     const pair = rs.length === 2 && APPR.sealedLook(c) >= 6, parts = rs.length > 1 && !pair, named = !parts || rs.every(r => partName(r));
     const names = rs.map((r, i) => pair ? ['in current condition', 'with preparation'][i] : parts ? '(' + partName(r) + ')' : '');
@@ -16529,7 +16542,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // 113: the set-up saves as he types. Its boxes, as the record holds them (nothing kept: null), and a record with his values put in
   function KEEP_SAY(v) { const out = []; const walk = x => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === 'object') Object.keys(x).forEach(k => { if (!['key', 'id', 'kind', 'std', 'doc', 'lib', 'type', 'counts', 'tag'].includes(k)) walk(x[k]); }); else if (typeof x === 'string' && x.trim() || typeof x === 'number') out.push(String(x).trim()); }; walk(v); return out.join('\n').slice(0, 1500); }
-  const APS_BOTH = ['note', 'priceWording', 'method', 'basis', 'plan', 'plansOff', 'header', 'prep', 'order', 'off', 'words', 'dalmore', 'docs', 'closer', 'priorities'], APS_OWN = ['tabs', 'preparedFor', 'suburb', 'suburbLink', 'campaign', 'methodText', 'startDate', 'fee'];
+  const APS_BOTH = ['note', 'priceWording', 'method', 'basis', 'plan', 'plansOff', 'header', 'prep', 'order', 'off', 'words', 'dalmore', 'docs', 'closer', 'priorities'], APS_OWN = ['tabs', 'preparedFor', 'suburb', 'suburbLink', 'campaign', 'methodFigure', 'methodText', 'startDate', 'fee'];
   function apsRaw(row, tpl) { const s = row.setup || {}, o = {}; APS_BOTH.concat(tpl ? [] : APS_OWN).forEach(k => { o[k] = s[k] == null ? null : s[k]; }); o.clip = (s.headerOpt || {}).clip || null;
     if (tpl) { o.name = row.name || null; o.suburbs = row.suburbs || null; } else { const l = (row.fields || {}).ranges; o.ranges = Array.isArray(l) && l.length ? l.map(r => ({ key: r.key, option: r.option || '', low: r.low, high: r.high })) : null; o.private_notes = row.private_notes || null; }
     return JSON.parse(JSON.stringify(o)); }
@@ -16541,7 +16554,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // why one box can't be used yet: the page's own checks, with every other box in order
   function apsKeepCheck(tpl) { return (k, v) => { if (k === 'private_notes' || k === 'clip') return ''; const s = { v: 1, campaign: { kind: 'standard' }, method: 'deadline', basis: 'comparables', plan: 'custom', note: '' };
     if (tpl) return APPR.checkTemplate(k === 'name' ? v : 'A template', k === 'suburbs' ? v || [] : [], k === 'name' || k === 'suburbs' ? s : Object.assign(s, { [k]: v })) || (k === 'prep' ? apsPrepBad(v) : '');
-    return APPR.checkSetup(k === 'ranges' ? s : Object.assign(s, { [k]: v }), k === 'ranges' ? apsRanges(v) : [{ key: 'A', option: 'Your home', low: 1, high: 2 }]); }; }
+    return APPR.checkSetup(k === 'ranges' ? s : Object.assign(s, k === 'methodFigure' ? { method: 'over' } : {}, { [k]: v }), k === 'ranges' ? apsRanges(v) : [{ key: 'A', option: 'Your home', low: 1, high: 2 }]); }; }
   const apsPrepBad = l => (l || []).some(x => !String(x.what || '').trim() && [x.why, x.cost, x.who].some(t => String(t || '').trim())) ? 'Each recommendation in Before you sell needs what to do.' : '';
   // what he changed goes into the record as it is now, so a change made elsewhere to another part of it is never lost; a part changed on both
   // devices comes back to him. Complete: the sections are written from it. Not complete yet: the set-up alone is kept, unless the sections are written
@@ -16720,15 +16733,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>Your price wording</h2>
       <div class="card tight"><label class="f" for="apsPriceWords" style="margin-top:0">Beside the price pyramid in your opinion of price <span class="opt">(a blank line starts a new paragraph; clear it and none shows)</span></label><textarea id="apsPriceWords" rows="6">${esc(S.priceWording)}</textarea>
         <p class="small" style="margin:6px 0 0">The pyramid shows your range from "got to be better than" to the top of your range, halfway up the red peak. The tip of the peak never carries a number.</p></div>
+      </div>${tpl ? '' : `<div class="aps-grp${stG(5)}" id="apsTold"></div>`}<div class="aps-grp${stG(5)}">
+      <h2>Way of selling</h2>
+      <div class="card tight" data-way-pick><p class="small" style="margin:0">The one you pick is already selected when they open the page. They can change it.</p>
+        <div id="apsMethod" role="radiogroup" aria-label="Way of selling">${APPR.WAYS.map(g => `<p class="way-g">${esc(g.name)}</p><div class="chip-row">${g.items.map(w => `<label class="chip"><input type="radio" name="apsMethod" value="${w.key}"${S.method === w.key ? ' checked' : ''}>${esc(w.name)}</label>`).join('')}</div>`).join('')}
+          <div class="chip-row" style="margin-top:14px"><label class="chip"><input type="radio" name="apsMethod" value="${APPR.OPEN}"${S.method === APPR.OPEN ? ' checked' : ''}>Leave it open</label></div></div>
+        ${tpl ? '' : `<div id="apsFigWrap"><label class="f" for="apsFigure">Figure they'll see <span class="opt">(optional)</span></label><input type="text" inputmode="numeric" id="apsFigure" maxlength="14" placeholder="$" value="${esc(S.methodFigure || '')}"></div>`}
+        ${tpl ? '<p class="small" style="margin:8px 0 0">The campaign length, and your own sentence on how you\'d sell it, are asked on each appraisal.</p>' : `<label class="f" for="apsMethodText">How you'd sell it, in your words <span class="opt">(optional)</span></label><textarea id="apsMethodText" rows="3">${esc(S.methodText || '')}</textarea>`}</div>
       </div><div class="aps-grp${stG(5)}">
       ${tpl ? '' : `<h2>How long the campaign should be</h2>
       <div class="card tight"><div class="choices" id="apsCamp">${APS_CAMPAIGN.map(([k, t, d]) => radio('apsCamp', k, esc(t), esc(d), (S.campaign || {}).kind === k)).join('')}</div>
         <div id="apsWeeksWrap"><label class="f" for="apsWeeks">Number of weeks</label><input type="number" id="apsWeeks" min="1" max="${APPR.MAX_WEEKS}" inputmode="numeric" value="${esc((S.campaign || {}).weeks || '')}"></div>
         <label class="f" for="apsStart">Proposed start date <span class="opt">(optional: a tile in the closing panel when set)</span></label><input type="date" id="apsStart" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(String(S.startDate || '')) ? S.startDate : '')}"></div>`}
-      </div><div class="aps-grp${stG(5)}">
-      <h2>Sale method</h2>
-      <div class="card tight"><div class="choices" id="apsMethod">${APPR.METHODS.map(m => radio('apsMethod', m.key, esc(m.name), '', S.method === m.key)).join('')}</div>
-        ${tpl ? '<p class="small" style="margin:8px 0 0">The campaign length, and your own sentence on how you\'d sell it, are asked on each appraisal.</p>' : `<label class="f" for="apsMethodText">How you'd sell it, in your words <span class="opt">(optional)</span></label><textarea id="apsMethodText" rows="3">${esc(S.methodText || '')}</textarea>`}</div>
       </div><div class="aps-grp${stG(4)}">
       <h2>Pricing basis</h2>
       <div class="card tight"><div class="choices" id="apsBasis">${radio('apsBasis', 'comparables', 'Comparable sales', 'The standard appraisal', true)}${radio('apsBasis', 'nocomps', 'No comparables', 'Coming later', false, true)}${radio('apsBasis', 'yield', 'Net yield', 'Coming later', false, true)}</div></div>
@@ -16914,10 +16930,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#apsWeeksWrap').hidden = val('apsCamp') !== 'weeks';
       $('#apsClipWrap').hidden = val('apsHeader') === 'own';
       $$('#apsClipWrap .hl-thumb').forEach(l => l.classList.toggle('on', !!$('input', l).checked));
-      const camp = { kind: val('apsCamp') || 'standard', weeks: +$('#apsWeeks').value || 0 };
-      $('#apsMethodText').placeholder = APPR.methodSentence(camp, val('apsMethod') || 'deadline');
+      $('#apsFigWrap').hidden = !(APPR.wayOf(val('apsMethod')) || {}).fig;
     };
     $('#apsPage').addEventListener('input', follow); $('#apsPage').addEventListener('change', follow); follow();
+    // 120: what the sellers of an earlier copy have picked, above his own pick
+    if ($('#apsTold')) { const h = $('#apsTold'); apSentData(rec.id, true).then(sd => { if (h.isConnected && sd.snaps.length) WAY.told(h, rec, sd, k => { const r = $(`input[name="apsMethod"][value="${k}"]`); if (r) r.checked = true; const f = $('#apsFigure'); if (f) f.value = (rec.setup || {}).methodFigure || ''; took(rec); follow(); }); }, () => { }); }
     // 053: the jump links, and fee wording typed outside the two places it may go: the field is named and marked, the message says where
     // it can go, and nothing on the screen is lost (the save simply waits until the words are moved)
     $$('[data-aps-jump]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); const h = $(a.getAttribute('href')), f = $('#' + a.dataset.apsJump);
@@ -16941,11 +16958,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const sv = $('#apsSave');
     // 113: every box of the page, as the record holds it; and the button's part, once its checks pass: what waits goes, then the whole page, so
     // the choices he left as they were suggested are kept too
+    const wayFig = () => (APPR.wayOf(val('apsMethod')) || {}).fig && $('#apsFigure') ? $('#apsFigure').value.trim() || null : null;   // 120: only beside a way that has one
     const readAll = () => { readPreps(); const one = s => $(s).value.replace(/\s+/g, ' ').trim(), c = Object.assign({ note: $('#apsNote').value.trim(), priceWording: $('#apsPriceWords').value.trim().slice(0, 1500), method: val('apsMethod') || 'deadline', basis: val('apsBasis') || 'comparables', plan: val('apsPlan') || null,
         header: tpl ? 'claude' : val('apsHeader') || 'claude', prep: preps, clip: APPR.CLIP_ID.test(val('apsClip')) ? val('apsClip') : (S.headerOpt || {}).clip || null }, readCommon());
       if (tpl) Object.assign(c, { name: one('#aptName'), suburbs: $('#aptSuburbs').value.split(',').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean) });
       else { readParts(); const camp = val('apsCamp'), tabs = {}; APS_TABS.forEach(([k]) => { tabs[k] = !!$(`[data-aps-tab="${k}"]`).checked; });
-        Object.assign(c, { ranges: parts, tabs, preparedFor: one('#apsFor'), suburb: one('#apsSuburb'), suburbLink: APPR.isHill($('#apsSuburb').value) ? '' : one('#apsLink'), methodText: $('#apsMethodText').value.trim(), private_notes: $('#apsPrivate').value.trim(), fee: feeSet,
+        Object.assign(c, { ranges: parts, tabs, preparedFor: one('#apsFor'), suburb: one('#apsSuburb'), suburbLink: APPR.isHill($('#apsSuburb').value) ? '' : one('#apsLink'), methodFigure: wayFig(), methodText:$('#apsMethodText').value.trim(), private_notes: $('#apsPrivate').value.trim(), fee: feeSet,
           campaign: !camp ? null : camp === 'weeks' ? { kind: camp, weeks: Math.round(+$('#apsWeeks').value) || 0 } : { kind: camp } }); }
       return JSON.parse(JSON.stringify(c)); };
     const took = row => { Object.assign(db, row); Object.assign(rec, row); Object.assign(S, JSON.parse(JSON.stringify(row.setup || {}))); };
@@ -16956,7 +16974,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       took(r.data.row); JDIRTY = false; return true; };
     if (sv) KEEP.mount({ kind: KK, id: rec.id, name: tpl ? 'Template: ' + db.name : 'Appraisal: ' + (rec.address || rec.title || ''), path: shell ? CUR : tpl ? 'appraisals/templates/' + rec.id : `appraisals/${rec.id}/setup`, srv: apsRaw(db, tpl), slot: '#apsKeep', area: '#apsPage .aps-cols', top: '#apsJumps', bare: ['ranges'], read: readAll,
       at: Object.assign({ note: '#apsNote', priceWording: '#apsPriceWords', method: '#apsMethod', basis: '#apsBasis', plan: '#apsPlan', plansOff: '#apsOffer', header: '#apsHeader', clip: '#apsClipWrap', prep: '#apsPreps', order: '#apsOrder', off: '#apsOrder', words: '#apsW_closing', dalmore: '#apsW_closing', docs: '#apsDocList', closer: '#apsCloseSignoff', priorities: '#apsPriList' },
-        tpl ? { name: '#aptName', suburbs: '#aptSuburbs' } : { tabs: '#apsTabsMissing', preparedFor: '#apsFor', suburb: '#apsSuburb', suburbLink: '#apsLink', ranges: '#apsParts', campaign: '#apsWeeksWrap', methodText: '#apsMethodText', startDate: '#apsStart', private_notes: '#apsPrivate', fee: '#apsFee' }),
+        tpl ? { name: '#aptName', suburbs: '#aptSuburbs' } : { tabs: '#apsTabsMissing', preparedFor: '#apsFor', suburb: '#apsSuburb', suburbLink: '#apsLink', ranges: '#apsParts', campaign: '#apsWeeksWrap', methodFigure: '#apsFigure', methodText: '#apsMethodText', startDate: '#apsStart', private_notes: '#apsPrivate', fee: '#apsFee' }),
       seen: () => { if (!shell || !ABS_OPEN || !ABS_OPEN.here() || !ABS_OPEN.dirty()) JDIRTY = false; }, saved: (v, ks, srv, data) => took(data.row),   // Sections' part of a step keeps its own Save
       draw: () => { const y = scrollY; viewAppraisalSetup(id, tpl, db).then(() => scrollTo(0, y)); } });
     // a step's own button: what waits goes, then this step's boxes as they stand, so the choices he left as they were suggested are kept too.
@@ -16990,7 +17008,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const tabs = {}; APS_TABS.forEach(([k]) => { tabs[k] = !!$(`[data-aps-tab="${k}"]`).checked; });
       const camp = val('apsCamp'), next = Object.assign({}, S, { v: 1, tabs, preparedFor: $('#apsFor').value.replace(/\s+/g, ' ').trim(), suburb: $('#apsSuburb').value.replace(/\s+/g, ' ').trim(),
         suburbLink: APPR.isHill($('#apsSuburb').value) ? '' : $('#apsLink').value.replace(/\s+/g, ' ').trim(), note: $('#apsNote').value.trim(), priceWording: $('#apsPriceWords').value.trim().slice(0, 1500),
-        campaign: camp === 'weeks' ? { kind: camp, weeks: Math.round(+$('#apsWeeks').value) || 0 } : { kind: camp }, method: val('apsMethod'), methodText: $('#apsMethodText').value.trim(),
+        campaign: camp === 'weeks' ? { kind: camp, weeks: Math.round(+$('#apsWeeks').value) || 0 } : { kind: camp }, method: val('apsMethod'), methodFigure: wayFig(), methodText:$('#apsMethodText').value.trim(),
         basis: val('apsBasis') || 'comparables', plan: val('apsPlan'), header: val('apsHeader') || 'claude',
         prep: preps.map(x => ({ what: x.what.replace(/\s+/g, ' ').trim(), why: x.why.replace(/\s+/g, ' ').trim(), cost: x.cost.replace(/\s+/g, ' ').trim(), who: x.who.replace(/\s+/g, ' ').trim(), tag: x.tag })).filter(x => x.what || x.why || x.cost || x.who) }, readCommon());
       // 041: the library clip chosen under "Leave it to Claude" (a clip replaces a link typed before the library)
@@ -17034,7 +17052,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${present || sent ? '' : apsKeptHTML(rec)}${mockWay}
       ${prompts.length ? `<div class="card note tight no-print" id="apvPrompts">${prompts.map(p => `<p class="small" style="margin:0 0 6px">${p}</p>`).join('')}</div>` : ''}
       ${sd ? apPendingHTML(rec) + apSentHTML(rec, sd) : ''}
-      ${sd && sd.snaps.length && PORTAL ? '<section class="card no-print" id="apSignup"><h2>The last page: fee and agreement</h2><p class="small">Loading...</p></section>' : ''}
+      ${sd && sd.snaps.length ? '<div class="no-print" id="apTold"></div>' : ''}${sd && sd.snaps.length && PORTAL ? '<section class="card no-print" id="apSignup"><h2>The last page: fee and agreement</h2><p class="small">Loading...</p></section>' : ''}
       ${present ? '' : '<section class="card no-print" id="apPri"><h2>Your priorities</h2><p class="small">Loading...</p></section>'}
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
@@ -17045,7 +17063,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const doc = $('#apvDoc');   // only ever this page's own: he may be on another appraisal by the time it is drawn, or drawn again
     if (sd && sd.snaps.length) { ev.docOpens = await apDocOpens(sd.chain, sd.snaps); if (!doc.isConnected) return; }
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    const paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); planBox(); lastPage(); };
+    const wayAt = {}, paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); planBox(); lastPage(); if (present) WAY.present(rec, { doc, at: wayAt }); };
     // 119: presenting, the last page itself and its questions; on his own page, only the way into Your campaign, under the drawing and never in it
     function lastPage() {
       if (!present) { if (okId(rec.property_id) && !$('#apOwnPlan')) { doc.insertAdjacentHTML('afterend', '<p class="no-print"><button type="button" class="btn ghost" id="apOwnPlan">Open Your campaign</button></p>'); $('#apOwnPlan').addEventListener('click', () => cpGo(rec.property_id)); } return; }
@@ -17064,6 +17082,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!present) { apPriCard(rec, sd); apRead($('#apTimRead'), rec, sd); }
     // 119: who asked about the fee, and opening the last page for one owner
     if (!present) { const h = $('#apSignup'); if (h) SGU.card(h, rec, sd); }
+    // 120: what each seller would like; using one on a draft draws it again with that one picked
+    if (!present) WAY.told($('#apTold'), rec, sd, () => { if (doc.isConnected && rec.status !== 'sent') { const y = window.scrollY; paint(); window.scrollTo(0, y); } });
     top();
   }
   // in print every sale method is open (a vendor must see them all, whatever Tim recommends)
@@ -17107,7 +17127,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const apWho = (snap, email) => { const r = ((snap && snap.recipients) || []).find(x => String(x.email || '').toLowerCase() === String(email || '').toLowerCase()); return (r && r.name) || email; };
   // what was left out of a sent copy, in words: a review, another agency's advertisement, or Tim's picture that couldn't be copied
   const apLeftWhat = x => x.what === 'review' ? 'a review by ' + (x.reviewer || 'someone') : x.what === 'picture' ? (x.which || 'a picture') : x.what === 'header' ? 'the header video' : x.what === 'document' ? 'the document "' + (x.title || '') + '"' : 'the advertisement wording for ' + (x.comp || 'a comparable');
-  const AP_EV = { opened: 'opened it', proceeded: 'pressed "I\'d like to proceed"', plan_built: 'built their own marketing plan', update_asked: 'asked for an updated appraisal', answer_changed: 'changed an answer', shared: 'shared it', share_stopped: 'stopped a share', change_asked: 'asked for changes', withdrawn: 'withdrew it', fee_asked: 'asked for a fee discussion', fee_offered: 'offered a fee chat' };   // four of 092's, then 119's two (apEvDid says them in full)
+  const AP_EV = { opened: 'opened it', proceeded: 'pressed "I\'d like to proceed"', plan_built: 'built their own marketing plan', update_asked: 'asked for an updated appraisal', answer_changed: 'changed an answer', shared: 'shared it', share_stopped: 'stopped a share', change_asked: 'asked for changes', withdrawn: 'withdrew it', fee_asked: 'asked for a fee discussion', fee_offered: 'offered a fee chat', method_chosen: 'picked a way of selling', method_used: 'used a way of selling' };   // four of 092's, then 119's two (apEvDid says them in full)
   const AP_MAIL = { queued: 'Waiting to go', sending: 'May have gone: not confirmed', sent: 'Email sent', failed: 'The email didn\'t go' };
   // a plan the vendor built: its items from the shared catalogue (catalogue.js), and its total
   function apPlanLines(plan) {
@@ -17708,7 +17728,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     apDocMail(d.snapshot_id);   // 051: anything of theirs still to tell Tim
     AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(c), ev);
     if (AP_PRI && APPR.sealedLook(c) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: the questions beside the part each is about; a person it is shared with (092) reads only
-    apVendorExtrasWire(d, ps, c, id, rsite); apVendorPlan(d, c, rsite); apVendorLast(d, rsite, seller, (c.fields || {}).ranges);
+    apVendorExtrasWire(d, ps, c, id, rsite); apVendorPlan(d, c, rsite); if (seller && !(d.newest && d.newest.snapshot_id !== d.snapshot_id) && APPR.sealedLook(c) >= 18) WAY.vendor({ doc: $('#apvDoc'), sid: d.snapshot_id }); apVendorLast(d, rsite, seller, (c.fields || {}).ranges);
     const pb = $('#apvProceed');
     if (pb) pb.addEventListener('click', async () => {
       if (d.prelisting_id) return viewPrelisting(d.prelisting_id, true);
@@ -17857,9 +17877,9 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   // ── Tim's side: who it is shared with (beside the sellers' visits), what a shared person asked for, the sharing emails, and withdrawing ──
   const apWithdrawalOf = (sd, s) => (sd.wds || []).filter(w => s && s.version <= w.up_to_version).sort((a, b) => a.up_to_version - b.up_to_version)[0] || null;
   // who did it: a seller by the copy's own name for them; a person it was shared with, and whose
-  const apEvTim = (s, e) => ['shared', 'share_stopped', 'withdrawn', 'fee_offered'].includes(e.kind) && apWho(s, e.actor) === e.actor;   // Tim's own: he is never one of the people it was sent to
+  const apEvTim = (s, e) => ['shared', 'share_stopped', 'withdrawn', 'fee_offered', 'method_used'].includes(e.kind) && apWho(s, e.actor) === e.actor;   // Tim's own: he is never one of the people it was sent to
   const apEvWho = (s, e) => { const x = (e && e.detail) || {}; return x.share_id && ['opened', 'change_asked', 'update_asked'].includes(e.kind) ? `${x.name}, ${apAsOf(x.by, x.as)}` : apEvTim(s, e) ? 'You' : apWho(s, e.actor); };
-  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : e.kind === 'fee_offered' ? `offered ${apWho(s, x.to)} a fee chat` : AP_EV[e.kind] || e.kind; };
+  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : e.kind === 'fee_offered' ? `offered ${apWho(s, x.to)} a fee chat` : e.kind === 'method_chosen' ? `would like to sell by: ${WAY.name(x.method).toLowerCase()}` : e.kind === 'method_used' ? `used ${WAY.name(x.method).toLowerCase()} as the way of selling` : AP_EV[e.kind] || e.kind; };
   function apSharesHTML(sd, newest) {
     const gone = !!apWithdrawalOf(sd, newest);
     // what each of them can open now, in words: the newest copy, an older one only, or nothing

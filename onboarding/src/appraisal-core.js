@@ -262,6 +262,31 @@
     { key: 'eoi', name: 'Expressions of interest', mark: 'Expressions of interest close', how: 'Buyers register their interest, and what they would offer, by a closing date. We then work with the best of them on the terms.', suits: 'Properties with a narrow pool of buyers, or where buyers may see different uses for it.', know: 'It keeps the conversation open: we can go back to one or more buyers to firm up the price and terms.' },
     { key: 'negotiation', name: 'Negotiation, with or without an asking price', short: 'Negotiation', mark: '', how: 'The home is marketed, with or without an asking price, and buyers make offers whenever they are ready.', suits: 'Homes in a steady market, and sellers happy to take their time.', know: 'With no set date there is less urgency, so offers can be slower to come. An asking price can also set a ceiling on what buyers offer.' },
   ];
+  // the ways to sell a seller picks from (look 18; Tim, 29 December 2026: "make pricing the property ... a separate category", "remove the recommended
+  // highlight, make the marketing method selectable, and allow me to default select/prefill one"). fig: a figure can go beside its name
+  const WAYS_HEADING = 'How would you like to sell?', WAYS = [
+    { name: 'By a set date', items: [
+      { key: 'deadline', name: 'Deadline sale', what: 'Offers are due by a set day.', more: 'You can accept one sooner if it suits you.' },
+      { key: 'auction', name: 'Auction', what: 'Buyers bid in the open on the day.', more: 'You set the reserve. A sale is unconditional.' },
+      { key: 'tender', name: 'Tender', what: 'Sealed offers by a closing date.', more: 'No buyer sees another\'s offer.' },
+      { key: 'eoi', name: 'Expressions of interest', what: 'Buyers say what they\'d offer by a closing date.', more: 'We then work with the best of them.' }] },
+    { name: 'By price or negotiation', items: [
+      { key: 'over', name: 'Enquiries over', fig: true, what: 'The figure buyers start from.', more: 'It invites offers above it.' },
+      { key: 'from', name: 'Negotiable from', fig: true, what: 'A starting figure, open to offers.', more: 'Buyers know there\'s room to talk.' },
+      { key: 'ask', name: 'Asking price', fig: true, what: 'One clear figure.', more: 'It can also set a ceiling on offers.' },
+      { key: 'negotiation', name: 'By negotiation', what: 'No figure shown. Buyers offer when they\'re ready.', more: 'With no set day, offers can take longer.' }] }];
+  const WAY_LIST = WAYS.flatMap(g => g.items), wayOf = k => WAY_LIST.find(w => w.key === k) || null, OPEN = 'open';   // OPEN: none picked for them
+  const wayFigure = (s, k) => { const n = Math.round(+String((s || {}).methodFigure || '').replace(/[$,\s]/g, '')); return (wayOf(k) || {}).fig && n >= 1 && n <= 1e8 ? n : 0; };
+  const wayItems = s => WAY_LIST.map(w => { const n = s && s.method === w.key ? wayFigure(s, w.key) : 0; return { key: w.key, name: w.name + (n ? ' ' + dollars(n) : ''), how: w.what, suits: '', know: w.more }; });
+  // the card itself. A draft written before look 18 holds the old five: it takes these words, and its own method as the one picked. Drawn shut
+  // (disabled): sell-ui.js opens it for the sellers, and for Tim when he presents
+  function waysCard(sec, head, line) {
+    const own = (sec.items || []).some(m => m && m.key === 'over') ? sec.items : wayItems(null), at = k => own.find(m => m && m.key === k), on = wayOf(sec.rec) ? sec.rec : '';
+    return '<div class="apv-card apv-mcard apv-ways" data-ways data-way-set="' + esc(on) + '"><h3 class="apv-h3">' + esc(head || WAYS_HEADING) + '</h3>' + (line ? '<p class="apv-note">' + inline(line) + '</p>' : '')
+      + '<div role="radiogroup" aria-label="' + esc(head || WAYS_HEADING) + '">' + WAYS.map(g => { const L = g.items.map(w => at(w.key)).filter(Boolean); return L.length ? '<p class="apv-way-g">' + esc(g.name) + '</p>' + L.map(m =>
+        '<label class="apv-way' + (m.key === on ? ' on' : '') + '" data-way="' + esc(m.key) + '"><input type="radio" name="apvWay" value="' + esc(m.key) + '" data-nodirty data-apv-nav disabled' + (m.key === on ? ' checked' : '') + '><span><strong>' + esc(m.name) + '</strong><span class="apv-way-s">' + esc(m.how) + '<span class="apv-way-m"> ' + esc(m.know) + '</span></span></span></label>').join('') : ''; }).join('')
+      + '</div><p class="apv-way-n no-print" data-way-note role="status"></p></div>';
+  }
   const methodOf = k => METHODS.find(m => m.key === k) || METHODS[0];
   // campaign lengths: the buyer-visit curve for each (about 80% of buyers in the first wave)
   const CAMPAIGNS = {
@@ -293,7 +318,7 @@
   const closeWords = cp => cp.kind === 'standard' ? 'after the ' + ORD[cp.mark - 1] + ' open home' : 'in ' + cp.unit.toLowerCase() + ' ' + cp.mark;
   // the buyer-visit chart for a campaign and method: the marker and its label follow the method (negotiation has no closing day)
   function waveFor(c, methodKey) {
-    const cp = campaignOf(c), m = methodOf(methodKey), mk = m.mark ? cp.mark : 0;
+    const cp = campaignOf(c), m = methodKey ? methodOf(methodKey) : { mark: '' }, mk = m.mark ? cp.mark : 0;   // no method (look 18): the visits alone
     return { type: 'campaign', title: 'Most buyers come early', subtitle: mk ? '{{early}}% of interested buyers visit by ' + cp.unit.toLowerCase() + ' ' + mk : 'About 80% of interested buyers visit in the first ' + (cp.bars.length === 1 ? cp.unit.toLowerCase() : cp.bars.length + ' ' + cp.unit.toLowerCase() + 's'),
       bars: cp.bars.map((p, i) => ({ label: cp.unit + ' ' + (i + 1), pct: p })), marker: mk, markerLabel: mk ? m.mark + ' ' + closeWords(cp) : '',
       trickle: 'then a trickle', tail: cp.unit + ' ' + (cp.bars.length + 1) + ' on', caption: cp.caption };
@@ -302,7 +327,7 @@
   const WEEKS_HEADING = 'The weeks ahead', WEEKS_NOTE = 'Tim will add dates once you\'ve talked them through.';
   const capital = t => t.charAt(0).toUpperCase() + t.slice(1);
   function stepsFor(c, methodKey) {
-    const cp = campaignOf(c), m = methodOf(methodKey), when = closeWords(cp), u = cp.unit, last = Math.max(1, m.mark ? cp.mark : cp.bars.length), at = capital(when);
+    const cp = campaignOf(c), m = methodKey ? methodOf(methodKey) : { mark: '' }, when = closeWords(cp), u = cp.unit, last = Math.max(1, m.mark ? cp.mark : cp.bars.length), at = capital(when);
     const first = ['Before it goes live: prepare the home, then photos', u + ' 1: your listing goes live, then the first open home'].concat(last > 1 ? [(last === 2 ? u + ' 2' : u + 's 2 to ' + last) + ': open homes, and offers welcomed'] : []);
     const end = {
       deadline: [at + ': offers are due, and you choose the one that suits you best, or none'],
@@ -310,7 +335,7 @@
       auction: ['Before auction day: buyers arrange their finance and reports', at + ': auction day. Once bidding passes your reserve, the highest bid buys'],
       eoi: [at + ': expressions of interest close, then we firm up the price and terms with the buyers who suit you best'],
       negotiation: ['Any time: every offer is brought to you, and you accept, counter or decline it'],
-    }[m.key];
+    }[m.key] || [];
     return { type: 'list', ordered: true, items: first.concat(end) };
   }
   function methodSentence(c, methodKey) {
@@ -323,6 +348,11 @@
       negotiation: 'Selling by negotiation is recommended, so buyers can make offers as soon as they are ready.',
     }[methodOf(methodKey).key];
   }
+  // a draft written before look 18, drawn (and sealed) at 18: its chart without the method's marker, its weeks without the method's own step, and
+  // no sentence but one Tim wrote himself
+  const plainWave = s => { const L = s.bars || [], u = String((L[0] || {}).label || 'Week 1').replace(/ \d+$/, '').toLowerCase(); return +s.marker ? Object.assign({}, s, { marker: 0, markerLabel: '', subtitle: 'About 80% of interested buyers visit in the first ' + (L.length === 1 ? u : L.length + ' ' + u + 's') }) : s; };
+  const METHOD_STEP = /^(before auction day: buyers arrange|any time: every offer is brought)|: (offers are due, and you choose|tenders close, and you choose|auction day\. once bidding|expressions of interest close, then)/i;
+  const AUTO_METHOD = /^(a deadline sale is recommended, with offers due .+, once the first wave of buyers has been through|a tender is recommended, closing .+, once the first wave of buyers has been through|an auction is recommended .+, while the first wave of buyers is at its strongest|expressions of interest are recommended, closing .+, so we can work with the best of the buyers on the terms|selling by negotiation is recommended, so buyers can make offers as soon as they are ready)\.$/i;
   // where Tim lives is mentioned only on Pine Hill, Liberton and Dalmore appraisals (Tim, 24 November 2026)
   const HILL = ['pine hill', 'liberton', 'dalmore'];
   const isHill = s => HILL.includes(String(s || '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim());
@@ -363,10 +393,12 @@
   // questions beside the part each is about. A copy sealed at 13 or below keeps its button, which opens the questions one at a time
   // 15 (117, tenure, December 2026): the comparison table's last row says how each home is owned, each a tap for one line about it, with "Yours is
   // freehold" where theirs is and this one isn't. A copy sealed at 14 or below has no such row
-  const LOOK = 17;
+  // 18 (120, the way of selling, December 2026): the sellers pick how they'd like to sell from WAYS, and nothing is marked recommended. The buyer-visit
+  // chart and the weeks ahead read the same whichever they pick. A copy sealed at 17 or below keeps its recommended method and its five folds
+  const LOOK = 18;
   let OLD_LOOK = LOOK;
-  const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
-  const RENAMED = { 'how i would sell it': SELL_HEADING };
+  const SELL_HEADING = 'Your campaign', SELL_HEADING_OLD = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
+  const RENAMED = { 'how i would sell it': SELL_HEADING, 'recommended marketing method': SELL_HEADING };
   // "Before you sell" (047, Tim, 1 December 2026): recommendations to improve or present the home, drawn directly above the price. Each
   // has what to do, why it matters to buyers, a rough cost and who can do it (both optional), and a tag: "Your plan" (the seller raised
   // it) or "Recommended" (Tim's advice). About the seller and the recommendation: never "I" or "my".
@@ -512,7 +544,7 @@
     const w = closerOf({ closer: sec });
     const rs = ((f && f.ranges) || []).filter(r => r && r.low > 0 && r.high > 0);
     const range = rs.length ? '<div class="apv-cp-range">' + rs.map(r => '<p class="apv-cp-r">' + (rs.length > 1 ? '<span class="apv-cp-rn">' + esc(r.option || '') + '</span>' : '<span class="apv-cp-rn">The appraisal range</span>') + '<strong translate="no">' + esc(fmtRange(r)) + '</strong></p>').join('') + '</div>' : '';
-    const m = (f && f.method && f.method.name) ? String(f.method.name) : '';
+    const m = OLD_LOOK < 18 && f && f.method && f.method.name ? String(f.method.name) : '';   // look 18: theirs to pick, above
     const pl = (all || []).filter(x => x && x.type === 'plans').map(x => (x.items || []).find(i => i && i.rec)).find(Boolean);
     const tiles = [m ? ['Sale method', m, ''] : null, sec.start && ISO_DAY.test(sec.start) && dayWords(sec.start) ? ['Proposed start', dayWords(sec.start), ''] : null,
       pl && +pl.price > 0 ? ['Marketing expenses', dollars(pl.price), (pl.name ? pl.name + ', ' : '') + 'incl. GST'] : null].filter(Boolean);
@@ -581,7 +613,8 @@
     const c = s.campaign || {};
     if (!['standard', 'larger', 'land', 'weeks'].includes(c.kind)) return 'Choose how long the campaign should be.';
     if (c.kind === 'weeks' && !(Math.round(+c.weeks) >= 1 && Math.round(+c.weeks) <= MAX_WEEKS)) return 'Choose a number of weeks from 1 to ' + MAX_WEEKS + '. For longer, choose sections and bare land.';
-    if (!METHODS.some(m => m.key === s.method)) return 'Choose the sale method you recommend.';
+    if (!wayOf(s.method) && s.method !== OPEN) return 'Choose a way of selling, or leave it open.';
+    if (String(s.methodFigure || '').trim() && (wayOf(s.method) || {}).fig && !wayFigure(s, s.method)) return 'The figure beside the way of selling needs to be one amount, such as 620,000.';
     if (s.basis && s.basis !== 'comparables') return 'Only comparables can be used for now.';
     if (!s.plan) return 'Choose the marketing plan you recommend.';
     // {{reach}} goes in paragraphs (the note, method text, price wording), never in a name or heading, where dropping it would leave
@@ -617,11 +650,11 @@
   // the blocks of an appraisal, in the order they are written today (the byline, the video address and the header are always first)
   const TPL_ORDER = ['letter', 'intro', 'heard', 'home', 'buyers', 'prep', 'price', 'sell', 'methods', 'plans', 'panel', 'reviews', 'closing', 'docs'];
   const TPL_BLOCKS = { letter: 'Your note to them', intro: 'Your video introduction', heard: 'What I heard from you', home: 'Their home as a mockup listing', buyers: 'The ideal buyers',
-    prep: 'Before you sell', price: 'The price opinion', sell: 'Recommended marketing method', methods: 'Every way to sell, explained', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Extra paragraph before the closing panel (optional)', docs: 'Key documents' };
+    prep: 'Before you sell', price: 'The price opinion', sell: 'Your campaign', methods: 'How they\'d like to sell', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Extra paragraph before the closing panel (optional)', docs: 'Key documents' };
   // the blocks a template can switch off (the price is always there; the rest show only when they have something in them)
   const TPL_OFFABLE = ['sell', 'methods', 'plans', 'panel'];
   // the standard wording, as written before templates (each one Tim can change in a template or an appraisal's set-up)
-  const METHODS_HEADING = 'Every way to sell, explained', METHODS_BLURB = 'Whichever way you choose, you should know how each one works. The recommended method is marked.';
+  const METHODS_HEADING = WAYS_HEADING, METHODS_HEADING_OLD = 'Every way to sell, explained', METHODS_BLURB = '', METHODS_BLURB_OLD = 'Whichever way you choose, you should know how each one works. The recommended method is marked.';
   const PLANS_HEADING = 'Marketing plans', PANEL_TITLE = 'Tim is not like other agents';
   const DEFAULT_WORDS = () => ({ price: PRICE_HEADING, sell: SELL_HEADING, methods: METHODS_HEADING, methodsBlurb: METHODS_BLURB, plans: PLANS_HEADING, panelTitle: PANEL_TITLE, panel: [HEAD_AND_SHOULDERS], closing: '' });
   const WORD_LEN = { price: 120, sell: 120, methods: 120, methodsBlurb: 600, plans: 120, panelTitle: 120, panelLine: 600, closing: 1500 };
@@ -630,8 +663,11 @@
   function wordsOf(s) {
     const w = (s && s.words && typeof s.words === 'object' && !Array.isArray(s.words)) ? s.words : {}, d = DEFAULT_WORDS(), o = {};
     ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { o[k] = oneStr(w[k], '') || d[k]; });
+    // the standard words from before look 18 read as today's: nothing is recommended any more
+    if (o.sell === SELL_HEADING_OLD) o.sell = d.sell;
+    if (o.methods === METHODS_HEADING_OLD) o.methods = d.methods;
     // the blurb and the closing may be cleared on purpose (then none is written); the panel's lines likewise
-    o.methodsBlurb = typeof w.methodsBlurb === 'string' ? oneStr(w.methodsBlurb) : d.methodsBlurb;
+    o.methodsBlurb = typeof w.methodsBlurb === 'string' && oneStr(w.methodsBlurb) !== METHODS_BLURB_OLD ? oneStr(w.methodsBlurb) : d.methodsBlurb;
     o.closing = typeof w.closing === 'string' ? String(w.closing).trim() : d.closing;
     o.panel = Array.isArray(w.panel) ? w.panel.map(x => oneStr(x, '')).filter(Boolean) : d.panel;
     return o;
@@ -746,9 +782,9 @@
   // 048: the order, the blocks switched off and the wording come from the set-up (a copy of its template's); with none of them set,
   // exactly the sections written before templates.
   function writeStandard(s, ranges, ctx) {
-    const c = ctx || {}, m = methodOf(s.method), who = String(s.preparedFor || '').trim(), W = wordsOf(s), off = offOf(s);
+    const c = ctx || {}, m = wayOf(s.method) || { key: '', name: '' }, who = String(s.preparedFor || '').trim(), W = wordsOf(s), off = offOf(s);
     const fields = { ranges: (ranges || []).map((r, i) => ({ key: r.key || String.fromCharCode(65 + i), option: String(r.option || '').trim(), involves: '', low: Math.round(+r.low), high: Math.round(+r.high) })),
-      method: { name: m.short || m.name, key: m.key, text: String(s.methodText || '').trim() || methodSentence(s.campaign, m.key) } };
+      method: { name: m.name, key: m.key, text: String(s.methodText || '').trim() } };
     const priceWording = String(s.priceWording == null ? PRICE_WORDING : s.priceWording).trim().slice(0, 1500);
     const note = String(s.note == null ? DEFAULT_NOTE : s.note).split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
     const panel = W.panel.slice();
@@ -763,8 +799,8 @@
       // 047: "Before you sell", directly above the price, only when Tim has written at least one recommendation
       prep: pi.length ? [{ type: 'prep', items: pi }] : [],
       price: [{ type: 'heading', text: W.price }, Object.assign({ type: 'opinion' }, priceWording ? { wording: priceWording } : {})],
-      sell: [{ type: 'heading', text: W.sell }, { type: 'method' }, waveFor(s.campaign, m.key), stepsFor(s.campaign, m.key)],
-      methods: [{ type: 'heading', text: W.methods }].concat(W.methodsBlurb ? [{ type: 'para', text: W.methodsBlurb }] : [], [{ type: 'methodcards', rec: m.key, items: METHODS.map(x => ({ key: x.key, name: x.name, how: x.how, suits: x.suits, know: x.know })) }]),
+      sell: [{ type: 'heading', text: W.sell }, { type: 'method' }, waveFor(s.campaign, ''), stepsFor(s.campaign, '')],
+      methods: [{ type: 'heading', text: W.methods }].concat(W.methodsBlurb ? [{ type: 'para', text: W.methodsBlurb }] : [], [{ type: 'methodcards', rec: m.key, items: wayItems(s) }]),
       plans: [{ type: 'heading', text: W.plans }, { type: 'plans', items: plansFor(s.plan, c.cat, s.plansOff), included: inc }],
       panel: [{ type: 'panel', title: W.panelTitle, items: panel }],
       reviews: b.reviews ? [b.reviews] : [],
@@ -1168,7 +1204,7 @@
   // the chips' short names for the headings the appraisal writes; any other heading keeps its own words
   const NAV = [[/^what i heard/i, 'What I heard'], [/^a short video from (me|tim)$/i, 'Video'], [/^your home, as buyers would see it$/i, 'Your home'], [/^(the buyers i have in mind|which buyers would be attracted to your property)$/i, 'Your buyers'],
     [/^the price evidence at a glance$/i, 'Price evidence'], [/^sales and current listings$/i, 'Sales and listings'], [/^the (.+) market$/i, m => m[1] + ' market'],
-    [/^(my opinion of price|the price opinion)$/i, () => OLD_LOOK < 5 ? 'My opinion' : 'Price opinion'], [/^(how i would sell it|recommended marketing method)$/i, 'Campaign'], [/^what (my )?clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
+    [/^(my opinion of price|the price opinion)$/i, () => OLD_LOOK < 5 ? 'My opinion' : 'Price opinion'], [/^(how i would sell it|recommended marketing method)$/i, 'Campaign'], [/^your campaign$/i, m => OLD_LOOK < 18 ? m[0] : 'Campaign'], [/^what (my )?clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
     [/^every home sold in .+ in the past year$/i, 'The past year\'s sales'], [/^before you sell$/i, 'Before you sell'], [/^key documents$/i, 'Documents'], [/^when you're ready, so is tim$/i, 'Next step']];
   const navLabel = t => { for (const [re, l] of NAV) { const m = re.exec(t); if (m) return typeof l === 'function' ? l(m) : l; } return t; };
   const NOTE_HEADING = 'A note from Tim';
@@ -1224,6 +1260,12 @@
     if (written && live && OLD_LOOK >= 7 && !secs.some(s => s.type === 'docs')) secs.push({ type: 'docs', items: docsDefault() });
     // 050: likewise the closing panel with the standard words, as Send seals it
     if (written && live && OLD_LOOK >= 8 && !secs.some(s => s.type === 'closer')) secs.push({ type: 'closer' });
+    // look 18: the ways to sell sit between the chart and the weeks ahead, wherever their block was
+    const ways = OLD_LOOK >= 18 && written;
+    if (ways) {
+      const m = secs.findIndex(s => s.type === 'methodcards'), ty = j => (secs[j] || {}).type, a = ty(m - 1) === 'heading' ? m - 1 : ty(m - 1) === 'para' && ty(m - 2) === 'heading' ? m - 2 : m;
+      if (m >= 0 && secs.some(s => s.type === 'campaign')) { const cut = secs.splice(a, m - a + 1); secs.splice(secs.findIndex(s => s.type === 'campaign') + 1, 0, ...cut); }
+    }
     DRAW_LIVE = live; DRAW_SECS = secs;
     // the kicker and the title: an appraisal written from its set-up is headed by its address, as in the sample
     const title = written && String(rec.address || '').trim() ? rec.address : (rec && rec.title) || 'Market appraisal';
@@ -1240,7 +1282,7 @@
       while (on2.length < parts.length) on2.push(pg);
       if (paged) pg = pageOf(secs, i, pg);
       const s0 = secs[i], nx = secs[i + 1] || {}, nx2 = secs[i + 2] || {};
-      const s = written && live && OLD_LOOK >= 2 && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
+      const s = written && (live || ways) && OLD_LOOK >= 2 && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
       if (s.type === 'header') continue;
       // the note reads as the sample's letter: no heading over it, and the signature line after its last paragraph
       if (s.type === 'heading' && String(s.text || '').trim() === NOTE_HEADING) { letter = written; continue; }
@@ -1253,11 +1295,17 @@
       // no method to explain or no plan to show: no heading, no line, no strip (Tim, 28 November 2026: nothing there, nothing shown)
       if (s.type === 'heading' && mAt && !((mAt === 2 ? nx2 : nx).items || []).length) { i += mAt; continue; }
       if (s.type === 'heading' && nx.type === 'plans' && !(nx.items || []).length) { i++; continue; }
+      if (ways && (s.type === 'methodcards' || (s.type === 'heading' && mAt))) {
+        const h = mAt ? String(s.text || '').trim() : '', b = mAt === 2 ? String(nx.text || '').trim() : '';
+        parts.push(waysCard(mAt === 2 ? nx2 : mAt ? nx : s, h === METHODS_HEADING_OLD ? '' : h, b === METHODS_BLURB_OLD ? '' : b)); i += mAt; continue;
+      }
+      if (ways && s.type === 'method') { const t = String((f.method || {}).text || '').trim(); if (!t || AUTO_METHOD.test(t)) continue; }
+      if (ways && s.type === 'campaign') { parts.push(section(plainWave(s), f, ev)); continue; }
       if (s.type === 'heading' && mAt) { parts.push('<div class="apv-card apv-mcard"><h3 class="apv-h3">' + inline(s.text, f) + '</h3>' + (mAt === 2 ? '<p class="apv-note">' + inline(nx.text, f) + '</p>' : '') + section(mAt === 2 ? nx2 : nx, f, ev) + '<p class="apv-note">' + esc(METHODS_NOTE) + '</p></div>'); i += mAt; continue; }
       // the marketing plans sit inside the campaign under a smaller heading, as in the sample's "Choose your marketing"
       if (s.type === 'heading' && nx.type === 'plans') { parts.push('<h3 class="apv-h3 apv-plans-h">' + inline(s.text, f) + '</h3><p class="apv-note no-print"><span class="apv-narrow">Swipe to compare the plans.</span><span class="apv-wide">Use the arrows to compare the plans.</span> ' + (OLD_LOOK < 5 ? 'The one I recommend for your home is shown first.' : 'The recommended plan is shown first.') + '</p>' + section(nx, f, ev) + (paged ? WAYS_TO_PAY : '')); i++; continue; }
       // look 16: the steps of the campaign are "The weeks ahead", with no dates
-      if (paged && s.type === 'list' && (secs[i - 1] || {}).type === 'campaign') { parts.push(weeks(s)); continue; }
+      if (paged && s.type === 'list' && ((secs[i - 1] || {}).type === 'campaign' || (ways && (secs[i - 1] || {}).type === 'methodcards'))) { parts.push(weeks(ways ? Object.assign({}, s, { items: (s.items || []).filter(x => !METHOD_STEP.test(String(x))) }) : s)); continue; }
       parts.push(section(s, f, ev));
       if (paged && s.type === 'plans') parts.push(WAYS_TO_PAY);
     }
@@ -1801,7 +1849,7 @@
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { openPage, WAYS_TO_PAY, LIST_NOW_URL, PAGE_NAMES, sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, TENURES, TENURE_WORDS, tenureName, tenureUp, tenureStale, tenureNote, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     oneSuburb, vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence, evidenceFull, adHidden, adFlag,
-    METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
+    METHODS, WAYS, WAYS_HEADING, OPEN, wayOf, wayFigure, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_BLURB_10, FEE_BUTTON, CLOSER_BUTTON_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt, contactProblem, planPreview: c => planBuyers(Object.assign({ stage: STAGES.buyers, people: [] }, c)),
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,

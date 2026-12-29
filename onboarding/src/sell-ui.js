@@ -1,0 +1,89 @@
+// The way of selling (120; Tim, 29 December 2026: "make the marketing method selectable, and allow me to default select/prefill one in the setup").
+// The words, the groups and the card are appraisal-core.js's (APPR.WAYS, waysCard). What a seller picks is only ever a preference: the appraisal, the
+// agreement and the calendar change when Tim taps "Use this".
+//   const WAY = window.SELLUI(H)
+//     .vendor(o)            a seller's own page: { doc, sid }. Each tap is kept by itself
+//     .present(rec, o)      while Tim presents: { doc, done() }. A tap shows "Use this"
+//     .told(host, rec, sd, done)   "What they'd like", for Tim: what each seller has picked that he hasn't used. Empty when there is nothing
+//     .picks(sd)            the newest pick of each seller since he last used one: [{ actor, method, e }]
+//     .usedOn(sd, aid)      the way he has used for that sent appraisal, or null
+//     .name(key)            its name
+(function () {
+  window.SELLUI = function (H) {
+    const { sb, esc } = H, A = window.APPR, name = k => (A.wayOf(k) || {}).name || '', low = t => t.charAt(0).toLowerCase() + t.slice(1);
+    const card = doc => doc && doc.querySelector('[data-ways]'), key = e => String(((e && e.detail) || {}).method || '');
+    const byNew = (a, b) => +b.id - +a.id;
+    const usedOn = (sd, aid) => { const ids = ((sd && sd.snaps) || []).filter(s => s.appraisal_id === aid).map(s => s.id), e = ((sd && sd.evs) || []).filter(x => x.kind === 'method_used' && ids.includes(x.snapshot_id)).sort(byNew)[0]; return e && A.wayOf(key(e)) ? key(e) : null; };
+    function picks(sd) {
+      const evs = ((sd && sd.evs) || []).slice().sort(byNew), used = evs.find(e => e.kind === 'method_used'), out = [];
+      evs.filter(e => e.kind === 'method_chosen' && A.wayOf(key(e)) && (!used || +e.id > +used.id)).forEach(e => { if (!out.some(p => p.actor === e.actor)) out.push({ actor: e.actor, method: key(e), e }); });
+      return out;
+    }
+    const now = (rec, sd) => { const s = rec.setup || {}; return (rec.status === 'sent' && usedOn(sd, rec.id)) || (A.wayOf(s.method) ? s.method : ''); };
+    const show = (c, k) => c.querySelectorAll('.apv-way').forEach(l => { const on = l.dataset.way === k; l.classList.toggle('on', on); l.querySelector('input').checked = on; });
+    const open = (c, on) => c.querySelectorAll('input[name="apvWay"]').forEach(i => { i.disabled = !on; });
+    const say = (c, t, bad) => { const n = c.querySelector('[data-way-note]'); n.textContent = t; n.dataset.kind = bad ? 'err' : ''; return n; };
+
+    function vendor(o) {
+      const c = card(o.doc); if (!c) return; let want = null, busy = false;
+      const read = async () => { say(c, ''); let d = null; try { const r = await sb.rpc('vendor_method_state', { p_snapshot: o.sid }); if (!r.error) d = r.data; } catch (_) { }
+        if (!c.isConnected) return;
+        if (!d) { const n = say(c, 'What you picked didn\'t load. ', true); n.insertAdjacentHTML('beforeend', '<button type="button" class="apl-chip" data-way-again>Try again</button>'); n.querySelector('button').addEventListener('click', read); return; }
+        if (A.wayOf(d.method)) show(c, d.method); open(c, !d.closed); };
+      // one at a time, and only the last one tapped: a quick second tap never arrives before the first
+      const send = async () => { if (busy) return; busy = true;
+        while (want) { const k = want; want = null; let r; try { r = await sb.rpc('vendor_method_choose', { p_snapshot: o.sid, p_method: k }); } catch (e) { r = { error: e }; }
+          if (!c.isConnected) return; if (want) continue;
+          if (r.error || !r.data) say(c, H.netErr(r.error) ? 'Not saved: there\'s no signal. Tap it again when you have it.' : 'Not saved: ' + String((r.error && r.error.message) || 'tap it again').replace(/\.?$/, '.'), true);
+          else if (!r.data.ok) { open(c, false); await read(); say(c, 'Your agreement has gone to be signed, so this can\'t be changed here.', true); }
+          else say(c, 'Saved.'); }
+        busy = false; };
+      // a tap on the one that didn't save is a tap too: it is already the one picked, so there is no change to hear
+      c.addEventListener('click', e => { const i = e.target; if (i.name !== 'apvWay' || i.disabled) return; const n = c.querySelector('[data-way-note]'); if (i.closest('.on') && n.dataset.kind !== 'err') return; show(c, i.value); say(c, ''); want = i.value; send(); });
+      read();
+    }
+
+    // Tim's "Use this": this appraisal's own set-up while it is still a draft, and the newest copy they have, if one has been sent. { ok, msg }
+    async function use(rec, sd, k) {
+      if (!A.wayOf(k)) return { ok: false, msg: 'Not saved: choose one first.' };
+      const s = rec.setup || {}, draft = rec.status !== 'sent', snap = ((sd && sd.snaps) || [])[0]; let said = null;
+      if (draft && s.method !== k) {
+        if (!s.v) return { ok: false, msg: 'This appraisal has no set-up steps, so there is nothing to change.' };
+        const r = await H.keep(rec.id, { p: { method: k, methodFigure: null }, was: { method: s.method == null ? null : s.method, methodFigure: s.methodFigure == null ? null : s.methodFigure } });
+        if (r.error || !r.data) return { ok: false, msg: H.netErr(r.error) ? 'Not saved: there\'s no signal. Try again when you have it.' : 'Not saved: ' + String((r.error && r.error.message) || 'try again').replace(/\.?$/, '.') };
+        if (!r.data.ok) return { ok: false, msg: 'Not saved: this was changed on your other device. Open the page again to see it.' };
+        if (r.data.row) Object.assign(rec, r.data.row);
+      }
+      if (snap) {
+        let r; try { r = await sb.rpc('agent_method_use', { p_snapshot: snap.id, p_method: k }); } catch (e) { r = { error: e }; }
+        if (r.error || !r.data) { const t = H.netErr(r.error) ? 'there\'s no signal. Try again when you have it.' : String((r.error && r.error.message) || 'try again').replace(/\.?$/, '.'); return { ok: false, msg: (draft ? 'Saved on this appraisal, but not on the one they have: ' : 'Not saved: ') + t }; }
+        said = r.data; if (sd && sd.evs) sd.evs.unshift({ id: said.event_id, snapshot_id: snap.id, kind: 'method_used', actor: '', at: new Date().toISOString(), detail: { method: k } });
+      }
+      const g = said && said.agreement;
+      return { ok: true, msg: [g === 'used' ? `Saved. Your draft agreement now says "${said.words}".` : 'Saved.', g === 'held' ? 'Someone has already agreed to the agreement, so its method stays as it was.' : g === 'out' ? 'The agreement has gone to be signed, so its method stays as it was.' : '',
+        said && said.campaign ? 'Your campaign has its own sale method. Change it there if you need to.' : ''].filter(Boolean).join(' ') };
+    }
+
+    function present(rec, o) {
+      const c = card(o.doc); if (!c || !(rec.setup || {}).v) return; let sd = null, ready = false;
+      const act = k => { const n = say(c, ''); if (!ready || !A.wayOf(k) || k === now(rec, sd)) return;
+        n.insertAdjacentHTML('beforeend', '<button type="button" class="btn ghost" data-way-use>Use this</button>'); const b = n.querySelector('button');
+        b.addEventListener('click', async () => { b.disabled = true; open(c, false); const r = await use(rec, sd, k); if (!c.isConnected) return; open(c, true); if (r.ok) say(c, 'Saved.'); else { act(k); c.querySelector('[data-way-note]').insertAdjacentHTML('beforeend', `<span class="apv-way-e">${esc(r.msg)}</span>`); } }); };
+      // the pick stays through a redraw of the page: o.at holds it
+      c.addEventListener('change', e => { if (e.target.name === 'apvWay') { show(c, e.target.value); o.at.way = e.target.value; act(e.target.value); } });
+      Promise.resolve(H.sentData(rec.id)).then(x => { if (!c.isConnected) return; sd = x; ready = true; const k = o.at.way || now(rec, sd); if (k) show(c, k); open(c, true); act(k); },
+        () => { if (c.isConnected) say(c, 'The ways to sell can\'t be picked just now: there\'s no signal.', true); });
+    }
+
+    function told(host, rec, sd, done) {
+      if (!host) return; const cur = now(rec, sd), L = picks(sd).filter(p => p.method !== cur), wd = sd && sd.snaps[0] && H.withdrawn(sd, sd.snaps[0]);
+      host.innerHTML = !L.length || wd ? '' : `<section class="card" id="wayTold"><h2>What they'd like</h2>${L.map((p, i) => { const s = sd.snaps.find(x => x.id === p.e.snapshot_id);
+        return `<div class="way-row"><div><strong><span translate="no">${esc(H.who(s, p.actor))}</span>: ${esc(name(p.method))}</strong><span class="small">${cur ? 'You had ' + esc(low(name(cur))) : 'You hadn\'t picked one'}</span></div><button type="button" class="btn ghost" data-way-take="${i}">Use this</button></div>`; }).join('')}<p class="small" id="wayNote" role="status" hidden></p></section>`;
+      host.querySelectorAll('[data-way-take]').forEach(b => b.addEventListener('click', async () => {
+        const all = [...host.querySelectorAll('[data-way-take]')]; all.forEach(x => { x.disabled = true; }); const r = await use(rec, sd, L[+b.dataset.wayTake].method); if (!host.isConnected) return;
+        if (!r.ok) { all.forEach(x => { x.disabled = false; }); const n = host.querySelector('#wayNote'); n.hidden = false; n.textContent = r.msg; return; }
+        host.innerHTML = `<section class="card" id="wayTold"><h2>What they'd like</h2><p role="status">${esc(r.msg)}</p></section>`; if (done) done(L[+b.dataset.wayTake].method); }));
+    }
+    return { vendor, present, told, picks, usedOn, name };
+  };
+})();

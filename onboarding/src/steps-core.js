@@ -9,14 +9,14 @@
     { n: 2, name: 'What you heard', what: 'What they told you, your note, and a hello on video.', tpl: 'Your note to them' },
     { n: 3, name: 'Comparables and the market', what: 'The homes that show where theirs sits.' },
     { n: 4, name: 'Your price', what: 'Your range, what to do before selling, and your words beside it.', tpl: 'Price wording' },
-    { n: 5, name: 'How it sells', what: 'The method, the weeks and the start date.', page: 'Page two: what gets it seen', tpl: 'How it sells' },
+    { n: 5, name: 'How it sells', what: 'The way of selling, the weeks and the start date.', page: 'Page two: what gets it seen', tpl: 'How it sells' },
     { n: 6, name: 'Buyers and marketing', what: 'The mockup listing, the buyers, the plan and your reviews.', tpl: 'Marketing' },
     { n: 7, name: 'Details and sign-up', what: 'Key documents, your closing words, your fee and the questions they answer.', page: 'Page three: the finer details', tpl: 'Details and closing words' },
   ];
   const CHECK = 8, LAST = STEPS.length;   // 8: Check and send
   // the boxes each step saves. SET: the set-up's own (apsRaw); WORDS: Sections' words, kept on the device until he saves; SEC: what Sections
   // writes into the set-up from that step
-  const SET = { 1: ['preparedFor', 'suburb', 'suburbLink'], 2: ['note'], 4: ['ranges', 'prep', 'priceWording', 'basis'], 5: ['campaign', 'method', 'methodText', 'startDate'], 6: ['plan', 'plansOff'],
+  const SET = { 1: ['preparedFor', 'suburb', 'suburbLink'], 2: ['note'], 4: ['ranges', 'prep', 'priceWording', 'basis'], 5: ['campaign', 'method', 'methodFigure', 'methodText', 'startDate'], 6: ['plan', 'plansOff'],
     7: ['docs', 'closer', 'fee', 'priorities'], 8: ['words', 'dalmore', 'order', 'off', 'private_notes'] };
   const TPL_ONLY = { 1: ['name', 'suburbs'] }, WORDS = { 2: ['lines', 'pv'], 6: ['adTitle', 'adBody', 'buyText', 'buyTags'], 8: ['notes'] }, SEC = { 1: ['header', 'headerOpt'], 2: ['heard', 'intro', 'pvideo'], 6: ['home', 'buyers', 'reviews'] };
   const setKeys = (n, tpl) => tpl && TPL_ONLY[n] ? TPL_ONLY[n] : SET[n] || [], wordKeys = n => WORDS[n] || [], secKeys = n => SEC[n] || [];
