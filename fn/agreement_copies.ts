@@ -3,12 +3,14 @@
 //   'all'      once every seller has: the email that has always gone, to all of them (agreements.copy_sent_at)
 //   'finished' once Tim has signed too: the copy with everyone's signatures, to all of them
 // Asked for whenever someone signs, and safe to ask again. The agreement's own history says what has gone (agreement_events: copy_started just before
-// an email goes, then copy_emailed or copy_failed; detail.stage, and detail.who.id for one person's), so two asks at once don't both send.
+// an email goes, then copy_emailed, copy_failed or copy_stood_aside; detail.stage, and detail.who.id for one person's), so two asks at once don't both send.
 // No table of its own. Everything it touches is passed in, so it is tested as it is.
 export type Person = { id: string; legal_name?: string; pref_name?: string; email?: string; signed_at?: string | null };
 export type State = { ag: any; people: Person[]; events: any[] };
 export type Unit = { stage: "part" | "all" | "finished"; person?: Person; left?: Person[] };
-const HOLD = 3 * 60000;   // an ask that never came back (the function was stopped) holds others off this long, no longer
+const HOLD = 7 * 60000;   // an ask that never came back holds others off this long: longer than a function is ever left running
+// the finished copy is for agreements Tim signs from here on: never a late email to somebody whose agreement was signed before there was one
+export const FINISHED_FROM = "2026-12-28T11:00:00Z";
 
 const real = (people: Person[]) => (people || []).filter((p) => p.legal_name);
 const first = (p: Person) => p.pref_name || String(p.legal_name || "").split(" ")[0];
@@ -19,15 +21,17 @@ export const listed = (L: string[]) => L.length < 2 ? L.join("") : L.slice(0, -1
 const lines = (s: State, u: Unit) => (s.events || []).filter((e) => e.detail?.stage === u.stage && (!u.person || e.detail?.who?.id === u.person.id && ms(e.at) >= ms(u.person.signed_at)));
 export function dueCopies(s: State): Unit[] {
   const { ag, people } = s, gone = (u: Unit) => lines(s, u).some((e) => e.kind === "copy_emailed");
-  if (ag.status === "countersigned") return gone({ stage: "finished" }) ? [] : [{ stage: "finished" }];
-  if (ag.status === "signed") return ag.copy_sent_at || gone({ stage: "all" }) ? [] : [{ stage: "all" }];
+  // 'all' is the one with the cooling-off time and how to cancel, so it is still owed if it never went and Tim has signed since
+  const allU: Unit[] = ag.copy_sent_at || gone({ stage: "all" }) ? [] : [{ stage: "all" }];
+  if (ag.status === "countersigned") return ms(ag.countersigned_at) >= ms(FINISHED_FROM) && !gone({ stage: "finished" }) ? [...allU, { stage: "finished" }] : allU;
+  if (ag.status === "signed") return allU;
   if (!["draft", "sent", "parked"].includes(ag.status)) return [];
   const all = real(people), left = all.filter((p) => !p.signed_at); if (!left.length) return [];
   return all.filter((p) => p.signed_at && p.email).map((person) => ({ stage: "part" as const, person, left })).filter((u) => !gone(u));
 }
 // another ask is sending this one now: the earliest start still open, other than this ask's own
 const held = (s: State, u: Unit, now: number, mine?: any) => {
-  const L = lines(s, u), open = L.filter((e) => e.kind === "copy_started" && now - ms(e.at) < HOLD && !L.some((x) => x.kind === "copy_failed" && x.detail?.start === e.id));
+  const L = lines(s, u), open = L.filter((e) => e.kind === "copy_started" && now - ms(e.at) < HOLD && !L.some((x) => ["copy_failed", "copy_stood_aside"].includes(x.kind) && x.detail?.of?.start === e.id));
   return open.some((e) => mine == null || Number(e.id) < Number(mine));
 };
 
@@ -46,8 +50,8 @@ export async function sendCopies(d: Deps): Promise<{ ok: boolean; sent: number; 
   let s = await d.read();
   for (let turn = 0, u = next(s); u && turn < 20; turn++, u = next(s)) {
     let start: any = null;
-    const who = u.person ? { who: { id: u.person.id } } : {}, to = u.person ? u.person.email! : real(s.people).filter((p) => p.email).map((p) => p.email!);
-    if (!to.length) return { ok: false, sent, error: "No seller on this agreement has an email address" };
+    const who = u.person ? { who: { id: u.person.id } } : {}, addressed = (x: State) => u!.person ? u!.person.email! : real(x.people).filter((p) => p.email).map((p) => p.email!);
+    let to = addressed(s); if (!to.length) return { ok: false, sent, error: "No seller on this agreement has an email address" };
     try {
       if (!file || made !== looks(s)) {
         made = looks(s); file = null; file = await d.pdf();
@@ -57,7 +61,10 @@ export async function sendCopies(d: Deps): Promise<{ ok: boolean; sent: number; 
         u = again;
       }
       start = await d.log("copy_started", { stage: u.stage, ...who });
-      s = await d.read(); if (held(s, u, now(), start)) { tried.add(key(u)); continue; }
+      // the last look: another ask got there first, or the agreement has moved on since. Said so, so that this start holds nobody off
+      s = await d.read(); const other = held(s, u, now(), start), still = dueCopies(s).find((x) => key(x) === key(u!));
+      if (other || !still || made !== looks(s)) { if (other) tried.add(key(u)); await d.log("copy_stood_aside", { stage: u.stage, ...who, of: { start } }).catch(() => null); s = await d.read(); continue; }
+      u = still; to = addressed(s);
       const attachments = [{ filename: file.filename, content: file.bytes, contentType: "application/pdf" }], home = `<strong>${e(s.ag.address)}</strong>`;
       if (u.stage === "part") {
         const names = u.left!.map(first);
@@ -71,14 +78,14 @@ export async function sendCopies(d: Deps): Promise<{ ok: boolean; sent: number; 
       }
     } catch (x: any) {
       error = String(x?.message || x); tried.add(key(u));
-      await d.log("copy_failed", { stage: u.stage, ...who, ...(start == null ? {} : { start }), error }).catch(() => null);
+      await d.log("copy_failed", { stage: u.stage, ...who, ...(start == null ? {} : { of: { start } }), error }).catch(() => null);
       if (u.stage !== "part") await d.mark({ copy_error: error }).catch(() => null);
       continue;
     }
     // it has gone: from here nothing says it failed. Written down with a few tries, because this is what stops it going again
-    sent++; tried.add(key(u));
-    for (let i = 0; i < 3; i++) { try { await d.log("copy_emailed", { to: [to].flat().join(", "), stage: u.stage, ...who }); break; } catch (_) { /* tried again */ } }
-    if (u.stage !== "part") for (let i = 0; i < 3; i++) { try { await d.mark({ copy_error: null, ...(s.ag.copy_sent_at ? {} : { copy_sent_at: new Date(now()).toISOString() }) }); break; } catch (_) { /* tried again */ } }
+    sent++; tried.add(key(u)); const again = async (f: () => Promise<any>) => { for (const w of [0, 200, 1000]) { if (w) await new Promise((z) => setTimeout(z, w)); try { await f(); return; } catch (_) { /* tried again */ } } };
+    await again(() => d.log("copy_emailed", { to: [to].flat().join(", "), stage: u!.stage, ...who }));
+    if (u.stage === "all") await again(() => d.mark({ copy_error: null, copy_sent_at: new Date(now()).toISOString() })); else if (u.stage === "finished") await again(() => d.mark({ copy_error: null }));
     s = await d.read().catch(() => s);
   }
   return error ? { ok: false, sent, error } : { ok: true, sent, ...(sent ? {} : { note: "nothing due" }) };

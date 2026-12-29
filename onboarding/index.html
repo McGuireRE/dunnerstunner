@@ -20183,7 +20183,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     const res = await must(sb.rpc('vendor_sign', { a: A.id, p_image_path: path, p_snapshot: snapshot, p_user_agent: navigator.userAgent }));
     await sigSaved($('#sig0'), 'Signature saved', 'You\'ve signed the agreement');
     // their copy: their own while others are still to sign, everyone's once they all have (fn/agreement_copies.ts works out which)
-    if (res) { const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: A.id } }); if (fe) console.warn('copy email', fe); }
+    if (res && res.remaining === 0) { const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: A.id } }); if (fe) console.warn('copy email', fe); } else if (res) copiesGo(A.id);
     A = await must(sb.from('agreements').select('*').eq('id', A.id).single());
     P = await must(sb.from('agreement_people').select('*').eq('agreement_id', A.id).order('position'));
     ME = P.find(p => p.user_id === SESSION.user.id);
@@ -24405,7 +24405,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         T.ag = Object.assign(T.ag, await must(sb.from('agreements').select('id,ref,status,legal,sent_at,cooling_off_until').eq('id', T.id).single()));
         if (res && res.remaining === 0) {
           const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: T.id } });
-          toast(fe ? 'All signed. The copy email didn\'t send; resend it from the agreement page.' : 'All signed. Copies are on their way.', fe ? 'err' : 'ok');
+          if (!T.people.some(p => p.legal_name && p.email)) toast('All signed'); else toast(fe ? 'All signed. The copy email didn\'t send; resend it from the agreement page.' : 'All signed. Copies are on their way.', fe ? 'err' : 'ok');
           return viewAgentDetail(T.id);
         }
         copiesGo(T.id);   // this owner's own copy goes now; nothing waits for it
@@ -24526,13 +24526,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${l.emailed_at ? '' : `<button class="btn ghost no-print" type="button" data-sendlaw="1" style="margin-top:8px">Send lawyer email now</button>`}</div>`).join('');
     const lawyersSec = lawyers.length ? `<h2>Lawyer links</h2>${lawyerCards}` : '';
     // once Tim has signed, the copy that counts is the finished one, with his signature on it too
-    const done = ag.status === 'countersigned', copyEv = (kind, stage, p) => events.find(e => e.kind === kind && (e.detail || {}).stage === stage && (!p || ((e.detail || {}).who || {}).id === p.id && new Date(e.at) >= new Date(p.signed_at)));   // newest first
-    const finEv = copyEv('copy_emailed', 'finished'), copyAt = done ? finEv && finEv.at : ag.copy_sent_at, named = people.filter(p => p.legal_name), mailed = named.filter(p => p.email), paper = named.filter(p => !p.email && p.signed_at);
+    // (from this date, as fn/agreement_copies.ts has it: an agreement he signed before there was one says what it always has)
+    const done = ag.status === 'countersigned' && new Date(ag.countersigned_at || 0) >= new Date('2026-12-28T11:00:00Z'), copyEv = (kind, stage, p) => events.find(e => e.kind === kind && (e.detail || {}).stage === stage && (!p || ((e.detail || {}).who || {}).id === p.id && new Date(e.at) >= new Date(p.signed_at)));   // newest first
+    const finEv = copyEv('copy_emailed', 'finished'), copyAt = done ? finEv && ag.copy_sent_at && finEv.at : ag.copy_sent_at, named = people.filter(p => p.legal_name), mailed = named.filter(p => p.email), paper = named.filter(p => !p.email && p.signed_at);
     const paperSay = paper.length ? `<div class="small">No email address for ${nt(joinNames(paper.map(p => p.legal_name)))}: print a copy for them.</div>` : '';
     const notYet = (what, why) => `<strong style="color:var(--accent)">${what} emailed yet${why ? ': ' + esc(why) : ''}</strong>`, sendBtn = what => `<button class="btn ghost no-print" type="button" id="sendCopy" style="margin-top:8px">Email ${what} now</button>`;
     // while some have signed and others are still to: each one's own copy
     const partRows = pre && named.some(p => !p.signed_at) ? mailed.filter(p => p.signed_at).map(p => ({ p, at: (copyEv('copy_emailed', 'part', p) || {}).at, bad: ((copyEv('copy_failed', 'part', p) || {}).detail || {}).error })) : [], partOwed = partRows.some(r => !r.at);
-    const copySec = signedish ? `<h2>Signed copy</h2><div class="card tight">${mailed.length ? `<div class="small">${copyAt ? (done ? 'Finished copy emailed to ' : 'Emailed to ') + (mailed.length < named.length ? nt(joinNames(mailed.map(p => p.legal_name))) + ', ' : 'everyone ') + esc(fmtDT(copyAt)) : notYet(done ? 'Finished copy not' : 'Not', ag.copy_error)}</div>${copyAt ? '' : sendBtn(done ? 'finished copy' : 'signed copy')}` : ''}${paperSay}</div>`
+    const copySec = signedish ? `<h2>Signed copy</h2><div class="card tight">${mailed.length ? `<div class="small">${copyAt ? (done ? 'Finished copy emailed to ' : 'Emailed to ') + (mailed.length < named.length ? nt(joinNames(mailed.map(p => p.legal_name))) + ', ' : 'everyone ') + esc(fmtDT(copyAt)) : notYet(!done ? 'Not' : finEv ? 'The email with their cooling-off time not' : 'Finished copy not', ag.copy_error)}</div>${copyAt ? '' : sendBtn(!done ? 'signed copy' : finEv ? 'it' : 'finished copy')}` : ''}${paperSay}</div>`
       : partRows.length || pre && paper.length ? `<h2>Their copies</h2><div class="card tight">${partRows.map(r => `<div class="small">${nt(r.p.legal_name)}: ${r.at ? 'emailed ' + esc(fmtDT(r.at)) : notYet('not', r.bad)}</div>`).join('')}${partOwed ? sendBtn('their copy') : ''}${paperSay}</div>` : '';
     const emailsSec = emails.length ? `<h2>Emails</h2><div class="card tight">${emails.map(m => `<div class="fact"><div class="k">${esc(fmtDT(m.at))} · ${m.ok ? 'sent' : 'FAILED'}</div><div class="v" style="font-weight:400">${esc(m.subject)} <span class="small">to ${esc(m.recipients)}${m.error ? ' · ' + esc(m.error) : ''}</span></div></div>`).join('')}</div>` : '';
     const recordRows = events.map(e => `<div class="fact"><div class="k">${esc(fmtDT(e.at))} · ${esc(e.actor)}</div><div class="v" style="font-weight:400">${esc(e.kind.replace(/_/g, ' '))}${e.detail && Object.keys(e.detail).length ? ' <span class="small">' + esc(Object.values(e.detail).filter(x => typeof x !== 'object').join(', ')) + '</span>' : ''}</div></div>`).join('');

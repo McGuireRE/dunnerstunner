@@ -98,6 +98,8 @@ const t4 = (await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, statu
 expect(t4.includes("PART SIGNED: OTHERS STILL TO SIGN") && t4.includes("PART SIGNED, OTHERS STILL TO SIGN ·") && !/DRAFT FOR REVIEW|SIGNED COPY/.test(t4) && t4.includes("Not yet signed: Robert Smith"), "part signed: said so");
 const t5 = await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, status: "cancelled" }, appendix: ap3 }), "cancelled");
 expect(t5.includes("CANCELLED AGREEMENT") && !/PART SIGNED|DRAFT FOR REVIEW|SIGNED COPY/.test(t5), "cancelled: said so, whoever had signed");
+const t6 = await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, status: "ended" }, sigs: [oldSigs[0]], appendix: ap3 }), "ended-part"), t7 = await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, status: "ended" }, appendix: ap3 }), "ended-all");
+expect(t6.includes("ENDED: NOT SIGNED BY EVERYONE") && !t6.includes("SIGNED COPY") && t7.includes("SIGNED COPY") && !t7.includes("ENDED:"), "ended before everyone signed: said so; after, the signed copy as before");
 expect(t3.includes("DRAFT FOR REVIEW: NOT SIGNED") && !t3.includes("PART SIGNED"), "a draft nobody has signed still says draft");
 // a guide list without a version is ignored (a version is never made up)
 globalThis.fetch = (async (u: any) => String(u).endsWith("guides.json") ? new Response(JSON.stringify({ agency: { file: "a.pdf" }, sale_purchase: { file: "b.pdf", version: " " } }), { status: 200 }) : new Response("", { status: 404 })) as any;

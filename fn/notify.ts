@@ -116,7 +116,7 @@ Deno.serve(async (req) => {
       const unsol = ag.config?.approach === "unsolicited", right = <T>(r: { data: T; error: any }) => { if (r.error) throw r.error; return r.data; };
       const r = await sendCopies({
         read: async () => ({ ag: right(await db.from("agreements").select("*").eq("id", agreement_id).single()), people: right(await db.from("agreement_people").select("*").eq("agreement_id", agreement_id).order("position")) || [],
-          events: right(await db.from("agreement_events").select("id,at,kind,detail").eq("agreement_id", agreement_id).in("kind", ["copy_started", "copy_emailed", "copy_failed"]).order("id")) || [] }),
+          events: right(await db.from("agreement_events").select("id,at,kind,detail").eq("agreement_id", agreement_id).in("kind", ["copy_started", "copy_emailed", "copy_failed", "copy_stood_aside"]).order("id")) || [] }),
         pdf: () => makeAgreementPdf(db, agreement_id), send: (kind, msg) => sendMail(db, agreement_id, kind, msg), esc, wrap, tim: TIM_EMAIL,
         log: async (kind, detail) => (right(await db.from("agreement_events").insert({ agreement_id, actor: "system", kind, detail }).select("id").single()) as any).id,
         mark: async (row) => { right(await db.from("agreements").update(row).eq("id", agreement_id)); },
