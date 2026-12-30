@@ -3293,6 +3293,7 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .pe .ht-key { font-size: 13.5px; }
 .pe-dnc { margin: 8px 0 0; }
 .pe-card p { margin: 4px 0 0; }
+body:has(.tl-sheet) .toast { z-index: 41; top: calc(12px + env(safe-area-inset-top, 0px)); bottom: auto; width: max-content; }   /* above an open sheet, and clear of its Save */
 .pe-card .f { margin-top: 12px; }
 .pe-road { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin: 14px 0 12px; padding: 0; font-size: 13px; line-height: 1.2; color: var(--muted); }
 .pe-road i { display: block; position: static; height: 9px; margin-bottom: 5px; border-radius: 3px; }
@@ -18456,7 +18457,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 // here: the next step is the goal's own (agent_lead_step), the same one Home and the profile show.
 (function () {
   window.PEOPLETIME = function (H) {
-    const { $, $$, esc, atBtn, toast, plink, PT } = H, C = window.TLC, R = window.PTC, TL = window.TILES; let PICKED = null, S = null;   // S: the chart as it was last drawn, { o, host, all, side }
+    const { $, $$, esc, atBtn, toast, plink, PT } = H, C = window.TLC, R = window.PTC, TL = window.TILES; let PICKED = null, S = null; const BUSY = new Set();   // whose next step is on its way
+    // S: the chart as it was last drawn, { o, host, all, side }
     // how to call someone, asked once for each reading of the page. null: it didn't load, so it is asked again
     let CALLS = new Map(), CALLSOF = null; const callTo = cid => { if (CALLSOF !== S.o.D) { CALLS = new Map(); CALLSOF = S.o.D; } if (!CALLS.has(cid)) CALLS.set(cid, H.callTo(cid).then(x => { if (x === null) CALLS.delete(cid); return x; })); return CALLS.get(cid); };
     const homeOf = l => H.tileAddr(l.address || l.place) || 'Address not known yet', nameOf = r => r.cid ? r.name : homeOf(r.goal);
@@ -18498,7 +18500,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       body.innerHTML = `<p class="small pe-at"><span translate="no">${esc([x.cid ? homeOf(g) : 'Owner not known'].concat(more.map(homeOf)).join(' and '))}</span>${src ? ' · ' + esc(src) : ''}</p>
         <ol class="pe-road">${road.map((w, i) => `<li${i + 1 === x.step ? ' class="cur" aria-current="step"' : ''}><i${i < x.step ? ` class="pe-b s${i + 1}"` : ''}></i>${w}</li>`).join('')}</ol>
         <p><strong>Next:</strong> ${x.next ? `<span translate="no">${esc(x.next.title)}</span>, ${x.late ? '<span class="pe-late">was due ' : '<span>'}${esc(C.short(x.next.day))}</span>` : 'nothing set'}</p><p><strong>Last in touch:</strong> ${x.last ? R.ago(x.last, td) : 'not yet'}</p>${x.want ? `<p><strong>Wants to sell:</strong> ${esc(x.want.say)}</p>` : ''}
-        <div class="toolbar pe-go"><button type="button" class="btn ${x.next ? 'ghost' : 'primary'}" data-peset>${x.next ? 'Change next step' : 'Set next step'}</button>${x.cid ? '<a class="btn ghost" data-pecall style="visibility:hidden">Call</a>' : ''}${plink(prof, 'Open profile', 'btn ghost')}</div>`;
+        <div class="toolbar pe-go"><button type="button" class="btn ${x.next ? 'ghost' : 'primary'}" data-peset${BUSY.has(x.key) ? ' disabled' : ''}>${BUSY.has(x.key) ? 'Saving...' : x.next ? 'Change next step' : 'Set next step'}</button>${x.cid ? '<a class="btn ghost" data-pecall style="visibility:hidden">Call</a>' : ''}${plink(prof, 'Open profile', 'btn ghost')}</div>`;
       $('[data-peset]', body).addEventListener('click', () => step(el, x, title));
       // Call keeps its place while it is asked for, so nothing moves under his finger, and goes when there is no way to call them
       const b = $('[data-pecall]', body); if (b) callTo(x.cid).then(to => { if (!b.isConnected) return; if (to) { b.href = to; b.style.visibility = ''; } else b.remove(); }); }
@@ -18513,15 +18515,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const set = (i, v) => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }; $$('[data-pew]', body).forEach(b => b.addEventListener('click', () => set(t, b.dataset.pew))); $$('[data-ped]', body).forEach(b => b.addEventListener('click', () => set(d, b.dataset.ped)));
       back.addEventListener('click', () => { H.gone(el); card(el, x, title); $('[data-peset]', el).focus({ preventScroll: true }); });
       save.addEventListener('click', async () => { if (!t.value.trim()) { atBtn(save, 'Say what the step is.', 'err'); return t.focus(); } if (!C.ok(d.value)) { atBtn(save, 'Choose the day.', 'err'); return d.focus(); }
-        const h = $('h2', el.closest('.tl-sheet') || el), sent = [t.value.trim(), d.value]; if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } back.disabled = t.readOnly = d.readOnly = true; $$('.chip', body).forEach(b => { b.disabled = true; }); el._busy = true;   // the keyboard stays on the card while it saves
+        const h = $('h2', el.closest('.tl-sheet') || el), sent = [t.value.trim(), d.value]; if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } back.disabled = t.readOnly = d.readOnly = true; $$('.chip', body).forEach(b => { b.disabled = true; }); el._busy = true; BUSY.add(x.key);   // the keyboard stays on the card while it saves
         const l = await H.leadCall(save, 'agent_lead_step', { p_id: id, p: { title: sent[0], due_on: sent[1] } }), here = el.isConnected && !el.hidden && !el.closest('[hidden]');
-        el._busy = false; const quiet = H.quiet();   // on a map a buyer may be looking at, nobody is named
-        if (!l) { if (!here) H.note(quiet ? 'A next step was not saved. Check you have signal, then set it again.' : `Not saved for ${nameOf(x)}: ${sent[0]}, ${C.short(sent[1])}. Check you have signal, then set it again.`, quiet || 8000); back.disabled = t.readOnly = d.readOnly = false; $$('.chip', body).forEach(b => { b.disabled = false; }); if (here && document.activeElement === h) save.focus({ preventScroll: true }); return; }
+        el._busy = false; BUSY.delete(x.key); const again = () => { const c = $('#peCard') || card1(x.key); if (c && c !== el && c.dataset.pek === x.key && !c._half) card(c, x, v => { (c.id ? $('#tlSheetH') : $('h2', c)).innerHTML = v; }); }, quiet = H.quiet();   // on a map a buyer may be looking at, nobody is named
+        if (!l) { if (!here) H.note(quiet ? 'A next step was not saved. Check you have signal, then set it again.' : `Not saved for ${nameOf(x)}: ${sent[0]}, ${C.short(sent[1])}. ${H.why() || 'Check you have signal'}, then set it again.`, quiet || 8000); back.disabled = t.readOnly = d.readOnly = false; $$('.chip', body).forEach(b => { b.disabled = false; }); if (here && document.activeElement === h) save.focus({ preventScroll: true }); again(); return; }
         const s = (Array.isArray(l) ? l : []).find(k => !k.done_at) || { title: sent[0], due_at: sent[1] + 'T00:00:00Z' };
         // only this card is done with: he may have closed it and begun someone else's while it saved
         const mine = here && (!h || el.contains(document.activeElement) || document.activeElement === h || document.activeElement === document.body), now = el.closest('.tl-sheet'); el._half = null; H.gone(el); if (now && here) H.sheetClose();
         if (!quiet) (here ? toast : H.note)(`Saved${here ? '' : ` for ${nameOf(x)}`}. Next step ${C.short(H.nzDay(s.due_at))}.`); cards(document).forEach(c => { if (c !== el && c.dataset.pek === x.key && c.id !== 'peCard' && !half(c)) { H.gone(c); c.remove(); } }); S.o.stepped(x.goal, { id: s.id, title: s.title, due_at: s.due_at });
-        const open = $('#peCard'); if (open && open.dataset.pek === x.key && !open._half) card(open, x, v => { $('#tlSheetH').innerHTML = v; });
+        again();
         const a = li(x.key), f = a && $('.ht-a', a); if (mine && f) f.focus({ preventScroll: true }); }); }
     function sheet(x) { const d = H.sheet('', '<div class="pe-card" id="peCard"><div class="pe-body"></div></div>'); if (!d) return; const h = $('#tlSheetH', d); card($('#peCard', d), x, t => { h.innerHTML = t; });
       // half typed beside the chart, before the page was made narrower: it goes on from there
@@ -32790,7 +32792,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const KEEP = window.KEEPUI({ $, $$, esc, netErr, me: () => fvMe(), uid: () => fvUid(), on: () => IS_AGENT && !!SESSION, offline: () => fvOffline(), refused: e => lkRefused(e), locked: () => LK.locked(), lineAt: () => $('#pKeepLine'),
     apTime: t => apTime(t), nzDay: t => nzDayOf(t), shortDay: t => shortDay(t), plink: (p, t, c) => plink(p, t, c), counted: () => homeCount(),
     // every other page's words, kept until its own Save. Not where the page has a store of its own (the diary, offers), nor sign-in codes, identity checks, or a form sellers fill in here
-    root: () => main(), path: () => CUR, hushed: () => PUI.quiet(), dirty: () => !!JDIRTY, letGo: () => { if (JDIRTY === 'page') JDIRTY = 'typed'; },
+    root: () => main(), path: () => CUR, hushed: () => mapQuiet(), dirty: () => !!JDIRTY, letGo: () => { if (JDIRTY === 'page') JDIRTY = 'typed'; },
     // every run of doors and events shares one address: a door in one street is never put on another
     sub: p => { if (p !== 'leads/met') return ''; const r = metRun(); return r ? `:${r.kind}:${r.name}` : ''; },
     typed: t => TYPED.list(t), title: () => { const h = $('#main h1'), q = h && h.cloneNode(true); if (q) $$('button, .qm, .gx', q).forEach(x => x.remove()); return q ? q.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) : ''; },
@@ -32845,7 +32847,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
   const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
   // 121: the same chart, one row a person (people-time.js). callTo: how to ring them, as their page would, or '' when they mustn't or can't be
-  const PEO = window.PEOPLETIME({ $, $$, esc, atBtn, toast, note: (m, how) => toastOnly(m, how), PT, quiet: () => PUI.quiet(), plink: (p, t, c) => plink(p, t, c), leadCall: async (b, n, a, w) => { const was = JDIRTY, r = await leadCall(b, n, a, w); if (TYPED.any()) JDIRTY = was || 'typed'; return r; }, tileAddr: a => tileAddr(a), dncTag: id => dncTag(id), nzDay: t => nzDayOf(t), tfChip: (...a) => tfChip(...a), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose(), gone: el => TYPED.gone(el),
+  // Buyer-safe is on over a map, or over Leads while it is read again to show one: nobody is named anywhere on the page. mapHush: the card with his words, and the line that
+  // says what has just been sent, are put out of sight or back
+  const mapQuiet = () => PUI.quiet() || !!$('#main .loading[data-quiet]'), mapHush = () => { KEEP.wordsHush(); const c = $('#capSent'); if (c) c.hidden = mapQuiet(); };
+  const PEO = window.PEOPLETIME({ $, $$, esc, atBtn, toast, note: (m, how) => toastOnly(m, how), why: () => { const e = leadCall.last; return e && !netErr(e) && e.message ? String(e.message).replace(/\.$/, '') : ''; }, PT, quiet: () => mapQuiet(), plink: (p, t, c) => plink(p, t, c), leadCall: async (b, n, a, w) => { const was = JDIRTY, r = await leadCall(b, n, a, w); if (TYPED.any()) JDIRTY = was || 'typed'; return r; }, tileAddr: a => tileAddr(a), dncTag: id => dncTag(id), nzDay: t => nzDayOf(t), tfChip: (...a) => tfChip(...a), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose(), gone: el => TYPED.gone(el),
     callTo: async cid => { try { const [c, r] = await Promise.all([sb.rpc('agent_person_get', { p_contact: cid }), sb.rpc('agent_person_reach', { p_contact: cid })]); return c.error || r.error || !c.data ? null : ppReachWays(Object.assign({}, c.data, { reach: r.data })).call || ''; } catch (_) { return null; } } });
   // 114: one search bar (search-ui.js): Home's, and the magnifier's beside his picture
   const SRCH = window.SEARCHUI({ $, $$, netErr, ask: (n, a) => dyAsk(n, a), off: () => dyOff(), at: () => CUR, nav: p => portalNav(p), over: o => pageOver(o), kept: async () => (await dyAll()).concat(await capAll()), how: c => DY.how(c), day: t => shortDay(t),
@@ -32998,10 +33003,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 069: the sales report's follow-up beside the leads (Tim only): Lives in and looking at for each sales report lead, the sign-ups
     // waiting to open, and, on the Sales report chip, where people look from
     const rsGet = async (fn) => { try { const { data, error } = await sb.rpc(fn); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } };
-    const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView')); if (st.view === 'map' || st.view === 'suburbs') hushAll();
+    const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView')); if (st.view === 'map' || st.view === 'suburbs') { hushAll(); $('#main .loading').dataset.quiet = ''; }   // 121: and so it stays while the page is read (mapQuiet)
     // 108: the timelines are asked for now, but waited for only when what he looks at needs them: Timeline, or Tiles or List arranged by Likely
     // go-live. TX: undefined while they are on their way, null on a database without them, false when they didn't load
-    let TX; const wantsTime = () => st.view === 'timeline' || st.by === 'golive' && (st.view === 'tiles' || st.view === 'list'), timeP = PT.load();
+    let TX, folkSeen = false; const wantsTime = () => st.view === 'timeline' || st.by === 'golive' && (st.view === 'tiles' || st.view === 'list'), timeP = PT.load();
     const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined, dncLoad()]); TX = early;
     if (!$('#main .loading')) return;
     // 107: the property files at Appraisal or Coming to market sit with the leads. Without 107, Leads is only the leads
@@ -33047,7 +33052,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const mapLine = safe => { const onMap = st.view === 'map'; return [st.show === 'closed' ? (onMap ? 'Closed leads are not on the map.' : 'Closed leads are not counted here.') : st.tab === 'buyer' ? (onMap ? 'Buyers are never on the map. Suburbs counts them.' : 'Only buyers, by the suburbs they are looking in.') : homes.length === homesOf_ && homes.length ? `${homes.length} home${homes.length === 1 ? '' : 's'}.` : `Showing ${homes.length} of ${homesOf_} homes.`, narrowed() && safe ? 'Your filters still apply.' : ''].filter(Boolean).join(' '); };
     const mapOut = shown => { goals = shown.flatMap(c => c.goals); homes = PUI.groups(goals, PX);
       if (map && map.kind === st.view && map.host.isConnected) return map.redraw(true);
-      const o = { X: PX, all: () => homes, goals: () => goals, dots: () => homes, docs: () => L.docs, line: mapLine, onSafe: on => { veil(on); KEEP.wordsHush(); if (on) drawViews(); else { capPaint(); drawTop(); } } }, onMap = st.view === 'map';
+      const o = { X: PX, all: () => homes, goals: () => goals, dots: () => homes, docs: () => L.docs, line: mapLine, onSafe: on => { veil(on); mapHush(); if (on) drawViews(); else { capPaint(); drawTop(); } } }, onMap = st.view === 'map';
       $('#ldOut').innerHTML = `<div class="pm" id="${onMap ? 'ldMap' : 'ldSubs'}"></div>`; map = onMap ? PUI.mount($('#ldMap'), Object.assign(o, { focus })) : PUI.suburbs($('#ldSubs'), o); focus = null; };
     box.addEventListener('click', e => { const b = e.target.closest('[data-ps]'); if (!b) return; focus = { key: b.dataset.ps, name: b.querySelector('strong').textContent }; const m = $('[data-tf="view"][data-v="map"]', box); if (m) m.click(); top(); });
     // the source row, the kind chips with the Tiles or List switch, and what is on. A source's count is its tiles under the kind chosen,
@@ -33073,11 +33078,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${tfRow('Show', tfPick(st, 'show', [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']]))}${tfRow('Starts from', tfPick(st, 'start', [['', 'Any']].concat(TL.STARTS)))}${tfRow('Tipped off by', tfPick(st, 'signs', [['', 'Any sign']].concat(TL.SIGNS)))}
       ${tfRow('Still to find', tfPick(st, 'todo', TL.TODO))}${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Tags', tfTags(st, all.flatMap(l => (l.tags || []).map(t => t.name))))}
       ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY.filter(x => timed || x[0] !== 'golive')))}`; };
-    const drawOut = (shown, typed) => { placeLater(); if (!inTime()) at = null; if (inMap()) return mapOut(shown); if (map) { PUI.stop(); PUI.safeOn(); map = null; veil(false); KEEP.wordsHush(); capPaint(); }
+    const drawOut = (shown, typed) => { placeLater(); if (!inTime()) at = null; if (inMap()) return mapOut(shown); if (map) { PUI.stop(); PUI.safeOn(); map = null; veil(false); capPaint(); } mapHush(); if (TX) folkSeen = TX.tracks !== null;
       if (shown.folk) return PEO.draw($('#ldOut'), { st, D: TX, place: at, rows: shown.folk.rows, dnc: shown.folk.dnc, stepped, empty: st.tab === 'buyer' ? 'Buyers are not on this chart.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() ? 'No people match.' : 'Nobody here yet. Capture a lead with + New.' });
       if (inTime() && TX && TX.tracks === undefined && st.rows === 'people') return PT.draw($('#ldOut'), { D: undefined, top: PEO.top(st) });
       if (inTime() && TX && TX.tracks === false && st.rows === 'people') { $('#ldOut').innerHTML = `${PEO.top(st)}<div class="card note tight" id="htWait"><p class="small" style="margin:0" role="status">Your people didn't load. Check you have signal, then try again.</p><div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div></div>`; return; }
-      if (inTime()) return PT.draw($('#ldOut'), { D: TX, top: TX && TX.tracks !== null ? PEO.top(st) : '', place: at, homes: PUI.groups(shown.flatMap(c => c.goals), PX), empty: st.tab === 'buyer' ? 'Buyers have no timeline here.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() || st.off.length ? 'No homes match.' : 'No homes yet. Capture a lead with + New.' });
+      if (inTime()) return PT.draw($('#ldOut'), { D: TX, top: (TX ? TX.tracks !== null : folkSeen) ? PEO.top(st) : '', place: at, homes: PUI.groups(shown.flatMap(c => c.goals), PX), empty: st.tab === 'buyer' ? 'Buyers have no timeline here.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() || st.off.length ? 'No homes match.' : 'No homes yet. Capture a lead with + New.' });
       const none = !all.length || (!L.q.trim() && !st.src && !st.off.length && !TL.panelOn(st, TL.leadNone).length), out = [], pics = st.view === 'tiles';
       const open = pics ? shown : shown.map(c => Object.assign({}, c, { goals: c.goals.filter(TL.isOpen) })).filter(c => c.goals.length), done = pics ? [] : shown.flatMap(c => c.goals.filter(g => !TL.isOpen(g)));
       const fill = () => { if (open.length) (pics ? tiles : rows).put($('#ldRows'), open); if (pics) tileThumbs(); else leadPicsPaint(typed && L.docs); };
@@ -33096,6 +33101,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // a home's tile shows the sooner of this and a job of its own
       all1.filter(x => x === l || x.lead === l.id || x.home && !x.lead && x.home === l.property_id).forEach(x => { const ids = [...new Set((x.task_ids || []).concat(step.id || []))], late = (x.task_late_ids || []).filter(y => y !== step.id).concat(nzDayOf(step.due_at) < td ? step.id : []), own = x !== l && x.step && ![old, step.id].includes(x.step.id) && x.step.due_at && Date.parse(x.step.due_at) < Date.parse(step.due_at);
         Object.assign(x, { step: own ? x.step : step, task_ids: ids, tasks_open: ids.length, task_late_ids: late, tasks_overdue: late.length }); }); draw();
+      // a home with other jobs open may have one sooner than a step just moved later: which it is, is read
+      if (all1.some(x => x.home && x.home === l.property_id && x.tasks_open > 1)) PUI.load().then(X => { const h = X && X.homes.find(k => k.property_id === l.property_id), r = h && all1.find(x => x.home === h.property_id); if (!r || LEADS !== L || !box.isConnected) return; ['step', 'tasks_open', 'tasks_overdue', 'task_ids', 'task_late_ids'].forEach(k => { r[k] = h[k] == null && k === 'step' ? null : h[k]; }); if (!inTime() && !inMap()) draw(); });
       PT.load().then(async x => { if (x) await x.tracksIn; if (!x || LEADS !== L || !box.isConnected) return; if (!x.tracks) x.tracks = TX && TX.tracks; TX = L.tl = x; PT.goLives(all, x); if (inTime() && !inFolk()) draw(); }); };
     const draw = (panel, typed) => { if (!timed) timeIs(TX); if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
     const docsIn = async () => { const [by, byC, circles] = await Promise.all([leadPicsLoad([...new Set(all.concat(timed ? sellers : []).map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.concat(timed ? sellers : []).flatMap(leadCids))], 'contact_id'), PFU.circles()]);   // 121: and those only on Timeline's People, for "Still to find: Photo"
@@ -33428,7 +33435,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!PORTAL) return;
     let box = $('#capSent');
     if (!box) { box = document.createElement('div'); box.id = 'capSent'; box.className = 'cap-sent no-print'; box.setAttribute('role', 'status'); main().parentNode.insertBefore(box, main()); }
-    box.dataset.at = CUR || '';
+    box.dataset.at = CUR || ''; box.hidden = mapQuiet();
     // 101: people he met are one line however many there were, with the way to the person when it is one
     if (capMet(c)) { let p = $('[data-capmet]', box); const n = p ? +p.dataset.capmet + 1 : 1; if (!p) { p = document.createElement('p'); box.appendChild(p); } p.dataset.capmet = n;
       p.innerHTML = n > 1 ? `${n} people you met saved.` : `Saved: ${okId(d.lead_id) || okId(d.contact_id) ? plink(okId(d.lead_id) ? 'leads/' + d.lead_id : 'people/' + d.contact_id, `<span translate="no">${esc(metWords(c.p, c.place))}</span>`) : esc(metWords(c.p, c.place))}`; return; }
