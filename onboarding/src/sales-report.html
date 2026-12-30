@@ -304,19 +304,27 @@ html { scroll-padding-top: 56px; }
 .pin-svg { height: 28px; width: auto; display: block; color: var(--ink); }
 [data-look="fun"] .pin { border-bottom: 2px solid var(--ink); }
 [data-look="fun"] .pin .wmk { font-size: 20px; }
+/* "dunnerstunner report" (Tim, 31 Dec 2026: "make the header ubiquitous"): one line at the top; in the slim bar on a phone "report" sits under the name, clear
+   of the McGuire logo. Elegant has it too, beside the McGuire logo, in the front page's elegant lettering. */
+@media (max-width: 520px) { [data-look="fun"] .pin .wmk-r { display: block; } [data-look="fun"] .pin .wmk { font-size: 18px; } }
+html:not([data-look="fun"]) .hd-brand { display: flex; align-items: center; gap: 12px; }
+html:not([data-look="fun"]) .wmk { display: block; font: 500 23px/1.1 var(--display); letter-spacing: .01em; color: var(--ink); white-space: nowrap; text-decoration: none; }
+html:not([data-look="fun"]) .hd-brand .wmk { border-left: 1px solid var(--line); padding: 1px 0 4px 12px; }
+@media (max-width: 359px) { html:not([data-look="fun"]) .hd-brand .wmk { font-size: 19px; } }
+/* (the name, end) */
 @media print { .pin { display: none !important; } }
 [data-look="fun"] .pw-a { display: block; width: max-content; }
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap band" style="padding-top:12px;padding-bottom:12px">
-  <div class="hd-brand"><a class="mg-a" href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="McGuire Real Estate (opens in a new tab)"><img class="logo lt" src="__LOGO_LIGHT__" alt="" width="150" height="30"><img class="logo dk" src="__LOGO_DARK__" alt="" width="150" height="30"></a><a class="wmk" href="https://dunnerstunner.co.nz/" target="_blank" rel="noopener" data-look-link aria-label="dunnerstunner (opens in a new tab)">dunnerstunner</a></div>
+  <div class="hd-brand"><a class="mg-a" href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="McGuire Real Estate (opens in a new tab)"><img class="logo lt" src="__LOGO_LIGHT__" alt="" width="150" height="30"><img class="logo dk" src="__LOGO_DARK__" alt="" width="150" height="30"></a><a class="wmk" href="https://dunnerstunner.co.nz/" target="_blank" rel="noopener" data-look-link aria-label="dunnerstunner report (opens in a new tab)">dunnerstunner <span class="wmk-r">report</span></a></div>
   <div class="bar-r">
     <div class="who" id="whoBox" hidden><label for="pick">Suburb</label><select id="pick"><option value="">All suburbs</option></select></div>
     <button type="button" class="mood-btn" data-look-btn><span class="lk-fun">Less fun please</span><span class="lk-el">More fun please</span></button>
   </div>
 </div></header>
-<div class="pin" id="pin" hidden><div class="wrap pin-in"><a class="wmk" href="https://dunnerstunner.co.nz/" target="_blank" rel="noopener" data-look-link aria-label="dunnerstunner (opens in a new tab)">dunnerstunner</a><a class="pin-mg" href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="McGuire Real Estate (opens in a new tab)">__PIN_LOGO__</a></div></div>
+<div class="pin" id="pin" hidden><div class="wrap pin-in"><a class="wmk" href="https://dunnerstunner.co.nz/" target="_blank" rel="noopener" data-look-link aria-label="dunnerstunner report (opens in a new tab)">dunnerstunner <span class="wmk-r">report</span></a><a class="pin-mg" href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="McGuire Real Estate (opens in a new tab)">__PIN_LOGO__</a></div></div>
 
 <div class="hero" id="hero">
   <div class="in">
