@@ -215,6 +215,7 @@
         const el = b.el; if (b.off) { const q = NAMED.get(b.first); if (q) off.add(q); return; }
         if (!el) { if (!NAMED.get(b.first)) no++; return; }   // drawn away: what was kept of it stays kept
         if (heldBy(el)) { held++; return; } if (W.not && W.not.get(b.first) === b.value) return;
+        if (b.choice && el.tagName === 'SELECT' && !chosen(el)) off.add(nameOf(el));   // set back to blank: what he had chosen isn't his choice now
         const says = saysOf(el); if (b.choice ? !chosen(el) || !says : !mayKeep(el)) { no++; return; }
         const q = nameOf(el) || NAMED.get(b.first) || `${OLD}${says || 'A box'} ${all_('input, textarea, select').indexOf(el)}`; NAMED.set(b.first, q); HOME.set(b.first, W.key);
         L[q] = { el, first: b.first, says, under: underOf(el), who: whoOf(el), when: b.when, base: b.choice ? '' : b.base, value: b.choice ? chosen(el) : b.value, choice: b.choice };
@@ -233,10 +234,19 @@
     const aside = (r, q) => { let n = OLD + q; while (n in r.v) n = OLD + n; PARTS.forEach(k => { if (r[k] && q in r[k]) { r[k][n] = r[k][q]; delete r[k][q]; } }); return n; };
     const wordsOn = () => { const M = { o: { kind: 'page', id: W.path, top: '' }, key: W.key, page: true, words: true, typing: null, typedAt: 0, lastBox: '', els: {}, scan: () => wordsKeep(), box: q => all_(q)[0] }; ON.set(W.key, M); return M; };
     const cutHere = r => { const M = ON.get(W.key); K.cut(r, (M && M.typedAt) || r.at || Date.now(), (M && M.lastBox) || ''); };
+    const dress = r => Object.assign(r, { kind: 'page', id: W.path, path: W.path, name: (W.turned || keyOf(H.path()) !== W.key ? '' : H.title()) || r.name, says: r.says || {}, under: r.under || {}, who: r.who || {}, choice: r.choice || {} });
+    // older words of his for a box of this page that now holds others (Questions before we meet, once a file is chosen): kept with the page, and shown on
+    // its card each time it opens, until he lets them go. false: they aren't kept, and the page has to show them itself
+    function wordsAside(q, v) {
+      if (!W || W.paused || !H.on() || keyOf(H.path()) !== W.key) return false; const el = all_(q)[0]; if (!el) return false; merge();
+      const r = dress(read(W.key) || K.recNew(W.key, {})); let n = OLD + q; while (n in r.v && r.v[n] !== v) n = OLD + n;
+      r.v[n] = v; r.srv[n] = ''; r.says[n] = saysOf(el); r.under[n] = underOf(el); r.who[n] = whoOf(el); if (el.tagName === 'SELECT') r.choice[n] = 1; r.base = Object.assign({}, r.srv); r.at = Date.now();
+      if (!r.cut) K.cut(r, r.at, ''); write(r); W.left = [...new Set(W.left.concat(n))]; if (!ON.get(W.key)) wordsOn(); banner(W.key); paint(W.key); return !MEM[full(W.key)];
+    }
     // brings the record up to what is on the page now, and writes it. Says how many boxes can't be kept
     function merge(turning) {
       if (keyOf(H.path()) === W.key) W.path = H.path(); const { L, off, no, held } = typedHere(turning), old = read(W.key), r = old || K.recNew(W.key, {}), was = JSON.stringify([r.v, r.srv]);
-      Object.assign(r, { kind: 'page', id: W.path, path: W.path, name: (W.turned || keyOf(H.path()) !== W.key ? '' : H.title()) || r.name, says: r.says || {}, under: r.under || {}, who: r.who || {}, choice: r.choice || {} });
+      dress(r);
       Object.keys(L).forEach(q => { const m = W.mine.get(q), n = L[q];
         const same = (m && m.el === n.el) || W.was.get(q) === n.el, its = mark(n.value, n.who);
         if (q in r.v && markOf(r, q) !== its && !(same && markOf(r, q) === W.wrote.get(q))) { const k = aside(r, q); W.left = W.left.filter(x => x !== q).concat(k); }   // another record's box by the same name, words from before, or what another tab has put here since
@@ -316,6 +326,6 @@
     const left = (k, id) => { const r = read(`${k}:${id}`); return r ? K.waiting(r).map(f => ({ f, label: labelOf(r, f), why: r.bad[f] || '', two: f in r.other })) : []; }, cutAt = (k, id) => ((read(`${k}:${id}`) || {}).cut || {}).f || '';
     return { left, cutAt, wordsOpen, wordsGo,
       // for the browser's own question as the page closes
-      wordsKept: () => wordsKeep(), wordsTurn, wordsSaved, whoSays, wordsLeft: () => W ? W.left.length : 0, wordsLeave: () => wordsLeave(), hand, put: saved, forget, jump: k => { const r = JUMP && read(JUMP); return r && r.kind === k ? r : null; }, held: (k, id) => { const r = read(`${k}:${id}`); return r ? Object.assign({}, r.srv, r.v) : {}; }, peek: (k, id) => { const r = read(`${k}:${id}`); return r && K.pending(r) ? r.v : null; }, clash: (k, id) => { const r = read(`${k}:${id}`); return r ? K.clashes(r).length : 0; }, kind: (k, d) => { KINDS[k] = d; }, mount, leave, home, start, sync, flushAll: () => { ON.forEach(M => { if (M.page) M.scan('click'); }); return Promise.all([...ON.keys()].map(flush)); }, drop: (k, id) => { const key = `${k}:${id}`; ON.delete(key); clearTimeout(T[key]); gone(key); paint(key); }, waiting: () => all().filter(K.pending).length, has: (k, id) => ON.has(`${k}:${id}`), count: () => all().filter(r => r.cut || K.pending(r)).length };
+      wordsKept: () => wordsKeep(), wordsAside, wordsTurn, wordsSaved, whoSays, wordsLeft: () => W ? W.left.length : 0, wordsLeave: () => wordsLeave(), hand, put: saved, forget, jump: k => { const r = JUMP && read(JUMP); return r && r.kind === k ? r : null; }, held: (k, id) => { const r = read(`${k}:${id}`); return r ? Object.assign({}, r.srv, r.v) : {}; }, peek: (k, id) => { const r = read(`${k}:${id}`); return r && K.pending(r) ? r.v : null; }, clash: (k, id) => { const r = read(`${k}:${id}`); return r ? K.clashes(r).length : 0; }, kind: (k, d) => { KINDS[k] = d; }, mount, leave, home, start, sync, flushAll: () => { ON.forEach(M => { if (M.page) M.scan('click'); }); return Promise.all([...ON.keys()].map(flush)); }, drop: (k, id) => { const key = `${k}:${id}`; ON.delete(key); clearTimeout(T[key]); gone(key); paint(key); }, waiting: () => all().filter(K.pending).length, has: (k, id) => ON.has(`${k}:${id}`), count: () => all().filter(r => r.cut || K.pending(r)).length };
   };
 })();

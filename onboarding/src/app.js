@@ -68,7 +68,10 @@
   const money = (n, dp) => '$' + Number(n || 0).toLocaleString('en-NZ', { minimumFractionDigits: dp ?? (n % 1 ? 2 : 0), maximumFractionDigits: 2 });
   const fmtDate = d => new Date(d).toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Pacific/Auckland' });
   const fmtDT = d => new Date(d).toLocaleString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Pacific/Auckland' });
-  const main = () => $('#main');
+  // SHUT: nobody is signed in to the portal and the sign-in page is showing. A page that was still reading its records then draws into this, which is
+  // on no screen, never over the sign-in page
+  let SHUT = null;
+  const main = () => SHUT || $('#main');
   let PITCH_ON = false;   // the public journey page (#journey) is on screen
   const DEFAULT_TITLE = document.title;
   // The app's own AI translation is switched off (Tim, 9 November 2026): vendors use their browser's built-in page translation.
@@ -359,13 +362,13 @@
     return V;
   }
   function header(name, count, pct) {
-    lkPage(name); const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
+    if (SHUT) return; lkPage(name); const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
     document.body.classList.remove('apv-present');   // an appraisal's presentation mode ends with any other screen (Show the campaign: tlShowEnd)
     if (IS_AGENT) { try { localStorage.removeItem('inspOpen'); } catch (_) { } inspTidy(); }
     if (PORTAL && IS_AGENT) { KEEP.wordsTurn(); TYPED.clear(); }   // 113: what is typed and not saved is on the device before the page is drawn over
     if (IS_AGENT || wasPitch) setAgentNav(); $('#stepName').textContent = name || ''; JDIRTY = false; $('#stepName').dataset.count = count || ''; $('#stepCount').textContent = count || ''; $('#barFill').style.width = (pct || 0) + '%'; }
   function actions(show, backLabel, nextLabel) {
-    $('#actions').hidden = !show;
+    if (SHUT) return; $('#actions').hidden = !show;
     if (!show) return;
     $('#back').hidden = !backLabel; $('#back').textContent = backLabel || '';
     $('#next').hidden = !nextLabel; $('#next').textContent = nextLabel || '';
@@ -805,7 +808,7 @@
     const got = PORTAL && !OFF.on && offSession() ? await within(sb.auth.getSession(), 12000, null) : await sb.auth.getSession();
     if (!got) return portalOffline();
     const { data } = got;
-    SESSION = data.session;
+    SESSION = data.session; if (SESSION) SHUT = null;
     $('#signOut').hidden = !SESSION;
     siteReady();   // 038: Tim's picture in the header and his About, public (no property data is read), never waited on
     closeJourney(); JCTX.pid = null; JREADY = false;
@@ -1036,7 +1039,7 @@
   }
 
   function viewLogin() {
-    header('', '', 0); actions(false); const cs = $('#capSent'); if (cs) cs.remove();
+    SHUT = null; header('', '', 0); actions(false); const cs = $('#capSent'); if (cs) cs.remove();
     main().innerHTML = `
       <div class="login-card">
         ${PORTAL ? '<h1>Your portal</h1><p class="lede">Sign in with your email address. We\'ll email you a link. No password needed. After signing in you come back to the page you asked for.</p>' : apOpenPeek() ? `<h1>Your appraisal</h1>
@@ -1065,6 +1068,7 @@
       if (error) { $('#loginErr').textContent = error.message; return; }
       $('#loginSent').hidden = false;
     });
+    if (PORTAL) { const off = document.createElement('div'); off.innerHTML = '<main></main>'; SHUT = off.firstChild; }
   }
 
   /* ═════════════════ VENDOR ═════════════════ */
@@ -4983,8 +4987,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (CAMP) delete CAMP.snapshot;
     if (!CAMP && HAS_CAT) {
       // 098: a new agreement starts from the package chosen in Your campaign, when there is one. A choice only: he can change it here
-      let kept = null; if (!preset && !id && okId(ag.property_id)) { try { const { data } = await sb.from('property_timelines').select('campaign_package').eq('property_id', ag.property_id).is('closed_at', null); kept = ((data || [])[0] || {}).campaign_package || null; } catch (_) { } }
+      let kept = null; if (!preset && !id && okId(ag.property_id)) { try { kept = await campOwn(ag.property_id); } catch (_) { } }
       if (preset) CAMP = campaignFromPending(preset);
+      else if (carry && carry.camp) CAMP = JSON.parse(JSON.stringify(carry.camp));   // the home has no package of its own (tBind1)
       else if (kept) { CAMP = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); fromCamp = true; }
       else { const [n] = String(c.pkg || 'Premium|6000').split('|'); const key = n.toLowerCase(); const band = bandFor(c.ask); CAMP = { pkg: PACKAGES[key] ? key : 'premium', band, items: pkgItems(PACKAGES[key] ? key : 'premium', band), extras: [], quoted: {}, override: '' }; }
     }
@@ -5002,10 +5007,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (PORTAL && id && !T.locked && ag.status === 'draft') { try { T.lawyer = ((await must(sb.from('lawyer_links').select('id').eq('agreement_id', id))) || []).length > 0; } catch (_) { T.lawyer = true; } }
     if (PORTAL && !T.locked) { T.db = JSON.parse(JSON.stringify(T.db)); T.dbPeople = T.dbPeople.map(p => Object.assign({}, p)); if (tAuto()) tPut(KEEP.peek('agr', id) || {}); else if (id) KEEP.hand('agr', 'agl', id);
       // what he typed before choosing the file is kept under it straight away, and wins over what he left on this page before
-      if (carry) T.put = ['c', 'an'].flatMap(s => Object.keys(carry[s] || {}).map(k => s[0] + ':' + k)).concat((carry.people || []).some(x => String(x.legal_name || x.email || '').trim()) ? ['people'] : []);
-      const had = KEEP.peek('agl', tLocalId()) || {}; tPut(Object.fromEntries(Object.keys(had).filter(k => !carry || !(T.put.includes(k) || (preset && k === 'campaign'))).map(k => [k, had[k]]))); }
+      if (carry) T.put = ['c', 'an'].flatMap(s => Object.keys(carry[s] || {}).map(k => s[0] + ':' + k)).concat((carry.people || []).some(x => String(x.legal_name || x.email || '').trim()) ? ['people'] : []).concat(carry.camp || preset ? ['campaign'] : []);
+      const had = KEEP.peek('agl', tLocalId()) || {}; tPut(Object.fromEntries(Object.keys(had).filter(k => !carry || !T.put.includes(k)).map(k => [k, had[k]])));
+      // the price for the example sets the Trade Me listing, as it does when it is typed on this page
+      if (carry && HAS_CAT && !blankV((carry.c || {}).ask)) { setBand(T.CAMP, bandFor(T.c.ask)); if (!T.put.includes('campaign')) T.put.push('campaign'); } }
     if (id) { const seq = PORTAL ? NAV_SEQ : 0; await tOffers(); if (PORTAL && seq !== NAV_SEQ) return; }   // a new agreement has nothing on offer: it is drawn at once, with no wait
-    tShow(page || 0);
+    tShow(page || 0); if (carry) carry.drawn = true;
   }
 
   function tErr(msg) { const e = $('.err', main()); if (e) { e.textContent = msg || ''; if (msg) e.scrollIntoView({ block: 'center' }); } return false; }
@@ -5105,6 +5112,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (PORTAL) KEEP.put('agl', T.id, cp(tHere()));
   }
   async function tSave(seal) {
+    if (T.picking) return false;   // the file he chose is opening in this page's place
     if (!T.ag.address) return tErr('Add the property address first.');
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
     if (!T.id && !T.ag.property_id && T.pick) { const blk = addrPickerBlock(T.pick.state()); if (blk) return tErr(blk); }
@@ -5489,6 +5497,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     draw();
     ['#t_method', '#t_ask', '#t_start'].forEach(s => { const el = $(s); if (el) el.addEventListener('input', draw); if (el) el.addEventListener('change', draw); });
   }
+  // the package a home's own campaign holds (098), or null
+  const campOwn = async pid => { const { data, error } = await sb.from('property_timelines').select('campaign_package').eq('property_id', pid).is('closed_at', null); if (error) throw error; return ((data || [])[0] || {}).campaign_package || null; };
+  // a campaign someone put together, and not the one every new agreement starts from (which only follows the price)
+  const campMade = c => !!c && HAS_CAT && !(c.pkg === 'premium' && computeCampaign(c).pkgMatch && !c.override);
+  // what an answer on page 1 is called when it is named back to him
+  const AG_SAYS = { ask: 'Price for the commission example', askBasis: 'What that price is based on', apprUrl: 'Appraisal web address', appr: 'Whether the appraisal has been given', approach: 'How the listing came about', start: 'Commencement date', method: 'Method of sale', methodDate: 'Method of sale\'s date and time', gst: 'GST registration', gstNo: 'GST number', titleOk: 'Ownership confirmed' };
+  // the older words on a home's new agreement (old, from this device) that what he brings to it replaces: named, for him to say yes to
+  function tOver(old, carry, camp, says) {
+    const same = window.KEEPC.same, out = [], code = /^(yes|no|done|pending|invited|unsolicited|asking|median)$/;
+    ['c', 'an'].forEach(s => Object.keys(carry[s]).forEach(k => { const v = old[s[0] + ':' + k]; if (!blankV(v) && !same(v, carry[s][k])) out.push(typedWords(says(s, k) || 'an answer', code.test(v) ? '' : k === 'start' ? fmtShort(v) : v).replace(/^gst/, 'GST')); }));
+    const now = agPeople(carry.people || []), id = x => ['legal_name', 'pref_name', 'email', 'phone'].map(f => x[f] || '');
+    if (now.length) (old.people || []).filter(x => !now.some(y => same(id(x), id(y)))).forEach(x => { const [n, , e, p] = id(x), more = [e, p].filter(Boolean).join(', '); out.push(n ? n + (more ? ` (${more})` : '') : more); });
+    if (camp && campMade(old.campaign) && !same(Object.assign({}, old.campaign, { band: '' }), Object.assign({}, camp, { band: '' }))) out.push('its own campaign');
+    return out;
+  }
   function tBind1() {
     tApprLinkBind();
     tApSugLoad();
@@ -5503,22 +5526,28 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // moment he chooses (this page is the one used at the table, so nothing is left on it)
       // 113: one file at a time, and only while he is still on this page: what he typed is read once the file has come. Words that came back here
       // after a reload count as typed too (they are in the form as drawn, so the baseline alone doesn't show them)
-      onPick: async (id2, btn) => { const me = T, was = tLocalId(); if (me.picking) return; me.picking = true;
-        let pf; try { pf = await portalPF(id2); } catch (_) { me.picking = false; if (btn.isConnected) atBtn(btn, 'Not opened: check you have signal, then try again.', 'err'); return; }
-        me.picking = false; if (T !== me || !btn.isConnected) return;
-        tCollect(); const carry = { c: typedOf(T.c, base.c), an: typedOf(T.an, base.an), here: () => T === me && tm.isConnected };
-        if (PORTAL) Object.keys(KEEP.peek('agl', was) || {}).forEach(k => { const s = { 'c:': 'c', 'a:': 'an' }[k.slice(0, 2)], n = k.slice(2); if (s && !blankV(T[s][n])) carry[s][n] = T[s][n]; });
+      onPick: async (id2, btn) => { const me = T, was = tLocalId(); if (me.picking) return; me.picking = true; const wait = pickOpening(tm.closest('.view-pad'), btn, $('#tLeave')); try {
+        const made = PORTAL && !me.preset && campMade((KEEP.peek('agl', was) || {}).campaign);
+        let pf, own; try { pf = await portalPF(id2); own = made ? await campOwn(id2) : null; } catch (_) { if (btn.isConnected) atBtn(btn, 'Not opened: check you have signal, then try again.', 'err'); return; }
+        if (T !== me || !btn.isConnected) return;
+        tCollect(); const carry = { c: typedOf(T.c, base.c), an: typedOf(T.an, base.an), here: () => T === me && tm.isConnected }, held = (PORTAL && KEEP.peek('agl', was)) || {};
+        Object.keys(held).forEach(k => { const s = { 'c:': 'c', 'a:': 'an' }[k.slice(0, 2)], n = k.slice(2); if (s && !blankV(T[s][n])) carry[s][n] = T[s][n]; });
         const ff = agFileForm(pf.p), lost = [], same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
         const typed = T.people.map(x => ({ name: x.legal_name, email: x.email })), nobody = !(pf.current || []).length;
         if (nobody) carry.people = T.people.map(x => Object.assign({}, x)); else lost.push(...typedPeople(typed, pf.current || []));
         const LBL = Object.assign({ pLove: 'What buyers will love', chattels: 'Chattels', chatOther: 'Other chattels', hazards: 'Hazards', hazOther: 'Other hazards' }, IMP_LABELS);
         ['c', 'an'].forEach(s => Object.keys(carry[s]).forEach(k => { if (blankV(ff[s][k])) return; if (!same(ff[s][k], carry[s][k])) lost.push(typedWords(LBL[k] || k, carry[s][k])); delete carry[s][k]; }));
+        // a campaign he had put together before the file was chosen (from the packages page, kept here): the home's own package wins, and it is named
+        if (made) { if (own) lost.push('a campaign of your own'); else carry.camp = held.campaign; }
         // still true after Choose and Save: only a typed value where the file is blank can reach the file
         const adds = ['c', 'an'].some(s => Object.keys(carry[s]).some(k => AG_FILE_KEYS[s].includes(k) && !blankV(carry[s][k]))) || (nobody && typed.some(x => String(x.name || x.email || '').trim()));
-        if (lost.length && !confirm(`You had typed ${andList(lost)}. The file's own details are used, and ${adds ? 'only what you typed where the file had nothing goes onto it' : 'nothing you typed goes onto the file'}. Use this file?`)) return;
+        // and what he left on this home's own new agreement before, where what he has typed now takes its place
+        const over = tOver((PORTAL && KEEP.peek('agl', 'new-' + id2)) || {}, carry, T.preset ? campaignFromPending(T.preset) : carry.camp, (s, k) => LBL[k] || AG_SAYS[k]);
+        if ((lost.length || over.length) && !confirm([lost.length ? `You had typed ${andList(lost)}. The file's own details are used, and ${adds ? 'only what you typed where the file had nothing goes onto it' : 'nothing you typed goes onto the file'}.` : '',
+          over.length ? `This home's new agreement already had ${andList(over)}. What you typed now takes the place of that.` : '', 'Use this file?'].filter(Boolean).join(' '))) return;
         // 113: the blank page's words are let go of once the file's own page has them, not before: while it opens they are nowhere else
-        me.picking = true; const pad = tm.closest('.view-pad'); if (pad) pad.inert = true;   // and nothing more is typed into it
-        await viewTable(null, T.preset, 0, pf, carry); if (T && T !== me && T.ag.property_id === id2 && was !== tLocalId()) KEEP.drop('agl', was); }, onState: () => { const e = $('.err', main()); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
+        wait.shut();   // and nothing more is typed into it
+        await viewTable(null, T.preset, 0, pf, carry); if (carry.drawn && was !== tLocalId()) KEEP.drop('agl', was); } finally { me.picking = false; wait.end(); } }, onState: () => { const e = $('.err', main()); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
     const draw = () => {
       $('#tPeople').innerHTML = T.people.map((p, i) => `<div class="card tight" data-i="${i}">
         <div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Person ${i + 1}</h3>${p.signed_at ? '<span class="signed-badge">Signed</span>' : `<button class="btn link" type="button" data-rm="${i}">Remove</button>`}</div>
@@ -8048,13 +8077,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const PL_BOX = { method: '#plMethod', price: '#plPrice', start: '#plStart', marketing: '#plMkt', note: '#plNote', link: '#plLink' };
   // 113: what he typed on the blank page goes into the file's own page as if he had typed it there, so it is kept on this device under that home and
   // not the blank page, which may be another home's next. A box already holding words he left on the file's page: a note keeps both, one after the
-  // other; any other box takes the new ones and shows the older under it. also: older words still waiting beside a box of the blank page
+  // other; any other box takes the new ones, and the older stay with the page until he lets them go. also: older words still waiting beside a box of the
+  // blank page, the same
   function plCarryIn(put, also) {
-    const under = (el, words, v) => el.insertAdjacentHTML('afterend', `<p class="small ifrom no-print" data-plalso style="margin:6px 0 0">${words} <span translate="no">${esc(v)}</span></p>`);
+    const old = (also || []).slice(), beside = (el, sel, v) => KEEP.wordsAside(sel, v) || el.insertAdjacentHTML('afterend', `<p class="small ifrom no-print" data-plalso style="margin:6px 0 0">You had typed this here before: <span translate="no">${esc(v)}</span></p>`);
     (put || []).forEach(([sel, v]) => { const el = $(sel), had = el ? el.value.trim() : ''; if (!el || had === v) return; const both = had && sel === '#plNote'; if (both && had.includes(v)) return;
-      if (had && !both) under(el, 'You had typed this here before:', had);
+      if (had && !both) old.push([sel, had]);
       el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true })); el.value = both ? had + '\n\n' + v : v; ['input', 'change'].forEach(t => el.dispatchEvent(new Event(t, { bubbles: true }))); });
-    (also || []).forEach(([sel, v]) => { const el = $(sel); if (el && !el.value.includes(v)) under(el, 'You had also typed this before you chose the file:', v); }); }
+    old.forEach(([sel, v]) => { const el = $(sel); if (el && !el.value.includes(v)) beside(el, sel, v); }); }
+  // a file has been chosen and is opening: said at its button, and nothing more is typed into this page, though the way out of it still works
+  const pickOpening = (pad, btn, out) => { atBtn(btn, 'Opening...', 'busy'); return { shut: () => [...pad.children].forEach(x => { x.inert = !(out && x.contains(out)); }), end: () => { if (!pad.isConnected) return; [...pad.children].forEach(x => { x.inert = false; }); const n = btnNote(btn); if (n && n.dataset.kind === 'busy') n.hidden = true; } }; };
   // carry (4 December 2026): what Tim typed before choosing the file in the "Already on file" picker, with the file as the picker read it
   // (carry.file). 113: what of it goes in a box is left in carry.put, [box, words], and the page it drew in carry.page, for the picker to put them there (plCarryIn)
   async function viewPrelistingAgent(id, propId, carry) {
@@ -8135,19 +8167,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     plGrow(); { const t = $('#plPrice'); if (t) t.addEventListener('input', plGrow); }
     const readAp = () => ({ address: $('#plAddr').value.trim(), contact_name: $('#plCName').value.trim(), contact_email: $('#plCEmail').value.trim().toLowerCase(), appraisal: { method: $('#plMethod').value, price: plOne($('#plPrice').value), start: $('#plStart').value.trim(), marketing: $('#plMkt').value.trim(), note: $('#plNote').value.trim(), link: $('#plLink').value.trim() } });
     // choosing a file opens a new set on that file (its owner, and its latest sealed appraisal's figures, come with it)
+    const plHis = new Set(); if (plProps) ['input', 'change'].forEach(t => main().firstElementChild.addEventListener(t, e => { if (e.isTrusted || e.target.matches('select')) plHis.add('#' + e.target.id); }));   // the boxes he has used himself since the page opened
     const plPick = plProps ? addrPicker({ input: $('#plAddr'), box: $('#plMatches'), props: plProps, attr: 'pl-prop', pick: 'Use this file', differId: 'plDiffer',
       onPick: async (id2, btn) => {
-        const pad = btn.closest('.view-pad'), blank = 'processes/appraisal'; if (pad.dataset.picking) return; pad.dataset.picking = '1';   // one file at a time
-        let file; try { file = await plFile(id2); } catch (_) { delete pad.dataset.picking; if (btn.isConnected) atBtn(btn, 'Not opened: check you have signal, then try again.', 'err'); return; }
-        if (!btn.isConnected) { delete pad.dataset.picking; return; }
-        // what he typed, with what is kept for this page and isn't in its box (a sale method, after a reload); older words of a box are shown with it
+        const pad = btn.closest('.view-pad'), blank = 'processes/appraisal'; if (pad.dataset.picking) return; pad.dataset.picking = '1'; const wait = pickOpening(pad, btn, $('#plBack')); try {   // one file at a time
+        let file; try { file = await plFile(id2); } catch (_) { if (btn.isConnected) atBtn(btn, 'Not opened: check you have signal, then try again.', 'err'); return; }
+        if (!btn.isConnected) return; if (PORTAL) KEEP.wordsKept();
+        // what he typed, with what is kept for this page and isn't in its box (a sale method, after a reload); older words of a box are shown with it,
+        // and so are the ones kept for a box he has since emptied himself: they never go back in it
         const r = readAp(), typed = { '#plCName': r.contact_name, '#plCEmail': r.contact_email }, also = [], held = (PORTAL && KEEP.peek('page', blank)) || {}, flat = v => plOne(v).toLowerCase();
         Object.keys(PL_BOX).forEach(k => { typed[PL_BOX[k]] = r.appraisal[k]; });
-        Object.keys(held).forEach(q => { const sel = q.split('was:').join(''), v = String(held[q] || '').trim(); if (!v || !(sel in typed)) return; if (!typed[sel]) typed[sel] = v; else if (flat(typed[sel]) !== flat(v)) also.push([sel, v]); });
-        const carry = { file, contact_name: typed['#plCName'], contact_email: typed['#plCEmail'], appraisal: Object.fromEntries(Object.keys(PL_BOX).map(k => [k, typed[PL_BOX[k]]])), here: () => pad.isConnected };
-        pad.inert = true;   // nothing more is typed into it
-        await viewPrelistingAgent(null, id2, carry); await new Promise(x => setTimeout(x)); if (!carry.page || !carry.page.isConnected) return;   // (the tick: words kept for that page before are back in their boxes first)
-        plCarryIn(carry.put, also); if (PORTAL) KEEP.drop('page', blank); }, onState: () => { const e = $('#plApErr'); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
+        Object.keys(held).forEach(q => { const sel = q.split('was:').join(''), v = String(held[q] || '').trim(); if (!v || !(sel in typed)) return; if (!typed[sel] && !plHis.has(sel)) typed[sel] = v; else if (flat(typed[sel]) !== flat(v)) also.push([sel, v]); });
+        const carry = { file, contact_name: typed['#plCName'], contact_email: typed['#plCEmail'], appraisal: Object.fromEntries(Object.keys(PL_BOX).map(k => [k, typed[PL_BOX[k]]])) };
+        wait.shut(); const going = viewPrelistingAgent(null, id2, carry), seq = NAV_SEQ; carry.here = () => pad.isConnected && seq === NAV_SEQ;   // (he can still leave by its Dashboard button)
+        await going; await new Promise(x => setTimeout(x)); if (!carry.page || !carry.page.isConnected) return;   // (the tick: words kept for that page before are back in their boxes first)
+        plCarryIn(carry.put, also); if (PORTAL) KEEP.drop('page', blank); } finally { delete pad.dataset.picking; wait.end(); } }, onState: () => { const e = $('#plApErr'); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
     // the marks: a box holding the appraisal's value says so; a blank box on a saved set offers it
     const plMarks = () => { if (!AF || !editable) return; PL_AF.forEach(([k, el, f]) => {
       const box = $('#' + el), v = AF[f]; if (!box || !v) return; let n = $(`[data-apfrom="${k}"]`);
@@ -12598,7 +12632,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function portalRemember() { const p = portalPath(); try { if (p) localStorage.setItem('portalReturn', JSON.stringify({ p, at: Date.now() })); else localStorage.removeItem('portalReturn'); } catch (_) { } }
   function portalReturnTake() { try { const r = JSON.parse(localStorage.getItem('portalReturn') || 'null'); localStorage.removeItem('portalReturn'); if (r && typeof r.p === 'string' && Date.now() - r.at < 3600000 && /^[A-Za-z0-9_\/-]{1,300}(\?(person|property|lead|corrects)=[A-Za-z0-9_-]{1,64}|\?connect=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9._~!'()*%-]{0,9000})?$/.test(r.p)) return r.p; } catch (_) { } return ''; }
   function setAddr(path, mode) {
-    const url = PORTAL_BASE + path;
+    if (SHUT) return; const url = PORTAL_BASE + path;
     if (location.pathname + location.search !== url || location.hash) { try { history[mode === 'push' && CUR !== null && CUR !== path ? 'pushState' : 'replaceState']({ portal: path }, '', url); } catch (_) { } }
     if (path !== CUR) padStartedSet(null);
     CUR = path; portalChrome();
@@ -12830,11 +12864,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
       if (pm && !OFF.on) { const gone = (await propsGoneQuick()).has(pm[1]); if (!on() || (gone && await propGoneShow(pm[1])) || !on()) return; }   // (060: opened with no signal, a First visit on the phone opens as it is)
       await hit[2](...hit[0].slice(1)); if (ROUTE_OPENING === tok || CUR === path) { KEEP.wordsOpen(CUR); if (!$('#pMissing')) SHI.opened(path, CUR); } }
-    catch (e) { console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing('This page didn\'t open. Check you have signal, then try again.'); }
+    catch (e) { if (SHUT) return; console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing('This page didn\'t open. Check you have signal, then try again.'); }
     finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; dyMissing(); portalChrome(); }
   }
   // the page can be used unless the next one is waiting to open, or a page stands over it (pageOver)
-  const mainUse = () => { main().inert = !!portalOpen.wait || !!$('.bd-over'); };
+  const mainUse = () => { $('#main').inert =!!portalOpen.wait || !!$('.bd-over'); };
   // nobody is signed in now: whatever page was opening is called off, so it never draws over the sign-in page
   function openNone() { NAV_SEQ++; portalOpen.wait = null; mainUse(); }
   // leaving a page: the appointment saves what's typed (as the old top bar did); inspection answers are saved as they're tapped;
@@ -13072,7 +13106,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function portalOffline() {
     const s = offSession(); if (!s) return viewLogin();
-    OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true; lkArm(); if (LK_OUT) return;   // 100: the lock holds with no signal too; a code that is due is asked for when the signal returns
+    OFF.on = true; SESSION = s; SHUT = null; IS_AGENT = true; JREADY = true; lkArm(); if (LK_OUT) return;   // 100: the lock holds with no signal too; a code that is due is asked for when the signal returns
     $('#signOut').hidden = false; setAgentNav(); offBar(); keepStart();
     clearInterval(OFF.t); OFF.t = setInterval(portalResume, 30000);   // a phone that says it has signal but had none: tried again every 30 seconds
     CUR = null;
