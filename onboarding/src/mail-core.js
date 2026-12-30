@@ -235,7 +235,7 @@
   // the deposit amount: a figure on the agreement, or its percentage of the agreed price
   function depositAmount(depText, price) {
     const fig = (/\$\s?[\d,]+(\.\d+)?/.exec(depText) || [''])[0]; if (money(fig)) return { text: money(fig), worked: false };
-    const pc = /(\d{1,2}(?:\.\d+)?)\s?(%|per\s?cent)/i.exec(depText);
+    const pc = /(\d{1,3}(?:\.\d+)?)\s?(%|per\s?cent)/i.exec(depText);
     if (pc && price && price.figure && !price.unsure) { const v = Math.round(price.figure * +pc[1]) / 100; return { text: money(v), worked: true, how: `${pc[1]}% of the agreed price ${price.text}` }; }
     return null;
   }

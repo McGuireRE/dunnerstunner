@@ -802,6 +802,9 @@ table.sum.of-sum td:first-child, table.sum.of-dates td:first-child { width: 40%;
 .of-advice { color: var(--muted); margin: 6px 0 0; }
 .of-chin { display: flex; gap: 8px; align-items: center; }
 .of-chin input { flex: 1 1 auto; min-width: 0; }
+.of-in { display: flex; gap: 8px; align-items: center; max-width: 260px; } .of-in input { flex: 1 1 auto; min-width: 0; } .of-in span { color: var(--muted); flex: none; }
+.of-tick { display: flex; gap: 10px; align-items: center; min-height: 44px; border-bottom: 1px solid var(--line); } .of-tick > label:first-child { display: flex; gap: 10px; align-items: center; flex: 1 1 auto; min-width: 0; min-height: 44px; overflow-wrap: anywhere; cursor: pointer; }
+.of-tick input[type="checkbox"] { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--accent); } .of-tick input[type="number"] { width: 64px; flex: none; }
 .of-gstd > summary { cursor: pointer; font-weight: 500; }
 #offCh { width: 100%; }
 @media print {

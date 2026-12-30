@@ -526,9 +526,13 @@
     if (d.price != null) put('price', P('price'), money(+d.price), { label: 'Purchase price' });
     need('gst_inclusive', 'Plus GST or inclusive of GST: strike out one if it applies (if neither is struck out, the price includes GST, if any).', false);
     // deposit: the blank's own (printed) unless it has none
-    const dp = P('deposit'); if (dp && dp.printed) need('deposit', `Deposit: the blank already says "${dp.printed.slice(0, 120)}". Left as it is.`, false);
-    else if (dp && String(edits.deposit || '').trim()) put('deposit', dp, edits.deposit, { label: 'Deposit' });   // Doc signer (B1): his own words for it, typed beside this line on the draft
-    else if (dp) { need('deposit_empty', 'Deposit: the blank has no deposit filled in. Add it.', true); fillFor('deposit_empty', 'deposit'); }
+    // it must say how much, as a percentage of the price or in dollars (Tim, 31 December 2026)
+    const dp = P('deposit'), typedDep = String(edits.deposit || '').trim(), saysHow = t => !OF || OF.depositSaysAmount(t);
+    if (dp && dp.printed) { if (saysHow(dp.printed)) need('deposit', `Deposit: the blank already says "${dp.printed.slice(0, 120)}". Left as it is.`, false);
+      else need('deposit_how_much', `Deposit: the blank says "${dp.printed.slice(0, 120)}", which doesn't say how much. Check the page states it.`, true, true); }
+    else if (!dp) need('deposit_place', `No place was found on this blank for the deposit${typedDep ? ` (${typedDep})` : ''}. Add its place, or check the page says how much it is.`, true, true);
+    else if (typedDep && saysHow(typedDep)) put('deposit', dp, typedDep, { label: 'Deposit' });   // Doc signer (B1): from the offer's page, or typed beside this line on the draft
+    else { need('deposit_empty', typedDep ? `Deposit: "${typedDep.slice(0, 120)}" doesn't say how much. Add it, as a percentage of the price or in dollars.` : 'Deposit: the blank has no deposit filled in. Add it, as a percentage of the price or in dollars.', true); fillFor('deposit_empty', 'deposit'); }
     // dates that break the rules (Tim, 9 December 2026): a chosen date that is not a working day, or a chosen settlement on or before the
     // last condition date. Each blocks approval with Tim's line, and is never drafted.
     // (heldRefusals: every held date that breaks them, whether or not it has passed)
@@ -711,10 +715,19 @@
       const keyed = ft.map((x, i) => [pos.has(x.id) ? pos.get(x.id) : 1000 + i, x]); keyed.sort((a, b) => a[0] - b[0]); ft.splice(0, ft.length, ...keyed.map(k => k[1])); }
     // chattels: on the schedule (strike out or add), or as a further term, as the library says
     const chT = T('chattels'), where = ((chT && chT.rule) || {}).where === 'further_terms' ? 'further_terms' : 'schedule';
-    const add = (d.chattels_add || []).filter(Boolean), exc = (d.chattels_exclude || []).filter(Boolean);
-    if (add.length || exc.length) {
+    let add = (d.chattels_add || []).filter(Boolean), exc = (d.chattels_exclude || []).filter(Boolean), lead = 'Also included: ';
+    // made in Doc signer: every chattel he chose is on the page (Tim, 31 December 2026: "Chattels must be stated and chosen"). What Schedule 2 already counts in, by a number or as a plain
+    // name, stays as printed; one of those he didn't choose is struck out. On a schedule with no numbers in it, the whole list is written beneath, so nothing hangs on the empty brackets
+    if (input.property && OF) {
+      const all = input.map.chattels || [], at = x => { const i = all.findIndex(c => OF.sameThing(c.name, x)); return i < 0 ? all.length : i; }, inc = OF.chattelsIn(d).sort((x, y) => at(x) - at(y)), sched = all.filter(c => c.qty !== ''), numbered = sched.some(c => c.qty > 0), said = (c, x) => OF.sameThing(c.name, x) && (c.qty == null || c.qty === OF.chattelQty(x));
+      add = numbered ? inc.filter(x => !sched.some(c => said(c, x))) : inc; exc = sched.filter(c => c.qty !== 0 && !inc.some(x => said(c, x))).map(c => c.name); lead = numbered ? lead : 'Included in the sale: ';
+      if (!inc.length) { add = ['none']; lead = 'Chattels included in the sale: '; }
+      if (where === 'schedule' && !P('chattels')) need('chattels_place', `No place was found on this blank for the chattels (${inc.join(', ') || 'none'}). Add its place, or check the page lists them.`, true, true);
+      else need('chattels_check', `Chattels in the sale: ${inc.join(', ') || 'none'}. Check them against Schedule 2.`, false);
+    }
+    if ((add.length || exc.length) && !(input.property && where === 'schedule' && !P('chattels'))) {
       if (where === 'schedule' && P('chattels')) {
-        if (add.length) put('chattels_add', P('chattels'), 'Also included: ' + add.join(', '), { label: 'Schedule 2: chattels added' });
+        if (add.length) put('chattels_add', P('chattels'), lead + add.join(', '), { label: input.property ? 'Schedule 2: chattels' : 'Schedule 2: chattels added' });
         exc.forEach((x, i) => { const hit = (input.map.chattels || []).find(c => sameChattel(c.name, x));
           if (hit) items.push({ id: 'chattel_x_' + (i + 1), key: 'chattels', place: 'chattels', page: hit.page, kind: 'strike', x: hit.x0, y: hit.y, w: hit.x1 - hit.x0, h: hit.h, label: `Schedule 2: ${hit.name} struck out (excluded)` });
           else need('chattel_x_' + (i + 1), `The buyer wants "${x}" left out, but it isn't on Schedule 2. Add it to the further terms if it matters.`, false); });

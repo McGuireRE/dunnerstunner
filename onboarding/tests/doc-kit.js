@@ -23,7 +23,7 @@ async function doc(b, errs, o) {
   Q.form = async opt => ({ name: 'Agreement form.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await SB.make(Object.assign({ cca: true }, opt || {}))) });
   // The offer's own form, filled in as he would. price, buyers: [[first, last, email]]
   Q.offer = async (f) => { f = f || {}; await p.waitForSelector('#ofForm'); const radio = (n, v) => p.$eval(`#ofForm input[type=radio][name$="${n}"][value="${v}"]`, e => e.click());
-    await radio('seen_docs', 'yes'); await p.fill('#ofPhone', '021 555 0199'); await p.fill('#ofPrice', f.price || '655000'); await radio('settle', 'relative'); await p.fill('#ofSetDays', '15'); if (await Q.has('#ofDepText')) await p.fill('#ofDepText', f.deposit || 'Ten percent, when it goes unconditional'); await radio('kiwisaver', 'no');
+    await radio('seen_docs', 'yes'); await p.fill('#ofPhone', '021 555 0199'); await p.fill('#ofPrice', f.price || '655000'); await radio('settle', 'relative'); await p.fill('#ofSetDays', '15'); if (await Q.has('#ofDepN')) { await p.fill('#ofDepN', f.deposit || '10'); await p.selectOption('#ofDepWhen', 'unconditional'); } if (f.chattels) await f.chattels(p); await Q.tick('#ofChOk'); await radio('kiwisaver', 'no');
     const B = f.buyers || [['Ana', 'Testbuyer', 'ana.p@example.com'], ['Bo', 'Testbuyer', 'bo.p@example.com']];
     for (const [i, x] of B.entries()) { if (i) await p.click('#ofAddP'); await p.fill(`#ofp${i}f`, x[0]); await p.fill(`#ofp${i}l`, x[1]); await p.fill(`#ofp${i}e`, x[2] || ''); }
     await radio('sign', f.sign || 'in_person'); await radio('related', 'no'); await Q.tick('#ofForm [data-fb="privacy"]'); };

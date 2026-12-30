@@ -810,6 +810,9 @@ table.sum.of-sum td:first-child, table.sum.of-dates td:first-child { width: 40%;
 .of-advice { color: var(--muted); margin: 6px 0 0; }
 .of-chin { display: flex; gap: 8px; align-items: center; }
 .of-chin input { flex: 1 1 auto; min-width: 0; }
+.of-in { display: flex; gap: 8px; align-items: center; max-width: 260px; } .of-in input { flex: 1 1 auto; min-width: 0; } .of-in span { color: var(--muted); flex: none; }
+.of-tick { display: flex; gap: 10px; align-items: center; min-height: 44px; border-bottom: 1px solid var(--line); } .of-tick > label:first-child { display: flex; gap: 10px; align-items: center; flex: 1 1 auto; min-width: 0; min-height: 44px; overflow-wrap: anywhere; cursor: pointer; }
+.of-tick input[type="checkbox"] { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--accent); } .of-tick input[type="number"] { width: 64px; flex: none; }
 .of-gstd > summary { cursor: pointer; font-weight: 500; }
 #offCh { width: 100%; }
 @media print {
@@ -7782,12 +7785,39 @@ window.JOURNEY_MEDIA_HINTS = {
     if (!o.skipDates) { const d = checkDates(f, o); d.problems.forEach(p => { if (p.kind !== 'gap' || !f.date_help) e.push({ field: p.key === 'settlement' ? 'settlement' : p.key === 'gap' ? 'gap' : 'c_' + p.key, text: p.text }); }); }
     return e;
   }
+  /* ───── what a sale agreement must say (Tim, 31 December 2026) ─────
+     "the amount of the deposit must be stated. This can be either as a percentage of sale price, or a dollar amount of any size. Chattels must be stated and chosen." */
+  // dep: { kind: 'pct' | 'amt', n: as typed, when: '' | 'signing' | 'unconditional' }; price: the offer's
+  const depositNumber = dep => { const t = String((dep || {}).n ?? '').trim(); return !dep ? NaN : dep.kind === 'pct' ? +((/^(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|per\s?cent)?$/i.exec(t) || [])[1] ?? NaN) : parsePrice(t); };
+  function depositProblem(dep, price) {
+    const d = dep || {}, pct = d.kind === 'pct', n = depositNumber(d), P = parsePrice(price);
+    if (!String(d.n ?? '').trim()) return pct ? 'Add the deposit, as a percentage of the price.' : 'Add the deposit, in dollars.';
+    if (isNaN(n) || n <= 0) return pct ? 'Type the percentage as a number, for example 10.' : 'Type the deposit in numbers, for example 50000 or 50k.';
+    if (pct ? n > 100 : P > 0 && n > P) return pct ? 'The deposit is more than the price. For a dollar amount, choose A dollar amount.' : 'The deposit is more than the price.';
+    return '';
+  }
+  const dollars = n => '$' + Number(n).toLocaleString('en-NZ', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  // its words on the agreement. A percentage stays one, so a counteroffer on the price carries it along
+  function depositWords(dep) {
+    const n = depositNumber(dep); if (isNaN(n)) return '';
+    return (dep.kind === 'pct' ? `${n}% of the purchase price` : dollars(n)) + (dep.when === 'signing' ? ', paid on signing' : dep.when === 'unconditional' ? ', paid once this agreement is unconditional' : '');
+  }
+  // what a percentage comes to today, said on the page only
+  const depositComesTo = (dep, price) => { const P = parsePrice(price), n = depositNumber(dep); return dep && dep.kind === 'pct' && P > 0 && !depositProblem(dep, price) ? `${n}% of ${dollars(P)} is ${dollars(Math.round(P * n) / 100)}.` : ''; };
+  // does a deposit already written somewhere say how much?
+  const depositSaysAmount = t => /\d|%|\bper\s?cent\b|\bdollars?\b/i.test(String(t || ''));
+  // chattels: "Heat pump (2)" is two of them. The name alone, how many, and whether two names are the same thing
+  const chattelBase = x => String(x || '').replace(/\s*\(\s*\d+\s*\)\s*$/, '').trim(), chattelQty = x => { const m = /\(\s*(\d+)\s*\)\s*$/.exec(String(x || '')); return m ? +m[1] : 1; };
+  const sameThing = (a, b) => { const k = v => chattelBase(v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/s\b/g, ''); return !!k(a) && k(a) === k(b); };
+  // every chattel an offer takes in: those listed for the home and those added, without any left out (and once each, the added one winning)
+  function chattelsIn(d) { const l = k => (Array.isArray((d || {})[k]) ? d[k] : []).map(x => String(x || '').trim()).filter(Boolean), add = l('chattels_add'), out = l('chattels_exclude');
+    return l('chattels_listed').filter(x => !out.some(y => sameThing(x, y)) && !add.some(y => sameThing(x, y))).concat(add); }
   // a short line of the conditions, for lists
   function conditionsLine(f) { const cs = (f && f.conditions) || []; if (!cs.length) return 'No conditions (unconditional)'; return cs.map(c => (condInfo(c.key) || { label: c.key }).label).join(', '); }
 
   const OFFERS = { ISO_RE, toN, toIso, addDays, daysBetween, isDate, nzToday, dow, easterSunday, mondayNearest, nthWeekday, MATARIKI, EXTRA_HOLIDAYS, FIRST_YEAR, LAST_YEAR, PROVINCES, DEFAULT_PROVINCE, provinceFor,
     holidays, notWorkingBecause, isWorkingDay, yearKnown, addWorkingDays, countWorkingDays, onOrBefore, nextWorkingDay, notWorkingInfo, condRefusal, settleRefusal, settleBeforeRefusal, lineUpRefusal, heldRefusals, REFUSED, fullDate, whySentence, shortName, CONDITIONS, CUSTOM, condInfo, wordingFor, NO_WORDING, DEPOSIT, depositText,
-    ADVICE, CHATTEL_NOTE, parsePrice, priceWords, GAP_DAYS, KS_DAYS_DEFAULT, SETTLE_DAYS_DEFAULT, conditionDate, checkDates, longDate, LIMITS, EMAIL_RE, PHONE_RE, validate, conditionsLine,
+    ADVICE, CHATTEL_NOTE, parsePrice, priceWords, GAP_DAYS, KS_DAYS_DEFAULT, SETTLE_DAYS_DEFAULT, conditionDate, checkDates, longDate, LIMITS, EMAIL_RE, PHONE_RE, validate, conditionsLine, depositProblem, depositWords, depositComesTo, depositSaysAmount, chattelBase, chattelQty, sameThing, chattelsIn,
     MAX_CHAIN, condMode, NOUNS, nounFor, chainProblem, lineUp, sameTiming, timingPlain };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = OFFERS; root.OFFERS = OFFERS;
@@ -8419,9 +8449,13 @@ window.JOURNEY_MEDIA_HINTS = {
     if (d.price != null) put('price', P('price'), money(+d.price), { label: 'Purchase price' });
     need('gst_inclusive', 'Plus GST or inclusive of GST: strike out one if it applies (if neither is struck out, the price includes GST, if any).', false);
     // deposit: the blank's own (printed) unless it has none
-    const dp = P('deposit'); if (dp && dp.printed) need('deposit', `Deposit: the blank already says "${dp.printed.slice(0, 120)}". Left as it is.`, false);
-    else if (dp && String(edits.deposit || '').trim()) put('deposit', dp, edits.deposit, { label: 'Deposit' });   // Doc signer (B1): his own words for it, typed beside this line on the draft
-    else if (dp) { need('deposit_empty', 'Deposit: the blank has no deposit filled in. Add it.', true); fillFor('deposit_empty', 'deposit'); }
+    // it must say how much, as a percentage of the price or in dollars (Tim, 31 December 2026)
+    const dp = P('deposit'), typedDep = String(edits.deposit || '').trim(), saysHow = t => !OF || OF.depositSaysAmount(t);
+    if (dp && dp.printed) { if (saysHow(dp.printed)) need('deposit', `Deposit: the blank already says "${dp.printed.slice(0, 120)}". Left as it is.`, false);
+      else need('deposit_how_much', `Deposit: the blank says "${dp.printed.slice(0, 120)}", which doesn't say how much. Check the page states it.`, true, true); }
+    else if (!dp) need('deposit_place', `No place was found on this blank for the deposit${typedDep ? ` (${typedDep})` : ''}. Add its place, or check the page says how much it is.`, true, true);
+    else if (typedDep && saysHow(typedDep)) put('deposit', dp, typedDep, { label: 'Deposit' });   // Doc signer (B1): from the offer's page, or typed beside this line on the draft
+    else { need('deposit_empty', typedDep ? `Deposit: "${typedDep.slice(0, 120)}" doesn't say how much. Add it, as a percentage of the price or in dollars.` : 'Deposit: the blank has no deposit filled in. Add it, as a percentage of the price or in dollars.', true); fillFor('deposit_empty', 'deposit'); }
     // dates that break the rules (Tim, 9 December 2026): a chosen date that is not a working day, or a chosen settlement on or before the
     // last condition date. Each blocks approval with Tim's line, and is never drafted.
     // (heldRefusals: every held date that breaks them, whether or not it has passed)
@@ -8604,10 +8638,19 @@ window.JOURNEY_MEDIA_HINTS = {
       const keyed = ft.map((x, i) => [pos.has(x.id) ? pos.get(x.id) : 1000 + i, x]); keyed.sort((a, b) => a[0] - b[0]); ft.splice(0, ft.length, ...keyed.map(k => k[1])); }
     // chattels: on the schedule (strike out or add), or as a further term, as the library says
     const chT = T('chattels'), where = ((chT && chT.rule) || {}).where === 'further_terms' ? 'further_terms' : 'schedule';
-    const add = (d.chattels_add || []).filter(Boolean), exc = (d.chattels_exclude || []).filter(Boolean);
-    if (add.length || exc.length) {
+    let add = (d.chattels_add || []).filter(Boolean), exc = (d.chattels_exclude || []).filter(Boolean), lead = 'Also included: ';
+    // made in Doc signer: every chattel he chose is on the page (Tim, 31 December 2026: "Chattels must be stated and chosen"). What Schedule 2 already counts in, by a number or as a plain
+    // name, stays as printed; one of those he didn't choose is struck out. On a schedule with no numbers in it, the whole list is written beneath, so nothing hangs on the empty brackets
+    if (input.property && OF) {
+      const all = input.map.chattels || [], at = x => { const i = all.findIndex(c => OF.sameThing(c.name, x)); return i < 0 ? all.length : i; }, inc = OF.chattelsIn(d).sort((x, y) => at(x) - at(y)), sched = all.filter(c => c.qty !== ''), numbered = sched.some(c => c.qty > 0), said = (c, x) => OF.sameThing(c.name, x) && (c.qty == null || c.qty === OF.chattelQty(x));
+      add = numbered ? inc.filter(x => !sched.some(c => said(c, x))) : inc; exc = sched.filter(c => c.qty !== 0 && !inc.some(x => said(c, x))).map(c => c.name); lead = numbered ? lead : 'Included in the sale: ';
+      if (!inc.length) { add = ['none']; lead = 'Chattels included in the sale: '; }
+      if (where === 'schedule' && !P('chattels')) need('chattels_place', `No place was found on this blank for the chattels (${inc.join(', ') || 'none'}). Add its place, or check the page lists them.`, true, true);
+      else need('chattels_check', `Chattels in the sale: ${inc.join(', ') || 'none'}. Check them against Schedule 2.`, false);
+    }
+    if ((add.length || exc.length) && !(input.property && where === 'schedule' && !P('chattels'))) {
       if (where === 'schedule' && P('chattels')) {
-        if (add.length) put('chattels_add', P('chattels'), 'Also included: ' + add.join(', '), { label: 'Schedule 2: chattels added' });
+        if (add.length) put('chattels_add', P('chattels'), lead + add.join(', '), { label: input.property ? 'Schedule 2: chattels' : 'Schedule 2: chattels added' });
         exc.forEach((x, i) => { const hit = (input.map.chattels || []).find(c => sameChattel(c.name, x));
           if (hit) items.push({ id: 'chattel_x_' + (i + 1), key: 'chattels', place: 'chattels', page: hit.page, kind: 'strike', x: hit.x0, y: hit.y, w: hit.x1 - hit.x0, h: hit.h, label: `Schedule 2: ${hit.name} struck out (excluded)` });
           else need('chattel_x_' + (i + 1), `The buyer wants "${x}" left out, but it isn't on Schedule 2. Add it to the further terms if it matters.`, false); });
@@ -10019,7 +10062,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // the deposit amount: a figure on the agreement, or its percentage of the agreed price
   function depositAmount(depText, price) {
     const fig = (/\$\s?[\d,]+(\.\d+)?/.exec(depText) || [''])[0]; if (money(fig)) return { text: money(fig), worked: false };
-    const pc = /(\d{1,2}(?:\.\d+)?)\s?(%|per\s?cent)/i.exec(depText);
+    const pc = /(\d{1,3}(?:\.\d+)?)\s?(%|per\s?cent)/i.exec(depText);
     if (pc && price && price.figure && !price.unsure) { const v = Math.round(price.figure * +pc[1]) / 100; return { text: money(v), worked: true, how: `${pc[1]}% of the agreed price ${price.text}` }; }
     return null;
   }
@@ -29522,7 +29565,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (x.lawyer && typeof x.lawyer === 'object') ['firm', 'person', 'email', 'phone'].forEach(k => { F.lawyer[k] = x.lawyer[k] || ''; });
     ['chattels_add', 'chattels_exclude'].forEach(k => { if (Array.isArray(x[k])) F[k] = x[k].filter(v => typeof v === 'string'); });
     if (typeof x.gst_registered === 'boolean') F.gst_registered = x.gst_registered; if (typeof x.gst_number === 'string') F.gst_number = x.gst_number;
-    if (typeof x.deposit_text === 'string') F.deposit_text = x.deposit_text;   // Doc signer (123): the deposit, on a blank with none printed. It goes on the draft, never in the offer's own details
+    // Doc signer (123): the deposit, on a blank with none printed (it goes on the draft, never in the offer's own details), and the chattels he ticked, with his word that the list is right
+    if (x.dep && typeof x.dep === 'object') F.dep = { kind: x.dep.kind === 'amt' ? 'amt' : 'pct', n: String(x.dep.n ?? ''), when: ['signing', 'unconditional'].includes(x.dep.when) ? x.dep.when : '' };
+    if (Array.isArray(x.chosen)) { F.chosen = x.chosen.filter(v => typeof v === 'string'); F.own = (Array.isArray(x.own) ? x.own : []).filter(v => typeof v === 'string'); F.chosen_ok = x.chosen_ok === true; }
     return F;
   }
   // what is sent: the fields the server takes, nothing else
@@ -29540,7 +29585,40 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       gst_registered: F.gst_registered, gst_number: F.gst_registered === true ? F.gst_number.trim() : null };
   }
   const ofOpts = ctx => ({ asAt: ctx.asAt || OF.nzToday(), province: ctx.province || OF.DEFAULT_PROVINCE, ksDays: ctx.ksDays || OF.KS_DAYS_DEFAULT });
-  const ofErrors = (ctx, F) => OF.validate(ofPayload(F), ofOpts(ctx)).filter(e => !(ctx.mode !== 'public' && e.field === 'email' && !F.email.trim()));
+  const ofErrors = (ctx, F) => OF.validate(ofPayload(F), ofOpts(ctx)).filter(e => !(ctx.mode !== 'public' && e.field === 'email' && !F.email.trim())).concat(ofMust(ctx, F));
+  // Doc signer: an agreement states its deposit and its chattels (Tim, 31 December 2026)
+  const ofPicks = ctx => !!ctx.doc || !!ctx.made;
+  function ofMust(ctx, F) {
+    const out = [], d = ctx.doc && ctx.doc.deposit ? OF.depositProblem(F.dep || { kind: 'pct' }, F.price) : ''; if (d) out.push({ field: 'deposit', text: d });
+    if (ofPicks(ctx) && !F.chosen_ok) out.push({ field: 'chattels', text: 'Check the chattels, then tick that the list is right.' });
+    return out;
+  }
+  // the chattels to tick: what Schedule 2 of his form lists, then any others already chosen for this home. chosen: "Heat pump (2)" is two of them
+  const ofChSay = (name, n) => n > 1 ? `${name} (${n})` : name;
+  // every one of them: ticked (F.chosen) and typed (F.own), each once
+  const ofChAll = F => F.chosen.concat(F.own).map(x => x.trim()).filter((x, i, a) => OF.chattelBase(x) && a.findIndex(y => OF.sameThing(x, y)) === i);
+  function ofChStart(ctx, F) {
+    const sched = (ctx.sched || []).length ? ctx.sched : CHATTELS.map(name => ({ name, qty: '' })), listed = ctx.chattels || [];
+    if (!F.chosen) { const was = OF.chattelsIn({ chattels_listed: listed, chattels_add: F.chattels_add, chattels_exclude: F.chattels_exclude }), any = ctx.made || listed.length;
+      F.chosen = any ? was.map(x => { const c = sched.find(s => OF.sameThing(s.name, x)); return c && c.qty > 1 && OF.chattelQty(x) === 1 && !(F.chattels_add || []).includes(x) ? ofChSay(c.name, c.qty) : x; }) : sched.filter(c => c.qty == null || c.qty > 0).map(c => ofChSay(c.name, c.qty)); F.chosen_ok = !!ctx.made; }
+    F.own = F.own || []; ctx.rows = []; sched.concat(listed.map(name => ({ name, qty: null })), F.chosen.map(x => ({ name: OF.chattelBase(x), qty: '' }))).forEach(c => { const name = OF.chattelBase(c.name); if (name && !ctx.rows.some(r => OF.sameThing(r.name, name))) ctx.rows.push({ name, many: c.qty != null }); });
+    ofChKeep(ctx, F);
+  }
+  // as the offer keeps them: what he chose beyond the home's own list, and what he didn't choose that the list or the form counts in
+  function ofChKeep(ctx, F) {
+    const L = ctx.chattels || [], all = ofChAll(F), has = x => all.some(y => OF.sameThing(x, y));
+    F.chattels_add = all.filter(x => !L.includes(x)); F.chattels_exclude = [];
+    L.concat((ctx.sched || []).filter(c => c.qty == null || c.qty > 0).map(c => c.name)).forEach(x => { if (!has(x) && !F.chattels_exclude.some(y => OF.sameThing(x, y))) F.chattels_exclude.push(x); });
+  }
+  const ofChOk = F => { const n = ofChAll(F).length; return n ? `${n === 1 ? 'This is the one chattel' : `These ${n} are the chattels`} in the sale` : 'No chattels are in the sale'; };
+  function ofChPickHTML(ctx, F) {
+    return `<p class="small">Tick what stays with the home. This is the list that goes on the agreement.</p><div id="ofTicks">${ctx.rows.map((r, i) => { const x = F.chosen.find(y => OF.sameThing(y, r.name)); return `<div class="of-tick"><label><input type="checkbox" data-pick="${i}" ${x ? 'checked' : ''}><span>${esc(r.name)}</span></label>${r.many && x ? `<label class="sr" for="ofQ${i}">How many: ${esc(r.name)}</label><input type="number" id="ofQ${i}" data-pickn="${i}" min="1" max="99" inputmode="numeric" value="${OF.chattelQty(x)}">` : ''}</div>`; }).join('')}</div>
+      <div id="ofOwn">${F.own.map((v, i) => `<div class="of-chrow"><label class="f" for="ofOwn${i}">Something else</label><div class="of-chin"><input type="text" id="ofOwn${i}" maxlength="190" data-own="${i}" value="${esc(v)}"><button class="btn link" type="button" data-ownrm="${i}">Remove</button></div></div>`).join('')}<button class="btn link" type="button" id="ofOwnAdd">Add something else</button></div>
+      <label class="choice cb" style="margin-top:10px"><input type="checkbox" id="ofChOk" ${F.chosen_ok ? 'checked' : ''}><span class="mark"></span><span><span class="ct" id="ofChOkT">${esc(ofChOk(F))}</span></span></label>`;
+  }
+  const ofDepAskHTML = F => { const D = F.dep, pct = D.kind === 'pct'; return `<p class="f" style="margin-top:0" id="ofDepH">How much is the deposit?</p><div class="choices two" role="radiogroup" aria-labelledby="ofDepH">${ofRadio('depkind', 'pct', D.kind, 'A percentage of the price')}${ofRadio('depkind', 'amt', D.kind, 'A dollar amount')}</div>
+      <label class="sr" for="ofDepN">${pct ? 'Deposit, as a percentage' : 'Deposit, in dollars'}</label><div class="of-in" style="margin-top:8px">${pct ? '' : '<span>$</span>'}<input type="text" id="ofDepN" inputmode="${pct ? 'decimal' : 'text'}" maxlength="20" autocomplete="off" data-dep="n" value="${esc(D.n)}">${pct ? '<span>% of the price</span>' : ''}</div><p class="small" id="ofDepSay" aria-live="polite">${esc(OF.depositComesTo(D, F.price))}</p>
+      <label class="f" for="ofDepWhen">When it's paid</label><select id="ofDepWhen" data-dep="when">${[['', 'As the agreement says'], ['signing', 'On signing'], ['unconditional', 'Once it\'s unconditional']].map(([v, l]) => `<option value="${v}" ${D.when === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`; };
   // keep what is typed on this device (never sent anywhere until Send)
   const ofKey = ctx => ctx.mode === 'public' ? 'offerDraft:' + ctx.token.slice(0, 20) : ctx.mode === 'agent' ? (ctx.doc ? 'offerDraftD:' : 'offerDraftA:') + ctx.pid : null;
   function ofStore(ctx, F) { const k = ofKey(ctx); if (!k) return; try { localStorage.setItem(k, JSON.stringify(Object.assign({ at: new Date().toISOString(), F }, ctx.doc ? { ask: ctx.ask } : {}))); } catch (_) { } }
@@ -29748,8 +29826,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="of-settle" id="ofSettleIn">${S.kind === 'date' ? `<label class="f" for="ofSetDate">Settlement date</label><input type="date" id="ofSetDate" min="${ofMinDate(ctx)}" data-fs="date" value="${esc(S.date)}">` : `<label class="f" for="ofSetDays">Working days after unconditional</label><input type="number" id="ofSetDays" min="1" max="250" inputmode="numeric" data-fs="days" value="${esc(S.days)}" style="max-width:120px">`}</div>
         <div id="ofSetWarn" aria-live="polite">${ofSettleWarnHTML(ctx, F)}</div>`)}
       ${sec('dates', 'Your dates', `<div id="ofDates">${ofDatesHTML(ctx, F)}</div>`)}
-      ${sec('deposit', 'KiwiSaver and your deposit', `${ctx.doc && ctx.doc.deposit ? `<label class="f" for="ofDepText" style="margin-top:0">Deposit</label><input type="text" id="ofDepText" maxlength="300" autocomplete="off" data-f="deposit_text" value="${esc(F.deposit_text || '')}" placeholder="How much, and when">` : ''}<p class="small">Will any KiwiSaver funds go into the deposit?</p><div class="choices two">${ofRadio('kiwisaver', 'yes', ofYes(F.kiwisaver), 'Yes')}${ofRadio('kiwisaver', 'no', ofYes(F.kiwisaver), 'No')}</div><div id="ofDeposit">${ofDepositHTML(ctx, F)}</div>`)}
-      ${sec('chattels', 'Chattels', `<p class="small">Chattels are the items that stay with the property, such as blinds, light fittings or a heat pump.</p>
+      ${sec('deposit', ctx.doc ? 'The deposit' : 'KiwiSaver and your deposit', `${ctx.doc && ctx.doc.deposit ? `<div id="ofDepAsk">${ofDepAskHTML(F)}</div>` : ctx.doc && ctx.doc.printed ? `<p class="small" id="ofDepSaid">Your form already says: "<span translate="no">${esc(ctx.doc.printed)}</span>"</p>` : ''}<p class="small"${ctx.doc ? ' style="margin-top:12px"' : ''}>Will any KiwiSaver funds go into the deposit?</p><div class="choices two">${ofRadio('kiwisaver', 'yes', ofYes(F.kiwisaver), 'Yes')}${ofRadio('kiwisaver', 'no', ofYes(F.kiwisaver), 'No')}</div><div id="ofDeposit">${ofDepositHTML(ctx, F)}</div>`)}
+      ${ofPicks(ctx) ? sec('chattels', 'Chattels', `<div id="ofPick">${ofChPickHTML(ctx, F)}</div>`) : sec('chattels', 'Chattels', `<p class="small">Chattels are the items that stay with the property, such as blinds, light fittings or a heat pump.</p>
         ${(ctx.chattels || []).length ? `<p class="small" style="margin-bottom:2px"><strong>Included in the sale:</strong></p><ul class="of-ul of-chl">${ctx.chattels.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="small of-chnone"><strong>Tim will confirm the chattels list with you.</strong></p>'}
         <div class="card note tight of-chnote"><p class="small" style="margin:0">${esc(OF.CHATTEL_NOTE)}</p></div>
         <h3 class="of-gh">Anything extra you would like included</h3><div id="ofChAdd">${ofChRows(F, 'add')}</div>
@@ -29783,6 +29861,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function ofOpen(ctx, F0) {
     const restored = F0 ? null : ofRestore(ctx);
     const F = F0 || (restored ? ofShape(restored.F) : ofBlank()); if (ctx.doc && restored) ctx.ask = restored.ask || null;
+    if (ctx.doc && !F.dep) F.dep = { kind: 'pct', n: '', when: '' }; if (ofPicks(ctx)) ofChStart(ctx, F);
     main().innerHTML = ofFormHTML(ctx, F, restored);
     ofWire(ctx, F);
     top();
@@ -29803,9 +29882,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const lu = $('#ofLuNote'); if (lu) lu.textContent = ofLuNote(ctx, F);
       const ts = $('#ofTimingSay'), cx = F.conditions.find(c => c.key === 'custom'); if (ts && cx) ts.textContent = ofTimingSay(cx);
       $('#ofDates').innerHTML = ofDatesHTML(ctx, F); $('#ofDeposit').innerHTML = ofDepositHTML(ctx, F);
-      $('#ofPriceSay').textContent = ofPriceSay(F.price);
+      $('#ofPriceSay').textContent = ofPriceSay(F.price); const ds = $('#ofDepSay'); if (ds) ds.textContent = OF.depositComesTo(F.dep, F.price);
     };
-    const redrawConds = () => { $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); $('#ofLineUp').innerHTML = ofLineUpHTML(ctx, F); };
+    // the chattels ticked in Doc signer: a change to the list takes his word off it, so what he says is right is always what is on the screen
+    const chMoved = redraw => { F.chosen_ok = false; ofChKeep(ctx, F); if (redraw) $('#ofPick').innerHTML = ofChPickHTML(ctx, F); else { $('#ofChOk').checked = false; $('#ofChOkT').textContent = ofChOk(F); } save(); };    const redrawConds = () => { $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); $('#ofLineUp').innerHTML = ofLineUpHTML(ctx, F); };
     // every condition on the shared timing (it isn't forced: each can still be changed afterwards)
     const applyLineUp = () => { const t = F.lu.date ? { date: F.lu.date } : { days: F.lu.days }; if (!F.lu.date && !(Math.floor(+F.lu.days) >= 1)) return false;
       const by = new Map(OF.lineUp(F.conditions, t).map(c => [c.key, c])); F.conditions.forEach(c => { const n = by.get(c.key); c.days = n.days; c.date = n.date; c.after = ''; }); return true; };
@@ -29863,7 +29943,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // another way of timing a condition (working days, or after another condition) clears its refusal box; so do working days for all
       if (t.dataset.fc) { const [key, k] = t.dataset.fc.split(':'); if ((k === 'days' && v !== '') || (k === 'after' && v)) delete ctx.refused[key]; }
       if (t.dataset.lu === 'days' && v !== '') { delete ctx.refused.lineup; ctx.luApplied = null; }
-      if (t.dataset.f) F[t.dataset.f] = v;
+      if (t.dataset.own) { F.own[+t.dataset.own] = v; return chMoved(); }
+      if (t.dataset.pickn) { const r = ctx.rows[+t.dataset.pickn], i = F.chosen.findIndex(x => OF.sameThing(x, r.name)), n = Math.floor(+v); if (i < 0 || !(n >= 1 && n <= 99)) return; F.chosen[i] = ofChSay(r.name, n); return chMoved(); }
+      if (t.dataset.dep) F.dep[t.dataset.dep] = v;
+      else if (t.dataset.f) F[t.dataset.f] = v;
       else if (t.dataset.fl) F.lawyer[t.dataset.fl] = v;
       else if (t.dataset.fp) { const [i, k] = t.dataset.fp.split(':'); if (F.purchasers[+i]) F.purchasers[+i][k] = v; }
       else if (t.dataset.fs) { F.settlement[t.dataset.fs] = v; }
@@ -29886,9 +29969,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const t = e.target;
       // a change on a touch picker, or one that arrives once the box is no longer focused (a desktop picker closing), is judged now
       if (t.type === 'date') { setTimeout(() => { if ((coarse || inBox !== t) && document.body.contains(t)) settleDate(t); }, 0); return; }
+      if (t.dataset.pick) { const i = t.dataset.pick, r = ctx.rows[+i]; F.chosen = F.chosen.filter(x => !OF.sameThing(x, r.name)); if (t.checked) F.chosen.push(r.name); const at = x => ctx.rows.findIndex(y => OF.sameThing(x, y.name)); F.chosen.sort((x, y) => at(x) - at(y)); chMoved(true); const b = $(`[data-pick="${i}"]`); if (b) b.focus(); return; }
+      if (t.dataset.pickn) { const r = ctx.rows[+t.dataset.pickn], x = F.chosen.find(y => OF.sameThing(y, r.name)); if (x) t.value = OF.chattelQty(x); return; }   // left empty or out of range: back to the number that is kept
+      if (t.id === 'ofChOk') { F.chosen_ok = t.checked; return save(); }
       if (t.dataset.fr) {
         const k = t.dataset.fr, v = t.value;
-        if (k === 'kiwisaver' || k === 'related') F[k] = v === 'yes';
+        if (k === 'depkind') { F.dep.kind = v; F.dep.n = ''; $('#ofDepAsk').innerHTML = ofDepAskHTML(F); $('#ofDepN').focus(); }
+        else if (k === 'kiwisaver' || k === 'related') F[k] = v === 'yes';
         else if (k === 'gst') { F.gst_registered = v === 'yes'; $('#ofGstMore').hidden = !F.gst_registered; }
         else if (k === 'settle') { F.settlement.kind = v; delete ctx.refused.settlement; const S = F.settlement; $('#ofSettleIn').innerHTML = v === 'date' ? `<label class="f" for="ofSetDate">Settlement date</label><input type="date" id="ofSetDate" min="${ofMinDate(ctx)}" data-fs="date" value="${esc(S.date)}">` : `<label class="f" for="ofSetDays">Working days after unconditional</label><input type="number" id="ofSetDays" min="1" max="250" inputmode="numeric" data-fs="days" value="${esc(S.days)}" style="max-width:120px">`; }
         else F[k] = v;
@@ -29927,6 +30014,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (t.dataset.chadd) { const n = $(`#ofch_${kind}_${F[key].length - 1}`); if (n) n.focus(); }
         return;
       }
+      if (t.id === 'ofOwnAdd') { if (!F.own.includes('')) { F.own.push(''); $('#ofPick').innerHTML = ofChPickHTML(ctx, F); } const n = $(`#ofOwn${F.own.indexOf('')}`); if (n) n.focus(); return; }
+      if (t.dataset.ownrm) { F.own.splice(+t.dataset.ownrm, 1); return chMoved(true); }
       if (t.id === 'ofReset') { if (!confirm('Clear what you typed and start again?')) return; ofForget(ctx); ofOpen(ctx, ofBlank()); return; }
       if (t.id === 'ofBack') { if (ctx.mode === 'correct') viewOfferAgent(ctx.oid); else if (ctx.doc) portalNav('doc-signer/' + ctx.pid); else viewProperty(ctx.pid); return; }
       if (t.id === 'ofAi') return ofAiHelp(ctx, F, save);
@@ -29983,7 +30072,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try {
       // Doc signer (123): the same offer keeps the same key, so a tap whose answer was lost gives back the offer it made; then straight to its draft
       if (ctx.mode === 'agent' && ctx.doc) { const sig = JSON.stringify(payload); if (!ctx.ask || ctx.ask.sig !== sig) ctx.ask = { key: crypto.randomUUID(), sig }; ofStore(ctx, F); atBtn(btn, 'Making the draft...', 'busy');
-        const id = await must(sb.rpc('agent_doc_offer', { p_property: ctx.pid, p_offer: payload, p_key: ctx.ask.key })); ofForget(ctx); const dep = ctx.doc.deposit ? String(F.deposit_text || '').trim() : ''; return drDocDraft(id, dep ? { items: { deposit: dep } } : null); }
+        const id = await must(sb.rpc('agent_doc_offer', { p_property: ctx.pid, p_offer: payload, p_key: ctx.ask.key })); ofForget(ctx); const dep = ctx.doc.deposit ? OF.depositWords(F.dep) : ''; return drDocDraft(id, dep ? { items: { deposit: dep } } : null); }
       if (ctx.mode === 'agent') { const id = await must(sb.rpc('agent_offer_add', { p_property: ctx.pid, p_offer: payload })); ofForget(ctx); toast('Offer saved'); return viewOfferAgent(id); }
       const note = ($('#ofNote').value || '').trim(); if (note.length < 3) { btn.disabled = false; return $('#ofErr').textContent = 'Say what changed and how you heard.'; }
       if (ctx.openSigning && !($('#ocSignWarnOk') || {}).checked) { btn.disabled = false; return $('#ofErr').textContent = 'Tick that you know this stops the round out for signing.'; }
@@ -30007,9 +30096,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${row('Help with dates', d.date_help ? 'Asked for Tim\'s help with the dates' : '')}
       ${row('KiwiSaver in the deposit', d.kiwisaver === true ? 'Yes' : d.kiwisaver === false ? 'No' : '')}
       ${row('Deposit', esc(ofDepSay(ctx, d.kiwisaver)))}
-      ${row('Chattels listed', Array.isArray(d.chattels_listed) ? (d.chattels_listed.length ? esc(d.chattels_listed.join(', ')) : 'None held yet: Tim to confirm') : '')}
+      ${ctx.holder ? row('Chattels', esc(OF.chattelsIn(d).join(', ') || 'None')) : `${row('Chattels listed', Array.isArray(d.chattels_listed) ? (d.chattels_listed.length ? esc(d.chattels_listed.join(', ')) : 'None held yet: Tim to confirm') : '')}
       ${row('Chattels to add', (d.chattels_add || []).length ? esc(d.chattels_add.join(', ')) : '')}
-      ${row('Chattels left out', (d.chattels_exclude || []).length ? esc(d.chattels_exclude.join(', ')) : '')}
+      ${row('Chattels left out', (d.chattels_exclude || []).length ? esc(d.chattels_exclude.join(', ')) : '')}`}
       ${row('GST registered for this purchase', d.gst_registered === true ? 'Yes' + (d.gst_number ? ', ' + esc(d.gst_number) : '') : d.gst_registered === false ? 'No' : '')}
       ${row('Purchasers', (d.purchasers || []).map(p => `${esc(((p.first || '') + ' ' + (p.last || '')).trim())}${p.email || p.phone ? `<br><span class="small">${esc([p.email, p.phone].filter(Boolean).join(' · '))}</span>` : ''}`).join('<br>'))}
       ${row('Company or trust', d.entity ? esc(d.entity) : '')}
@@ -30061,9 +30150,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const p = await must(sb.from('properties').select('id,address,stage' + (doc ? ',doc_draft' : '')).eq('id', pid).single());
     if (doc && !p.doc_draft) { setAddr('doc-signer/' + pid, 'replace'); return portalOpen('doc-signer/' + pid); }   // taken off the list, or an offer already
     const l = ((await ofSafe(sb.from('offer_links').select('province,chattels').eq('property_id', pid))) || [])[0];
-    const blanks = await drLoadBlanks(pid), blankWarn = drBlankWarnHTML(blanks, 'entry', 'ofNoBlank', doc ? 'doc-signer/' + pid : ''), bl = doc && drUsable(blanks), dep = bl && ((((await ofSafe(sb.from('offer_blank_maps').select('id,places').eq('id', bl.approvedMap.id))) || [])[0] || {}).places || []).find(x => x.id === 'deposit');   // shown before the form; Tim can still take the details
-    ofOpen({ mode: 'agent', doc: doc ? { deposit: !!dep && !dep.printed } : null, holder: doc ? p.doc_draft.holder : '', pid, blankWarn, address: p.address, province: (l && l.province) || OF.provinceFor(p.address), ksDays: await ofKs(), wording: await ofWording(), chattels: (l && l.chattels) || [] });
+    const blanks = await drLoadBlanks(pid), blankWarn = drBlankWarnHTML(blanks, 'entry', 'ofNoBlank', doc ? 'doc-signer/' + pid : ''), bl = doc && drUsable(blanks), dep = bl && ((((await ofSafe(sb.from('offer_blank_maps').select('id,places').eq('id', bl.approvedMap.id))) || [])[0] || {}).places || []).find(x => x.id === 'deposit'), sched = doc ? await ofSched(bl) : null;   // shown before the form; Tim can still take the details
+    ofOpen({ mode: 'agent', doc: doc ? { deposit: !(dep && dep.printed), printed: (dep && dep.printed) || '' } : null, sched, holder: doc ? p.doc_draft.holder : '', pid, blankWarn, address: p.address, province: (l && l.province) || OF.provinceFor(p.address), ksDays: await ofKs(), wording: await ofWording(), chattels: (l && l.chattels) || [] });
   }
+  // the chattels Schedule 2 of his form lists, as a draft reads them; none when the form can't be opened (the usual ones are there to tick, and the draft reads the form again)
+  async function ofSched(b) { if (!b) return null; try { return DR.buildMap(DR_CACHE[b.id] && DR_CACHE[b.id].pages ? DR_CACHE[b.id].pages : await drBlankPages(b)).chattels; } catch (_) { return null; } }
   // Home's "Draft an offer": choose the property. Properties that can take offers come first; the rest are listed quietly with why.
   async function viewOfferPick() {
     header('Draft an offer', '', 0); actions(false); setAgentNav('home');
@@ -30108,7 +30199,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const p = await must(sb.from('properties').select('id,address').eq('id', o.property_id).single());
     const openSg = await ocOpenSigning(oid);
     DOCS.mark(o);
-    ofOpen({ mode: 'correct', made: !!o.doc, holder: (o.doc || {}).holder, openSigning: openSg, oid, pid: o.property_id, address: p.address, province: o.province || OF.DEFAULT_PROVINCE, ksDays: await ofKs(), wording: await ofWording(), asAt: o.as_at, chattels: (o.details || {}).chattels_listed || [] }, ofShape(o.details));
+    ofOpen({ mode: 'correct', made: !!o.doc, sched: o.doc ? await ofSched(drUsable(await drLoadBlanks(o.property_id))) : null, holder: (o.doc || {}).holder, openSigning: openSg, oid, pid: o.property_id, address: p.address, province: o.province || OF.DEFAULT_PROVINCE, ksDays: await ofKs(), wording: await ofWording(), asAt: o.as_at, chattels: (o.details || {}).chattels_listed || [] }, ofShape(o.details));
   }
   const OF_EVENT = { submitted: 'Received', read: 'Opened', corrected: 'Corrected', status: 'Status changed', gap_override: 'Short date gap accepted', gap_override_cleared: 'Gap acceptance cleared',
     party_request: 'A party asked you to stop or withdraw', offer_frozen: 'Frozen', offer_unfrozen: 'Unfrozen', request_carry_on: 'Let them carry on', offer_withdrawn_now: 'Withdrawn now', deposit_holder_chosen: 'Deposit holder chosen',
@@ -30822,7 +30913,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const stale = changed || newerMap || newerBlank || moved;
     // a place left empty on the blank: typed here, on the line that asks for it
     const fillBox = n => n.fill && newest && !ap ? `<div class="toolbar ds-fill"><label class="sr" for="drFill_${esc(n.fill)}">${esc(DR.LABELS[n.fill] || n.fill)}</label><input type="text" id="drFill_${esc(n.fill)}" data-edit="${esc(n.fill)}" data-orig="" maxlength="1000" autocomplete="off"><button class="btn ghost" type="button" data-fillgo="${esc(n.fill)}">Put it on</button></div>`
-      : n.id === 'home_places' && newest && !ap ? '<div class="toolbar"><button class="btn ghost" type="button" id="drPlacesGo">Put its place on the form</button></div>' : '';
+      : /^(home_places|deposit_place|chattels_place)$/.test(n.id) && newest && !ap ? '<div class="toolbar"><button class="btn ghost" type="button" data-placesgo>Put its place on the form</button></div>' : '';
     const items = d.placed.filter(x => x.kind !== 'strike' && x.kind !== 'lines' && x.id !== 'further_terms'), strikes = d.placed.filter(x => x.kind === 'strike' || x.kind === 'lines'), ft = d.placed.find(x => x.id === 'further_terms');
     const customT = ft && (ft.terms || []).find(t => t.custom);
     const boxes = []; d.placed.forEach((x, i) => (x.boxes || []).forEach(bx => boxes.push(Object.assign({ id: x.id, label: x.label, kind: 'text', cls: x.placeholder ? 'dr-ph' : 'dr-fill', badge: String(i + 1) }, bx, { y: bx.y }))));
@@ -30916,7 +31007,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const sr = $('#sgReady'); if (sr) sr.addEventListener('click', () => viewSignRelease(did));
     $('#drRedraft').addEventListener('click', () => go(collect(), $('#drNote').value.trim() || 'Re-drafted with your changes', $('#drRedraft')));
     $$('[data-fillgo]').forEach(b => b.addEventListener('click', () => { const i = $('#drFill_' + b.dataset.fillgo); if (!i.value.trim()) return i.focus(); go(collect(), 'Filled in ' + (DR.LABELS[b.dataset.fillgo] || 'a place'), b); }));
-    const pg = $('#drPlacesGo'); if (pg) pg.addEventListener('click', () => { DOCS.leaves(d.blank_id, `properties/${d.property_id}/offers/${d.offer_id}/draft/${did}`); viewBlankMap(d.blank_id); });
+    $$('[data-placesgo]').forEach(pg => pg.addEventListener('click', () => { DOCS.leaves(d.blank_id, `properties/${d.property_id}/offers/${d.offer_id}/draft/${did}`); viewBlankMap(d.blank_id); }));
     const rm = $('#dsRemake'); if (rm) rm.addEventListener('click', () => go(carry(), 'Re-drafted after a change', rm));
     const rc = $('#drRedraftChange'); if (rc) rc.addEventListener('click', () => go(carry(), $('#drNote').value.trim() || 'Re-drafted after a change', rc));
     // a date Tim chose from a refusal box: it goes in the field; he presses the button again to save it (never filled in unasked)
@@ -31889,7 +31980,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // the vendors' reminder about chattels, receipted before they sign
   function ngChattelsHTML(ctx) {
-    const P_ = ctx.parties || {}, inc = (P_.chattels || []).map(ngItem).filter(Boolean).concat((P_.chattels_add || []).map(ngItem).filter(Boolean)), exc = (P_.chattels_exclude || []).map(ngItem).filter(Boolean);
+    const P_ = ctx.parties || {}, inc = OF.chattelsIn({ chattels_listed: (P_.chattels || []).map(ngItem), chattels_add: (P_.chattels_add || []).map(ngItem), chattels_exclude: (P_.chattels_exclude || []).map(ngItem) }), exc = (P_.chattels_exclude || []).map(ngItem).filter(Boolean);
     return `<section class="card" id="ngChattels"><h2>Before you sign: the chattels</h2>
       <p>Anything provided as a chattel must be in full working order at settlement: elements, bulbs, remotes, heat pumps and so on. If something isn't working, tell Tim now, so it can be dealt with in the agreement.</p>
       ${inc.length ? `<p class="small" style="margin:0"><strong>Included in this offer:</strong> ${esc(inc.join(', '))}</p>` : '<p class="small" style="margin:0">The chattels are listed on the agreement.</p>'}

@@ -11,7 +11,7 @@ const CASES = { plain: [{}, {}], appendix: [{ ftAppendix: true, printedTerms: tr
 // extra: what else goes to planDraft (a property block changes nothing on a pre-filled blank)
 async function run(D, extra) {
   const pdfjs = await import('/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs'), out = {};
-  for (const [k, [o, d]] of Object.entries(CASES)) { const blank = await SB.make(o), map = D.buildMap(await D.readPages(pdfjs, blank)), x = extra ? extra(map, k) : {};
+  for (const [k, [o, d]] of Object.entries(CASES)) { const blank = await SB.make(o), map = D.buildMap(await D.readPages(pdfjs, blank)), x = extra ? extra(map, k, Object.assign({}, DET, d)) : {};
     const plan = D.planDraft(Object.assign({ details: Object.assign({}, DET, d), map, numbering: map.numbering, terms: TERMS, clauses: {}, edits: { extra_terms: ['Made-up extra words'] }, today: '2026-11-24', province: 'otago', parties: [{ who: 'a vendor', email: 'v@vendor.example', phone: '021 000 1111' }],
       vendorLawyer: k === 'no lawyer printed' ? { firm: 'Held Law', person: 'Hel Dlaw', email: 'h@held.example', phone: '', source: 'the file' } : null }, x));
     const r = await D.renderDraft(PDFLib, blank, plan, { title: 'Draft agreement: test' }); out[k] = [sha(JSON.stringify(extra ? plan.items : [plan.items, plan.needs])), sha(r.bytes)]; }

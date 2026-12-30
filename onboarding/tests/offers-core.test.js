@@ -266,5 +266,15 @@ eq([O.timingPlain({ key: 'finance', days: 10 }), O.timingPlain({ key: 'finance',
   ['within 10 working days of the date of the agreement', 'within 1 working day of the date of the agreement', 'by Fri, 11 December 2026', 'within 3 working days after Finance is satisfied or waived'], 'timing in plain words');
 eq([O.nounFor('finance'), O.nounFor('builders'), O.nounFor('custom')], ['finance condition', 'building report condition', "purchaser's own condition"], 'a condition named in a sentence');
 ok(Object.values(O.NOUNS).concat(O.CONDITIONS.map(c => O.timingPlain({ key: 'x', after: c.key, days: 2 }))).every(t => !/[–—]/.test(t)), 'no dashes in the timing words');
+// Doc signer: the deposit is stated, as a percentage of the price or in dollars of any size (Tim, 31 December 2026)
+const dep = (kind, n, when) => ({ kind, n, when: when || '' }), DP = (k, n, p) => O.depositProblem(dep(k, n), p === undefined ? '650000' : p);
+eq([DP('pct', '10'), DP('pct', '7.5'), DP('pct', '10%'), DP('pct', '100'), DP('amt', '50000'), DP('amt', '$1'), DP('amt', '65k'), DP('amt', '650000'), DP('amt', '20000', '')], Array(9).fill(''), 'a percentage or a dollar amount of any size');
+ok([DP('pct', ''), DP('amt', ' '), DP('pct', '0'), DP('pct', 'ten'), DP('pct', '101'), DP('pct', '50000'), DP('amt', '0'), DP('amt', '10%'), DP('amt', 'lots'), DP('amt', '650001'), O.depositProblem(null, '1')].every(t => t.length > 10), 'nothing, nonsense, or more than the price is asked about');
+eq([O.depositWords(dep('pct', '10')), O.depositWords(dep('pct', '7.5%', 'unconditional')), O.depositWords(dep('amt', '65k', 'signing')), O.depositWords(dep('amt', '1234.5')), O.depositWords(dep('pct', ''))], ['10% of the purchase price', '7.5% of the purchase price, paid once this agreement is unconditional', '$65,000, paid on signing', '$1,234.50', ''], 'its words on the agreement');
+eq([O.depositComesTo(dep('pct', '10'), '655k'), O.depositComesTo(dep('amt', '5000'), '655000'), O.depositComesTo(dep('pct', '10'), '')], ['10% of $655,000 is $65,500.', '', ''], 'what a percentage comes to');
+eq(['10%', 'Ten percent', 'Fifty thousand dollars', '$5,000', 'payable on confirmation', '', null].map(O.depositSaysAmount), [true, true, true, true, false, false, false], 'whether it says how much');
+eq([O.chattelBase('Heat pump (2)'), O.chattelQty('Heat pump (2)'), O.chattelQty('Stove'), O.sameThing('Heat pumps (2)', 'heat pump'), O.sameThing('Stove', 'Rangehood'), O.sameThing('', '')], ['Heat pump', 2, 1, true, false, false], 'a chattel and how many');
+eq(O.chattelsIn({ chattels_listed: ['Stove', 'Heat pump', 'Blinds'], chattels_add: ['Heat pump (2)', 'Spa'], chattels_exclude: ['Blinds'] }), ['Stove', 'Heat pump (2)', 'Spa'], 'every chattel in the sale, once');
+eq(O.chattelsIn(null), [], 'none');
 out.checked = 'done';
 console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

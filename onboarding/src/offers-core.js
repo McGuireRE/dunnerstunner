@@ -460,12 +460,39 @@
     if (!o.skipDates) { const d = checkDates(f, o); d.problems.forEach(p => { if (p.kind !== 'gap' || !f.date_help) e.push({ field: p.key === 'settlement' ? 'settlement' : p.key === 'gap' ? 'gap' : 'c_' + p.key, text: p.text }); }); }
     return e;
   }
+  /* ───── what a sale agreement must say (Tim, 31 December 2026) ─────
+     "the amount of the deposit must be stated. This can be either as a percentage of sale price, or a dollar amount of any size. Chattels must be stated and chosen." */
+  // dep: { kind: 'pct' | 'amt', n: as typed, when: '' | 'signing' | 'unconditional' }; price: the offer's
+  const depositNumber = dep => { const t = String((dep || {}).n ?? '').trim(); return !dep ? NaN : dep.kind === 'pct' ? +((/^(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|per\s?cent)?$/i.exec(t) || [])[1] ?? NaN) : parsePrice(t); };
+  function depositProblem(dep, price) {
+    const d = dep || {}, pct = d.kind === 'pct', n = depositNumber(d), P = parsePrice(price);
+    if (!String(d.n ?? '').trim()) return pct ? 'Add the deposit, as a percentage of the price.' : 'Add the deposit, in dollars.';
+    if (isNaN(n) || n <= 0) return pct ? 'Type the percentage as a number, for example 10.' : 'Type the deposit in numbers, for example 50000 or 50k.';
+    if (pct ? n > 100 : P > 0 && n > P) return pct ? 'The deposit is more than the price. For a dollar amount, choose A dollar amount.' : 'The deposit is more than the price.';
+    return '';
+  }
+  const dollars = n => '$' + Number(n).toLocaleString('en-NZ', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  // its words on the agreement. A percentage stays one, so a counteroffer on the price carries it along
+  function depositWords(dep) {
+    const n = depositNumber(dep); if (isNaN(n)) return '';
+    return (dep.kind === 'pct' ? `${n}% of the purchase price` : dollars(n)) + (dep.when === 'signing' ? ', paid on signing' : dep.when === 'unconditional' ? ', paid once this agreement is unconditional' : '');
+  }
+  // what a percentage comes to today, said on the page only
+  const depositComesTo = (dep, price) => { const P = parsePrice(price), n = depositNumber(dep); return dep && dep.kind === 'pct' && P > 0 && !depositProblem(dep, price) ? `${n}% of ${dollars(P)} is ${dollars(Math.round(P * n) / 100)}.` : ''; };
+  // does a deposit already written somewhere say how much?
+  const depositSaysAmount = t => /\d|%|\bper\s?cent\b|\bdollars?\b/i.test(String(t || ''));
+  // chattels: "Heat pump (2)" is two of them. The name alone, how many, and whether two names are the same thing
+  const chattelBase = x => String(x || '').replace(/\s*\(\s*\d+\s*\)\s*$/, '').trim(), chattelQty = x => { const m = /\(\s*(\d+)\s*\)\s*$/.exec(String(x || '')); return m ? +m[1] : 1; };
+  const sameThing = (a, b) => { const k = v => chattelBase(v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/s\b/g, ''); return !!k(a) && k(a) === k(b); };
+  // every chattel an offer takes in: those listed for the home and those added, without any left out (and once each, the added one winning)
+  function chattelsIn(d) { const l = k => (Array.isArray((d || {})[k]) ? d[k] : []).map(x => String(x || '').trim()).filter(Boolean), add = l('chattels_add'), out = l('chattels_exclude');
+    return l('chattels_listed').filter(x => !out.some(y => sameThing(x, y)) && !add.some(y => sameThing(x, y))).concat(add); }
   // a short line of the conditions, for lists
   function conditionsLine(f) { const cs = (f && f.conditions) || []; if (!cs.length) return 'No conditions (unconditional)'; return cs.map(c => (condInfo(c.key) || { label: c.key }).label).join(', '); }
 
   const OFFERS = { ISO_RE, toN, toIso, addDays, daysBetween, isDate, nzToday, dow, easterSunday, mondayNearest, nthWeekday, MATARIKI, EXTRA_HOLIDAYS, FIRST_YEAR, LAST_YEAR, PROVINCES, DEFAULT_PROVINCE, provinceFor,
     holidays, notWorkingBecause, isWorkingDay, yearKnown, addWorkingDays, countWorkingDays, onOrBefore, nextWorkingDay, notWorkingInfo, condRefusal, settleRefusal, settleBeforeRefusal, lineUpRefusal, heldRefusals, REFUSED, fullDate, whySentence, shortName, CONDITIONS, CUSTOM, condInfo, wordingFor, NO_WORDING, DEPOSIT, depositText,
-    ADVICE, CHATTEL_NOTE, parsePrice, priceWords, GAP_DAYS, KS_DAYS_DEFAULT, SETTLE_DAYS_DEFAULT, conditionDate, checkDates, longDate, LIMITS, EMAIL_RE, PHONE_RE, validate, conditionsLine,
+    ADVICE, CHATTEL_NOTE, parsePrice, priceWords, GAP_DAYS, KS_DAYS_DEFAULT, SETTLE_DAYS_DEFAULT, conditionDate, checkDates, longDate, LIMITS, EMAIL_RE, PHONE_RE, validate, conditionsLine, depositProblem, depositWords, depositComesTo, depositSaysAmount, chattelBase, chattelQty, sameThing, chattelsIn,
     MAX_CHAIN, condMode, NOUNS, nounFor, chainProblem, lineUp, sameTiming, timingPlain };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = OFFERS; root.OFFERS = OFFERS;

@@ -7,6 +7,7 @@
 //   rotateLim (the inserted LIM page turned sideways), scanPage (an image-only page at the end) })
 // empty: nothing filled in (no names, address, lawyers, deposit or settlement), as a blank straight from the eForms site; it also prints the short labels Estate, Legal Description, Area and
 //   Title that the reader looks for. columns: those three side by side as the heads of columns, with room beneath. holderPlace: a "Deposit held by:" line
+// bareChattels: Schedule 2 with no numbers in its brackets
 // footnote: printed text beneath the third purchaser signature line (no room for a fourth)
 // cca: a synthetic Client and Customer Acknowledgement page in the pack (page 10, before the inserted page), for signing (phase 3)
 // Only the short label words the anchor finder needs are used; everything else is made-up filler. -> Uint8Array
@@ -67,8 +68,8 @@ async function make(o) {
   t('2(b)    Synthetic filler question.', 30, 570); t('Yes/No', 535.3, 570);
   // 5. schedule 2 and 3
   page(); t('SCHEDULE 2', 260, 760, 11, true); t('List all chattels filler', 210, 746, 9.5); t('(Strike out or add, filler.)', 120, 734, 9);
-  t('Stove', 34, 712); t('( )', 110, 712); t('Rangehood', 160, 712); t('(1 )', 260, 712); t('Heat pump', 330, 712); t('(2 )', 420, 712);
-  t('Dishwasher', 34, 698); t('( 1 )', 110, 698); t('Garden shed', 160, 698); t('( )', 260, 698);
+  t('Stove', 34, 712); t('( )', 110, 712); t('Rangehood', 160, 712); t(o.bareChattels ? '( )' : '(1 )', 260, 712); t('Heat pump', 330, 712); t(o.bareChattels ? '( )' : '(2 )', 420, 712);
+  t('Dishwasher', 34, 698); t(o.bareChattels ? '( )' : '( 1 )', 110, 698); t('Garden shed', 160, 698); t('( )', 260, 698);
   t('Light fittings', 34, 684); t('Window coverings', 160, 684); t('Fixed floor coverings', 330, 684);
   t('Both parties should check, filler.', 34, 600, 9); t('SCHEDULE 3', 260, 560, 11, true); t('Filler tenant line', 34, 540);
   // 6. signatures
