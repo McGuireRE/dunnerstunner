@@ -25201,7 +25201,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       { const named_ = T.people.filter(p => (p.legal_name || '').trim()), ems = named_.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);
         if (new Set(ems).size !== ems.length) { const m = 'Two people share an email. Each person needs their own email to sign on their own phone, or they can sign here with you.'; atBtn(sp, m, 'err'); return tErr(m); } }
       const guideDone = (T.an.guide || []).length >= GUIDE.length, acksDone = (T.an.acks || []).length >= acksList(T.c).length, legal = ['have', 'waive'].includes(T.legalPick || (T.ag.legal || {}).choice);
-      T.an._step = !guideDone ? 6 : (!acksDone || !legal) ? 7 : 9;
+      // who owns it and the property questions are theirs to answer: with any still to come, they start at the page that asks, and go on from there
+      const asks = !T.an.titleOk ? 1 : ['work', 'wt', 'meth', 'def'].some(k => !T.an[k] || (T.an[k] === 'yes' && !String(T.an[k + 'Detail'] || '').trim())) ? 2 : 0;
+      T.an._step = asks || (!guideDone ? 6 : (!acksDone || !legal) ? 7 : 9);
       if (!(await tSave())) return;
       if (legal) await tRecordLegal();
       await must(sb.from('agreements').update({ status: 'sent', sent_at: T.ag.sent_at || new Date().toISOString() }).eq('id', T.id).in('status', ['draft', 'sent']));
