@@ -2822,3 +2822,21 @@ No new table, and no stored row changes. QUICK-LISTING-PLAN.md, part A.
   ("Inspected in person." and "Inspected by video link.") are the same here and in appraisal-core.js. On insert (an updated version, copied by `agent_appraisal_new_version`) it takes `inspected` and those words out: he says it again.
 - `appraisal_snapshot_build`: a basic appraisal is sealed with no closing panel (one condition; still look 18).
 - Tests: tests/quick-listing-rollback.js and .sql (builds quick-listing-practice.sql, which undoes itself), quick-listing-race.js, quick-core.test.js, quick-listing.test.js, quick-listing-paths.test.js, quick-listing-review.test.js (the full pages' signed copy against the short ones').
+
+## 123_doc_signer.sql (Doc signer, part B1; built 30 December 2026, NOT applied; needs 120, nothing from 121 or 122). Undo: 123_doc_signer_undo.sql: nothing made with it is lost, and a column stays while anything is kept in it
+No new table, and no stored row changes. QUICK-LISTING-PLAN.md, part B.
+- `property_offers.doc` (jsonb, null on every offer there is): null is an ordinary offer. `{v: 1, kind: 'sale' | 'any', by, at, key, legal, title, lawyer: {firm, person, email, phone}, holder: 'nzret' | 'vendor_lawyer'}`: made in Doc signer.
+  `guard_offer` lets it be put on once, by `agent_doc_offer`, and never lets `kind` change. Nothing makes an `any` yet.
+- `properties.doc_draft`: the same words while one is being got ready, before its offer is filled in. Emptied when the offer is added, or by `agent_doc_drop`.
+- `agent_doc_home(p_property, p_address)`: the home on file, or `lead_property_for`'s (only on record, no lead). `agent_doc_read(p_property, p_offer)`: `{property_id, offer_id, profile_only, listed, readdress, sent, agreed, now: {address, legal, title,
+  lawyer, holder, sellers: [{id, name, email}]}, print}`, or null. `agent_doc_save(p_property, p_offer, p, p_was)`: the boxes he changed; `{ok: false, stale: {box: value}}` when something else changed one first, and nothing is saved. A legal
+  description or title goes on the home's profile too (`agent_profile_set`); a seller taken off who was on file already is kept as `former`. `agent_doc_offer(p_property, p_offer, p_key)`: `agent_offer_add`, then the words moved onto it;
+  the same key gives the same offer. `agent_doc_drop(p_property)`. All Tim's only (`offer_agent`).
+- Inside only: `doc_listed` (a countersigned agency agreement in this round of owners), `doc_facts_now`, `doc_print`, `doc_row`.
+- `guard_doc_facts`, before insert on `offer_draft_approvals` and on round 1 of `offer_signings`: an agreement made here goes no further when `doc_print` differs from the one its draft carries (`edits.items.doc_print`).
+- `is_property_party`: false for a home that is only on record (`profile_only`), whoever its owner's email is. It only takes access away. It is read by the vendor policies on `properties`, `property_people`, `property_fact_values` and
+  `property_profile`, and by `timeline_party` and `my_property_profile`.
+- `timeline_signs`: an agreement made here for a home not listed with him isn't its first offer.
+- A listed home's owners can read their own `properties` row, `doc_draft` with it (their lawyer, title and deposit holder; nothing of a buyer's). Joining doubles doesn't carry a `doc_draft` across.
+- New event kind on an offer: `doc_changed` (`{before, after}`).
+- Tests: tests/doc-signer-rollback.js and .sql (builds doc-signer-practice.sql, which undoes itself), doc-signer-race.js, and the browser tests named in the plan.

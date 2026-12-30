@@ -28,8 +28,8 @@ as `BUILD-PLAN.md`: builder, tests against the mock database, independent review
   about 7:10am NZT. Migration 030 applied (its live rollback test ran clean first: 27 checks, no capitals); main 4e00a47; page only,
   no function change; live page byte-identical to the build.
 - Edge functions and the commit each is pinned to: offer-sign 1b730e7; offer-public, offer-draft, doc-prefill 06c2d22.
-- Still to do: the test offer with Tim's own addresses (OFFERS-PLAN "Going live" step 5), then Tim's solicitor confirms the
-  signing and counteroffer method before the first real offer. Phases 5 and 6 not built.
+- Still to do: the test offer with Tim's own addresses (OFFERS-PLAN "Going live" step 5), and until 30 December 2026 a solicitor was to confirm the
+  signing and counteroffer method before the first real offer (Tim lifted that at 5:31pm NZDT 30 Dec 2026). Phases 5 and 6 not built.
 - Built, awaiting review: Agreed emails filled in (branch `agreed-mail-details`, live main 4d306b2 merged in; migration 030 not
   applied; its rollback test passes on the stand-in with 029; see its section).
 - Older "Status:" lines in the phase sections below are kept as the build history; this section is the current state.
@@ -80,7 +80,7 @@ Identify the signer (personal email link plus a texted code; on glass, Tim recor
 sighted); consent to sign electronically before the document opens; each signer draws their own signature and
 initials and taps every place (no "apply to all"); one signer per link or turn; locked copies protected by the same
 triggers as signed agency agreements; execution record with server time, method, device and network details; final
-PDF sealed so a reader reports it unchanged. Tim's solicitor confirms the method before first live use.
+PDF sealed so a reader reports it unchanged. (A solicitor was to confirm the method before first live use. Tim lifted this at 5:31pm NZDT 30 Dec 2026: no solicitor's sign-off is needed.)
 
 ## Phases
 
@@ -349,7 +349,7 @@ Questions for Tim:
 - Should each purchaser get a copy of Round 1 by email once it locks?
 - Are foot initials wanted on every page of the pack (guides, title, LIM inserts), or only the agreement's own pages?
 - Choices 2, 3, 6 and 8 above: right for you?
-- (Answered 24 November 2026) Tim's solicitor will confirm the method before first live use (as the signing standard says).
+- (Answered 24 November 2026) Tim's solicitor was to confirm the method before first live use. Tim lifted this at 5:31pm NZDT 30 Dec 2026: no solicitor's sign-off is needed.
 
 Deploy steps (phase 3), after review and with Tim's approval, after phase 2's:
 1. Run the rollback block on the live project (`node onboarding/tests/offer-sign-rollback.js`): no CAPITALS. Then apply 023.
@@ -486,7 +486,7 @@ Tim's answers (24 November 2026, the morning after the build):
   settings (this one and signing again every round) are toggles under "Link and settings" on the property's Offers tile.
   (Rollback block; offers-nego.test.js; offer-nego-fn.test.js.)
 - Signing codes go by email only for now, because some people, older ones especially, don't use mobiles. No SMS provider.
-- Tim's solicitor will confirm the signing method before first live use.
+- A solicitor was to confirm the signing method before first live use. Tim lifted this at 5:31pm NZDT 30 Dec 2026: no solicitor's sign-off is needed.
 
 Decisions from the coordinator: presenting defaults to in person; the vendors declining is "declined"; signing again only where lifted,
 with the setting for every round; an offer marked current again after a withdrawal needs a fresh copy.
@@ -512,7 +512,7 @@ Questions for Tim:
 - Choice 3: do the vendors initial every page foot and every filled box in their first round, or only sign and initial the changes?
 - Is 60 points along the line the right reach for lifting the other side's initials (choice 2)?
 - Should both sides get a copy of each locked round, and of the agreed copy, by email (and to the lawyers)?
-- (Answered) Your solicitor confirms the method (phases 3 and 4) before first live use: Tim says he will.
+- (Answered) Your solicitor confirms the method (phases 3 and 4) before first live use: Tim said he would. Tim lifted this at 5:31pm NZDT 30 Dec 2026: no solicitor's sign-off is needed.
 
 Deploy steps (phase 4), after review and with Tim's approval, after phases 2 and 3:
 1. Run the rollback block on the live project (`node onboarding/tests/offer-negotiation-rollback.js`): no CAPITALS. Then apply 024.
@@ -734,7 +734,7 @@ Going live, with Tim's approval, in order:
    same commit. `offer-draft` and `doc-prefill` are unchanged. `offer-sign` imports `onboarding/src/mail-core.js` by its relative path.
 5. Test with Tim's own addresses: a test offer signed in person in the portal and by link (Prepare the emails, read, Send); present
    to a test vendor; a counter and an acceptance; check Tim's one email per round; the agreed copy and its two draft emails (fill the
-   blanks, send); the lawyers' pack; a request from a test link (Tim's urgent email), Freeze now, Unfreeze and Withdraw now. Tim's solicitor confirms the method before the first real offer.
+   blanks, send); the lawyers' pack; a request from a test link (Tim's urgent email), Freeze now, Unfreeze and Withdraw now. (The solicitor's check before the first real offer: Tim lifted this at 5:31pm NZDT 30 Dec 2026: no solicitor's sign-off is needed.)
 
 ## Signing: full screen, zoom and page buttons; chattels initials; four more marks; Tim's own places (Tim, 26 November 2026; branch `signing-viewer`, from `offers-hotfix-3` 96a8178)
 

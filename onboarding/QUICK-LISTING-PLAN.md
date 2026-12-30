@@ -146,6 +146,21 @@ purchase agreement for any address, then B2 any PDF. The drawing's Doc signer sc
 - **Off for an unlisted home**: the buyer's own link and QR, Under offer, timeline. Home's Needs you names the address, and the "no blank ready" nag knows Doc signer.
 - OFFERS-PLAN.md: the lines that wait for a solicitor (31, 83, 352, 489, 515, 737) say Tim lifted it at 5:31pm NZDT 30 Dec 2026.
 
+#### B1 as built (30 December 2026; 123 written, tested on the local database, NOT applied)
+- Files: `migrations/123_doc_signer.sql` and its undo; `src/doc-core.js` (rules and words), `src/doc-ui.js` (the list, Start, Home and sellers, the tops of a draft and of a signing page); `src/draft-core.js` (the new places,
+  `property`); the offer pages in `src/app.js`. Tests: `doc-signer.test.js` (an address, an empty form, in person, light and dark), `doc-signer-ways.test.js` (a part filled form, links, a counteroffer, a listed home, what goes wrong),
+  `doc-core.test.js`, `draft-core.test.js` with `draft-bytes.js`, `doc-signer-rollback.js`, `doc-signer-race.js`, `doc-signer-practice.sql`; `doc-kit.js` is shared by the browser tests, B2's too.
+- 123 needs nothing from 121 or 122. Order: 123, then the page. B1 changes nothing in the `offer-sign` function; it works the same before and after 123.
+- A second column, `properties.doc_draft`: the same words while he gets one ready and there is no offer yet. It moves onto the offer's `doc` when the offer is added.
+- Two guards, each only ever stricter: a draft made here can't be approved, or go to sign, once the address, sellers, title, legal description, lawyer or deposit holder differ from what it was made with (`doc_print`). After it has
+  gone, only a seller's missing email can still be put in, until it is agreed.
+- The labels the reader relies on for the new places. They are what the synthetic form prints; the real form's exact words can't be checked here. Front page: `VENDOR:` once; `PROPERTY` and `PAYMENT OF PURCHASE PRICE`
+  as the bounds; between them `Address:`, `Estate:`, `Legal Description`, `Area:`, and `Record of Title`, `Certificate of Title`, `Unique Identifier`, `Title Reference` or `Title:`; `Deposit holder`, `Deposit held by` or `Deposit to be held by`. Back
+  page: `VENDOR:`. Signatures: `Name:` under the vendors' lines. A label seen twice, or not at all, gives no place: he is told which, and puts it on himself on the places page ("Home, sellers and deposit" in its list).
+- What isn't known is asked on the draft with a box beside the line, never guessed: the estate, the area where it has a place, an empty deposit.
+- Off for an unlisted home: the buyers' link can't open (its stage check), no stage, no timeline (`timeline_signs`), no lead, no area report. Approving the places keeps the ticked chattels, as it always has, on a closed `offer_links` row.
+- For B2: `doc.kind = 'any'` is allowed by the column and made by nothing. The list leaves it out until B2 draws it. Start says one plain line for any other PDF (`doc-ui.js`, `take`).
+
 ### B2. Any PDF
 - **Upload**: any PDF up to the store's size limit. Encrypted, damaged or empty ones are refused in plain words. A turned page or one with an offset or cropped box is made upright first, so ink lands where the box was drawn; that made-upright file is what is
   kept, hashed and signed (the original is kept beside it). Blanks from here have `edition_checked = false`, or they stop real drafts on that home (024:137).

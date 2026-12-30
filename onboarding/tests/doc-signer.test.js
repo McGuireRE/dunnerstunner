@@ -26,6 +26,7 @@ const K = require('./doc-kit.js'), { ADDR } = K;
       await p.click('#dsGo'); await Q.at(/\/doc-signer\/[^/]+\/offer$/); await Q.offer(); await Q.look('5 offer'); await p.click('#ofSend'); await p.waitForSelector('#dsReady', { timeout: 40000 }); await Q.at(/\/offers\/[^/]+\/draft\/[^/]+$/);
       D = await Q.db(); const off = D.property_offers.find(x => x.property_id === h.id); expect(off && off.doc.kind === 'sale' && off.doc.title === 'OT9X/999' && !D.properties.find(x => x.id === h.id).doc_draft, 'the words moved onto the offer');
       out.ready = await k.text('#dsReady'); expect(/6 Unlisted Lane/.test(out.ready) && /Testy Vendorperson and Otherly Vendorperson/.test(out.ready) && /Ana Testbuyer and Bo Testbuyer/.test(out.ready) && /\$655,000/.test(out.ready), 'what he checks: ' + out.ready); await Q.look('6 ready to check');
+      { const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#dsShare')]); expect(/^Draft-1-.*\.pdf$/.test(dl.suggestedFilename()), 'the PDF, saved: ' + dl.suggestedFilename()); }
       // what the public record doesn't say is asked, never guessed: it goes on as he types it, and nothing is sent until it has
       expect(/^Needs you Estate: empty on the blank/.test(await k.text('#drNeeds')), 'the one thing needed: ' + (await k.text('#drNeeds')).slice(0, 200)); expect(!(await p.isVisible('#dsChangeBox')), 'Change something is shut');
       await p.click('#dsSend'); expect((await Q.said()) !== '' && !((await Q.db()).offer_draft_approvals || []).length, 'not sent with something still needed: ' + await Q.said());
