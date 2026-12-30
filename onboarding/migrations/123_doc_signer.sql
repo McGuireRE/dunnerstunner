@@ -8,13 +8,13 @@
 --   property_offers.doc    null: an ordinary offer, exactly as before. {v: 1, kind: 'sale' | 'any', ...}: made in Doc signer. What belongs to that agreement only:
 --                          the sellers' lawyer, who holds the deposit, and the legal description and title it uses; or, for 'any', its name, who signs and the boxes.
 --   properties.doc_draft   the same words while he gets one ready and there is no offer yet. It moves to the offer's own doc the moment the offer is added.
--- New: agent_doc_home, agent_doc_read, agent_doc_save, agent_doc_offer, agent_doc_drop (Tim's only); doc_listed, doc_row, doc_print, doc_facts_now (inside only).
+-- New: agent_doc_home, agent_doc_read, agent_doc_save, agent_doc_offer, agent_doc_drop (Tim's only); doc_listed, doc_row, doc_owner_kept, doc_print, doc_facts_now (inside only).
 -- New triggers, each only ever stricter: a draft of one of these can't be approved, or sent to sign, once the home or the sellers differ from what it was made with.
 -- Replaced, checked first: guard_offer (doc is put on once, by agent_doc_offer, and its kind never changes), is_property_party (someone put down as the owner of a home that
 --   isn't a property file can't open it by signing in: only takes access away), timeline_signs (an agreement made here for a home not listed with him isn't a listing's first offer).
--- B2 adds: agent_doc_start, agent_doc_places, agent_doc_release, agent_doc_present (Tim's only), the doc_ functions they use (inside only) and offer_sign_doc (the offer-sign function's); doc_any_final, a trigger that makes
+-- B2 adds: agent_doc_start, agent_doc_places, agent_doc_leave, agent_doc_release, agent_doc_present (Tim's only), the doc_ functions they use (inside only) and offer_sign_doc (the offer-sign function's); doc_any_final, a trigger that makes
 --   'any' final when the last round is locked; and a branch in eighteen shared functions for 'any' alone (section 6), each guarded by a print of the text it was written against.
--- Stricter, not looser: a draft, an approval or a signing of 'any' is made only by those four, so none of a sale's own functions can be used on one.
+-- Stricter, not looser: a draft, an approval or a signing of 'any' is made only by agent_doc_release and agent_doc_present, so none of a sale's own functions can be used on one.
 set local lock_timeout = '5s';
 do $x$ begin
   if md5((select prosrc from pg_proc where oid = 'public.guard_offer()'::regprocedure)) <> 'e7712193d88c156648eb376c65f671be' then raise exception 'guard_offer has changed since 123 was written. Bring its new lines in first'; end if;
@@ -61,7 +61,7 @@ begin
 end $x$;
 
 -- ── 1. The marker ──────────────────────────────────────────────────────────────
-alter table public.property_offers add column doc jsonb check (doc is null or (jsonb_typeof(doc) = 'object' and doc->>'v' = '1' and doc->>'kind' in ('sale', 'any') and length(doc::text) <= case doc->>'kind' when 'any' then 100000 else 20000 end) is true);
+alter table public.property_offers add column doc jsonb check (doc is null or (jsonb_typeof(doc) = 'object' and doc->>'v' = '1' and doc->>'kind' in ('sale', 'any') and length(doc::text) <= case doc->>'kind' when 'any' then 250000 else 20000 end) is true);
 comment on column public.property_offers.doc is 'Null: an ordinary offer. Else made in Doc signer (123): {v, kind, ...}. Its kind never changes.';
 alter table public.properties add column doc_draft jsonb check (doc_draft is null or (jsonb_typeof(doc_draft) = 'object' and doc_draft->>'v' = '1' and doc_draft->>'kind' = 'sale' and length(doc_draft::text) <= 20000) is true);
 comment on column public.properties.doc_draft is 'Doc signer (123): an agreement being got ready for this home, before its offer is filled in.';
@@ -109,12 +109,24 @@ create function public.doc_print(p_property uuid, p_offer uuid) returns text lan
   select md5(jsonb_build_array(f->'address', f->'legal', f->'title', f->'lawyer', f->'holder', (select coalesce(jsonb_agg(btrim(s->>'name') order by n), '[]'::jsonb) from jsonb_array_elements(f->'sellers') with ordinality t(s, n)))::text)
   from (select public.doc_facts_now(p_property, p_offer) f) q
 $$;
+-- an owner on a home that is a property file: 'on' is on file, so they are taken off on that page and never here. 'held': something signed or live hangs on them as well (they sign in,
+-- the home is listed, an agency agreement or an invitation has gone out), so their name and email are put right there too. Null: the home is only on record, or they were typed here since
+create function public.doc_owner_kept(p_person uuid) returns text language sql stable security definer set search_path = public as $$
+  select case when h.profile_only then null
+    when p.source = 'doc' and p.user_id is null and not exists (select 1 from public.agreements a where a.property_id = h.id and a.created_at >= p.created_at)
+      and not exists (select 1 from public.offer_signers x where x.person_id = p.id) and not exists (select 1 from public.first_visit_people x where x.property_person_id = p.id) then null
+    when p.user_id is not null or public.doc_listed(h.id)
+      or exists (select 1 from public.agreements a where a.property_id = h.id and a.status in ('sent', 'parked', 'signed') and a.created_at >= coalesce(h.cycle_at, '-infinity'::timestamptz))
+      or exists (select 1 from public.prelistings l where l.property_id = h.id and l.status <> 'closed' and l.invited_at is not null and l.created_at >= coalesce(h.cycle_at, '-infinity'::timestamptz)) then 'held'
+    else 'on' end
+  from public.property_people p join public.properties h on h.id = p.property_id where p.id = p_person and coalesce(p.role, 'owner') = 'owner' $$;
 create function public.doc_row(p_property uuid, p_offer uuid) returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object('property_id', h.id, 'offer_id', p_offer, 'profile_only', h.profile_only, 'listed', public.doc_listed(h.id),
     -- the address can be put right here only where nothing else hangs on it
     'readdress', h.profile_only and not exists (select 1 from public.leads l where l.property_id = h.id),
     'sent', p_offer is not null and exists (select 1 from public.offer_signings s where s.offer_id = p_offer and s.status not in ('cancelled', 'withdrawn')),
     'agreed', p_offer is not null and exists (select 1 from public.offer_agreements a where a.offer_id = p_offer),
+    'kept', (select coalesce(jsonb_object_agg(q.id, q.k), '{}'::jsonb) from (select pp.id, public.doc_owner_kept(pp.id) k from public.property_people pp where pp.property_id = h.id) q where q.k is not null),
     'now', public.doc_facts_now(h.id, p_offer), 'print', public.doc_print(h.id, p_offer))
   from public.properties h where h.id = p_property
 $$;
@@ -161,7 +173,7 @@ end $$;
 -- Home and sellers, a box at a time as he leaves each. p: what he changed; p_was: what each was when he started. If something else changed one meanwhile, nothing
 -- is saved and he is asked which to keep, as everywhere else (113)
 create function public.agent_doc_save(p_property uuid, p_offer uuid, p jsonb, p_was jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare me text := public.offer_agent(); o public.property_offers; h public.properties; cur jsonb; st jsonb := '{}'; k text; d jsonb; s jsonb; n int := 0; ids uuid[] := '{}'; sid uuid; nm text; em text; w public.property_people;
+declare me text := public.offer_agent(); o public.property_offers; h public.properties; cur jsonb; st jsonb := '{}'; k text; d jsonb; s jsonb; n int := 0; ids uuid[] := '{}'; sid uuid; nm text; em text; w public.property_people; kp text;
 begin
   if jsonb_typeof(p) is distinct from 'object' or p = '{}'::jsonb or jsonb_typeof(p_was) is distinct from 'object' or length(p::text) > 20000 then raise exception 'Nothing to save'; end if;
   -- the offer first, then the home: the order everything else takes them in
@@ -224,11 +236,16 @@ begin
       if nm = '' and w.legal_name <> '' then raise exception 'Type the seller''s full legal name, or take them off'; end if;
       if not public.offer_email_ok(nullif(em, '')) then raise exception 'Please check %''s email', coalesce(nullif(nm, ''), 'the seller'); end if;
       n := n + 1; ids := ids || sid;
+      kp := public.doc_owner_kept(sid);
+      if kp = 'held' and ((w.legal_name <> '' and w.legal_name <> nm) or (w.email <> '' and lower(w.email) <> lower(em))) then raise exception 'Something signed or sent hangs on %, so their name and email are changed on the property file', w.legal_name; end if;
       if w.id is null then insert into public.property_people (id, property_id, position, legal_name, email, role, source, name_from) values (sid, h.id, n, nm, em, 'owner', 'doc', 'agent');
       elsif (w.legal_name, w.email, w.position, w.role) is distinct from (nm, em, n, 'owner') then
         update public.property_people set legal_name = nm, email = em, position = n, role = 'owner', name_from = case when legal_name is distinct from nm then 'agent' else name_from end where id = sid; end if;
     end loop;
-    -- taken off: one typed here by mistake goes, one who was already on file is kept as a past owner
+    if n = 0 then raise exception 'Type the seller''s full legal name'; end if;
+    select string_agg(q.legal_name, ' and ' order by q.position) into nm from public.property_people q where q.property_id = h.id and q.role = 'owner' and not q.id = any (ids) and public.doc_owner_kept(q.id) is not null;
+    if nm is not null then raise exception '% is an owner on file, so they are taken off on the property file', nm; end if;
+    -- taken off: one typed here by mistake goes. On a home that is only on record, one who was already there is kept as a past owner
     delete from public.property_people q where q.property_id = h.id and q.role = 'owner' and q.source = 'doc' and not q.id = any (ids) and q.user_id is null
       and not exists (select 1 from public.offer_signers x where x.person_id = q.id) and not exists (select 1 from public.first_visit_people x where x.property_person_id = q.id);
     update public.property_people set role = 'former' where property_id = h.id and role = 'owner' and not id = any (ids);
@@ -272,7 +289,9 @@ end $$;
 -- ── 5. Any other document (part B2) ────────────────────────────────────────────
 -- It is a row of property_offers like the rest, so its rounds, links, codes, seals and history are the ones there are. In here the side that signs first is 'purchaser'
 -- and the side that signs after is 'vendor', as every round is kept; nobody is shown those words, and nobody who signs is written down as an owner or a buyer.
--- doc: {v: 1, kind: 'any', key, name, blank_id, print, remember, sides: [[{id, name, email}], ...], boxes: [{id, who, kind, page, x, y, w, h}], by, at}
+-- doc: {v: 1, kind: 'any', key, name, blank_id, print, remember, sides: [[{id, name, email}], ...], boxes: [{id, who, kind, page, x, y, w, h}], by, at, next: {name, sides, boxes}}
+-- next: what he has changed while it is out to be signed. Nobody who signs, and nothing that is sealed, sees it: name, sides and boxes stay as they went out until it is sent again
+-- (agent_doc_release, agent_doc_present), when next takes their place. He can let it go (agent_doc_leave), and it goes once the round he was changing is signed and locked.
 create function public.doc_any(p_offer uuid) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.property_offers where id = p_offer and doc->>'kind' = 'any') $$;
 -- what a signer's page and the locked copy are told, beside what they always were: nothing at all for a sale
@@ -298,6 +317,15 @@ create function public.doc_date_taps(p_signing uuid, p_at boolean) returns jsonb
   select coalesce(jsonb_agg(jsonb_build_object('place_id', e->>'id', 'signer', s.position) || case when p_at then jsonb_build_object('at', s.finished_at) else '{}'::jsonb end order by n), '[]'::jsonb)
   from public.offer_signings g cross join lateral jsonb_array_elements(g.places) with ordinality t(e, n) join public.offer_signers s on s.signing_id = g.id and s.position = (e->>'signer')::int
   where g.id = p_signing and e->>'kind' = 'date' and s.finished_at is not null $$;
+-- out to be signed: a signing nobody has replaced or stopped, whose round isn't locked yet
+create function public.doc_out(p_offer uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.offer_signings g where g.offer_id = p_offer and g.status in ('ready', 'signing', 'held', 'complete') and not exists (select 1 from public.offer_rounds r where r.signing_id = g.id)) $$;
+-- the document as he has it now: what he has changed since it went out, over what went out
+create function public.doc_as_changed(p_doc jsonb) returns jsonb language sql immutable set search_path = public as $$ select (p_doc - 'next') || coalesce(p_doc->'next', '{}'::jsonb) $$;
+-- the people who signed each round are that side's people here, in the same order: nothing goes on, and nothing is final, if they aren't
+create function public.doc_signed_as(p_doc jsonb, p_offer uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select not exists (select 1 from public.offer_rounds r where r.offer_id = p_offer and (select jsonb_agg(s.name order by s.position) from public.offer_signers s where s.signing_id = r.signing_id)
+    is distinct from (select jsonb_agg(t.x->>'name' order by t.n) from jsonb_array_elements(p_doc->'sides'->case r.side when 'vendor' then 1 else 0 end) with ordinality t(x, n))) $$;
 -- the boxes of one side as places to sign. A signature box is what counts as signing; the date goes with it
 create function public.doc_places(p_doc jsonb, p_side text) returns jsonb language sql immutable set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('id', case b->>'kind' when 'signature' then 'sig' when 'initial' then 'init' else 'date' end || ':' || (b->>'id') || ':s' || w.n, 'signer', w.n, 'kind', b->>'kind', 'why', case when b->>'kind' = 'initial' then 'ack' else 'block' end,
@@ -343,7 +371,7 @@ begin
   end loop;
   return out_;
 end $$;
--- a signing of one: the rows a sale's release and presentation make, with the people and the boxes from here. The same thing asked for twice is the one there is; anything
+-- a signing of one: the rows a sale's release and presentation make, with the people and the boxes from here (o.doc: as he has it now, before it is kept). The same thing asked for twice is the one there is; anything
 -- else while one is out replaces it, once Tim has said so if somebody has begun. Called by agent_doc_release and agent_doc_present, under the offer's lock
 create function public.doc_signing_put(o public.property_offers, p_draft uuid, p_method text, p_pages jsonb, p_places jsonb, p_round int, p_side text, p_document uuid, p_base uuid, p_changes boolean, p_again boolean, p_event jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -359,7 +387,9 @@ begin
   select * into ex from public.offer_signings where draft_id = d.id and round_no = p_round and status not in ('cancelled', 'withdrawn');
   if ex.id is not null then
     if ex.status = 'complete' then raise exception 'Everyone has signed, and the signed copy is being locked'; end if;
-    if ex.method = p_method and ex.places = p_places and coalesce(ex.link_changes, false) = p_changes and (select jsonb_agg(jsonb_build_array(s.name, coalesce(s.email, '')) order by s.position) from public.offer_signers s where s.signing_id = ex.id)
+    if ex.method = p_method and ex.places = p_places and coalesce(ex.link_changes, false) = p_changes
+      -- and it is still called the same, with as many sides: both are on what they were sent
+      and exists (select 1 from public.property_offers q where q.id = o.id and q.doc->'name' = o.doc->'name' and jsonb_array_length(q.doc->'sides') = jsonb_array_length(o.doc->'sides')) and (select jsonb_agg(jsonb_build_array(s.name, coalesce(s.email, '')) order by s.position) from public.offer_signers s where s.signing_id = ex.id)
       = (select jsonb_agg(jsonb_build_array(q->>'name', q->>'email') order by t.n) from jsonb_array_elements(ppl) with ordinality t(q, n)) then return jsonb_build_object('ok', true, 'id', ex.id, 'existing', true); end if;
     select string_agg(s.name, ' and ' order by s.position) into who from public.offer_signers s where s.signing_id = ex.id and (s.consent_at is not null or exists (select 1 from public.offer_sign_taps t where t.signer_id = s.id));
     if who is not null and p_again is not true then return jsonb_build_object('ok', false, 'started', who); end if;
@@ -378,10 +408,13 @@ end $$;
 -- final by itself, as the round that settles it is locked: one side only, once they have signed; two sides, once a round changed nothing and nothing is left to sign. The
 -- signed document is that round's own file. A sale is never touched by this: its agreement is still confirmed by Tim, with its date
 create function public.doc_any_final() returns trigger language plpgsql security definer set search_path = public as $$
-declare o public.property_offers; h text; t text; nm int;
+declare o public.property_offers; h text; t text; nm int; was text := coalesce(current_setting('offers.fn', true), '');
 begin
   select * into o from public.property_offers where id = new.offer_id;
   if o.doc->>'kind' is distinct from 'any' then return null; end if;
+  -- what he changed while it was out and never sent goes: they have signed it as it went out
+  if o.doc ? 'next' then perform set_config('offers.fn', 'on', true); update public.property_offers set doc = doc - 'next' where id = o.id; perform set_config('offers.fn', was, true); end if;
+  if not public.doc_signed_as(o.doc, o.id) then return null; end if;
   if jsonb_array_length(o.doc->'sides') = 2 and not (new.doc_round >= 2 and new.changes = 0 and new.outstanding = '[]'::jsonb and not exists (select 1 from public.doc_due(new.document_id, 'purchaser')) and not exists (select 1 from public.doc_due(new.document_id, 'vendor'))) then return null; end if;
   t := to_char(now() at time zone 'Pacific/Auckland', 'FMDD FMMonth YYYY'); select number into nm from public.offer_documents where id = new.document_id;
   insert into public.offer_events (property_id, offer_id, actor, kind, detail) values (o.property_id, o.id, 'system', 'agreement_formed',
@@ -436,20 +469,22 @@ begin
   perform set_config('offers.doc_new', '', true); perform set_config('offers.fn', '', true);
   return jsonb_build_object('offer_id', oid, 'existing', false);
 end $$;
--- its name, who signs and the boxes, as he changes them. p_was: what each was when he began, so two pages open can't undo one another (113)
+-- its name, who signs and the boxes, as he changes them. p_was: what each was when he began, so two pages open can't undo one another (113). While it is out to be signed
+-- they are kept beside what went out (next), and nothing anybody signs or reads changes until he sends it again
 create function public.agent_doc_places(p_offer uuid, p jsonb, p_was jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare me text := public.offer_agent(); o public.property_offers; b public.offer_blanks; cur jsonb; st jsonb := '{}'; k text; d jsonb; nm text; i int; same boolean;
+declare me text := public.offer_agent(); o public.property_offers; b public.offer_blanks; cur jsonb; st jsonb := '{}'; k text; d jsonb; i int; same boolean;
 begin
   if jsonb_typeof(p) is distinct from 'object' or p = '{}'::jsonb or jsonb_typeof(p_was) is distinct from 'object' or length(p::text) > 100000 then raise exception 'Nothing to save'; end if;
   select * into o from public.property_offers where id = p_offer for update; if o.id is null or o.doc->>'kind' is distinct from 'any' then raise exception 'No such document'; end if;
   if o.status in ('withdrawn', 'lapsed', 'declined') then raise exception 'This one was stopped'; end if;
-  cur := jsonb_build_object('name', o.doc->'name', 'sides', o.doc->'sides', 'boxes', o.doc->'boxes', 'remember', o.doc->'remember');
+  d := public.doc_as_changed(o.doc);
+  cur := jsonb_build_object('name', d->'name', 'sides', d->'sides', 'boxes', d->'boxes', 'remember', d->'remember');
   for k in select jsonb_object_keys(p) loop
     if not cur ? k then raise exception 'Nothing to save'; end if;
     if cur->k is distinct from p_was->k and cur->k is distinct from p->k then st := st || jsonb_build_object(k, cur->k); end if;
   end loop;
   if st <> '{}'::jsonb then return jsonb_build_object('ok', false, 'stale', st); end if;
-  select * into b from public.offer_blanks where id = (o.doc->>'blank_id')::uuid; d := o.doc;
+  select * into b from public.offer_blanks where id = (o.doc->>'blank_id')::uuid;
   if p ? 'name' then d := d || jsonb_build_object('name', regexp_replace(public.offer_txt(p, 'name', 120, true, 'a name for the document'), '\s+', ' ', 'g')); end if;
   if p ? 'sides' then d := d || jsonb_build_object('sides', public.doc_sides_clean(p->'sides')); end if;
   if p ? 'remember' then d := d || jsonb_build_object('remember', coalesce(p->>'remember', '') = 'true' and d->>'print' is not null); end if;
@@ -465,10 +500,26 @@ begin
     end loop;
     if same is not true then raise exception 'They have signed this, so that can''t change now'; end if;
   end if;
+  if public.doc_out(o.id) then
+    -- put back just as it went out, it is no change at all
+    d := (o.doc - 'next') || jsonb_build_object('remember', d->'remember') || case when d->'name' = o.doc->'name' and d->'sides' = o.doc->'sides' and d->'boxes' = o.doc->'boxes' then '{}'::jsonb
+      else jsonb_build_object('next', jsonb_build_object('name', d->'name', 'sides', d->'sides', 'boxes', d->'boxes')) end;
+  end if;
   perform set_config('offers.fn', 'on', true);
   update public.property_offers set doc = d, buyer_ref = d->>'name' where id = o.id and (doc is distinct from d or buyer_ref is distinct from d->>'name');
   perform set_config('offers.fn', '', true);
   return jsonb_build_object('ok', true, 'doc', d);
+end $$;
+-- "Leave it as it went out": what he changed since goes, and what is out is all there is
+create function public.agent_doc_leave(p_offer uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare o public.property_offers;
+begin
+  perform public.offer_agent();
+  select * into o from public.property_offers where id = p_offer for update; if o.id is null or o.doc->>'kind' is distinct from 'any' then raise exception 'No such document'; end if;
+  perform set_config('offers.fn', 'on', true);
+  update public.property_offers set doc = doc - 'next' where id = o.id and doc ? 'next';
+  perform set_config('offers.fn', '', true);
+  return jsonb_build_object('ok', true, 'doc', o.doc - 'next');
 end $$;
 -- everyone has somewhere to sign
 create function public.doc_ready(p_doc jsonb) returns void language plpgsql immutable set search_path = public as $$
@@ -478,6 +529,13 @@ begin
     where not exists (select 1 from jsonb_array_elements(p_doc->'boxes') b where b->>'who' = x->>'id' and b->>'kind' = 'signature');
   if who is not null then raise exception 'Place a signature box for %', who; end if;
 end $$;
+-- it has gone out as he had it: that is the document now, and nothing waits beside it
+create function public.doc_keep(p_offer uuid, p_doc jsonb) returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform set_config('offers.fn', 'on', true);
+  update public.property_offers set doc = p_doc, buyer_ref = p_doc->>'name' where id = p_offer and doc->>'kind' = 'any' and (doc is distinct from p_doc or buyer_ref is distinct from p_doc->>'name');
+  perform set_config('offers.fn', '', true);
+end $$;
 -- sent to the side that signs first. p_seen: the name, who signs and the boxes as he saw them. p_again: he has said yes to replacing one somebody has begun
 create function public.agent_doc_release(p_offer uuid, p_method text, p_seen jsonb, p_again boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me text := public.offer_agent(); o public.property_offers; b public.offer_blanks; x public.property_documents; d public.offer_drafts; mid uuid; r jsonb;
@@ -485,6 +543,7 @@ begin
   select * into o from public.property_offers where id = p_offer for update; if o.id is null or o.doc->>'kind' is distinct from 'any' then raise exception 'No such document'; end if;
   if public.offer_hold_active(o.id) or o.status in ('withdrawn', 'lapsed', 'declined') then raise exception 'This one was stopped'; end if;
   if exists (select 1 from public.offer_documents y where y.offer_id = o.id) then raise exception 'They have already signed this'; end if;
+  o.doc := public.doc_as_changed(o.doc);   -- what goes out is the document as he has it now. It is kept as such below, once it has gone
   if p_seen is distinct from jsonb_build_object('name', o.doc->'name', 'sides', o.doc->'sides', 'boxes', o.doc->'boxes') then raise exception 'This has changed since you opened it. Look at it again first'; end if;
   perform public.doc_ready(o.doc);
   select * into b from public.offer_blanks where id = (o.doc->>'blank_id')::uuid; select * into d from public.offer_drafts where offer_id = o.id order by number desc limit 1;
@@ -500,6 +559,7 @@ begin
     perform set_config('offers.doc_any', '', true);
   end if;
   r := public.doc_signing_put(o, d.id, p_method, b.sizes, public.doc_places(o.doc, 'purchaser'), 1, 'purchaser', null, null, false, p_again, jsonb_build_object('doc', o.doc->>'name'));
+  if (r->>'ok')::boolean then perform public.doc_keep(o.id, o.doc); end if;
   -- the places, for the next one of these: by who signs first, second and so on
   if (r->>'ok')::boolean and o.doc->>'print' is not null then
     if (o.doc->>'remember')::boolean then
@@ -513,7 +573,7 @@ begin
 end $$;
 -- the newest round goes to the other side, once he has looked at it. p_places: only the initials beside each change; a side's own boxes are put in here
 create function public.agent_doc_present(p_offer uuid, p_method text, p_places jsonb, p_checked boolean, p_changes boolean default null, p_again boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
-declare me text := public.offer_agent(); o public.property_offers; doc_ public.offer_documents; last public.offer_rounds; base public.offer_signings; side_ text; n int; i int; m record; x jsonb; mk public.offer_sign_marks; own jsonb;
+declare me text := public.offer_agent(); o public.property_offers; doc_ public.offer_documents; last public.offer_rounds; base public.offer_signings; side_ text; n int; i int; m record; x jsonb; mk public.offer_sign_marks; own jsonb; r jsonb;
   lc boolean := coalesce(p_changes, (select link_changes_default from public.offer_settings limit 1), false);
 begin
   select * into o from public.property_offers where id = p_offer for update; if o.id is null or o.doc->>'kind' is distinct from 'any' then raise exception 'No such document'; end if;
@@ -522,6 +582,8 @@ begin
   select * into doc_ from public.offer_documents where offer_id = o.id and status = 'open'; if doc_.id is null then raise exception 'The first side signs it before it goes on'; end if;
   last := public.offer_doc_last(doc_.id);
   if p_checked is not true then raise exception 'Look at Round % first', last.doc_round; end if;
+  o.doc := public.doc_as_changed(o.doc);
+  if not public.doc_signed_as(o.doc, o.id) then raise exception 'The people who signed aren''t the ones named on this document, so it can''t go on. Start it again'; end if;
   side_ := case when last.side = 'purchaser' then 'vendor' else 'purchaser' end; n := jsonb_array_length(o.doc->'sides'->case side_ when 'vendor' then 1 else 0 end); perform public.doc_ready(o.doc);
   select * into base from public.offer_signings where id = last.signing_id;
   own := public.doc_places(o.doc, side_);
@@ -536,8 +598,10 @@ begin
     select * into mk from public.offer_sign_marks_live k where k.id::text = x->>'ref' and k.signing_id in (select r.signing_id from public.offer_rounds r where r.document_id = doc_.id);
     if mk.id is null or x->>'id' <> 'chg:' || mk.id || ':s' || (x->>'signer') or (x->>'page')::int <> mk.page or public.offer_gap(x, public.offer_change_rect(mk.kind, mk.geometry)) > 60 then raise exception 'Please check the signing places: initials for a change go beside it'; end if;
   end loop;
-  return public.doc_signing_put(o, doc_.draft_id, p_method, base.pages, own || p_places, last.doc_round + 1, side_, doc_.id, last.id, lc, p_again,
+  r := public.doc_signing_put(o, doc_.draft_id, p_method, base.pages, own || p_places, last.doc_round + 1, side_, doc_.id, last.id, lc, p_again,
     jsonb_build_object('doc', o.doc->>'name', 'document', doc_.number, 'checked_round', last.doc_round, 'checked_sha256', last.sha256, 'link_changes', lc));
+  if (r->>'ok')::boolean then perform public.doc_keep(o.id, o.doc); end if;
+  return r;
 end $$;
 
 -- ── 6. The shared rules, with one more branch each ─────────────────────────────
@@ -596,10 +660,11 @@ begin
 end $x$;
 
 -- ── 7. Who may call what ───────────────────────────────────────────────────────
-revoke all on function public.doc_listed(uuid), public.doc_facts_now(uuid, uuid), public.doc_print(uuid, uuid), public.doc_row(uuid, uuid), public.guard_doc_facts(),
+revoke all on function public.doc_listed(uuid), public.doc_facts_now(uuid, uuid), public.doc_print(uuid, uuid), public.doc_row(uuid, uuid), public.doc_owner_kept(uuid), public.guard_doc_facts(),
   public.agent_doc_home(uuid, text, boolean), public.agent_doc_read(uuid, uuid), public.agent_doc_save(uuid, uuid, jsonb, jsonb), public.agent_doc_offer(uuid, jsonb, uuid), public.agent_doc_drop(uuid) from public, anon, authenticated;
 grant execute on function public.agent_doc_home(uuid, text, boolean), public.agent_doc_read(uuid, uuid), public.agent_doc_save(uuid, uuid, jsonb, jsonb), public.agent_doc_offer(uuid, jsonb, uuid), public.agent_doc_drop(uuid) to authenticated;
 revoke all on function public.offer_sign_doc(text), public.doc_any(uuid), public.doc_any_json(uuid), public.doc_init_needed(uuid, uuid), public.doc_place_initials(uuid, text), public.doc_dated(uuid, jsonb), public.doc_date_taps(uuid, boolean), public.doc_places(jsonb, text), public.doc_due(uuid, text), public.doc_sides_clean(jsonb), public.doc_boxes_clean(jsonb, jsonb, jsonb), public.doc_signing_put(public.property_offers, uuid, text, jsonb, jsonb, int, text, uuid, uuid, boolean, boolean, jsonb), public.doc_any_final(), public.doc_ready(jsonb),
+  public.doc_out(uuid), public.doc_as_changed(jsonb), public.doc_signed_as(jsonb, uuid), public.doc_keep(uuid, jsonb), public.agent_doc_leave(uuid),
   public.agent_doc_start(uuid, uuid, jsonb), public.agent_doc_places(uuid, jsonb, jsonb), public.agent_doc_release(uuid, text, jsonb, boolean), public.agent_doc_present(uuid, text, jsonb, boolean, boolean, boolean) from public, anon, authenticated;
-grant execute on function public.agent_doc_start(uuid, uuid, jsonb), public.agent_doc_places(uuid, jsonb, jsonb), public.agent_doc_release(uuid, text, jsonb, boolean), public.agent_doc_present(uuid, text, jsonb, boolean, boolean, boolean) to authenticated;
+grant execute on function public.agent_doc_start(uuid, uuid, jsonb), public.agent_doc_places(uuid, jsonb, jsonb), public.agent_doc_leave(uuid), public.agent_doc_release(uuid, text, jsonb, boolean), public.agent_doc_present(uuid, text, jsonb, boolean, boolean, boolean) to authenticated;
 grant execute on function public.offer_sign_doc(text) to service_role;

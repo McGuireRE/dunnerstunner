@@ -39,7 +39,8 @@ begin
   return public.offer_round_lock(p_signing, pth, s, 1000, jsonb_build_object('draw_version', 'nego-draw-1', 'check', jsonb_build_object('lifted', p_lifted, 'outstanding', p_out)), 'dr');
 end $$;
 create function pg_temp.who(p_signing uuid, p int) returns uuid language sql as $$ select id from public.offer_signers where signing_id = p_signing and position = p $$;
-create function pg_temp.seen(o uuid) returns jsonb language sql as $$ select jsonb_build_object('name', doc->'name', 'sides', doc->'sides', 'boxes', doc->'boxes') from public.property_offers where id = o $$;
+create function pg_temp.seen(o uuid) returns jsonb language sql as $$ select jsonb_build_object('name', d->'name', 'sides', d->'sides', 'boxes', d->'boxes') from (select public.doc_as_changed(doc) d from public.property_offers where id = o) q $$;   -- as Tim has it now
+create function pg_temp.went(o uuid) returns jsonb language sql as $$ select jsonb_build_object('name', doc->'name', 'sides', doc->'sides', 'boxes', doc->'boxes') from public.property_offers where id = o $$;   -- as it went out
 create function pg_temp.box(p_id text, p_who text, p_kind text, p_y numeric) returns jsonb language sql as $$ select jsonb_build_object('id', p_id, 'who', p_who, 'kind', p_kind, 'page', 1, 'x', 60, 'y', p_y, 'w', case p_kind when 'initial' then 24 else 120 end, 'h', case p_kind when 'initial' then 14 else 22 end) $$;
 -- a sale's own places: a signature each, the foot of both pages, and the chattels box
 create function pg_temp.sale_places(n int, x0 int) returns jsonb language sql as $$
@@ -256,9 +257,64 @@ begin
   perform public.agent_offer_status(o, 'withdrawn', now()); perform pg_temp.no('stopped: not sent', format('select public.agent_doc_release(%L, ''in_person'', %L)', o, pg_temp.seen(o)), 'was stopped');
 end $t$;
 
--- ═══ 4. Somebody else ═══
+-- ═══ 4. Changed while it is out: what went out is what is read, signed and sealed, until it is sent again ═══
+create function pg_temp.mk(addr text, nm text, sides jsonb, boxes jsonb) returns uuid language plpgsql as $$ declare pid uuid; o uuid; begin
+  pid := (public.agent_doc_home(null, addr, true)->>'property_id')::uuid;
+  o := (public.agent_doc_start(pid, gen_random_uuid(), jsonb_build_object('name', nm, 'document_id', pg_temp.filed(pid, 'Other', 'f.pdf'), 'sizes', '[[595,842]]'::jsonb, 'sides', sides))->>'offer_id')::uuid;
+  perform public.agent_doc_places(o, jsonb_build_object('boxes', boxes), pg_temp.seen(o)); return o; end $$;
+create function pg_temp.p(i uuid, n text, e text default '') returns jsonb language sql as $$ select jsonb_build_object('id', i, 'name', n, 'email', e) $$;
+do $t$
+declare o uuid; g uuid; g2 uuid; g3 uuid; s uuid := gen_random_uuid(); k uuid := gen_random_uuid(); t1 uuid := gen_random_uuid(); was jsonb; went jsonb; pl jsonb; r jsonb; c uuid := gen_random_uuid(); ini jsonb; one jsonb; bx jsonb; m jsonb;
+begin
+  one := jsonb_build_array(jsonb_build_array(pg_temp.p(s, 'Sam Drout'))); bx := jsonb_build_array(pg_temp.box('sigsam1', s::text, 'signature', 300), pg_temp.box('datsam1', s::text, 'date', 270));
+  -- somebody added to the side that is signing
+  o := pg_temp.mk('11 Drrun Road, Drvale', 'Out form', one, bx); g := (public.agent_doc_release(o, 'in_person', pg_temp.seen(o))->>'id')::uuid; perform public.agent_signing_start(g);
+  went := pg_temp.went(o); was := pg_temp.seen(o);
+  r := public.agent_doc_places(o, jsonb_build_object('name', 'Other name', 'sides', jsonb_build_array(jsonb_build_array(pg_temp.p(s, 'Sam Drout'), pg_temp.p(k, 'Kit Drout')), jsonb_build_array(pg_temp.p(t1, 'Robin Drafter')))), was);
+  perform pg_temp.ck('out: kept, beside what went out', (r->>'ok')::boolean and r#>>'{doc,next,name}' = 'Other name' and jsonb_array_length(r#>'{doc,next,sides,0}') = 2 and pg_temp.went(o) = went and (select buyer_ref from public.property_offers where id = o) = 'Out form');
+  perform pg_temp.ck('out: what a signer''s page is told is what went out', public.doc_any_json(o) = '{"doc":"Out form","doc_sides":1}');
+  r := public.agent_doc_places(o, '{"name":"Third name"}', was); perform pg_temp.ck('out: a page that hasn''t seen the change is told', not (r->>'ok')::boolean and r->'stale' = '{"name":"Other name"}');
+  r := public.agent_doc_places(o, went, pg_temp.seen(o)); perform pg_temp.ck('out: put back as it went, there is no change waiting', (r->>'ok')::boolean and not r->'doc' ? 'next');
+  perform public.agent_doc_places(o, '{"name":"Other name"}', went); r := public.agent_doc_leave(o); perform pg_temp.ck('left as it went out: the change has gone', not (r->'doc') ? 'next' and not (select doc ? 'next' from public.property_offers where id = o) and pg_temp.went(o) = went);
+  perform pg_temp.ck('left twice: the same', (public.agent_doc_leave(o)->>'ok')::boolean);
+  perform public.agent_doc_places(o, jsonb_build_object('sides', jsonb_build_array(jsonb_build_array(pg_temp.p(s, 'Sam Drout'), pg_temp.p(k, 'Kit Drout')))), went);
+  perform pg_temp.no('out: sent with somebody who has no box', format('select public.agent_doc_release(%L, ''in_person'', %L)', o, pg_temp.seen(o)), 'signature box for Kit Drout');
+  perform pg_temp.no('out: sent as it went, not as he has it', format('select public.agent_doc_release(%L, ''in_person'', %L)', o, went), 'since you opened it');
+  perform pg_temp.turn(pg_temp.who(g, 1), false, false); m := public.offer_round_material(g);
+  perform pg_temp.ck('everyone has signed, not locked yet: a change still waits beside it', (public.agent_doc_places(o, '{"name":"Too late"}', pg_temp.seen(o))->>'ok')::boolean and public.offer_round_material(g) = m and m->>'doc' = 'Out form' and m->'doc_sides' = '1');
+  perform pg_temp.lock(g);
+  perform pg_temp.ck('final as it went out, with the people who signed, and the unsent change gone', exists (select 1 from public.offer_agreements a where a.offer_id = o and a.record->>'doc' = 'Out form') and pg_temp.went(o) = went and not (select doc ? 'next' from public.property_offers where id = o)
+    and (select jsonb_agg(name) from public.offer_signers where signing_id = g) = (select jsonb_agg(x->>'name') from jsonb_array_elements(went#>'{sides,0}') x));
+  -- the second side taken off while the first is signing: it still goes to them
+  o := pg_temp.mk('12 Drrun Road, Drvale', 'Two form', one || jsonb_build_array(jsonb_build_array(pg_temp.p(t1, 'Robin Drafter'))), bx || jsonb_build_array(pg_temp.box('sigrob1', t1::text, 'signature', 100)));
+  g := (public.agent_doc_release(o, 'in_person', pg_temp.seen(o))->>'id')::uuid; perform public.agent_signing_start(g); perform public.agent_doc_places(o, jsonb_build_object('sides', one), pg_temp.seen(o));
+  perform pg_temp.turn(pg_temp.who(g, 1), false, false); perform pg_temp.lock(g); perform pg_temp.ck('not final without the second side', not exists (select 1 from public.offer_agreements where offer_id = o) and jsonb_array_length((select doc->'sides' from public.property_offers where id = o)) = 2);
+  -- Round 2 is out: the same
+  g2 := (public.agent_doc_present(o, 'in_person', '[]', true)->>'id')::uuid; perform public.agent_signing_start(g2); went := pg_temp.went(o);
+  perform pg_temp.no('Round 2 out: the first side still can''t change', format('select public.agent_doc_places(%L, %L, %L)', o, jsonb_build_object('sides', jsonb_set(went->'sides', '{0,0,name}', '"Someone Else"')), pg_temp.seen(o)), 'They have signed this');
+  r := public.agent_doc_places(o, jsonb_build_object('sides', jsonb_set(went->'sides', '{1}', jsonb_build_array(pg_temp.p(t1, 'Robin Drafter'), pg_temp.p(k, 'Kit Drout'))), 'boxes', went->'boxes' || jsonb_build_array(pg_temp.box('sigkit1', k::text, 'signature', 60))), pg_temp.seen(o));
+  perform pg_temp.ck('Round 2 out: somebody added waits beside it', (r->>'ok')::boolean and pg_temp.went(o) = went);
+  r := public.agent_doc_present(o, 'in_person', '[]', true); g3 := (r->>'id')::uuid; perform pg_temp.ck('sent again: what waited is the document now, and both are asked', (r->>'ok')::boolean and not (r->>'existing')::boolean and g3 <> g2 and (select count(*) = 2 from public.offer_signers where signing_id = g3) and (select not doc ? 'next' and jsonb_array_length(doc#>'{sides,1}') = 2 from public.property_offers where id = o) and (select status = 'cancelled' from public.offer_signings where id = g2));
+  -- while it is out the other side's email changes: nobody signs again for that
+  perform public.agent_doc_places(o, jsonb_build_object('sides', jsonb_set(went->'sides', '{0,0,email}', '"sam-new@example.com"') #- '{1}' || jsonb_build_array(pg_temp.went(o)#>'{sides,1}')), pg_temp.seen(o)); r := public.agent_doc_present(o, 'in_person', '[]', true);
+  perform pg_temp.ck('an email of the side that isn''t signing: the same signing, and it is kept', (r->>'existing')::boolean and (r->>'id')::uuid = g3 and (select not doc ? 'next' and doc#>>'{sides,0,0,email}' = 'sam-new@example.com' from public.property_offers where id = o));
+  perform public.agent_signing_start(g3); perform pg_temp.turn(pg_temp.who(g3, 1), false, false); perform pg_temp.turn(pg_temp.who(g3, 2), false, false); perform pg_temp.lock(g3); perform pg_temp.ck('and final with all three', exists (select 1 from public.offer_agreements where offer_id = o));
+  -- sent again with only another name: it is on what they signed under, so they sign again
+  o := pg_temp.mk('13 Drrun Road, Drvale', 'Name one', one, bx); g := (public.agent_doc_release(o, 'in_person', pg_temp.seen(o))->>'id')::uuid; perform public.agent_doc_places(o, '{"name":"Name two"}', pg_temp.seen(o)); r := public.agent_doc_release(o, 'in_person', pg_temp.seen(o));
+  perform pg_temp.ck('a new name is a new signing', not (r->>'existing')::boolean and (select doc->>'name' = 'Name two' and buyer_ref = 'Name two' and not doc ? 'next' from public.property_offers where id = o));
+  -- stopped while a change waits: what he has is the change
+  perform public.agent_doc_places(o, '{"name":"Name three"}', pg_temp.seen(o)); perform public.offer_stop_signings(o, null, 'dr', 'stopped'); r := public.agent_doc_places(o, '{"remember":false}', '{"remember":false}'); perform pg_temp.ck('nothing out: the change is the document', r#>>'{doc,name}' = 'Name three' and not (r->'doc') ? 'next');
+  -- belt and braces: who signed isn't who is named (put so by hand here; nothing above can)
+  o := pg_temp.mk('14 Drrun Road, Drvale', 'Belt form', one, bx); g := (public.agent_doc_release(o, 'in_person', pg_temp.seen(o))->>'id')::uuid; perform public.agent_signing_start(g); perform pg_temp.turn(pg_temp.who(g, 1), false, false);
+  perform set_config('offers.fn', 'on', true); update public.property_offers set doc = jsonb_set(doc, '{sides,0,0,name}', '"Someone Else"') where id = o; perform set_config('offers.fn', '', true); perform pg_temp.lock(g);
+  perform pg_temp.ck('never final under somebody else''s name', not exists (select 1 from public.offer_agreements where offer_id = o) and exists (select 1 from public.offer_rounds where offer_id = o)); perform pg_temp.no('nor sent on', format('select public.agent_doc_present(%L, ''in_person'', ''[]'', true)', o), 'aren''t the ones named');
+  -- nothing here on an ordinary offer
+  perform pg_temp.no('an agreement has nothing to leave', format('select public.agent_doc_leave(%L)', (select id from public.property_offers where doc->>'kind' = 'sale' limit 1)), 'No such document');
+end $t$;
+
+-- ═══ 5. Somebody else ═══
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000f7","email":"dr-owner@example.com","role":"authenticated","aal":"aal1"}', false) \g /dev/null
-select pg_temp.no('someone else: ' || f, format('select public.%s', f), 'Only Tim') from unnest(array['agent_doc_start(gen_random_uuid(), gen_random_uuid(), ''{}'')', 'agent_doc_places(gen_random_uuid(), ''{"name":"x"}'', ''{}'')', 'agent_doc_release(gen_random_uuid(), ''in_person'', ''{}'')', 'agent_doc_present(gen_random_uuid(), ''in_person'', ''[]'', true)']) f \g /dev/null
+select pg_temp.no('someone else: ' || f, format('select public.%s', f), 'Only Tim') from unnest(array['agent_doc_start(gen_random_uuid(), gen_random_uuid(), ''{}'')', 'agent_doc_places(gen_random_uuid(), ''{"name":"x"}'', ''{}'')', 'agent_doc_leave(gen_random_uuid())', 'agent_doc_release(gen_random_uuid(), ''in_person'', ''{}'')', 'agent_doc_present(gen_random_uuid(), ''in_person'', ''[]'', true)']) f \g /dev/null
 grant all on res, res_n_seq to authenticated; set role authenticated;
 do $t$ begin perform pg_temp.ck('someone else: no form to read', not exists (select 1 from public.doc_forms)); perform pg_temp.no('nor to write', 'insert into public.doc_forms (print, name, pages, sizes, boxes, created_by) values (repeat(''a'', 64), ''x'', 1, ''[[1,1]]'', ''[]'', ''x'')', 'permission denied'); end $t$;
 reset role;

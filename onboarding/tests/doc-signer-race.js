@@ -7,8 +7,9 @@
 //   f   a seller's name changes on the home's own page while the draft is being approved: whichever is first, a draft with the old name is never the approved one afterwards sent.
 //   h   any other document put in twice (one key): one document. Sent twice at once: one signing, the same answer to both.
 //   i   its boxes from two devices: the second is told what is there, and nothing of its is saved. Sent while a box is moving: refused, or the box is refused; never one sent that he didn't see.
-//   g   the undo, after all that: refused while such a document is out to be signed; then every home, offer and record stays, each shared function is word for word as it was,
-//       and an offer made here is an ordinary one.
+//   j   a change saved as the round it would change is being locked, either way round: what is final is what went out, and no unsent change is left beside it.
+//   g   the undo, after all that: refused while such a document is open, and once one was ever sent; with only one stopped before it was sent, every home, offer and record stays,
+//       each shared function is word for word as it was, and an offer made here is an ordinary one.
 // Control: a without lead_property_for's lock must make two homes, so the test sees it when there are two.
 // Run: node onboarding/tests/doc-signer-race.js        (named .js, not .test.js, so run-all.js doesn't run it: it needs PostgreSQL)
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path'), { randomUUID: id } = require('crypto');
@@ -68,8 +69,23 @@ const clean = (rs, m) => rs.forEach((r, i) => ok(!r.c, `${m}: session ${i + 1} f
     const seen = y => q({ name: 'Rbd form', sides: [[{ id: who, name: 'Rbd Sam', email: '' }]], boxes: [box(y)] }), send = y => `select public.agent_doc_release('${o7}', 'in_person', ${seen(y)})->>'id';`;
     r = await race(tx(put([box(320)], [box(300)]), HOLD), tx(send(300))); ok(!r[0].c && r[1].c && /since you opened it/.test(r[1].e), 'i2: ' + JSON.stringify(r)); out.i = 'the second told; not sent unseen';
     r = await race(tx(send(320), HOLD), tx(send(320))); clean(r, 'h2'); ok(r[0].o === r[1].o && await one(`select count(*) from public.offer_signings where offer_id = '${o7}';`) === '1' && await one(`select count(*) from public.offer_drafts where offer_id = '${o7}';`) === '1', 'h2: ' + JSON.stringify(r)); out.h = 'one document, one signing';
+    // j: the round's own row put in as offer_round_lock puts it, under the offer's lock
+    const lockIt = async (first, y) => {
+      const s7 = await one(`select id from public.offer_signings where offer_id = '${o7}' and status = 'ready';`), lock = `select 1 from public.property_offers where id = '${o7}' for update \\g /dev/null
+select set_config('session_replication_role', 'replica', true) \\g /dev/null
+insert into public.offer_documents (id, offer_id, property_id, number, draft_id, draft_sha256) select '${s7}', offer_id, property_id, 1, draft_id, draft_sha256 from public.offer_signings where id = '${s7}';
+select set_config('session_replication_role', 'origin', true), set_config('offers.fn', 'on', true) \\g /dev/null
+insert into public.offer_rounds (offer_id, property_id, signing_id, number, draft_id, draft_sha256, places_sha256, path, sha256, size_bytes, execution, chain_last, locked_by, document_id, doc_round, side, changes, lifted, outstanding) select offer_id, property_id, id, 1, draft_id, draft_sha256, places_sha256, 'rbd-round', '${'c3'.repeat(32)}', 1, '{}', '${H}', 'rb', '${s7}', 1, 'purchaser', 0, '[]', '[]' from public.offer_signings where id = '${s7}';`, edit = put([box(y + 20)], [box(y)]);
+      const rs = first === 'lock' ? await race(tx(lock, HOLD), tx(edit)) : await race(tx(edit, HOLD), tx(lock)); return rs; };
+    r = await lockIt('edit', 320); clean(r, 'j'); const left = await one(`select (doc ? 'next')::text || (doc#>>'{boxes,0,y}') || status from public.property_offers where id = '${o7}';`); ok(left === 'false320.0accepted', 'j: ' + left);
+    await one(`begin; set local session_replication_role = replica; delete from public.offer_agreements where offer_id = '${o7}'; delete from public.offer_rounds where offer_id = '${o7}'; delete from public.offer_documents where offer_id = '${o7}'; update public.property_offers set status = 'received' where id = '${o7}'; commit;`);
+    r = await lockIt('lock', 320); const left2 = await one(`select (doc ? 'next')::text || (doc#>>'{boxes,0,y}') || status from public.property_offers where id = '${o7}';`); ok(!r[0].c && r[1].c && /signed this/.test(r[1].e) && left2 === 'false320.0accepted', 'j2: ' + left2 + JSON.stringify(r)); out.j = 'final as it went out, both ways round';
     // g
-    const early = await psql(MIG('123_doc_signer_undo.sql')); ok(early.c && /out for signing/.test(early.e), 'g: undone with a document out'); await one(tx(`select public.agent_offer_status('${o7}', 'withdrawn', now());`));
+    const UNDO = () => psql(MIG('123_doc_signer_undo.sql')), NO = u => u.c && /open or already sent to sign/.test(u.e); ok(NO(await UNDO()), 'g: undone with one signed');
+    await one(`begin; set local session_replication_role = replica; delete from public.offer_agreements where offer_id = '${o7}'; delete from public.offer_rounds where offer_id = '${o7}'; delete from public.offer_documents where offer_id = '${o7}'; update public.property_offers set status = 'withdrawn' where id = '${o7}'; update public.offer_signings set status = 'cancelled' where offer_id = '${o7}'; commit;`);
+    ok(NO(await UNDO()), 'g: undone with one that was sent, then stopped');
+    await one(`begin; set local session_replication_role = replica; delete from public.offer_signers where signing_id in (select id from public.offer_signings where offer_id = '${o7}'); delete from public.offer_signings where offer_id = '${o7}'; update public.property_offers set status = 'received' where id = '${o7}'; commit;`);
+    ok(NO(await UNDO()), 'g: undone with one open and never sent'); await one(tx(`select public.agent_offer_status('${o7}', 'withdrawn', now());`));
     const COUNT = `select (select count(*) from public.properties) || '|' || (select count(*) from public.property_offers) || '|' || (select count(*) from public.offer_events) || '|' || (select count(*) from public.offer_signings) || '|' || (select count(*) from public.property_people);`, had = await one(COUNT), un = await psql(MIG('123_doc_signer_undo.sql')); ok(!un.c, 'g: ' + un.e);
     ok(await one(FN) === was && await one(COUNT) === had && await one(`select count(*) from pg_proc where proname like 'agent\\_doc\\_%' or proname like 'doc\\_%' or proname in ('guard_doc_facts', 'offer_sign_doc');`) === '0' && await one(`select count(*) from pg_trigger where tgname in ('guard_doc_facts', 'doc_any_final');`) === '0' && await one(`select count(*) from public.doc_forms;`) === '1', 'g: not as it was'); out.g = 'as before, nothing lost';
     const again = await psql(tx(`select public.agent_offer_correct('${o6}', ${q(Object.assign({}, DET, { price: '510000' }))}, 'By phone')->>'price';`)); ok(!again.c && again.o === '510000', 'g: an offer made here is not an ordinary one: ' + JSON.stringify(again));

@@ -1,12 +1,16 @@
 -- Undoes 123. Put the old page back first. Nothing made with it is lost: the homes, sellers, offers, drafts and signed records stay, and an agreement made in Doc signer is
 -- then an ordinary offer on its home. The two columns go only if nothing is kept in them; otherwise they stay as they are, read by nothing (and doc can still never be
 -- changed on a Doc signer agreement outside the functions, by guard_offer's own rule for every offer).
--- Any other document signed with it stays too, sealed as it was, as a finished offer on its home under the document's own name; one still out to be signed has to be finished or
--- stopped first. doc_forms goes only if it is empty.
+-- Any other document (B2) stops it: while one is open, or one was ever sent to be signed or has a signed round, what is below is still needed to read, check and seal it, so
+-- nothing is undone. One stopped before it was ever sent doesn't. doc_forms goes only if it is empty.
+-- Once anything has been made with it, 123 can't simply be put on again after this: the columns (and doc_forms) kept here are already there, and 123 makes them new. Take those
+-- lines out of it first.
 set local lock_timeout = '5s';
 do $x$ begin
-  -- B2: while a document that isn't an agreement is out to be signed its signers' page needs what is below. Finish or stop those first
-  if exists (select 1 from public.offer_signings g join public.property_offers o on o.id = g.offer_id where o.doc->>'kind' = 'any' and g.status in ('ready', 'signing', 'held', 'complete')) then raise exception 'A document made in Doc signer is out for signing. Finish it or stop it first'; end if;
+  -- in this order, so one being sent this very moment is seen: 123's own functions take the offer first
+  lock table public.property_offers in share row exclusive mode;
+  if exists (select 1 from public.property_offers o where o.doc->>'kind' = 'any' and (o.status not in ('withdrawn', 'lapsed', 'declined') or exists (select 1 from public.offer_signings g where g.offer_id = o.id) or exists (select 1 from public.offer_rounds r where r.offer_id = o.id)))
+    then raise exception 'A document that isn''t an agreement is in Doc signer, open or already sent to sign. Nothing was undone'; end if;
 end $x$;
 -- B2's words come out of each shared function again, by the same list turned round
 do $x$ declare
@@ -89,7 +93,8 @@ end $x$;
 drop trigger doc_any_final on public.offer_rounds;
 drop trigger guard_doc_facts on public.offer_drafts;
 drop function public.agent_doc_start(uuid, uuid, jsonb), public.agent_doc_places(uuid, jsonb, jsonb), public.agent_doc_release(uuid, text, jsonb, boolean), public.agent_doc_present(uuid, text, jsonb, boolean, boolean, boolean),
-  public.offer_sign_doc(text), public.doc_any(uuid), public.doc_any_json(uuid), public.doc_init_needed(uuid, uuid), public.doc_place_initials(uuid, text), public.doc_dated(uuid, jsonb), public.doc_date_taps(uuid, boolean), public.doc_places(jsonb, text), public.doc_due(uuid, text), public.doc_sides_clean(jsonb), public.doc_boxes_clean(jsonb, jsonb, jsonb), public.doc_signing_put(public.property_offers, uuid, text, jsonb, jsonb, int, text, uuid, uuid, boolean, boolean, jsonb), public.doc_any_final(), public.doc_ready(jsonb);
+  public.offer_sign_doc(text), public.doc_any(uuid), public.doc_any_json(uuid), public.doc_init_needed(uuid, uuid), public.doc_place_initials(uuid, text), public.doc_dated(uuid, jsonb), public.doc_date_taps(uuid, boolean), public.doc_places(jsonb, text), public.doc_due(uuid, text), public.doc_sides_clean(jsonb), public.doc_boxes_clean(jsonb, jsonb, jsonb), public.doc_signing_put(public.property_offers, uuid, text, jsonb, jsonb, int, text, uuid, uuid, boolean, boolean, jsonb), public.doc_any_final(), public.doc_ready(jsonb),
+  public.doc_out(uuid), public.doc_as_changed(jsonb), public.doc_signed_as(jsonb, uuid), public.doc_keep(uuid, jsonb), public.agent_doc_leave(uuid);
 do $x$ begin if not exists (select 1 from public.doc_forms) then drop table public.doc_forms; end if; end $x$;
 drop trigger guard_doc_facts on public.offer_draft_approvals;
 drop trigger guard_doc_facts on public.offer_signings;
@@ -109,7 +114,7 @@ create or replace function public.is_property_party(pid uuid) returns boolean la
                and (pl.user_id = auth.uid() or lower(pl.contact_email) = lower(coalesce(auth.jwt()->>'email','')))));
 $$;
 drop function public.agent_doc_home(uuid, text, boolean), public.agent_doc_read(uuid, uuid), public.agent_doc_save(uuid, uuid, jsonb, jsonb), public.agent_doc_offer(uuid, jsonb, uuid), public.agent_doc_drop(uuid),
-  public.guard_doc_facts(), public.doc_row(uuid, uuid), public.doc_print(uuid, uuid), public.doc_facts_now(uuid, uuid), public.doc_listed(uuid);
+  public.guard_doc_facts(), public.doc_row(uuid, uuid), public.doc_owner_kept(uuid), public.doc_print(uuid, uuid), public.doc_facts_now(uuid, uuid), public.doc_listed(uuid);
 do $x$ begin
   if md5((select prosrc from pg_proc where oid = 'public.guard_offer()'::regprocedure)) <> 'e7712193d88c156648eb376c65f671be' then raise exception 'guard_offer has been changed again since 123. Nothing was undone: take its lines out by hand'; end if;
   if md5((select prosrc from pg_proc where oid = 'public.is_property_party(uuid)'::regprocedure)) <> '62dbf513444b28f5c14bc17d0564f948' then raise exception 'is_property_party did not come back as it was'; end if;
