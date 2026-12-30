@@ -2863,3 +2863,11 @@ One new table (`doc_forms`, part B2), and no stored row changes. QUICK-LISTING-P
   place is never tapped, and is filled with the NZ day its person finished; copies go to that signer alone; signers get no `person_links`; not on a timeline; `search_rows` gives `a` = `document` and its own address; `diary_tags_json` and `property_remove_block` say what it is.
 - 25 functions are checked by fingerprint before anything is changed (comments and spaces aside): 123 stops, with nothing done, if one isn't the text it was written against.
 - Tests: tests/doc-signer-rollback.js and .sql (builds doc-signer-practice.sql, which undoes itself), doc-signer-race.js, doc-signer-run.js and .sql (whole signings through the real functions, on the local copy), and the browser tests named in the plan.
+
+## 124: Tim's private notes on an agency agreement, kept apart (LIVE 31 December 2026, 20261230223035 private_notes)
+
+`agreement_notes` (agreement_id uuid primary key, notes text, updated_at): what "Private notes (only you see these)" says on an agreement. `is_agent()` only. It was `agreements.config.agent_notes`, which an owner could
+read, because a party may read their agreement's row. Trigger `agreement_notes_apart` on `agreements` moves any `agent_notes` that still arrives in `config` to the table and takes it out, so it can never be there.
+`cancellation_requests.agent_notes` is no longer written: what Tim wrote about the talk is in `agreement_events` (`cancelled` or `cancellation_withdrawn`, `detail.notes`, the same moment as `processed_at`), which only he reads.
+
+Undo: `124_private_notes_undo.sql`, after the old page is back. Practice run: `tests/private-notes-practice.sql`. Local: `node onboarding/tests/private-notes-local.js`.

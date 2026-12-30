@@ -14913,6 +14913,9 @@ window.JOURNEY_MEDIA_HINTS = {
 .arp .atop { border-bottom: 1px solid var(--line); }
 .arp .atop .aw { display: flex; justify-content: space-between; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
 .arp .atop.ab { padding-top: 12px; padding-bottom: 12px; }
+.arp .abrand { display: flex; align-items: center; gap: 12px; }
+.arp .aname { font: 500 23px/1.1 var(--display); letter-spacing: .01em; white-space: nowrap; border-left: 1px solid var(--line); padding: 1px 0 4px 12px; }
+@media (max-width: 359px) { .arp .aname { font-size: 19px; } }
 .arp .alogo { height: 30px; width: auto; display: block; }
 .arp .alogo.dk { display: none; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .arp .alogo.lt { display: none; } :root:not([data-theme="light"]) .arp .alogo.dk { display: block; } }
@@ -15032,7 +15035,7 @@ window.JOURNEY_MEDIA_HINTS = {
   function html(c, o) {
     o = o || {}; const W = words(c), s = c.subject || {}, R = (c.rows || []).map(row), on = new Set(c.picked || []), m = W.main, k = c.contact || {}, h = o.header || null, L = o.logos || {};
     const wide = W.others.length > 0, oWords = list(W.others.map(a => a.words)), name = k.name || 'Tim McGuire', facts = ['bedrooms', 'floor_m2', 'land_m2'].some(x => s[x] != null);
-    const top = '<header class="atop ab"><div class="aw"><div>' + (L.light ? '<img class="alogo lt" src="' + esc(L.light) + '" alt="McGuire Real Estate"><img class="alogo dk" src="' + esc(L.dark) + '" alt="McGuire Real Estate">' : '<strong>McGuire Real Estate</strong>') + '</div>'
+    const top = '<header class="atop ab"><div class="aw"><div class="abrand">' + (L.light ? '<img class="alogo lt" src="' + esc(L.light) + '" alt="McGuire Real Estate"><img class="alogo dk" src="' + esc(L.dark) + '" alt="McGuire Real Estate">' : '<strong>McGuire Real Estate</strong>') + '<span class="aname" translate="no">dunnerstunner report</span></div>'
       + '<div class="awho">' + (c.for ? 'Prepared for <span translate="no">' + esc(c.for) + '</span> · ' : '') + esc(long(c.made_on)) + '</div></div></header>';
     const hero = '<div class="ahero">' + (h && h.video ? (h.still ? '<img src="' + esc(h.still) + '" alt="">' : '') + '<video data-avid src="' + esc(h.video) + '"' + (h.still ? ' poster="' + esc(h.still) + '"' : '') + ' muted loop playsinline preload="metadata" aria-hidden="true"></video><span class="credit">Video: ' + esc(h.credit || 'DunedinNZ') + '</span>' : '')
       + '<div class="in"><p class="kick">Area report · ' + esc(m.name) + '</p><h1>A year of property sales in ' + esc(m.words) + '</h1></div>' + (h && h.video ? '<button class="vbtn" type="button" data-avbtn>Pause video</button>' : '') + '</div>';
@@ -26638,6 +26641,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const amls = await must(sb.from('aml_files').select('id,person_id,locked_at').eq('agreement_id', id));
     const emails = await must(sb.from('email_log').select('*').eq('agreement_id', id).order('at', { ascending: false }));
     const creqs = await must(sb.from('cancellation_requests').select('*').eq('agreement_id', id).order('requested_at', { ascending: false }));
+    // 124: his private notes have their own place, which an owner's page can't read. Never softly: a failed look shown as "none" would be saved over them. What he wrote about a
+    // request to cancel is in the history, stamped the moment the request was dealt with
+    const pnotes = ((await must(sb.from('agreement_notes').select('notes').eq('agreement_id', id)))[0] || {}).notes || '';
+    const crNote = r => ((events.find(e => ['cancelled', 'cancellation_withdrawn'].includes(e.kind) && +new Date(e.at) === +new Date(r.processed_at)) || {}).detail || {}).notes || '';
     const avars = await must(sb.from('agreement_variations').select('*').eq('agreement_id', id).order('number'));
     const avsigs = await must(sb.from('variation_signatures').select('*').eq('agreement_id', id));
     const pans = await must(sb.from('prior_agency_notices').select('*').eq('agreement_id', id).order('idx'));
@@ -26667,12 +26674,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <p class="small">Talk it through first. If it was a misunderstanding and they're happy to continue, record that. If they still want to cancel, process it and they'll get written confirmation.</p>
         <label class="f">Notes from the conversation</label><textarea data-crnotes="${r.id}" placeholder="Who you spoke to, when, what was agreed"></textarea>
         <div class="toolbar"><button class="btn primary" type="button" data-crdo="cancelled" data-crid="${r.id}">Cancel the agreement</button><button class="btn ghost" type="button" data-crdo="continuing" data-crid="${r.id}">They're continuing</button></div><div class="err"></div></div>`).join('');
-    const crDone = creqs.filter(r => r.status === 'processed').map(r => `<div class="card tight"><div class="small"><strong>Cancellation request</strong> from ${esc(r.requested_by)}, ${esc(fmtDT(r.requested_at))}${r.within_cooling_off ? ' (within cooling-off)' : ''}: ${r.outcome === 'cancelled' ? 'agreement cancelled' : 'continuing'} ${esc(fmtDT(r.processed_at))}.${r.reasons ? ' Reasons: ' + esc(r.reasons) + '.' : ''}${r.agent_notes ? ' Notes: ' + esc(r.agent_notes) : ''}</div></div>`).join('');
+    const crDone = creqs.filter(r => r.status === 'processed').map(r => `<div class="card tight"><div class="small"><strong>Cancellation request</strong> from ${esc(r.requested_by)}, ${esc(fmtDT(r.requested_at))}${r.within_cooling_off ? ' (within cooling-off)' : ''}: ${r.outcome === 'cancelled' ? 'agreement cancelled' : 'continuing'} ${esc(fmtDT(r.processed_at))}.${r.reasons ? ' Reasons: ' + esc(r.reasons) + '.' : ''}${crNote(r) ? ' Notes: ' + esc(crNote(r)) : ''}</div></div>`).join('');
     const lawFwd = ['signed', 'countersigned', 'ended'].includes(ag.status) ? `<div class="no-print">${lawyerForm('afwd', 'Forward the signed agreement to a lawyer', 'Yours or anyone\'s. They get a read-only link for 90 days, and you get a copy of the email.')}</div>` : '';
     const coolCard = ag.cooling_off_until ? `<div class="card tight"><div class="facts"><div class="fact"><div class="k">All signed</div><div class="v">${esc(fmtDT(ag.signed_at))}</div></div><div class="fact"><div class="k">Cooling-off ends</div><div class="v">${esc(fmtDT(ag.cooling_off_until))}</div></div></div></div>` : '';
     const adjCard = !pre ? `<div class="card no-print" data-kpfor="Your adjustments"><h3>Your adjustments</h3><p class="small">The signed terms are fixed, but you can keep these current.</p>
         ${people.map(p => `<div class="row2 stack" data-pc="${p.id}" data-kpfor="${esc(p.legal_name || p.email)}"><div><label class="f" style="margin-top:0" for="pcm-${p.id}">${esc(p.legal_name || p.email)}: mobile</label><input type="tel" id="pcm-${p.id}" data-pcphone value="${esc(p.phone || '')}"></div><div><label class="f" style="margin-top:0" for="pcg-${p.id}">Goes by</label><input type="text" id="pcg-${p.id}" data-pcpref value="${esc(p.pref_name || '')}"></div></div>`).join('')}
-        <label class="f" for="agNotes">Private notes <span class="opt">(only you see these)</span></label><textarea id="agNotes">${esc(cfg.agent_notes || '')}</textarea>
+        <label class="f" for="agNotes">Private notes <span class="opt">(only you see these)</span></label><textarea id="agNotes" maxlength="20000">${esc(pnotes)}</textarea>
         <div class="toolbar"><button class="btn primary" type="button" id="saveAdj">Save adjustments</button></div></div>` : '';
     const impFiles = (cfg.import || {}).files || [];
     const impDocs = impFiles.length ? `<h2>Documents you dropped in</h2><div class="card tight">${impFiles.map((f, i) => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:10px;align-items:center"><span>${esc(f.name)}</span><button class="btn link no-print" type="button" data-impdoc="${i}">Open</button></div></div>`).join('')}${(cfg.import.flags || []).length ? `<p class="small" style="margin:10px 0 0"><strong>Raised from them:</strong> ${esc(cfg.import.flags.map(f => f.text).join(' '))}</p>` : ''}</div>` : '';
@@ -26826,7 +26833,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const descGrid = `<div class="pf-facts">${dcell('Property', propLine)}${descGiven.map(r => dcell(r[0], r[1])).join('')}${descTail.map(r => dcell(r[0], r[1])).join('')}${dcell('Listing came about', cameText)}</div>
         ${descMissing.length ? `<p class="small pf-none">Not given: ${esc(descMissing.join(', '))}</p>` : ''}`;
       const lawBody = lawyers.length || lawFwd ? `<div class="pfold-b">${lawyerCards || '<p class="small">Not sent to a lawyer yet.</p>'}${lawFwd ? `<div class="toolbar no-print"><button class="btn ghost" type="button" id="agLawBtn">${lawyers.length ? 'Send to another lawyer' : 'Send to a lawyer'}</button></div><div id="agLawForm" hidden>${lawFwd}</div>` : ''}</div>` : '';
-      const adjBody = adjCard ? `<div class="pfold-b">${people.map(p => `<div class="fact"><div class="k">${esc(p.legal_name || p.email)}</div><div class="v" style="font-weight:400">${esc([p.phone || 'No mobile', p.pref_name ? 'goes by ' + p.pref_name : ''].filter(Boolean).join(' · '))}</div></div>`).join('')}${cfg.agent_notes ? `<div class="fact"><div class="k">Private notes</div><div class="v" style="font-weight:400;white-space:pre-wrap">${esc(cfg.agent_notes)}</div></div>` : ''}
+      const adjBody = adjCard ? `<div class="pfold-b">${people.map(p => `<div class="fact"><div class="k">${esc(p.legal_name || p.email)}</div><div class="v" style="font-weight:400">${esc([p.phone || 'No mobile', p.pref_name ? 'goes by ' + p.pref_name : ''].filter(Boolean).join(' · '))}</div></div>`).join('')}${pnotes ? `<div class="fact"><div class="k">Private notes</div><div class="v" style="font-weight:400;white-space:pre-wrap">${esc(pnotes)}</div></div>` : ''}
         <div class="toolbar no-print"><button class="btn ghost" type="button" id="agAdjBtn" aria-controls="agAdjForm">Change contact details or notes</button></div><div id="agAdjForm" hidden>${adjCard}</div></div>` : '';
       const chips = [['people', 'People'], afterSign && ['after', 'After signing'], lawBody && ['law', 'Lawyer'], ['desc', 'Description'], ['rec', 'Record']].filter(Boolean);
       main().innerHTML = `<div class="view-pad pf-page ag-page">
@@ -26845,7 +26852,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${fold('vars', `Variations and extensions ${qm('Change or extend a signed agreement. The vendors sign each variation the way they signed the agreement, and the original stays as it was.')}`, lastVar ? `${n(avars.length, 'variation', 'variations')} · ${VSTATUS[lastVar.status] || lastVar.status}` : 'None', varsHTML && `<div class="pfold-b">${varsHTML}</div>`)}
         ${fold('notices', `Notices to previous agencies ${qm('Signed by the sellers with the agreement. Download each one for your file. Check it, then send it.')}`, unsent ? `${unsent} to send` : 'All sent', notices && `<div class="pfold-b">${notices}</div>`)}
         ${fold('law', 'Lawyer', lawyers[0] ? `${lawyers[0].lawyer_name} · ${lawyers[0].first_opened_at ? `opened ${lawyers[0].open_count}×` : 'not opened yet'}` : 'None yet', lawBody)}
-        ${fold('adj', `Your adjustments ${qm('The signed terms are fixed, but you can keep the vendors\' mobiles, the names they go by, and your private notes current.')}`, cfg.agent_notes ? 'Private notes kept' : 'No private notes', adjBody)}
+        ${fold('adj', `Your adjustments ${qm('The signed terms are fixed, but you can keep the vendors\' mobiles, the names they go by, and your private notes current.')}`, pnotes ? 'Private notes kept' : 'No private notes', adjBody)}
         ${fold('terms', 'Campaign and front page', varied ? 'The terms as signed' : mktText.replace(/<[^>]+>/g, ''), `<div class="pfold-b"><div class="card"><table class="sum">${frontRows}</table></div>${campaignSec}${scheduleSec}</div>`)}
         ${fold('desc', 'Property description', descFact || 'Not given', `<div class="pfold-b">${descGrid}</div>`)}
         ${fold('imp', 'Documents you dropped in', n(impFiles.length, 'file', 'files'), impDocs && `<div class="pfold-b">${impDocs}</div>`)}
@@ -26866,7 +26873,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ed = $('#editAg'); if (ed) ed.addEventListener('click', () => viewTable(id));
     const sa = $('#saveAdj'); if (sa) sa.addEventListener('click', async () => {
       for (const row of $$('[data-pc]')) await must(sb.from('agreement_people').update({ phone: $('[data-pcphone]', row).value.trim(), pref_name: $('[data-pcpref]', row).value.trim() }).eq('id', row.dataset.pc));
-      await must(sb.from('agreements').update({ config: Object.assign({}, cfg, { agent_notes: $('#agNotes').value }) }).eq('id', id));
+      if ($('#agNotes').value !== pnotes) await must(sb.from('agreement_notes').upsert({ agreement_id: id, notes: $('#agNotes').value, updated_at: new Date().toISOString() }, { onConflict: 'agreement_id' }));
       await must(sb.from('agreement_events').insert({ agreement_id: id, actor: SESSION.user.email, kind: 'adjustments_saved', detail: { fields: 'contact details, private notes' } }));
       toast('Saved'); viewAgentDetail(id);
     });
