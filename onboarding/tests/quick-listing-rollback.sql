@@ -2,7 +2,7 @@
 -- it, runs the checks and then raises, which undoes it all. A line in CAPITALS means something was wrong. Invented homes, people and figures only; no email.
 do $t$
 declare bad text := ''; n_ok int := 0; j jsonb; j2 jsonb; td date := (now() at time zone 'Pacific/Auckland')::date; pid uuid; aid uuid; ag uuid; sid uuid; sale uuid; k uuid; n int; n0 int; cfg jsonb; ans jsonb; k0 text;
-  agent text; owner1 text; b_agr text; b_sig text; b_snaps text; b_views text; b_funcs text; b_trg text; b_pol text; b_tab text; b_people text; kk uuid := gen_random_uuid(); had jsonb;
+  agent text; owner1 text; b_agr text; b_sig text; b_snaps text; b_views text; b_funcs text; b_trg text; b_pol text; b_tab text; b_people text; b_acl text; u2 uuid := gen_random_uuid(); p1 uuid; p2 uuid; kk uuid := gen_random_uuid(); had jsonb;
 begin
   insert into public.agents (email, name) values ('rb-agent@example.com', 'RB Agent');
   agent := jsonb_build_object('sub', '00000000-0000-4000-8000-0000000000e6', 'email', 'rb-agent@example.com', 'role', 'authenticated', 'aal', 'aal2')::text;
@@ -11,7 +11,8 @@ begin
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_agr from public.agreements q; select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_sig from public.signatures q;
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_people from public.agreement_people q; select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_snaps from public.appraisal_snapshots q;
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_views from public.appraisal_views q;
-  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> 'appraisal_snapshot_build';
+  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('appraisal_snapshot_build', 'vendor_set_legal', 'vendor_send_to_lawyer', 'vendor_upsert_person');
+  select string_agg(p.oid::text || p.proowner::text || p.prosecdef::text || coalesce(p.proconfig::text, '') || coalesce(p.proacl::text, ''), ',' order by p.oid) into b_acl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('vendor_set_legal', 'vendor_send_to_lawyer', 'vendor_upsert_person');
   select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) into b_trg from pg_trigger where not tgisinternal; select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) into b_pol from pg_policies q where schemaname = 'public';
   select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) into b_tab from information_schema.columns c where c.table_schema = 'public';
 
@@ -24,7 +25,8 @@ __MIGRATION__
   CHECK('no sent copy changed', b_snaps = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.appraisal_snapshots q));
   CHECK('no appraisal changed', b_views = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.appraisal_views q));
   CHECK('no other function changed', b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('appraisal_snapshot_build', 'agent_quick_list', 'appraisal_basic_ready')));
+    and p.proname not in ('appraisal_snapshot_build', 'vendor_set_legal', 'vendor_send_to_lawyer', 'vendor_upsert_person', 'agent_quick_list', 'appraisal_basic_ready')));
+  CHECK('the owners'' own functions run for the same people, the same way', b_acl = (select string_agg(p.oid::text || p.proowner::text || p.prosecdef::text || coalesce(p.proconfig::text, '') || coalesce(p.proacl::text, ''), ',' order by p.oid) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('vendor_set_legal', 'vendor_send_to_lawyer', 'vendor_upsert_person')));
   CHECK('no other trigger changed, the ones on signed records among them', b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal and tgname <> 'appraisal_views_basic'));
   CHECK('no policy changed', b_pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public'));
   CHECK('no table and no column added', b_tab = (select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) from information_schema.columns c where c.table_schema = 'public'));
@@ -143,6 +145,24 @@ __MIGRATION__
       CHECK('nobody was added to it', n = (select count(*) from public.agreement_people where agreement_id = ag)); raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nOUT: ' || sqlerrm; end if; end; end loop;
   begin update public.agreement_people set signed_at = now() where agreement_id = ag and position = 1; REFUSED('a draft someone has signed', format('select public.agent_quick_list(%L, %L, null, false, %L)', gen_random_uuid(), pid, '[{"legal_name":"New Rbperson"}]'), 'already signed'); raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nSIGNED: ' || sqlerrm; end if; end;
   begin update public.agreements set status = 'ended' where id = ag; j2 := public.agent_quick_list(gen_random_uuid(), pid, null, false, '[{"legal_name":"New Rbperson"}]'); CHECK('one that has ended: a new one', j2->>'agreement_id' <> ag::text); raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nENDED: ' || sqlerrm; end if; end;
+
+  -- ── the second owner, after the first has signed ──
+  insert into auth.users (id, email) values (u2, 'rb-owner@example.com');
+  insert into public.properties (address) values ('9 Rbquick Street, Rbvale') returning id into k; insert into public.agreements (property_id, address, status, sent_at) values (k, '9 Rbquick Street, Rbvale', 'sent', now()) returning id into ag;
+  insert into public.agreement_people (agreement_id, position, legal_name, pref_name, email, phone) values (ag, 1, 'Robin Rbfirst', 'Robin', 'rb-first@example.com', '') returning id into p1; insert into public.agreement_people (agreement_id, position, legal_name, email, phone, user_id) values (ag, 2, 'Casey Rbsecond', 'rb-owner@example.com', '', u2) returning id into p2;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', u2, 'email', 'rb-owner@example.com', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  perform public.vendor_set_legal(ag, 'waive'); perform public.vendor_set_legal(ag, 'have'); perform public.vendor_upsert_person(ag, p1, 'Robin Rbfirst', 'Rob', 'rb-first@example.com', ''); perform public.vendor_send_to_lawyer(ag, 'Pat Rblaw', 'Rb Law', 'pat@rblaw.example', null);
+  CHECK('before anyone signs: all of it, as it was', (select legal->>'choice' = 'have' and status = 'parked' from public.agreements where id = ag) and (select pref_name = 'Rob' from public.agreement_people where id = p1) and (select count(*) = 1 from public.lawyer_links where agreement_id = ag));
+  update public.agreement_people set signed_at = now() where id = p1; select legal into had from public.agreements where id = ag;
+  REFUSED('another answer about legal advice', format('select public.vendor_set_legal(%L, ''waive'')', ag), 'can''t change now');
+  perform public.vendor_set_legal(ag, 'have'); CHECK('the same answer again', (select legal = had and status = 'sent' from public.agreements where id = ag));
+  REFUSED('sent to a lawyer', format('select public.vendor_send_to_lawyer(%L, ''Pat Rblaw'', ''Rb Law'', ''pat@rblaw.example'', null)', ag), 'already signed'); REFUSED('and by the older one', format('select public.vendor_send_to_lawyer(%L, ''Pat Rblaw'', ''Rb Law'', ''pat@rblaw.example'')', ag), 'already signed');
+  CHECK('no link was made, and it is still with them', (select count(*) = 1 from public.lawyer_links where agreement_id = ag) and (select status = 'sent' from public.agreements where id = ag));
+  REFUSED('somebody added', format('select public.vendor_upsert_person(%L, null, ''Alex Rbthird'', '''', ''rb-third@example.com'', '''')', ag), 'who is on it can''t change'); REFUSED('their own legal name', format('select public.vendor_upsert_person(%L, %L, ''Casey Rbother'', '''', ''rb-owner@example.com'', '''')', ag, p2), 'who is on it can''t change');
+  perform public.vendor_upsert_person(ag, p2, 'Casey Rbsecond', 'Case', 'rb-owner@example.com', '021 555 0101');
+  CHECK('what they like to be called, and their phone, still can', (select legal_name = 'Casey Rbsecond' and pref_name = 'Case' and phone = '021 555 0101' from public.agreement_people where id = p2));
+  update public.agreement_people set legal_name = '' where id = p2; perform public.vendor_upsert_person(ag, p2, 'Casey Rbsecond', 'Case', 'rb-owner@example.com', ''); CHECK('an empty name can still be filled in', (select legal_name = 'Casey Rbsecond' from public.agreement_people where id = p2));
+  update public.agreements set legal = legal - 'choice' where id = ag; perform public.vendor_set_legal(ag, 'waive'); CHECK('no answer yet: it can still be given', (select legal->>'choice' = 'waive' from public.agreements where id = ag)); perform set_config('request.jwt.claims', agent, true);
 
   raise exception 'ROLLBACK % checks right. WRONG: %', n_ok, case when bad = '' then 'none' else bad end;
 end $t$;

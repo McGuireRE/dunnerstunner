@@ -7,7 +7,9 @@
 -- New: agent_quick_list (Tim's only), and appraisal_basic_ready with its trigger on appraisal_views (a basic appraisal says how the home was inspected, and
 --   shows a recent sale or why there are none, or it isn't sent; and an updated version starts without it, because saying it again is his own statement).
 -- Replaced, checked first: appraisal_snapshot_build (one condition: a basic appraisal gets no closing panel, which belongs to page two. Nothing else is
---   different, and copies already sent never change).
+--   different, and copies already sent never change); and four an owner's own page calls, each only ever stricter (Tim's own are as they were): once somebody has signed the
+--   agreement, vendor_set_legal takes the answer about legal advice only if it is the one they signed under, vendor_send_to_lawyer (both of them) sends nothing, and
+--   vendor_upsert_person adds nobody and changes nobody's legal name or email. Those are on what was signed. Nothing anybody signed is touched.
 set local lock_timeout = '5s';
 do $x$ begin
   if md5((select prosrc from pg_proc where oid = 'public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure)) <> '32f447e76cb50fd0c7611b51993b128b' then
@@ -15,6 +17,11 @@ do $x$ begin
   -- agent_quick_list files the home and starts the appraisal through this one, so its rules (an address already on file, one that looks the same) stay in one place
   if md5((select prosrc from pg_proc where oid = 'public.agent_appraisal_create(uuid,text,text,boolean,uuid)'::regprocedure)) <> 'c69dfc94eb6b44ed9b4a11dd43d80715' then
     raise exception 'agent_appraisal_create has changed since 122 was written. Read it again first'; end if;
+  if md5((select prosrc from pg_proc where oid = 'public.vendor_set_legal(uuid,text)'::regprocedure)) <> 'a537585004acc7c0f2433ed2c444f39f'
+    or md5((select prosrc from pg_proc where oid = 'public.vendor_send_to_lawyer(uuid,text,text,text)'::regprocedure)) <> '46c91061383047ff376af37117b9f500'
+    or md5((select prosrc from pg_proc where oid = 'public.vendor_send_to_lawyer(uuid,text,text,text,text)'::regprocedure)) <> '95e46cbe825c67c65b60cfb5b58491c6'
+    or md5((select prosrc from pg_proc where oid = 'public.vendor_upsert_person(uuid,uuid,text,text,text,text)'::regprocedure)) <> '29cf1a0b43f7ae3709499ca3ffa1d1b1' then
+    raise exception 'vendor_set_legal, vendor_send_to_lawyer or vendor_upsert_person has changed since 122 was written. Bring its new lines in first'; end if;
 end $x$;
 
 -- the sealed copy of a basic appraisal: no closing panel
@@ -22,6 +29,22 @@ do $x$ declare d text; a text := 'if coalesce(r.setup->>''v'', '''') <> '''' and
   d := pg_get_functiondef('public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure);
   if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception '122: appraisal_snapshot_build isn''t as expected'; end if;
   execute replace(d, a, 'if coalesce(r.setup->>''v'', '''') <> '''' and r.setup->''basic'' is distinct from ''true''::jsonb and not exists (select 1 from jsonb_array_elements(secs) s where s->>''type'' = ''closer'') then');
+end $x$;
+
+-- once somebody has signed the agreement, the next owner can't change what it says: [function, the words it goes after, the words put in]
+do $x$ declare
+  E text[][] := array[
+    ['vendor_set_legal(uuid,text)', E'then raise exception ''Invalid choice''; end if;\n', E'  if exists (select 1 from public.agreement_people where agreement_id = a and signed_at is not null) and exists (select 1 from public.agreements where id = a and legal->>''choice'' in (''have'', ''waive'')) then\n    if not exists (select 1 from public.agreements where id = a and legal->>''choice'' = choice) then raise exception ''Someone has already signed this agreement, so the answer about legal advice can''''t change now''; end if;\n    update public.agreements set status = ''sent'' where id = a and status = ''parked''; return;\n  end if;\n'],
+    ['vendor_send_to_lawyer(uuid,text,text,text)', E'  perform public.require_open(a);\n', E'  if exists (select 1 from public.agreement_people where agreement_id = a and signed_at is not null) then raise exception ''Someone has already signed this agreement, so it can''''t go to a lawyer from here. Please ring Tim''; end if;\n'],
+    ['vendor_send_to_lawyer(uuid,text,text,text,text)', E'  perform public.require_open(a);\n', E'  if exists (select 1 from public.agreement_people where agreement_id = a and signed_at is not null) then raise exception ''Someone has already signed this agreement, so it can''''t go to a lawyer from here. Please ring Tim''; end if;\n'],
+    ['vendor_upsert_person(uuid,uuid,text,text,text,text)', E'  perform public.require_open(a);\n', E'  if exists (select 1 from public.agreement_people where agreement_id = a and signed_at is not null) and (pid is null or exists (select 1 from public.agreement_people where id = pid and agreement_id = a\n    and ((legal_name <> '''' and legal_name is distinct from p_legal) or (email <> '''' and user_id is distinct from auth.uid() and lower(email) is distinct from lower(p_email))))) then\n    raise exception ''Someone has already signed this agreement, so who is on it can''''t change now. Please ring Tim''; end if;\n']];
+  i int; f regprocedure; d text;
+begin
+  for i in 1..array_length(E, 1) loop
+    f := ('public.' || E[i][1])::regprocedure; d := pg_get_functiondef(f);
+    if length(d) - length(replace(d, E[i][2], '')) <> length(E[i][2]) then raise exception '122: % isn''t as expected', E[i][1]; end if;
+    execute replace(d, E[i][2], E[i][2] || E[i][3]);
+  end loop;
 end $x$;
 
 -- a basic appraisal going out says how the home was inspected, and what the price rests on: the REA's rule 10.2 and 10.3. The words are checked in what is
@@ -152,4 +175,7 @@ revoke all on function public.agent_quick_list(uuid, uuid, text, boolean, jsonb)
 grant execute on function public.agent_quick_list(uuid, uuid, text, boolean, jsonb) to authenticated;
 do $x$ begin
   if md5((select prosrc from pg_proc where oid = 'public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure)) <> '58c55aa80dcd34c74e1542ff3143f363' then raise exception '122: appraisal_snapshot_build did not come out as written'; end if;
+  if md5((select prosrc from pg_proc where oid = 'public.vendor_set_legal(uuid,text)'::regprocedure)) <> '2f0f6eeaaf94bc57f3b05c1188ab39eb' or md5((select prosrc from pg_proc where oid = 'public.vendor_send_to_lawyer(uuid,text,text,text)'::regprocedure)) <> 'a35ff34d113c3577b35e5d1b8873b2a1'
+    or md5((select prosrc from pg_proc where oid = 'public.vendor_send_to_lawyer(uuid,text,text,text,text)'::regprocedure)) <> 'd06cc3fee6d5ef920de5839b3b1be2a8' or md5((select prosrc from pg_proc where oid = 'public.vendor_upsert_person(uuid,uuid,text,text,text,text)'::regprocedure)) <> '1d3162d9fb7d791fa41b7535a7151c64' then
+    raise exception '122: one of the owners'' own functions did not come out as written'; end if;
 end $x$;

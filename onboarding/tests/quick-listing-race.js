@@ -3,7 +3,8 @@
 //   b   the same new address from two devices (two keys): the second is told it is on file. One home.
 //   c   the same home on file from two devices: both get the one agreement and the one appraisal, nobody on it twice.
 //   d   the home's agreement goes to be signed while Next is on its way: refused, and nobody is added to it.
-//   e   the undo, after all that: everything made stays, and the sealing function is as it was before 122.
+//   g   the second owner changes the legal advice answer, or sends it to a lawyer, as the first is signing: refused, and the answer is the one that was signed.
+//   e   the undo, after all that: everything made stays, and the sealing function and the owners' own functions are as they were before 122.
 //   f   the draft saves itself on his computer (agent_agreement_keep) while Next is on its way from his phone: both finish, and both changes are there.
 // Control of f: without the agreement's own lock first, the two must wait for each other for ever (deadlock detected), so the test sees it when they do.
 // Control: c without the lock on the home must make two agreements, so the test sees it when there is one.
@@ -24,7 +25,7 @@ const home = a => one(`insert into public.properties (address) values ('${a}') r
 (async () => {
   execFileSync('sudo', [...U, 'createdb', '-T', process.env.QR_TEMPLATE || 'sl_tpl', DB], { cwd: '/tmp' });
   try {
-    const was = await one(`select md5(prosrc) from pg_proc where proname = 'appraisal_snapshot_build';`), m = await psql(MIG('122_quick_listing.sql')); if (m.c) throw new Error('122 did not apply: ' + m.e);
+    await one(fs.readFileSync(path.join(__dirname, 'quick-listing-standin.sql'), 'utf8')); const FN = `select string_agg(md5(prosrc), ',' order by oid::regprocedure::text) from pg_proc where proname in ('appraisal_snapshot_build', 'vendor_set_legal', 'vendor_send_to_lawyer', 'vendor_upsert_person');`, was = await one(FN), m = await psql(MIG('122_quick_listing.sql')); if (m.c) throw new Error('122 did not apply: ' + m.e);
     await one(`insert into public.agents (email, name) values ('rbq-agent@example.com', 'Rbq Agent') returning email;`);
     // a
     const k = id(); let r = await race(tx(go(k, '', '1 Rbq Road, Rbqvale'), HOLD), tx(go(k, '', '1 Rbq Road, Rbqvale'))); clean(r, 'a');
@@ -52,9 +53,14 @@ const home = a => one(`insert into public.properties (address) values ('${a}') r
     const A = 'if gid is not null then perform 1 from public.agreements where id = gid for update; perform 1 from public.agreement_people where agreement_id = gid order by id for update; end if;'; if (d.split(A).length !== 2) throw new Error('the agreement\'s lock was not found once');
     await one(d.replace('public.agent_quick_list(', 'public.rbq_back(').replace(A, '') + ';'); const fc = await both('7 Rbq Road, Rbqvale', 'rbq_back');
     out.controlF = fc.q.some(x => /deadlock detected/.test(x.e)) ? 'seen' : 'NOT SEEN'; ok(out.controlF === 'seen', 'control f: the old order should have deadlocked: ' + JSON.stringify(fc.q));
+    // g
+    p = await home('8 Rbq Road, Rbqvale'); const g8 = JSON.parse((await psql(tx(go(id(), p)))).o).agreement_id, u8 = id(); await one(`insert into auth.users (id, email) values ('${u8}', 'rbq-second@example.com'); update public.agreements set status = 'sent', legal = '{"choice":"have"}' where id = '${g8}'; insert into public.agreement_people (agreement_id, position, legal_name, email, user_id) values ('${g8}', 2, 'Rbq Second', 'rbq-second@example.com', '${u8}');`);
+    const signs = `begin; select 1 from public.agreements where id = '${g8}' for update \\g /dev/null\nupdate public.agreement_people set signed_at = now() where agreement_id = '${g8}' and position = 1; select pg_sleep(0.8) \\g /dev/null\ncommit;`, second = s => `begin; select set_config('request.jwt.claims', '{"sub":"${u8}","email":"rbq-second@example.com","role":"authenticated"}', true) \\g /dev/null\nselect ${s}; commit;`;
+    r = await Promise.all([psql(signs), ...[`public.vendor_set_legal('${g8}', 'waive')`, `public.vendor_send_to_lawyer('${g8}', 'Rbq Law', '', 'rbq@law.example', null)`].map(x => new Promise(z => setTimeout(z, 250)).then(() => psql(second(x))))]);
+    ok(!r[0].c && r[1].c && /can't change now/.test(r[1].e) && r[2].c && /already signed/.test(r[2].e) && await one(`select (legal->>'choice') || status from public.agreements where id = '${g8}';`) === 'havesent', 'g: ' + JSON.stringify(r)); out.g = 'refused, as it was signed';
     // e
     const had = await one('select count(*) from public.agreements;'), un = await psql(MIG('122_quick_listing_undo.sql')); ok(!un.c, 'e: ' + un.e);
-    ok(await one(`select md5(prosrc) from pg_proc where proname = 'appraisal_snapshot_build';`) === was && await one(`select count(*) from pg_proc where proname in ('agent_quick_list', 'appraisal_basic_ready');`) === '0' && await one(`select count(*) from pg_trigger where tgname = 'appraisal_views_basic';`) === '0' && await one('select count(*) from public.agreements;') === had, 'e: not as it was'); out.e = 'as before, nothing lost';
+    ok(await one(FN) === was && await one(`select count(*) from pg_proc where proname in ('agent_quick_list', 'appraisal_basic_ready');`) === '0' && await one(`select count(*) from pg_trigger where tgname = 'appraisal_views_basic';`) === '0' && await one('select count(*) from public.agreements;') === had, 'e: not as it was'); out.e = 'as before, nothing lost';
   } finally { execFileSync('sudo', [...U, 'dropdb', '--force', DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify(out)); if (errs.length) { console.error('FAILED\n' + errs.join('\n')); process.exit(1); } console.log('PASS');
 })().catch(e => { console.error(e); process.exit(1); });

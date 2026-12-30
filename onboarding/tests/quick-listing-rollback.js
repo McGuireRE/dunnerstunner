@@ -1,6 +1,6 @@
 // Builds the rollback test for migration 122 (the quick listing): the whole migration goes inside the test's DO block. Run:
 //   node onboarding/tests/quick-listing-rollback.js > <file>.sql
-// and execute the output on the local stand-in (tests/seal-build.sh makes it) or, once Tim says "ready", as the practice run on live
+// and execute the output on the local stand-in (tests/seal-build.sh makes it; tests/quick-listing-local.js does it all) or, once Tim says "ready", as the practice run on live
 // (tests/quick-listing-practice.sql is this output kept in the repository: rebuild it after any change to 122 or to quick-listing-rollback.sql). It raises at the
 // end, so nothing is kept. (Named .js, not .test.js, so run-all.js doesn't run it.)
 // Another migration's test can use it: node onboarding/tests/quick-listing-rollback.js <migration>.sql <test>.sql (tests/doc-signer-rollback.js does).
