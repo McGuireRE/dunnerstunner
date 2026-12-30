@@ -56,7 +56,7 @@ const own = Object.assign({}, buyer, { own_listing: true, choose_by: 'floor', fl
   // the page itself, before any script
   expect(/<meta name="robots" content="noindex/.test(pg) && /<meta name="referrer" content="no-referrer">/.test(pg) && !/og:|twitter:/.test(pg), 'noindex, no referrer, no share tags');
   expect(/<title>Area report · McGuire Real Estate<\/title>/.test(pg) && !/portal\.js|sw\.js|fonts\.google/.test(pg), 'a page of its own, its title naming nobody');
-  expect(!/\u2014/.test(read('onboarding', 'src', 'area-report-core.js') + read('onboarding', 'src', 'area-report.js') + read('onboarding', 'src', 'area-report.html')), 'no em dash in its wording');
+  expect(!/\u2014/.test(read('onboarding', 'src', 'area-report-core.js') + read('onboarding', 'src', 'area-report.js') + read('onboarding', 'src', 'area-report.html') + read('onboarding', 'src', 'contact-bar.js')), 'no em dash in its wording');
   expect(!/\bworth\b|should offer|valued at/i.test(read('onboarding', 'src', 'area-report-core.js')), 'nothing says what a home is worth or what to offer');
 
   // the seller's version, through the link
@@ -88,6 +88,10 @@ const own = Object.assign({}, buyer, { own_listing: true, choose_by: 'floor', fl
   await p.click('[data-aph="0"]'); await p.waitForSelector('.lbx'); expect(/1 of 3|1 \/ 3/.test(await p.locator('.lbx').innerText()), 'the shared photo viewer: ' + await p.locator('.lbx').innerText()); await p.keyboard.press('Escape');
   expect(await wide(p) <= 0, 'no sideways scroll at 390: ' + await wide(p));
   await p.evaluate(() => scrollTo(0, 0)); await p.screenshot({ path: 'area_page_seller_light.png', fullPage: true });
+  // Tim's details along the foot (onboarding/src/contact-bar.js, 30 Dec 2026), in view all the way down; how it behaves is save-contact.test.js's
+  const cbar = p => p.evaluate(() => { const b = document.querySelector('#cbar'); if (!b) return ''; const r = b.getBoundingClientRect(); return Math.abs(r.bottom - innerHeight) < 2 && b.contains(document.elementFromPoint(r.width / 2, r.top + r.height / 2)) ? b.innerText.replace(/\s+/g, ' ').trim() : 'out of view'; });
+  for (const y of [0, 0.5, 1]) { await p.evaluate(y => scrollTo(0, document.documentElement.scrollHeight * y), y); await p.waitForTimeout(80); expect(await cbar(p) === 'Rb Agent 021 000 0000 Call Save', 'his details in view at ' + y + ': ' + await cbar(p)); }
+  expect(await p.getAttribute('#cbarGo', 'href') === SB + '/functions/v1/contact-card/rb-agent.vcf' && await p.evaluate(() => Math.abs(document.querySelector('.afoot').getBoundingClientRect().bottom - document.querySelector('#cbar').getBoundingClientRect().top) <= 1), 'Save opens his contact card, and the page ends above the bar');
   await p.reload(); await p.waitForSelector('.arp'); expect(p.url() === PORTAL + LINK && calls.filter(c => c.q.action === 'open').length === 2, 'a reload opens the same link again');
   expect(await p.evaluate(c => !JSON.stringify(Object.assign({}, localStorage, sessionStorage)).includes(c), CODE), 'the code is not kept on the device');
   await p.context().close();
@@ -104,6 +108,7 @@ const own = Object.assign({}, buyer, { own_listing: true, choose_by: 'floor', fl
 
   // before the page is copied to the portal's own address, and on a computer
   onPortal = false; content = base; p = await mk({ viewport: { width: 1280, height: 900 } }); calls = []; await p.goto(PORTAL + LINK); await p.waitForSelector('.arp'); expect(p.url() === PK + LINK && calls.length >= 1 && calls[0].q.code === CODE, 'the page only on packages: the link still opens: ' + p.url());
+  expect(await cbar(p) === 'Rb Agent McGuire Real Estate 021 000 0000 rb-agent@example.com Save my contact', 'his details on a computer: ' + await cbar(p));
   expect(await wide(p) <= 0, '1280: no sideways scroll'); await p.screenshot({ path: 'area_page_seller_wide.png', fullPage: true }); onPortal = true; await p.context().close();
 
   // links that open nothing
@@ -111,6 +116,7 @@ const own = Object.assign({}, buyer, { own_listing: true, choose_by: 'floor', fl
   for (const u of ['/area/1-rb-street-Rb3kX9aB4cD7eZ', '/area/' + CODE, '/area/rb-short', '/area/', '/area', '/area/1-rb%20street-' + CODE, '/area/x/y-' + CODE]) { calls = []; await p.goto(PORTAL + u); await p.waitForFunction(() => /isn't working|Something/.test(document.body.innerText)); plain.push(await txt(p)); if (!/eZ$/.test(u)) expect(!calls.length, 'badly shaped: nothing is asked: ' + u); }
   reply = { ok: false, reason: 'closed' }; await p.goto(PORTAL + LINK); await p.waitForFunction(() => /isn't working/.test(document.body.innerText)); plain.push(await txt(p));
   expect(new Set(plain).size === 1 && /This link isn't working\s+Ask Tim for a new one\./.test(plain[0]), 'unknown, turned off and badly shaped: one plain page: ' + JSON.stringify([...new Set(plain)]));
+  expect(!(await p.$('#cbar')), 'a link that opens nothing has no bar');
   await p.screenshot({ path: 'area_page_dead.png' });
   reply = { ok: false, reason: 'error' }; await p.goto(PORTAL + '/area-report/#x'); await p.goto(PORTAL + LINK); await p.waitForSelector('#again'); expect(/Something went wrong/.test(await txt(p)), 'a fault is never told as a dead link');
   reply = null; await p.click('#again'); await p.waitForSelector('.arp'); expect(true, 'Try again opens it');

@@ -21,6 +21,8 @@
     if (j.ok !== true || !j.content) return dead();
     const st = document.createElement('style'); st.textContent = window.AREA.css; document.head.appendChild(st);
     box.innerHTML = '<div class="arp">' + window.AREA.html(j.content, { header: j.header, logos: C.logos, pub: C.pub }) + '</div>';
+    const k = j.content.contact || {}, name = k.name || 'Tim McGuire';   // his details, always in view (Tim, 30 Dec 2026)
+    window.CBAR.show({ name, company: 'McGuire Real Estate', phone: k.phone, email: k.email, pic: /^profile\/[A-Za-z0-9._-]{1,80}$/.test(String(k.photo_path || '')) ? C.pub + k.photo_path : '', href: window.CBAR.href(C.url + '/functions/v1', name) });
     window.AREA.wire(box.firstElementChild, j.content, { photos: async tiles => { const r = await call({ action: 'photos', code, version: j.version, tiles }); return r && r.ok ? r.photos : null; } });
   }
   if (!code) return dead();

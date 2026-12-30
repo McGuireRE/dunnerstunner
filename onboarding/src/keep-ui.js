@@ -129,8 +129,10 @@
       if (M && M.words && H.hushed && H.hushed()) { M.hushed = true; return; }   // 121: whose words they are is never on a map a buyer may be looking at
       if (!M || !r || !r.cut) return; const s = $(M.o.slot), top = M.words ? H.under() : M.o.top ? $(M.o.top) : s && (s.closest('details') || s.closest('section')); if (!top) return;
       const lost = M.words && !!W && W.key === key && !W.mine.size;   // nothing went back in a box
-      top.insertAdjacentHTML('beforebegin', `<div class="card warnc tight kp-cut" data-kpcut="${esc(key)}" role="status"><p class="small"><b>${lost ? 'You typed this here at' : 'You were part way through this at'} ${esc(when(r.cut.at))}${lost ? ', and it isn\'t saved.' : '.'}</b> ${lost ? 'It isn\'t in its box now, so copy it from here if you still want it.' : KINDS[r.kind].local ? 'Everything you typed is here, but it isn\'t saved yet.' : 'Everything you typed is here. Carry on, or say it\'s finished.'}</p><div class="toolbar">${lost ? '' : '<button class="btn ghost" type="button" data-kpgo>Carry on</button>'}${KINDS[r.kind].local ? '' : '<button class="btn ghost" type="button" data-kpfin>It\'s finished</button>'}${M.words ? '<button class="btn ghost" type="button" data-kpdrop>Let it go</button>' : ''}</div>${M.words && !lost && W && W.left.length ? '<p class="small">This was here too. It isn\'t in its box now:</p>' : ''}${M.words ? leftHTML(r) : ''}</div>`);
-      { const d = $('[data-kpdrop]', $(`[data-kpcut="${CSS.escape(key)}"]`)); if (d) d.addEventListener('click', () => { if (d.dataset.sure !== '1') { d.dataset.sure = '1'; d.textContent = 'Tap again to remove these words'; return; } wordsDrop(key); }); }
+      const older = M.words && !lost && !!W && W.key === key && W.left.length > 0;
+      top.insertAdjacentHTML('beforebegin', `<div class="card warnc tight kp-cut" data-kpcut="${esc(key)}" role="status"><p class="small"><b>${lost ? 'You typed this here at' : 'You were part way through this at'} ${esc(when(r.cut.at))}${lost ? ', and it isn\'t saved.' : '.'}</b> ${lost ? 'It isn\'t in its box now, so copy it from here if you still want it.' : KINDS[r.kind].local ? 'Everything you typed is here, but it isn\'t saved yet.' : 'Everything you typed is here. Carry on, or say it\'s finished.'}</p><div class="toolbar">${lost ? '' : '<button class="btn ghost" type="button" data-kpgo>Carry on</button>'}${KINDS[r.kind].local ? '' : '<button class="btn ghost" type="button" data-kpfin>It\'s finished</button>'}${M.words ? `<button class="btn ghost" type="button" data-kpdrop>${older ? 'Let it all go' : 'Let it go'}</button>` : ''}</div>${older ? '<p class="small" style="margin-top:12px">This was here too. It isn\'t in its box now:</p>' : ''}${M.words ? leftHTML(r) : ''}${older ? '<div class="toolbar"><button class="btn ghost" type="button" data-kpold>Let only this go</button></div>' : ''}</div>`);
+      // twice, so a stray tap takes nothing. data-kpold: what is shown here and in no box, leaving what is in the boxes
+      [['[data-kpdrop]', () => wordsDrop(key), older ? 'Tap again to remove everything you typed here' : 'Tap again to remove these words'], ['[data-kpold]', () => { const x = read(key); if (!x || !W || W.key !== key) return; W.left.forEach(q => takeOut(x, q)); W.left = []; write(x); banner(key); paint(key); }, 'Tap again to remove only this']].forEach(([q, go, sure]) => { const d = $(q, $(`[data-kpcut="${CSS.escape(key)}"]`)); if (d) d.addEventListener('click', () => { if (d.dataset.sure !== '1') { d.dataset.sure = '1'; d.textContent = sure; return; } go(); }); });
       const el = M.words ? (r.cut.f ? M.box(r.cut.f) : null) : M.els[r.cut.f], c = $(`[data-kpcut="${CSS.escape(key)}"]`), l = el && !M.page && el.id && $(`label[for="${el.id}"]`); if (l) l.insertAdjacentHTML('beforeend', '<span class="kp-here">You were here</span>');
       if ($('[data-kpgo]', c)) $('[data-kpgo]', c).addEventListener('click', () => { const d = top.closest('details'); if (d) d.open = true; unfold(el); if (el) { el.scrollIntoView({ block: M.page && el.offsetHeight > innerHeight * .6 ? 'start' : 'center' }); const b = M.page && !el.matches('input, textarea, select') ? $('input, textarea, select', el) : el; if (b) b.focus({ preventScroll: true }); } });
       if ($('[data-kpfin]', c)) $('[data-kpfin]', c).addEventListener('click', () => { const x = read(key); if (!x) return; K.finished(x); write(x); M.typedAt = 0; banner(key); say(M, 'Marked finished.'); });
@@ -216,6 +218,7 @@
         const el = b.el; if (b.off) { const q = NAMED.get(b.first); if (q) off.add(q); return; }
         if (!el) { if (!NAMED.get(b.first)) no++; return; }   // drawn away: what was kept of it stays kept
         if (heldBy(el)) { held++; return; } if (W.not && W.not.get(b.first) === b.value) return;
+        if (b.choice && el.tagName === 'SELECT' && !chosen(el)) off.add(nameOf(el));   // set back to blank: what he had chosen isn't his choice now
         const says = saysOf(el); if (b.choice ? !chosen(el) || !says : !mayKeep(el)) { no++; return; }
         const q = nameOf(el) || NAMED.get(b.first) || `${OLD}${says || 'A box'} ${all_('input, textarea, select').indexOf(el)}`; NAMED.set(b.first, q); HOME.set(b.first, W.key);
         L[q] = { el, first: b.first, says, under: underOf(el), who: whoOf(el), when: b.when, base: b.choice ? '' : b.base, value: b.choice ? chosen(el) : b.value, choice: b.choice };
@@ -234,10 +237,19 @@
     const aside = (r, q) => { let n = OLD + q; while (n in r.v) n = OLD + n; PARTS.forEach(k => { if (r[k] && q in r[k]) { r[k][n] = r[k][q]; delete r[k][q]; } }); return n; };
     const wordsOn = () => { const M = { o: { kind: 'page', id: W.path, top: '' }, key: W.key, page: true, words: true, typing: null, typedAt: 0, lastBox: '', els: {}, scan: () => wordsKeep(), box: q => all_(q)[0] }; ON.set(W.key, M); return M; };
     const cutHere = r => { const M = ON.get(W.key); K.cut(r, (M && M.typedAt) || r.at || Date.now(), (M && M.lastBox) || ''); };
+    const dress = r => Object.assign(r, { kind: 'page', id: W.path, path: W.path, name: (W.turned || keyOf(H.path()) !== W.key ? '' : H.title()) || r.name, says: r.says || {}, under: r.under || {}, who: r.who || {}, choice: r.choice || {} });
+    // older words of his for a box of this page that now holds others (Questions before we meet, once a file is chosen): kept with the page, and shown on
+    // its card each time it opens, until he lets them go. false: they aren't kept, and the page has to show them itself
+    function wordsAside(q, v) {
+      if (!W || W.paused || !H.on() || keyOf(H.path()) !== W.key) return false; const el = all_(q)[0]; if (!el) return false; merge();
+      const r = dress(read(W.key) || K.recNew(W.key, {})); let n = OLD + q; while (n in r.v && r.v[n] !== v) n = OLD + n;
+      r.v[n] = v; r.srv[n] = ''; r.says[n] = saysOf(el); r.under[n] = underOf(el); r.who[n] = whoOf(el); if (el.tagName === 'SELECT') r.choice[n] = 1; r.base = Object.assign({}, r.srv); r.at = Date.now();
+      if (!r.cut) K.cut(r, r.at, ''); write(r); W.left = [...new Set(W.left.concat(n))]; if (!ON.get(W.key)) wordsOn(); banner(W.key); paint(W.key); return !MEM[full(W.key)];
+    }
     // brings the record up to what is on the page now, and writes it. Says how many boxes can't be kept
     function merge(turning) {
       if (keyOf(H.path()) === W.key) W.path = H.path(); const { L, off, no, held } = typedHere(turning), old = read(W.key), r = old || K.recNew(W.key, {}), was = JSON.stringify([r.v, r.srv]);
-      Object.assign(r, { kind: 'page', id: W.path, path: W.path, name: (W.turned || keyOf(H.path()) !== W.key ? '' : H.title()) || r.name, says: r.says || {}, under: r.under || {}, who: r.who || {}, choice: r.choice || {} });
+      dress(r);
       Object.keys(L).forEach(q => { const m = W.mine.get(q), n = L[q];
         const same = (m && m.el === n.el) || W.was.get(q) === n.el, its = mark(n.value, n.who);
         if (q in r.v && markOf(r, q) !== its && !(same && markOf(r, q) === W.wrote.get(q))) { const k = aside(r, q); W.left = W.left.filter(x => x !== q).concat(k); }   // another record's box by the same name, words from before, or what another tab has put here since
@@ -258,7 +270,8 @@
       const left = W.left.join(), { L, no, held } = merge(), qs = Object.keys(L).sort((a, b) => L[b].when - L[a].when);
       if (!W.mine.size && !W.left.length) { if (ON.delete(W.key)) { const c = cutCard(W.key); if (c) c.remove(); paint(''); } return !no && held > 0; }
       const M = ON.get(W.key) || wordsOn(); if (qs.length) { M.lastBox = qs[0]; M.typedAt = Math.max(M.typedAt, L[qs[0]].when); }
-      if (left !== W.left.join() || (W.left.length && !cutCard(W.key))) banner(W.key); paint(W.key); return !no && !MEM[full(W.key)];
+      // a card drawn before he typed is drawn again: its Let it go would now take the newer words too
+      const card = cutCard(W.key); if (left !== W.left.join() || (W.left.length && (!card || !$('[data-kpold]', card) !== !W.mine.size))) banner(W.key); paint(W.key); return !no && !MEM[full(W.key)];
     }
     const keyOf = path => 'page:' + path.replace(/^(people\/[^/]+)\/goals\/.*$/, '$1') + H.sub(path), begin = path => { W = { key: keyOf(path), path, mine: new Map(), was: new Map(), wrote: new Map(), unk: new Set(), left: [], done: new Map(), turned: false, paused: false, not: null }; };
     function wordsOpen(path) {
@@ -317,7 +330,7 @@
     const left = (k, id) => { const r = read(`${k}:${id}`); return r ? K.waiting(r).map(f => ({ f, label: labelOf(r, f), why: r.bad[f] || '', two: f in r.other })) : []; }, cutAt = (k, id) => ((read(`${k}:${id}`) || {}).cut || {}).f || '';
     return { left, cutAt, wordsOpen, wordsGo,
       // for the browser's own question as the page closes
-      wordsKept: () => wordsKeep(), wordsTurn,
+      wordsKept: () => wordsKeep(), wordsAside, wordsTurn,
       // Buyer-safe has gone on or off: the card with his words is taken out of the page, or put back
       wordsHush: () => { const M = W && ON.get(W.key); if (!M) return; if (H.hushed()) { if (cutCard(W.key)) banner(W.key); } else if (M.hushed) { M.hushed = false; banner(W.key); } },
       wordsSaved, whoSays, wordsLeft: () => W ? W.left.length : 0, wordsLeave: () => wordsLeave(), hand, put: saved, forget, jump: k => { const r = JUMP && read(JUMP); return r && r.kind === k ? r : null; }, held: (k, id) => { const r = read(`${k}:${id}`); return r ? Object.assign({}, r.srv, r.v) : {}; }, peek: (k, id) => { const r = read(`${k}:${id}`); return r && K.pending(r) ? r.v : null; }, clash: (k, id) => { const r = read(`${k}:${id}`); return r ? K.clashes(r).length : 0; }, kind: (k, d) => { KINDS[k] = d; }, mount, leave, home, start, sync, flushAll: () => { ON.forEach(M => { if (M.page) M.scan('click'); }); return Promise.all([...ON.keys()].map(flush)); }, drop: (k, id) => { const key = `${k}:${id}`; ON.delete(key); clearTimeout(T[key]); gone(key); paint(key); }, waiting: () => all().filter(K.pending).length, has: (k, id) => ON.has(`${k}:${id}`), count: () => all().filter(r => r.cut || K.pending(r)).length };
