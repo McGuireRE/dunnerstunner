@@ -155,7 +155,8 @@
 
   // Chattels as listed on Schedule 2: "Stove ( ) Rangehood (1 )" and plain names in columns. qty: a number, '' (empty brackets), or
   // null (no brackets). Each with where it sits, so a chattel the buyer leaves out can be struck through on the schedule.
-  function parseChattels(ls) {
+  // left: anything printed among them that is too short or too long to be one chattel, so the draft can ask Tim to look at it
+  function parseChattels(ls, left) {
     const out = [];
     for (const l of ls) {
       const parts = []; const re = /([A-Za-z][A-Za-z0-9/&'’ .,-]*?)\s*\(\s*(\d*)\s*\)/g; let m, last = 0;
@@ -167,7 +168,9 @@
         let off = p.at; for (const seg of p.s.split(/(\s{3,})/)) { const nm = seg.trim(); if (nm && !/^\s+$/.test(seg)) { const st = off + seg.indexOf(nm); out.push({ name: nm, qty: null, page: l.page, x0: r1(xAt(l, st)), x1: r1(xAt(l, st + nm.length)), y: r1(l.y), h: r1(l.h) }); } off += seg.length; }
       }
     }
-    return out.filter(c => c.name.length >= 3 && c.name.length <= 80);
+    const ok = c => c.name.length <= 80 && (c.name.length >= 3 || (c.qty !== null && /^[A-Za-z]{2}$/.test(c.name)));   // "TV (1 )" is one
+    if (left) out.forEach(c => { if (!ok(c) && /[A-Za-z]{2}/.test(c.name)) left.push(c.name); });
+    return out.filter(ok);
   }
 
   // what is printed on a label's own line, after it
@@ -286,11 +289,11 @@
     if (s1) { const l = s1.L.find(x => /^2\(a\)/.test(x.text.trim()) && /purchaser is registered/i.test(x.text)); if (l) add(yesNoOn(l, 'gst_purchaser')); }
     // Schedule 2: chattels
     const s2 = pageOf(/^SCHEDULE 2\b/);
-    let chattels = [];
+    let chattels = []; const chattels_unread = [];
     if (s2) { const { page, L } = s2, hd = findLine(L, /^SCHEDULE 2\b/), stop = L.find(l => l.y < hd.y && /^Both parties should check|^SCHEDULE 3\b/.test(l.text));
       const startL = L.filter(l => l.y < hd.y && /Strike out or add|List all chattels/.test(l.text)).pop() || hd;
       const list = L.filter(l => l.y < startL.y && (!stop || l.y > stop.y));
-      chattels = parseChattels(list);
+      chattels = parseChattels(list, chattels_unread);
       const lowest = list.length ? list[list.length - 1].y : startL.y, bottom = stop ? stop.y + stop.h + 4 : lowest - 40;
       add(box({ id: 'chattels', key: 'chattels', kind: 'area', page: page.n, x: (list[0] || startL).x0, y: lowest - 13, w: page.w - (list[0] || startL).x0 - 30, h: Math.max(0, lowest - 13 - bottom + FONT_SIZE), label: LABELS.chattels, source: 'anchor' })); }
     // the back page: parties and lawyers
@@ -329,7 +332,7 @@
     const want = ['date', 'purchaser', 'nominee', 'gst_vendor', 'price', 'deposit', 'settlement', ...FRONT_CONDITIONS.flatMap(([k]) => ['c_' + k, 'd_' + k]), 'tenancies', 'further_terms', 'clause21_2', 'clause21_3', 'clause22', 'clause22_days', 'chattels',
       'purchaser_back', 'pl_firm', 'pl_person', 'pl_email', 'pl_phone', 'pl_service', 'vl_firm', 'vl_person', 'vl_email', 'vl_phone', 'p_contact', 'sig_purchaser', 'name_purchaser', 'sig_vendor'];
     want.forEach(k => { if (!found.has(k)) missing.push(k); });
-    return { edition, edition_checked: editionOk(edition), pages: pages.length, sizes: pages.map(p => [p.w, p.h]), agreement_pages: editionPages(pages, edition), places, missing, chattels, numbering };
+    return { edition, edition_checked: editionOk(edition), pages: pages.length, sizes: pages.map(p => [p.w, p.h]), agreement_pages: editionPages(pages, edition), places, missing, chattels, chattels_unread, numbering };
   }
 
   // where a place sits on the page, as { bottom, top } in points: an area hangs down from its first line; a line of text sits on
@@ -460,12 +463,13 @@
     const typedChecks = [];
     const put = (id, place, text, extra) => {
       if (!place) { need('missing_' + id, `There is no place for ${extra && extra.label || id} on this blank. Add it to the places on the blank, or write it in by hand.`, !(extra && extra.optional)); return; }
-      let t = Object.prototype.hasOwnProperty.call(edits, id) ? edits[id] : text; if (t == null || t === '') return;
+      const own = has(id) && !(extra && extra.item && extra.item.fixed);   // fixed: said on the offer's page and changed there, never here
+      let t = own ? edits[id] : text; if (t == null || t === '') return;
       // a typed-over date line or clause 22.0 count: compared with what the offer works out once references are resolved (below)
       if (Object.prototype.hasOwnProperty.call(edits, id) && /^d_|^clause22_days$/.test(id) && text != null) typedChecks.push({ id, label: (extra && extra.label) || place.label, typed: String(t), text: String(text) });
       t = String(t);
       if (!winAnsi(t)) { need('font_' + id, `${extra && extra.label || place.label}: "${t.slice(0, 80)}" has letters the typed font can't show (such as macrons). Write it in by hand, or change it.`, true); return; }
-      const it = Object.assign({ id, key: place.key, place: place.id, page: place.page, kind: place.kind === 'area' ? 'area' : 'text', text: t, x: place.x, y: place.y, w: place.w, h: place.h, label: (extra && extra.label) || place.label, edited: Object.prototype.hasOwnProperty.call(edits, id) }, extra && extra.item);
+      const it = Object.assign({ id, key: place.key, place: place.id, page: place.page, kind: place.kind === 'area' ? 'area' : 'text', text: t, x: place.x, y: place.y, w: place.w, h: place.h, label: (extra && extra.label) || place.label, edited: own }, extra && extra.item);
       if (isPlaceholder(t)) { it.placeholder = true; need('ph_' + id, `${it.label}: ${t}`, true); }
       items.push(it); return it;
     };
@@ -527,12 +531,16 @@
     need('gst_inclusive', 'Plus GST or inclusive of GST: strike out one if it applies (if neither is struck out, the price includes GST, if any).', false);
     // deposit: the blank's own (printed) unless it has none
     // it must say how much, as a percentage of the price or in dollars (Tim, 31 December 2026)
-    const dp = P('deposit'), typedDep = String(edits.deposit || '').trim(), saysHow = t => !OF || OF.depositSaysAmount(t);
-    if (dp && dp.printed) { if (saysHow(dp.printed)) need('deposit', `Deposit: the blank already says "${dp.printed.slice(0, 120)}". Left as it is.`, false);
-      else need('deposit_how_much', `Deposit: the blank says "${dp.printed.slice(0, 120)}", which doesn't say how much. Check the page states it.`, true, true); }
-    else if (!dp) need('deposit_place', `No place was found on this blank for the deposit${typedDep ? ` (${typedDep})` : ''}. Add its place, or check the page says how much it is.`, true, true);
-    else if (typedDep && saysHow(typedDep)) put('deposit', dp, typedDep, { label: 'Deposit' });   // Doc signer (B1): from the offer's page, or typed beside this line on the draft
-    else { need('deposit_empty', typedDep ? `Deposit: "${typedDep.slice(0, 120)}" doesn't say how much. Add it, as a percentage of the price or in dollars.` : 'Deposit: the blank has no deposit filled in. Add it, as a percentage of the price or in dollars.', true); fillFor('deposit_empty', 'deposit'); }
+    const dp = P('deposit'), typedDep = String(edits.deposit || '').trim(), said1 = dp && dp.printed ? dp.printed.slice(0, 120) : '', typed1 = typedDep.slice(0, 120), plain = t => String(t).toLowerCase().replace(/[\s.,]+/g, ' ').trim();
+    const saysHow = t => !OF || !!OF.depositAmount(t), tooMuch = t => { const a = OF && OF.depositAmount(t); return !!a && (a.pct > 100 || (d.price != null && a.amt > +d.price)); }, HOW = 'as a percentage of the price or in dollars, for example 10% or $50,000';
+    if (dp && dp.printed) {
+      if (!saysHow(dp.printed)) need('deposit_how_much', `Deposit: the blank says "${said1}", which doesn't say how much. Check the page states it${typedDep ? ` (you put "${typed1}")` : ''}.`, true, true);
+      else if (tooMuch(dp.printed)) need('deposit_over', `Deposit: the blank says "${said1}", which is more than the price. Check it.`, true, true);
+      else if (typedDep && plain(typedDep) !== plain(dp.printed)) need('deposit_differs', `Deposit: you put "${typed1}", but the blank already says "${said1}" and only that is on the page. Check it is right.`, true, true);
+      else need('deposit', `Deposit: the blank already says "${said1}". Left as it is.`, false); }
+    else if (!dp) need('deposit_place', `No place was found on this blank for the deposit${typedDep ? ` (${typed1})` : ''}. Add its place, or check the page says how much it is.`, true, true);
+    else if (typedDep && saysHow(typedDep) && !tooMuch(typedDep)) put('deposit', dp, typedDep, { label: 'Deposit' });   // Doc signer (B1): from the offer's page, or typed beside this line on the draft
+    else { need('deposit_empty', !typedDep ? `Deposit: the blank has no deposit filled in. Add it, ${HOW}.` : saysHow(typedDep) ? `Deposit: "${typed1}" is more than the price. Type it again, ${HOW}.` : `Deposit: "${typed1}" doesn't say how much. Add it, ${HOW}.`, true); fillFor('deposit_empty', 'deposit'); }
     // dates that break the rules (Tim, 9 December 2026): a chosen date that is not a working day, or a chosen settlement on or before the
     // last condition date. Each blocks approval with Tim's line, and is never drafted.
     // (heldRefusals: every held date that breaks them, whether or not it has passed)
@@ -714,21 +722,24 @@
     if (Array.isArray(E.term_order) && E.term_order.length) { const pos = new Map(E.term_order.map((id, i) => [String(id), i]));
       const keyed = ft.map((x, i) => [pos.has(x.id) ? pos.get(x.id) : 1000 + i, x]); keyed.sort((a, b) => a[0] - b[0]); ft.splice(0, ft.length, ...keyed.map(k => k[1])); }
     // chattels: on the schedule (strike out or add), or as a further term, as the library says
-    const chT = T('chattels'), where = ((chT && chT.rule) || {}).where === 'further_terms' ? 'further_terms' : 'schedule';
+    const chT = T('chattels'), where = !input.property && ((chT && chT.rule) || {}).where === 'further_terms' ? 'further_terms' : 'schedule';
     let add = (d.chattels_add || []).filter(Boolean), exc = (d.chattels_exclude || []).filter(Boolean), lead = 'Also included: ';
     // made in Doc signer: every chattel he chose is on the page (Tim, 31 December 2026: "Chattels must be stated and chosen"). What Schedule 2 already counts in, by a number or as a plain
     // name, stays as printed; one of those he didn't choose is struck out. On a schedule with no numbers in it, the whole list is written beneath, so nothing hangs on the empty brackets
     if (input.property && OF) {
-      const all = input.map.chattels || [], at = x => { const i = all.findIndex(c => OF.sameThing(c.name, x)); return i < 0 ? all.length : i; }, inc = OF.chattelsIn(d).sort((x, y) => at(x) - at(y)), sched = all.filter(c => c.qty !== ''), numbered = sched.some(c => c.qty > 0), said = (c, x) => OF.sameThing(c.name, x) && (c.qty == null || c.qty === OF.chattelQty(x));
-      add = numbered ? inc.filter(x => !sched.some(c => said(c, x))) : inc; exc = sched.filter(c => c.qty !== 0 && !inc.some(x => said(c, x))).map(c => c.name); lead = numbered ? lead : 'Included in the sale: ';
+      const all = input.map.chattels || [], at = x => { const i = all.findIndex(c => OF.sameThing(c.name, x)); return i < 0 ? all.length : i; }, inc = OF.chattelsIn(d).sort((x, y) => at(x) - at(y));
+      // each printed one counts for one he chose, with the same number (a plain name is one of them); any other printed one is struck out, a second printing of it too
+      const sched = all.filter(c => c.qty !== '' && c.qty !== 0), numbered = sched.some(c => c.qty > 0), kept = new Set(), there = inc.map(x => { const c = sched.find(c => !kept.has(c) && OF.sameThing(c.name, x) && (c.qty == null ? 1 : c.qty) === OF.chattelQty(x)); if (c) kept.add(c); return !!c; });
+      add = numbered ? inc.filter((x, i) => !there[i]) : inc; exc = sched.filter(c => !kept.has(c)); lead = numbered ? lead : 'Included in the sale: ';
+      const un = input.map.chattels_unread || []; if (un.length) need('chattels_unread', `Schedule 2 also says "${un.join('", "').slice(0, 300)}", which couldn't be read as a chattel, so it wasn't on the list to tick. Check the page.`, true, true);
       if (!inc.length) { add = ['none']; lead = 'Chattels included in the sale: '; }
       if (where === 'schedule' && !P('chattels')) need('chattels_place', `No place was found on this blank for the chattels (${inc.join(', ') || 'none'}). Add its place, or check the page lists them.`, true, true);
       else need('chattels_check', `Chattels in the sale: ${inc.join(', ') || 'none'}. Check them against Schedule 2.`, false);
     }
     if ((add.length || exc.length) && !(input.property && where === 'schedule' && !P('chattels'))) {
       if (where === 'schedule' && P('chattels')) {
-        if (add.length) put('chattels_add', P('chattels'), lead + add.join(', '), { label: input.property ? 'Schedule 2: chattels' : 'Schedule 2: chattels added' });
-        exc.forEach((x, i) => { const hit = (input.map.chattels || []).find(c => sameChattel(c.name, x));
+        if (add.length) put('chattels_add', P('chattels'), lead + add.join(', '), input.property ? { label: 'Schedule 2: chattels', item: { fixed: true } } : { label: 'Schedule 2: chattels added' });
+        exc.forEach((x, i) => { const hit = typeof x === 'object' ? x : (input.map.chattels || []).find(c => sameChattel(c.name, x));
           if (hit) items.push({ id: 'chattel_x_' + (i + 1), key: 'chattels', place: 'chattels', page: hit.page, kind: 'strike', x: hit.x0, y: hit.y, w: hit.x1 - hit.x0, h: hit.h, label: `Schedule 2: ${hit.name} struck out (excluded)` });
           else need('chattel_x_' + (i + 1), `The buyer wants "${x}" left out, but it isn't on Schedule 2. Add it to the further terms if it matters.`, false); });
       } else {
@@ -908,7 +919,7 @@
       if (rest.length) {
         // anything but the further terms that doesn't fit is cut off: that blocks approval until Tim deals with it
         if (it.key !== 'further_terms') { overflow.push({ id: it.id, label: it.label, lines: rest.length });
-          if (plan.needs) plan.needs.push({ id: 'overflow_' + it.id, text: `${it.label}: ${rest.length} line${rest.length === 1 ? '' : 's'} didn't fit in the space on the blank and ${rest.length === 1 ? 'is' : 'are'} not on the draft. Shorten it, or move it to the further terms.`, blocking: true });
+          if (plan.needs) plan.needs.push({ id: 'overflow_' + it.id, text: `${it.label}: ${rest.length} line${rest.length === 1 ? '' : 's'} didn't fit in the space on the blank and ${rest.length === 1 ? 'is' : 'are'} not on the draft. ${it.fixed ? 'Tap it on the page and make its box bigger' : 'Shorten it, or move it to the further terms'}.`, blocking: true });
           continue; }
         pending = { it, rest, size, lh, noteY: it.y - here.length * lh };
       }

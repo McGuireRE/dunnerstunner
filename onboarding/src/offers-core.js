@@ -479,20 +479,26 @@
   }
   // what a percentage comes to today, said on the page only
   const depositComesTo = (dep, price) => { const P = parsePrice(price), n = depositNumber(dep); return dep && dep.kind === 'pct' && P > 0 && !depositProblem(dep, price) ? `${n}% of ${dollars(P)} is ${dollars(Math.round(P * n) / 100)}.` : ''; };
-  // does a deposit already written somewhere say how much?
-  const depositSaysAmount = t => /\d|%|\bper\s?cent\b|\bdollars?\b/i.test(String(t || ''));
+  // how much a deposit already written somewhere says it is: { pct } or { amt } (or { words } for one written out), or null when it doesn't say ("within 3 working days" is no amount, nor is $0)
+  const PCT_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  function depositAmount(t) {
+    t = String(t || ''); let m = /(?<![\d.,])(\d{1,3}(?:\.\d+)?)\s*(?:%|per\s?cent\b)/i.exec(t); if (m && +m[1] > 0) return { pct: +m[1] };
+    m = /\b(one|two|three|four|five|six|seven|eight|nine|ten)\s+per\s?cent\b/i.exec(t); if (m) return { pct: PCT_WORDS.indexOf(m[1].toLowerCase()) + 1 };
+    m = /\$\s*(\d[\d,]*(?:\.\d+)?)\s*([km]\b)?/i.exec(t) || /(?<![\d.,])(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\s*dollars\b/i.exec(t); const n = m ? +m[1].replace(/,/g, '') * (/k/i.test(m[2] || '') ? 1e3 : m[2] ? 1e6 : 1) : 0;
+    return n > 0 ? { amt: n } : /\b(hundred|thousand|million)\s+dollars\b/i.test(t) ? { words: true } : null;
+  }
   // chattels: "Heat pump (2)" is two of them. The name alone, how many, and whether two names are the same thing
   const chattelBase = x => String(x || '').replace(/\s*\(\s*\d+\s*\)\s*$/, '').trim(), chattelQty = x => { const m = /\(\s*(\d+)\s*\)\s*$/.exec(String(x || '')); return m ? +m[1] : 1; };
-  const sameThing = (a, b) => { const k = v => chattelBase(v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/s\b/g, ''); return !!k(a) && k(a) === k(b); };
+  const sameThing = (a, b) => { const k = v => chattelBase(v).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/s\b/g, ''); return !!k(a) && k(a) === k(b); };
   // every chattel an offer takes in: those listed for the home and those added, without any left out (and once each, the added one winning)
   function chattelsIn(d) { const l = k => (Array.isArray((d || {})[k]) ? d[k] : []).map(x => String(x || '').trim()).filter(Boolean), add = l('chattels_add'), out = l('chattels_exclude');
-    return l('chattels_listed').filter(x => !out.some(y => sameThing(x, y)) && !add.some(y => sameThing(x, y))).concat(add); }
+    return l('chattels_listed').filter((x, i, a) => a.findIndex(y => y === x || sameThing(x, y)) === i && !out.some(y => sameThing(x, y)) && !add.some(y => sameThing(x, y))).concat(add); }
   // a short line of the conditions, for lists
   function conditionsLine(f) { const cs = (f && f.conditions) || []; if (!cs.length) return 'No conditions (unconditional)'; return cs.map(c => (condInfo(c.key) || { label: c.key }).label).join(', '); }
 
   const OFFERS = { ISO_RE, toN, toIso, addDays, daysBetween, isDate, nzToday, dow, easterSunday, mondayNearest, nthWeekday, MATARIKI, EXTRA_HOLIDAYS, FIRST_YEAR, LAST_YEAR, PROVINCES, DEFAULT_PROVINCE, provinceFor,
     holidays, notWorkingBecause, isWorkingDay, yearKnown, addWorkingDays, countWorkingDays, onOrBefore, nextWorkingDay, notWorkingInfo, condRefusal, settleRefusal, settleBeforeRefusal, lineUpRefusal, heldRefusals, REFUSED, fullDate, whySentence, shortName, CONDITIONS, CUSTOM, condInfo, wordingFor, NO_WORDING, DEPOSIT, depositText,
-    ADVICE, CHATTEL_NOTE, parsePrice, priceWords, GAP_DAYS, KS_DAYS_DEFAULT, SETTLE_DAYS_DEFAULT, conditionDate, checkDates, longDate, LIMITS, EMAIL_RE, PHONE_RE, validate, conditionsLine, depositProblem, depositWords, depositComesTo, depositSaysAmount, chattelBase, chattelQty, sameThing, chattelsIn,
+    ADVICE, CHATTEL_NOTE, parsePrice, priceWords, GAP_DAYS, KS_DAYS_DEFAULT, SETTLE_DAYS_DEFAULT, conditionDate, checkDates, longDate, LIMITS, EMAIL_RE, PHONE_RE, validate, conditionsLine, depositProblem, depositWords, depositComesTo, depositAmount, chattelBase, chattelQty, sameThing, chattelsIn,
     MAX_CHAIN, condMode, NOUNS, nounFor, chainProblem, lineUp, sameTiming, timingPlain };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = OFFERS; root.OFFERS = OFFERS;

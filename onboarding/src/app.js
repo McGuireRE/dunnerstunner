@@ -9058,13 +9058,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       gst_registered: F.gst_registered, gst_number: F.gst_registered === true ? F.gst_number.trim() : null };
   }
   const ofOpts = ctx => ({ asAt: ctx.asAt || OF.nzToday(), province: ctx.province || OF.DEFAULT_PROVINCE, ksDays: ctx.ksDays || OF.KS_DAYS_DEFAULT });
-  const ofErrors = (ctx, F) => OF.validate(ofPayload(F), ofOpts(ctx)).filter(e => !(ctx.mode !== 'public' && e.field === 'email' && !F.email.trim())).concat(ofMust(ctx, F));
+  const ofErrors = (ctx, F) => OF.validate(ofPayload(F), ofOpts(ctx)).filter(e => !(ctx.mode !== 'public' && e.field === 'email' && !F.email.trim())).map(e => ctx.mode === 'public' ? e : Object.assign({}, e, { text: e.text.replace(' Tim can add more.', '') })).concat(ofMust(ctx, F));
   // Doc signer: an agreement states its deposit and its chattels (Tim, 31 December 2026)
   const ofPicks = ctx => !!ctx.doc || !!ctx.made;
   function ofMust(ctx, F) {
     const out = [], d = ctx.doc && ctx.doc.deposit ? OF.depositProblem(F.dep || { kind: 'pct' }, F.price) : ''; if (d) out.push({ field: 'deposit', text: d });
+    const own = ofPicks(ctx) ? ofOwnProblem(F) : ''; if (own) out.push({ field: 'chattels', text: own });
     if (ofPicks(ctx) && !F.chosen_ok) out.push({ field: 'chattels', text: 'Check the chattels, then tick that the list is right.' });
     return out;
+  }
+  // one he typed that can't go on as typed: nothing he puts in the list is ever dropped without a word
+  function ofOwnProblem(F) {
+    const own = F.own.map(x => x.trim()).filter(Boolean);
+    for (const [i, x] of own.entries()) {
+      if (!OF.sameThing(x, x)) return `"${x}" isn't the name of a chattel. Change it, or remove it.`;
+      if (F.chosen.some(y => OF.sameThing(x, y))) return `"${x}" is already ticked. Change how many there, or untick it.`;
+      if (own.findIndex(y => OF.sameThing(x, y)) !== i) return `"${x}" is there twice. Remove one.`;
+    }
+    return '';
   }
   // the chattels to tick: what Schedule 2 of his form lists, then any others already chosen for this home. chosen: "Heat pump (2)" is two of them
   const ofChSay = (name, n) => n > 1 ? `${name} (${n})` : name;
@@ -9073,7 +9084,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function ofChStart(ctx, F) {
     const sched = (ctx.sched || []).length ? ctx.sched : CHATTELS.map(name => ({ name, qty: '' })), listed = ctx.chattels || [];
     if (!F.chosen) { const was = OF.chattelsIn({ chattels_listed: listed, chattels_add: F.chattels_add, chattels_exclude: F.chattels_exclude }), any = ctx.made || listed.length;
-      F.chosen = any ? was.map(x => { const c = sched.find(s => OF.sameThing(s.name, x)); return c && c.qty > 1 && OF.chattelQty(x) === 1 && !(F.chattels_add || []).includes(x) ? ofChSay(c.name, c.qty) : x; }) : sched.filter(c => c.qty == null || c.qty > 0).map(c => ofChSay(c.name, c.qty)); F.chosen_ok = !!ctx.made; }
+      F.chosen = any ? was.map(x => { const c = sched.find(s => OF.sameThing(s.name, x)); return !ctx.made && c && c.qty > 1 && OF.chattelQty(x) === 1 && !(F.chattels_add || []).includes(x) ? ofChSay(c.name, c.qty) : x; }) : sched.filter(c => c.qty == null || c.qty > 0).map(c => ofChSay(c.name, c.qty)); F.chosen_ok = !!ctx.made; }
     F.own = F.own || []; ctx.rows = []; sched.concat(listed.map(name => ({ name, qty: null })), F.chosen.map(x => ({ name: OF.chattelBase(x), qty: '' }))).forEach(c => { const name = OF.chattelBase(c.name); if (name && !ctx.rows.some(r => OF.sameThing(r.name, name))) ctx.rows.push({ name, many: c.qty != null }); });
     ofChKeep(ctx, F);
   }
@@ -9358,7 +9369,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#ofPriceSay').textContent = ofPriceSay(F.price); const ds = $('#ofDepSay'); if (ds) ds.textContent = OF.depositComesTo(F.dep, F.price);
     };
     // the chattels ticked in Doc signer: a change to the list takes his word off it, so what he says is right is always what is on the screen
-    const chMoved = redraw => { F.chosen_ok = false; ofChKeep(ctx, F); if (redraw) $('#ofPick').innerHTML = ofChPickHTML(ctx, F); else { $('#ofChOk').checked = false; $('#ofChOkT').textContent = ofChOk(F); } save(); };    const redrawConds = () => { $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); $('#ofLineUp').innerHTML = ofLineUpHTML(ctx, F); };
+    const chMoved = redraw => { F.chosen_ok = false; ofChKeep(ctx, F); if (redraw) $('#ofPick').innerHTML = ofChPickHTML(ctx, F); else { $('#ofChOk').checked = false; $('#ofChOkT').textContent = ofChOk(F); } save(); };
+    const redrawConds =() => { $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); $('#ofLineUp').innerHTML = ofLineUpHTML(ctx, F); };
     // every condition on the shared timing (it isn't forced: each can still be changed afterwards)
     const applyLineUp = () => { const t = F.lu.date ? { date: F.lu.date } : { days: F.lu.days }; if (!F.lu.date && !(Math.floor(+F.lu.days) >= 1)) return false;
       const by = new Map(OF.lineUp(F.conditions, t).map(c => [c.key, c])); F.conditions.forEach(c => { const n = by.get(c.key); c.days = n.days; c.date = n.date; c.after = ''; }); return true; };
@@ -10250,7 +10262,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       vendorLawyer = DOC.lawyerFor(D.now) || vendorLawyer; property = DOC.homeFor(D.now, { nzret: MAIL.DEPOSIT_HOLDERS.nzret.payee, vendor_lawyer: MAIL.DEPOSIT_HOLDERS.vendor_lawyer.payee }); }
     // read from the blank itself each time: the chattels, and the further terms numbering and continuation bands
     const fresh = DR.buildMap(DR_CACHE[b.id] && DR_CACHE[b.id].pages ? DR_CACHE[b.id].pages : await drBlankPages(b));
-    const plan = DR.planDraft({ details: o.details || {}, map: { places: map.places, chattels: fresh.chattels }, numbering: fresh.numbering, terms: terms || [], clauses, edits: edits || {}, today: OF.nzToday(), province: o.province || OF.DEFAULT_PROVINCE, vendorLawyer, parties, property });
+    const plan = DR.planDraft({ details: o.details || {}, map: { places: map.places, chattels: fresh.chattels, chattels_unread: fresh.chattels_unread }, numbering: fresh.numbering, terms: terms || [], clauses, edits: edits || {}, today: OF.nzToday(), province: o.province || OF.DEFAULT_PROVINCE, vendorLawyer, parties, property });
     // the header and footer bands of a continuation page are pictures of the blank's page: rendered with pdf.js at scale 4, cropped
     const bandCache = {}, bandImage = async (pageNo, b) => {
       const pdfjs = await drPdfjs(), S = 4;
@@ -10432,6 +10444,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <section class="card" id="drPlaced"><h2>Everything placed</h2>
         <ol class="dr-items">${d.placed.map((x, i) => `<li data-item="${esc(x.id)}" value="${i + 1}"><span class="small"><strong>${esc(x.label)}</strong>${x.edited ? ' <span class="pill">Edited by you</span>' : ''}</span>
           ${x.kind === 'strike' || x.kind === 'lines' || x.kind === 'mark' || x.kind === 'page' ? '' : x.id === 'further_terms' ? `<p class="small" style="margin:0">${(x.terms || []).length} term${(x.terms || []).length === 1 ? '' : 's'}: change them under Further terms of sale above.</p>`
+            : o.doc && x.id === 'chattels_add' ? `<p class="small" style="margin:0">${esc(x.text || '')}</p>${newest && !ap ? plink(`properties/${o.property_id}/offers/${o.id}/correct`, 'Change the chattels', 'btn link') : ''}`
             : `<label class="sr" for="drEd_${esc(x.id)}">${esc(x.label)}</label><input type="text" id="drEd_${esc(x.id)}" data-edit="${esc(x.id)}" data-orig="${esc(x.text || '')}" value="${esc(x.text || '')}">`}</li>`).join('')}</ol>
         ${customT ? `<label class="choice cb" id="drCustomOk"><input type="checkbox" id="drCustomTick" ${E.custom_ok ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Use the wording above for the buyer's own condition</span><span class="cd">It goes on the agreement only once you tick this and re-draft.</span></span></label>` : ''}
         <label class="f" for="drExtra">Add a further term <span class="opt">(your own wording, one per line)</span></label><textarea id="drExtra" rows="2">${esc((E.extra_terms || []).filter(x => typeof x === 'string').join('\n'))}</textarea>
@@ -10479,7 +10492,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#drRvBack').addEventListener('click', () => viewOfferAgent(d.offer_id));
     const sr = $('#sgReady'); if (sr) sr.addEventListener('click', () => viewSignRelease(did));
     $('#drRedraft').addEventListener('click', () => go(collect(), $('#drNote').value.trim() || 'Re-drafted with your changes', $('#drRedraft')));
-    $$('[data-fillgo]').forEach(b => b.addEventListener('click', () => { const i = $('#drFill_' + b.dataset.fillgo); if (!i.value.trim()) return i.focus(); go(collect(), 'Filled in ' + (DR.LABELS[b.dataset.fillgo] || 'a place'), b); }));
+    $$('[data-fillgo]').forEach(b => b.addEventListener('click', () => { const i = $('#drFill_' + b.dataset.fillgo); if (!i.value.trim()) return i.focus();
+      if (b.dataset.fillgo === 'deposit') { const a = OF.depositAmount(i.value), over = a && (a.pct > 100 || a.amt > +o.amount); if (!a || over) { i.focus(); return atBtn(b, over ? 'That is more than the price.' : 'Say how much, for example 10% or $50,000.', 'err'); } }
+      go(collect(), 'Filled in ' + (DR.LABELS[b.dataset.fillgo] || 'a place'), b); }));
     $$('[data-placesgo]').forEach(pg => pg.addEventListener('click', () => { DOCS.leaves(d.blank_id, `properties/${d.property_id}/offers/${d.offer_id}/draft/${did}`); viewBlankMap(d.blank_id); }));
     const rm = $('#dsRemake'); if (rm) rm.addEventListener('click', () => go(carry(), 'Re-drafted after a change', rm));
     const rc = $('#drRedraftChange'); if (rc) rc.addEventListener('click', () => go(carry(), $('#drNote').value.trim() || 'Re-drafted after a change', rc));
