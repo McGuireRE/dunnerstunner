@@ -9679,7 +9679,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function drLastCarry(oid) {
     const l = ((await must(sb.from('offer_drafts').select('id,number,edits,details,needs').eq('offer_id', oid).order('number', { ascending: false }).limit(1))) || [])[0] || {}, c = drCarry(l.edits); if (!((l.edits || {}).items || {}).doc_print) return c;
     // never what that draft refused to print, or he could only get it again
-    const no = (l.needs || []).map(n => (/^(?:font|privacy)_(.+)$/.exec(n.id) || [])[1]).filter(Boolean), E = { items: {} }; Object.entries(l.edits.items).forEach(([k, v]) => { if (!no.includes(k) && !(no.includes('further_terms') && /^ft_/.test(k))) E.items[k] = v; });
+    const no = (l.needs || []).map(n => (/^(?:font|privacy)_(.+)$/.exec(n.id) || [])[1]).concat(...(l.needs || []).map(n => n.terms || [])).filter(Boolean), E = { items: {} }; Object.entries(l.edits.items).forEach(([k, v]) => { if (!no.includes(k)) E.items[k] = v; });
     ['items', 'typed'].forEach(w => Object.keys(c[w] || {}).forEach(k => { if (no.includes(k)) delete c[w][k]; }));
     const o = await must(sb.from('property_offers').select('id,property_id,details').eq('id', oid).single()), but = x => { const y = Object.assign({}, x); delete y.chattels_add; delete y.chattels_exclude; return JSON.stringify(drCanon(y)); };
     if (!l.details || but(l.details) !== but(o.details)) return c;

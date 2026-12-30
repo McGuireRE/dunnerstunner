@@ -786,9 +786,10 @@
             need('timing_dropped_' + x.id, `Further term ${rNo(x.number)} no longer follows the offer's timing for ${labelOf(x.cond)} (the offer says ${OF ? OF.timingPlain(cond(x.cond)) : 'otherwise'}). Check it, or restore the timing.`, true, true); }
         body = resolveRefs(body); x.text = body;
         return `${tNo(x.number)} ${noRefs(x.title)}${x.detail ? ' (' + noRefs(x.detail) + ')' : ''}: ${body}${resolveRefs(x.suffix || '')}`; });
-      const it = put('further_terms', ftp, text.join('\n'), { label: 'Further terms of sale', item: { term_texts: text, cont: NB.cont || null, number_base: base, number_style: NST, terms: ft.map(x => ({ id: x.id, number: x.number, title: x.title, text: x.text, placeholder: isPlaceholder(x.text), custom: !!x.custom, request: x.request, wording: x.wording, ai: x.ai,
+      const odd = ft.filter((x, i) => !winAnsi(text[i])).map(x => x.id), it = put('further_terms', ftp, text.join('\n'), { label: 'Further terms of sale', item: { term_texts: text, cont: NB.cont || null, number_base: base, number_style: NST, terms: ft.map(x => ({ id: x.id, number: x.number, title: x.title, text: x.text, placeholder: isPlaceholder(x.text), custom: !!x.custom, request: x.request, wording: x.wording, ai: x.ai,
         template: x.template != null ? resolveRefs(x.template) : null, timing: x.timing ? { key: x.timing.key, days: x.timing.days, date: x.timing.date, after: x.timing.after } : null, timing_text: x.timing ? resolveRefs(timingPhrase(x.timing)) : '',
         date_text: x.timing ? resolveRefs(dateText(x.timing)) : '', timing_date_text: x.timing ? resolveRefs(timingDatePhrase(x.timing)) : '', removable: !!x.removable, added: !!x.added, library: x.library || null, extra: !!x.extra })) } });
+      { const n = needs.find(x => x.id === 'font_further_terms'); if (n && odd.length) n.terms = odd; }   // which of them, so the others' wording is kept
       ft.filter(x => isPlaceholder(x.text)).forEach(x => need('ph_' + x.id, `Further term ${rNo(x.number)}, ${x.title}: ${x.text}`, true));
     }
     // any reference still waiting for its number (on the front page, beside clause 22.0, and in Tim's list of things to check)
@@ -843,7 +844,7 @@
     (input.parties || []).forEach(p => own.push({ who: p.who || 'a vendor', email: p.email, phone: p.phone }));
     const O = ownContacts(own);
     for (let i = items.length - 1; i >= 0; i--) { const hit = holdsOwn(items[i].text, O) || (items[i].term_texts || []).map(t => holdsOwn(t, O)).find(Boolean); if (!hit) continue;
-      need('privacy_' + items[i].id, `${items[i].label}: left off, because it holds ${hit}'s own phone or email. Only the lawyers' details go on the agreement.`, true); items.splice(i, 1); }
+      need('privacy_' + items[i].id, `${items[i].label}: left off, because it holds ${hit}'s own phone or email. Only the lawyers' details go on the agreement.`, true); const n = needs.find(x => x.id === 'privacy_further_terms'); if (items[i].id === 'further_terms' && n) n.terms = (items[i].terms || []).filter((x, j) => holdsOwn((items[i].term_texts || [])[j] || '', O)).map(x => x.id); items.splice(i, 1); }
     // words that couldn't go on (letters the font lacks, someone's own phone) are typed again beside the line that says so: with nothing on the page there is no other box for them
     needs.forEach(n => { const k = (/^(?:font|privacy)_(.+)$/.exec(n.id) || [])[1]; if (n.blocking && k && !/^(chattels_add|further_terms)$/.test(k) && (Object.prototype.hasOwnProperty.call(LABELS, k) || /^name_(vendor|purchaser)_\d+$/.test(k)) && (input.property || k === 'deposit')) n.fill = k; });
     if (!needs.find(n => n.id === 'privacy_check')) need('privacy_check', "Only the lawyers' contact details are on the agreement, never the purchasers' or vendors' own.", false);
