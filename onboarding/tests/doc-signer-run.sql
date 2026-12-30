@@ -283,7 +283,7 @@ begin
   perform pg_temp.turn(pg_temp.who(g, 1), false, false); m := public.offer_round_material(g);
   perform pg_temp.ck('everyone has signed, not locked yet: a change still waits beside it', (public.agent_doc_places(o, '{"name":"Too late"}', pg_temp.seen(o))->>'ok')::boolean and public.offer_round_material(g) = m and m->>'doc' = 'Out form' and m->'doc_sides' = '1');
   perform pg_temp.lock(g);
-  perform pg_temp.ck('final as it went out, with the people who signed, and the unsent change gone', exists (select 1 from public.offer_agreements a where a.offer_id = o and a.record->>'doc' = 'Out form') and pg_temp.went(o) = went and not (select doc ? 'next' from public.property_offers where id = o)
+  perform pg_temp.ck('final as it went out, with the people who signed, and the unsent change gone, which he is told', (select doc->'left' = 'true' from public.property_offers where id = o) and exists (select 1 from public.offer_agreements a where a.offer_id = o and a.record->>'doc' = 'Out form') and pg_temp.went(o) = went and not (select doc ? 'next' from public.property_offers where id = o)
     and (select jsonb_agg(name) from public.offer_signers where signing_id = g) = (select jsonb_agg(x->>'name') from jsonb_array_elements(went#>'{sides,0}') x));
   -- the second side taken off while the first is signing: it still goes to them
   o := pg_temp.mk('12 Drrun Road, Drvale', 'Two form', one || jsonb_build_array(jsonb_build_array(pg_temp.p(t1, 'Robin Drafter'))), bx || jsonb_build_array(pg_temp.box('sigrob1', t1::text, 'signature', 100)));
@@ -303,7 +303,12 @@ begin
   perform pg_temp.ck('sealed: what they signed is as they signed it, the rest stays, and he is told', r->>'name' = 'Left form' and jsonb_array_length(r#>'{sides,0}') = 1 and r#>>'{sides,0,0,name}' = 'Sam Drout' and r#>>'{sides,0,0,email}' = 'sam@example.com' and r#>>'{sides,1,0,email}' = 'right@example.com' and r->'left' = 'true' and not r ? 'next'
     and public.doc_places(r, 'purchaser') = public.doc_places(went, 'purchaser') and (public.doc_places(r, 'vendor')#>>'{0,y}')::numeric = 120 and jsonb_array_length(r->'boxes') = 3);
   r := public.agent_doc_present(o, 'link', '[]', true); perform pg_temp.ck('sent on: to the address he put right, and nothing more to say', (r->>'ok')::boolean and (select email = 'right@example.com' from public.offer_signers where signing_id = (r->>'id')::uuid) and (select not doc ? 'left' from public.property_offers where id = o));
-  o := (select p.id from public.property_offers p where p.doc->>'name' = 'Two form'); g := (select id from public.offer_signings where offer_id = o and round_no = 1 and status = 'locked' limit 1);
+  -- final with only an address put right: nothing to say, and their copy goes to the address he has now
+  o := pg_temp.mk('15 Drrun Road, Drvale', 'Mail form', jsonb_build_array(jsonb_build_array(pg_temp.p(s, 'Sam Drout', 'old@example.com'))), bx); g := (public.agent_doc_release(o, 'in_person', pg_temp.seen(o))->>'id')::uuid; perform public.agent_signing_start(g); went := pg_temp.went(o);
+  perform public.agent_doc_places(o, jsonb_build_object('sides', jsonb_set(went->'sides', '{0,0,email}', '"new@example.com"')), pg_temp.seen(o)); perform pg_temp.turn(pg_temp.who(g, 1), false, false); perform pg_temp.lock(g); select doc into r from public.property_offers where id = o;
+  perform pg_temp.ck('final with only an address put right: kept, and nothing to tell him', exists (select 1 from public.offer_agreements where offer_id = o) and not r ? 'left' and not r ? 'next' and r#>>'{sides,0,0,email}' = 'new@example.com');
+  perform pg_temp.ck('and their copy goes to the address he has now, not the old one', public.offer_mail_allowed(o, 'agreed_purchasers', pg_temp.who(g, 1)) = array['new@example.com'] and public.offer_mail_allowed(o, 'agreed_vendors', pg_temp.who(g, 1)) = '{}');
+  o := (select p.id from public.property_offers p where p.doc->>'name' = 'Two form');
   -- Round 2 is out: the same
   g2 := (public.agent_doc_present(o, 'in_person', '[]', true)->>'id')::uuid; perform public.agent_signing_start(g2); went := pg_temp.went(o);
   perform pg_temp.no('Round 2 out: the first side still can''t change', format('select public.agent_doc_places(%L, %L, %L)', o, jsonb_build_object('sides', jsonb_set(went->'sides', '{0,0,name}', '"Someone Else"')), pg_temp.seen(o)), 'They have signed this');

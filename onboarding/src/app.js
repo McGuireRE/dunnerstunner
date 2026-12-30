@@ -1147,7 +1147,7 @@
     if (read) { $$('input,select,textarea', sec).forEach(x => { x.disabled = true; }); $$('#addPerson,[data-tickall]', sec).forEach(x => { x.hidden = true; });
       sec.insertAdjacentHTML('afterbegin', '<div class="card note tight" id="agSettled"><p class="small" style="margin:0">Someone has already signed this agreement, so this page is here to read. If something is wrong, don\'t sign. Ring Tim on <strong>027 562 7207</strong>.</p></div>'); }
     onNext = async () => {
-      if (!read && i !== 7 && i !== 9 && await signedMeanwhile()) return;   // two going through it at once: the other has just signed ("Before you sign" and signing look for themselves)
+      if (!read && i !== 7 && i !== 9 && await signedMeanwhile()) return;   // two going through it at once: the other has just signed ("Before you sign" and signing look for themselves: stillSame)
       const ok = read || await (NEXT[i] || (async () => { await saveAns(collect()); return true; }))();
       if (ok) showStep(Math.min(LAST, i + 1));
     };
@@ -1529,8 +1529,16 @@
     return () => { ctx.clearRect(0, 0, cv.width, cv.height); padDrawn = false; padUnsaved(cv, false); const h = cv.parentElement.querySelector('.hint'); if (h) h.hidden = false; };
   }
   BIND[9] = () => { dvWire({ id: 'agDv' }); wirePdf(A.id); const clear = initPad('sig0'); const c = $('#clearSig'); if (c && clear) c.addEventListener('click', clear); if (!$('#sig0')) actions(true, 'Back', 'See status'); };
+  // just before the signature goes on: is the agreement still what this page shows? An owner on another phone, or Tim, may have changed or signed it since. It is read again
+  // either way, so the next look is at what there is now
+  async function stillSame() {
+    const sorted = v => JSON.stringify(v, (_, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, k) => Object.assign(o, { [k]: x[k] }), {}) : x), filled = a => Object.keys(a || {}).filter(k => k[0] !== '_' && a[k] != null && a[k] !== '').reduce((o, k) => Object.assign(o, { [k]: a[k] }), {});
+    const shown = () => sorted([filled(ANS), (A.legal || {}).choice || '', filled(CFG), P.map(p => [p.id, p.legal_name])]), was = shown(), had = P.filter(p => p.signed_at).length;
+    A = await must(sb.from('agreements').select('*').eq('id', A.id).single()); P = await must(sb.from('agreement_people').select('*').eq('agreement_id', A.id).order('position')); ME = P.find(p => p.user_id === SESSION.user.id) || null; CFG = A.config || {}; ANS = Object.assign({}, A.answers || {});
+    if (shown() === was) return true; showStep(9); err(P.filter(p => p.signed_at).length > had ? 'Someone has just signed this agreement, and it has changed since you opened this page. Read it again, then sign.' : 'This agreement has changed since you opened this page. Read it again, then sign.'); return false; }
   NEXT[9] = async () => {
     if (!$('#sig0')) return true;
+    if (padDrawn && !(await stillSame())) return false;
     { const asks = othersSigned() ? 0 : agAsks(ANS); if (asks) { showStep(asks); return err(asks === 1 ? 'Please confirm the ownership details before you sign.' : 'Please answer each Yes or No question before you sign.'); } }
     if (!padDrawn) return err('Please sign in the box.');
     if ($('#noticeOk') && !$('#noticeOk').checked) return err('Tick the box to sign the cancellation notice as well. If you don\'t want to cancel your previous agency, call Tim before signing.');

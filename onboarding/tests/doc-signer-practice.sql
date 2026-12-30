@@ -287,7 +287,7 @@ create function public.doc_as_changed(p_doc jsonb) returns jsonb language sql im
 create function public.doc_settled(p_doc jsonb, p_offer uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare n jsonb := p_doc->'next'; live jsonb := p_doc - 'next'; c int := jsonb_array_length(p_doc->'sides'); sides jsonb := '[]'; one jsonb; boxes jsonb; mine text[] := '{}'; i int;
 begin
-  if n is null then return p_doc; elsif c = 1 then return live; end if;
+  if n is null then return p_doc; end if;
   for i in 0..c - 1 loop
     if n->'sides'->i is null or exists (select 1 from public.offer_rounds r where r.offer_id = p_offer and r.side = case i when 0 then 'purchaser' else 'vendor' end) then
       select jsonb_agg(t.x || jsonb_build_object('email', coalesce((select y->>'email' from jsonb_array_elements(n->'sides') s, jsonb_array_elements(s) y where y->>'id' = t.x->>'id'), t.x->>'email')) order by t.k) into one
@@ -299,7 +299,7 @@ begin
   if (select count(*) <> count(distinct x->>'id') from jsonb_array_elements(sides) s, jsonb_array_elements(s) x) then return live || '{"left":true}'; end if;
   select coalesce(jsonb_agg(q.b order by q.k), '[]'::jsonb) into boxes from (
     select t.b, coalesce((select w.k from jsonb_array_elements(n->'boxes') with ordinality w(b, k) where w.b->>'id' = t.b->>'id'), 1000 + t.k) k from jsonb_array_elements(live->'boxes') with ordinality t(b, k) where t.b->>'who' = any (mine)
-    union all select t.b, t.k from jsonb_array_elements(n->'boxes') with ordinality t(b, k) where not t.b->>'who' = any (mine) and exists (select 1 from jsonb_array_elements(sides) s, jsonb_array_elements(s) x where x->>'id' = t.b->>'who')) q;
+    union all select t.b, t.k from jsonb_array_elements(n->'boxes') with ordinality t(b, k) where not t.b->>'who' = any (mine) and not exists (select 1 from jsonb_array_elements(live->'boxes') w where w->>'id' = t.b->>'id' and w->>'who' = any (mine)) and exists (select 1 from jsonb_array_elements(sides) s, jsonb_array_elements(s) x where x->>'id' = t.b->>'who')) q;
   live := live || jsonb_build_object('sides', sides, 'boxes', boxes);
   return live || case when live->'name' = n->'name' and sides = n->'sides' and boxes = n->'boxes' then '{}'::jsonb else '{"left":true}'::jsonb end;
 end $$;
@@ -395,7 +395,6 @@ begin
     jsonb_build_object('doc', o.doc->>'name', 'base', jsonb_build_object('round', new.doc_round, 'sha256', new.sha256)), h, 'system', new.sha256, coalesce(new.execution->>'draw_version', 'sign-draw-1'), '{}'::jsonb);
   update public.offer_documents set status = 'agreed', agreed_at = now() where id = new.document_id;
   update public.property_offers set status = 'accepted', status_at = now(), status_by = 'system' where id = o.id;
-  if o.doc ? 'next' then perform set_config('offers.fn', 'on', true); update public.property_offers set doc = doc - 'left' where id = o.id and doc ? 'left'; perform set_config('offers.fn', was, true); end if;
   return null;
 end $$;
 create trigger doc_any_final after insert on public.offer_rounds for each row execute function public.doc_any_final();
@@ -585,7 +584,7 @@ do $x$ declare
     ['offer_doc_layers(uuid,integer)', $a$'places', g.places || coalesce($a$, $b$'places', public.doc_dated(g.id, g.places) || coalesce($b$],
     ['offer_doc_layers(uuid,integer)', $a$'taps', (select coalesce(jsonb_agg(jsonb_build_object('place_id', t.place_id, 'signer', s.position)$a$, $b$'taps', public.doc_date_taps(g.id, false) || (select coalesce(jsonb_agg(jsonb_build_object('place_id', t.place_id, 'signer', s.position)$b$],
     ['offer_mail_allowed(uuid,text,uuid)', $a$if p_kind in ('sign_link', 'reopened') then$a$,
-      $b$if public.doc_any(o.id) and p_kind not in ('sign_link', 'reopened') then return coalesce((select array_agg(lower(trim(s.email))) from public.offer_signers s join public.offer_signings g on g.id = s.signing_id where s.id = p_signer and g.offer_id = p_offer and s.finished_at is not null and s.void_at is null and coalesce(s.email, '') <> '' and p_kind = case g.side when 'vendor' then 'agreed_vendors' else 'agreed_purchasers' end), '{}'); end if; if p_kind in ('sign_link', 'reopened') then$b$],
+      $b$if public.doc_any(o.id) and p_kind not in ('sign_link', 'reopened') then return coalesce((select array_agg(q.e) from (select coalesce(nullif(lower(trim(o.doc->'sides'->case g.side when 'vendor' then 1 else 0 end->(s.position - 1)->>'email')), ''), lower(trim(s.email)), '') e from public.offer_signers s join public.offer_signings g on g.id = s.signing_id where s.id = p_signer and g.offer_id = p_offer and s.finished_at is not null and s.void_at is null and p_kind = case g.side when 'vendor' then 'agreed_vendors' else 'agreed_purchasers' end) q where q.e <> ''), '{}'); end if; if p_kind in ('sign_link', 'reopened') then$b$],
     ['person_link_after()', $a$if new.person_id is not null then select contact_id into pc$a$, $b$if public.doc_any(g.offer_id) then return null; end if; if new.person_id is not null then select contact_id into pc$b$],
     ['timeline_json(property_timelines)', $a$from public.offer_agreements g where g.property_id = t.property_id and$a$, $b$from public.offer_agreements g where not public.doc_any(g.offer_id) and g.property_id = t.property_id and$b$],
     ['timeline_seller_view(property_timelines)', $a$from public.offer_agreements g where g.property_id = t.property_id and$a$, $b$from public.offer_agreements g where not public.doc_any(g.offer_id) and g.property_id = t.property_id and$b$],

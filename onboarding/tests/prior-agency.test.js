@@ -50,6 +50,8 @@ const det=(await p.textContent('main')).replace(/\s+/g,' ').slice(0,200);
 await p.screenshot({path:require('path').join(__dirname,'out','t4_detail.png'),fullPage:true});
 // Peter on his phone
 await p.evaluate(()=>localStorage.setItem('mocksession',JSON.stringify({user:{id:'v-peter',email:'peter@example.com'}}))); await go();
+// the second owner confirms for themselves on "Before you sign", then signs
+for(let i=0;i<4&&!(await p.$('#sig0'));i++){ await p.evaluate(()=>document.querySelectorAll('[data-tickall],[data-multi="guide"],[data-multi="acks"]').forEach(x=>{ if(!x.checked) x.click(); })); await p.click('#next'); await p.waitForTimeout(400); }
 const ph1=await p.textContent('h1'); await p.screenshot({path:require('path').join(__dirname,'out','p5_peter.png'),fullPage:true});
 const pcv=await p.$('#sig0'); await pcv.evaluate(el=>el.scrollIntoView({block:'center'})); await p.waitForTimeout(100); const pb=await pcv.boundingBox(); await p.mouse.move(pb.x+20,pb.y+60); await p.mouse.down(); await p.mouse.move(pb.x+200,pb.y+80,{steps:8}); await p.mouse.up();
 await p.click('#next'); await p.waitForTimeout(300); const pErr=await p.textContent('.err');

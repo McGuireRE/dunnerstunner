@@ -17870,10 +17870,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     /* ── signed by everyone, or stopped ── */
     function drawDone(X, m) {
       const M = mailsOf(X), asked = M.length > 0;
-      H.main().innerHTML = `<div class="view-pad dr-page" id="daDone">${head(X)}${X.ag ? '<div class="card okc tight" id="daFinal"><p style="margin:0"><b>Signed by everyone</b></p><p class="small" style="margin:4px 0 0">It is locked, so it can\'t change.</p></div>' : '<div class="card note tight" id="daStopped"><p style="margin:0">Stopped. Any links no longer work.</p></div>'}${X.rounds.length ? cards(X) : ''}
+      H.main().innerHTML = `<div class="view-pad dr-page" id="daDone">${head(X)}${X.ag ? '<div class="card okc tight" id="daFinal"><p style="margin:0"><b>Signed by everyone</b></p><p class="small" style="margin:4px 0 0">It is locked, so it can\'t change.</p>' + (X.doc.left || LEFT[X.oid] === X.rounds.length ? '<p class="small" id="daLeft" style="margin:4px 0 0">What you changed while it was out wasn\'t used. This is as they signed it.</p>' : '') + '</div>' : '<div class="card note tight" id="daStopped"><p style="margin:0">Stopped. Any links no longer work.</p></div>'}${X.rounds.length ? cards(X) : ''}
         ${X.ag ? G.mailHTML(M, 'Their copies', 'sgMail', M.some(x => x.status === 'draft') ? 'Read each one, then press Send.' : '', true) : ''}<div class="toolbar">${X.ag && !asked ? '<button class="btn primary" type="button" id="daCopies">Send everyone their copy</button>' : ''}${foot(X, false)}</div></div>`; H.top(); footWire(X); if (X.ag) G.mailWire(M, () => X.again());
       const c = $('#daCopies'); if (c) c.addEventListener('click', async () => { c.disabled = true; try { let n = 0; await G.agentLoad(); for (const [i, side] of SIDES.entries()) { const g = X.signings.filter(x => x.side === side && X.rounds.some(r => r.signing_id === x.id)).pop(); if (!g) continue;
-          for (const s of X.signers.filter(y => y.signing_id === g.id && !y.void_at && y.email)) { const w = G.mail.docCopyDraft({ first: D.first(s.name), doc: X.doc.name, address: X.address }); await H.must(sb.rpc('agent_mail_draft_add', { p_offer: X.oid, p_kind: i ? 'agreed_vendors' : 'agreed_purchasers', p_signer: s.id, p_to: [s.email], p_cc: [], p_subject: w.subject, p_body: w.body, p_attach: { path: X.ag.path, sha256: X.ag.sha256, name: `${X.doc.name.replace(/[^A-Za-z0-9 ,.-]+/g, '').slice(0, 80) || 'Signed copy'}.pdf` } })); n++; } }
+          for (const s of X.signers.filter(y => y.signing_id === g.id && !y.void_at).map(y => Object.assign({}, y, { email: ((X.doc.sides[i] || [])[y.position - 1] || {}).email || y.email })).filter(y => y.email)) { const w = G.mail.docCopyDraft({ first: D.first(s.name), doc: X.doc.name, address: X.address }); await H.must(sb.rpc('agent_mail_draft_add', { p_offer: X.oid, p_kind: i ? 'agreed_vendors' : 'agreed_purchasers', p_signer: s.id, p_to: [s.email], p_cc: [], p_subject: w.subject, p_body: w.body, p_attach: { path: X.ag.path, sha256: X.ag.sha256, name: `${X.doc.name.replace(/[^A-Za-z0-9 ,.-]+/g, '').slice(0, 80) || 'Signed copy'}.pdf` } })); n++; } }
         if (!X.here()) return; if (!n) { c.disabled = false; return H.atBtn(c, 'Nobody who signed has an email here. Save or share the PDF instead.', 'err'); } X.again(); } catch (e) { c.disabled = false; H.atBtn(c, H.why(e, 'Not ready yet.'), 'err'); } });
     }
 
@@ -21423,7 +21423,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     if (read) { $$('input,select,textarea', sec).forEach(x => { x.disabled = true; }); $$('#addPerson,[data-tickall]', sec).forEach(x => { x.hidden = true; });
       sec.insertAdjacentHTML('afterbegin', '<div class="card note tight" id="agSettled"><p class="small" style="margin:0">Someone has already signed this agreement, so this page is here to read. If something is wrong, don\'t sign. Ring Tim on <strong>027 562 7207</strong>.</p></div>'); }
     onNext = async () => {
-      if (!read && i !== 7 && i !== 9 && await signedMeanwhile()) return;   // two going through it at once: the other has just signed ("Before you sign" and signing look for themselves)
+      if (!read && i !== 7 && i !== 9 && await signedMeanwhile()) return;   // two going through it at once: the other has just signed ("Before you sign" and signing look for themselves: stillSame)
       const ok = read || await (NEXT[i] || (async () => { await saveAns(collect()); return true; }))();
       if (ok) showStep(Math.min(LAST, i + 1));
     };
@@ -21805,8 +21805,16 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     return () => { ctx.clearRect(0, 0, cv.width, cv.height); padDrawn = false; padUnsaved(cv, false); const h = cv.parentElement.querySelector('.hint'); if (h) h.hidden = false; };
   }
   BIND[9] = () => { dvWire({ id: 'agDv' }); wirePdf(A.id); const clear = initPad('sig0'); const c = $('#clearSig'); if (c && clear) c.addEventListener('click', clear); if (!$('#sig0')) actions(true, 'Back', 'See status'); };
+  // just before the signature goes on: is the agreement still what this page shows? An owner on another phone, or Tim, may have changed or signed it since. It is read again
+  // either way, so the next look is at what there is now
+  async function stillSame() {
+    const sorted = v => JSON.stringify(v, (_, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, k) => Object.assign(o, { [k]: x[k] }), {}) : x), filled = a => Object.keys(a || {}).filter(k => k[0] !== '_' && a[k] != null && a[k] !== '').reduce((o, k) => Object.assign(o, { [k]: a[k] }), {});
+    const shown = () => sorted([filled(ANS), (A.legal || {}).choice || '', filled(CFG), P.map(p => [p.id, p.legal_name])]), was = shown(), had = P.filter(p => p.signed_at).length;
+    A = await must(sb.from('agreements').select('*').eq('id', A.id).single()); P = await must(sb.from('agreement_people').select('*').eq('agreement_id', A.id).order('position')); ME = P.find(p => p.user_id === SESSION.user.id) || null; CFG = A.config || {}; ANS = Object.assign({}, A.answers || {});
+    if (shown() === was) return true; showStep(9); err(P.filter(p => p.signed_at).length > had ? 'Someone has just signed this agreement, and it has changed since you opened this page. Read it again, then sign.' : 'This agreement has changed since you opened this page. Read it again, then sign.'); return false; }
   NEXT[9] = async () => {
     if (!$('#sig0')) return true;
+    if (padDrawn && !(await stillSame())) return false;
     { const asks = othersSigned() ? 0 : agAsks(ANS); if (asks) { showStep(asks); return err(asks === 1 ? 'Please confirm the ownership details before you sign.' : 'Please answer each Yes or No question before you sign.'); } }
     if (!padDrawn) return err('Please sign in the box.');
     if ($('#noticeOk') && !$('#noticeOk').checked) return err('Tick the box to sign the cancellation notice as well. If you don\'t want to cancel your previous agency, call Tim before signing.');
