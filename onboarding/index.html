@@ -21845,7 +21845,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   function mktLater() { return pkgOf(CFG).name === 'Later' || ANS.mkt === 'later'; }
   BIND[5] = () => {
     const draw = () => {
-      collect();
+      if (!othersSigned()) collect();   // only to be read now: looking at it changes nothing
       const later = mktLater(), pk = pkgOf(CFG), amt = later ? 0 : pk.amt;
       const L = limAmt(), AD = adminAmt();
       $('#mktTable').innerHTML = `<table class="sum">${L ? `<tr><td>LIM report <span class="small">(ordered by Tim)</span></td><td class="money">${money(L, 2)}</td></tr>` : ''}
@@ -22018,9 +22018,10 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   async function stillSame() {
     const sorted = v => JSON.stringify(v, (_, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, k) => Object.assign(o, { [k]: x[k] }), {}) : x), filled = a => Object.keys(a || {}).filter(k => k[0] !== '_' && a[k] != null && a[k] !== '').reduce((o, k) => Object.assign(o, { [k]: a[k] }), {});
     // Tim's private notes are nothing they can see
-    const shown = () => sorted([A.address, filled(ANS), (A.legal || {}).choice || '', Object.assign(filled(CFG), { agent_notes: null }), P.map(p => [p.id, p.legal_name])]), was = shown(), had = P.filter(p => p.signed_at).length;
+    const shown = () => sorted([A.address, filled(ANS), (A.legal || {}).choice || '', Object.assign(filled(CFG), { agent_notes: null }), P.map(p => [p.id, p.legal_name])]), was = shown(), had = P.filter(p => p.signed_at).length, parked = A.status === 'parked';
     const a = await must(sb.from('agreements').select('*').eq('id', A.id).single()), l = await must(sb.from('agreement_people').select('*').eq('agreement_id', A.id).order('position'));   // both, or neither
     A = a; P = l; ME = P.find(p => p.user_id === SESSION.user.id) || null; CFG = A.config || {}; ANS = Object.assign({}, A.answers || {});
+    if (A.status === 'parked' && !parked) { vendorParked(); return false; }   // another owner has just sent it to their lawyer: signing waits
     if (shown() === was) return true; showStep(9); err(P.filter(p => p.signed_at).length > had ? 'Someone has just signed this agreement, and it has changed since you opened this page. Read it again, then sign.' : 'This agreement has changed since you opened this page. Read it again, then sign.'); return false; }
   NEXT[9] = async () => {
     if (!$('#sig0')) return true;
@@ -25613,6 +25614,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tMoved(g, L, row, signed) {
     const S = T.seen, pg = (a, b) => tSame({ v: a }, { v: b }), off = (a, b, d) => !pg(a, b) && (signed || !pg(a, d)), skip = ['agent_notes', 'pkg', 'custom', 'sign', 'guide', 'acks', '_step'], low = (o, f) => f === 'email' ? String((o || {})[f] || '').toLowerCase() : (o || {})[f];
     if (off(g.address, T.ag.address, S.address)) return true;
+    // the answer about legal advice is on the front page, and so is the name of anyone who has signed: an owner may have changed either on their own phone
+    const law = (g.legal || {}).choice, was = (T.ag.legal || {}).choice; if (law && off(law, tLawSet() || T.legalPick || was, was)) return true;
+    if (L.some(x => { if (!x.signed_at) return false; const p = T.people.find(y => y.id === x.id); return !p || T.del.includes(x.id) || !pg(x.legal_name, p.legal_name); })) return true;
     if (['config', 'answers'].some(f => { const a = g[f] || {}, b = row[f] || {}, d = S[f] || {}; return Object.keys(Object.assign({}, a, b, d)).some(k => !skip.includes(k) && off(a[k], b[k], d[k])); })) return true;
     if (T.people.some(p => p.id && !L.some(x => x.id === p.id))) return true;
     return L.some(x => { if (x.signed_at || T.del.includes(x.id)) return false; const p = T.people.find(y => y.id === x.id), s = S.people.find(y => y.id === x.id); return !p || ['legal_name', 'pref_name', 'email', 'phone'].some(f => !pg(low(x, f), low(p, f)) && !pg(low(x, f), low(s, f))); });
@@ -25621,6 +25625,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tTake(g, L) {
     const cp = x => JSON.parse(JSON.stringify(x)), kept = {}; ['guide', 'acks', '_step'].forEach(k => { if (T.an[k] !== undefined) kept[k] = T.an[k]; });
     T.c = cp(g.config || {}); T.an = Object.assign(cp(g.answers || {}), kept); T.ag.address = g.address || ''; T.people = cp(L); T.del = []; T.dbPeople = cp(L);
+    { const was = (T.ag.legal || {}).choice, l = cp(g.legal || {}); T.ag.legal = l; if (l.choice && (l.choice !== was || L.some(p => p.signed_at))) T.legalPick = ''; }   // their answer now, over the one picked here before it
     if (T.c.campaign) { T.CAMP = cp(T.c.campaign); delete T.CAMP.snapshot; } if (T.c.schedule) T.SCH = cp(T.c.schedule);
     T.db = Object.assign({}, T.db, cp({ config: g.config || {}, answers: g.answers || {}, address: T.ag.address })); T.seen = cp({ config: g.config || {}, answers: g.answers || {}, address: T.ag.address, people: L });
     if (PORTAL) KEEP.put('agl', T.id, cp(tHere()));
@@ -25640,12 +25645,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const was = tLocalId();
       { const had = T.offered; await tOffers(seal); if ((had || T.offered) && row.config) tFeeAs(T.c, [row.config]); }
       if (T.id && (seal || (row.config && T.people.some(p => p.signed_at)))) {
-        const g = await must(sb.from('agreements').select('id,address,config,answers').eq('id', T.id).single()), L = await must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position')), signed = L.some(p => p.signed_at);
+        const g = await must(sb.from('agreements').select('id,address,config,answers,legal').eq('id', T.id).single()), L =await must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position')), signed = L.some(p => p.signed_at);
         row = { address: T.ag.address, config: tConfig(), answers: T.an };
         if ((g.config || {}).agent_notes === undefined) delete row.config.agent_notes; else row.config.agent_notes = g.config.agent_notes;   // his private notes are changed on the agreement's own page, never here
         if (seal) {   // nobody signs to anything but what the agreement says now. Changed elsewhere since this page opened, or someone has signed to other terms: the page is drawn again with the agreement's own
           if (tMoved(g, L, row, signed)) { tTake(g, L); tShow(2); return tErr('The agreement has changed since this page was opened. Go through it again before anyone signs.'); }
-          T.people = T.people.map(p => L.find(x => x.id === p.id && x.signed_at) || p); }
+          T.ag.legal = g.legal || {}; T.people = T.people.map(p => L.find(x => x.id === p.id && x.signed_at) || p); }
         // what the page filled in by itself (the usual answers) was never typed, so never saved: the first to sign here signs it, so it goes on the agreement now. Once someone has signed the terms are fixed,
         // so what is the same is not written again. A box empty here and not there at all in the database is no change
         ['config', 'answers'].forEach(f => { if (tSame(g[f], row[f])) delete row[f]; }); }
