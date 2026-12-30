@@ -112,7 +112,10 @@ const GUIDES = { sale_purchase: { file: 'rea-sale-purchase-guide-2022-en.pdf', v
 
 
   const clickBox = (p, sel) => p.$eval(sel, el => el.click());   // places can be tiny and touching at 390 px: the tap is sent to the place itself
-  const clickPage = async (p, sel, pts, x, y) => { const pg = await p.$(sel); await pg.scrollIntoViewIfNeeded(); const b = await pg.boundingBox(); await p.mouse.click(b.x + x / pts[0] * b.width, b.y + (pts[1] - y) / pts[1] * b.height); };
+  const clickPage = async (p, sel, pts, x, y) => { const pg = await p.$(sel); await pg.scrollIntoViewIfNeeded();
+    let at; for (let i = 0; i < 40; i++) { const b = await pg.boundingBox(); at = [b.x + x / pts[0] * b.width, b.y + (pts[1] - y) / pts[1] * b.height];   // a short message ("Places approved") over that spot would take the tap: wait for it to go
+      if (!(await p.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return !!(e && e.closest('.toast')); }, at))) break; await p.waitForTimeout(150); }
+    await p.mouse.click(at[0], at[1]); };
   const pagesOf = g => g.pages;
   const note = (p, id) => p.evaluate(id => { const n = document.getElementById('bn-' + id); return n && !n.hidden ? n.textContent : ''; }, id);
   const waitNote = (p, id, re) => p.waitForFunction(([id, s]) => { const n = document.getElementById('bn-' + id); return n && !n.hidden && new RegExp(s).test(n.textContent); }, [id, re.source], { timeout: 8000 }).then(() => true, () => false);
