@@ -2295,7 +2295,8 @@ function tplRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   return bad('Unknown function '+name); }
 // ── migration 122: "List a home" (agent_quick_list): everything or nothing, the same key the same answer, and the same words when it says no.
 // localStorage mockQuickLost = '1': it is done, but its answer never arrives (the signal went), once
-async function quickRpc(a,me){ if(offline()) return bad('Failed to fetch'); if(!isAgentMe()) return bad('Agent only');
+// mockQuickErr = 'code|words': the database stops it with that error, once (two devices waiting for each other)
+async function quickRpc(a,me){ if(offline()) return bad('Failed to fetch'); if(!isAgentMe()) return bad('Agent only'); { const e=localStorage.getItem('mockQuickErr'); if(e){ localStorage.removeItem('mockQuickErr'); const [code,message]=e.split('|'); return {data:null,error:{code,message}}; } }
   const one=s=>String(s??'').replace(/\s+/g,' ').trim(), no=(m,d)=>{ const e=new Error(m); e.details=d||null; throw e; }, was=JSON.stringify(DB), EV=()=>(DB.agreement_events||=[]), lost=()=>{ if(localStorage.getItem('mockQuickLost')!=='1') return false; localStorage.removeItem('mockQuickLost'); return true; };
   try{
     if(!a.p_key) no('That couldn\'t be read. Open List a home again');

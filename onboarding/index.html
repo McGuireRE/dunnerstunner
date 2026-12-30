@@ -16964,7 +16964,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         $('#qaNoneBox').hidden = !!n || !!P.busy; };
       const search = async () => { const q = $('#qaFind').value.trim(); P.q = q; P.shown = Q.SHOW; if (q.length < 2) { P.found = null; return list(); } try { const d = await ask({ q, type: 'homes' }); if (P.q !== q) return; P.found = (d.rows || []).filter(r => !r.left_out && r.property_id !== rec.property_id && !same(r.address, rec.address)); link(P.found); P.bad = null; } catch (e) { P.bad = e; P.found = []; } if (here()) list(); };
       // a tick puts the sale on the appraisal, and off it again, one at a time. One that couldn't be done is put back as it was, and said
-      const tick = (r, yes) => { if (!r) return; P.known.set(r.id, r); if (yes) P.on.add(r.id); else P.on.delete(r.id); if (here()) { list(); page.querySelector('#qaKeep').dispatchEvent(new Event('change')); }
+      const tick = (r, yes) => { if (!r) return; if (P.as.has(r.id)) r = Object.assign({}, r, { id: P.as.get(r.id) }); P.known.set(r.id, r); if (yes) P.on.add(r.id); else P.on.delete(r.id); if (here()) { list(); page.querySelector('#qaKeep').dispatchEvent(new Event('change')); }
         P.jobs = P.jobs.then(async () => { const id = P.as.get(r.id) || r.id; let has = P.comps.find(c => keyOf(c) === id), q; if (P.on.has(id) !== yes || yes === (!!has && (!yes || shows(has)))) return;
           // on the appraisal already, and hidden: it is shown again, with everything he wrote on it
           const again = c => sb.from('appraisal_comps').update({ shown: true, status: 'sold' }).eq('id', c.id).eq('appraisal_id', rec.id);
