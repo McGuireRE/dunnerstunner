@@ -1121,6 +1121,13 @@
   }
   // somebody has signed: what they signed can't change, so all that is left for the next one is to read what comes before signing, and sign the same
   const othersSigned = () => P.some(p => p.signed_at);
+  // the answer about legal advice is on what they signed, so it is settled for the next one too: '' until somebody has signed with one
+  const lawSettled = () => othersSigned() && ['have', 'waive'].includes((A.legal || {}).choice) ? A.legal.choice : '';
+  // this page was open while somebody signed on another phone: looked at again before anything they signed could be changed
+  async function signedMeanwhile() {
+    if (othersSigned()) return false; P = await must(sb.from('agreement_people').select('*').eq('agreement_id', A.id).order('position')); if (!othersSigned()) return false;
+    ME = P.find(p => p.user_id === SESSION.user.id) || null; A = await must(sb.from('agreements').select('*').eq('id', A.id).single()); ANS = Object.assign({}, A.answers || {});
+    showStep(7); err('Someone has just signed this agreement. Check this page again.'); return true; }
   async function saveAns(patch) {
     if (othersSigned() && Object.keys(patch).every(k => k[0] === '_' || JSON.stringify((A.answers || {})[k]) === JSON.stringify(patch[k]))) return;
     patch._step = Math.max(STEP, +(ANS._step || 0)); await must(sb.rpc('vendor_save', { a: A.id, patch })); }
@@ -1135,8 +1142,12 @@
     const labels = { 0: 'Get started', 8: 'Continue to signing', 9: 'Save my signature and sign' };
     actions(i !== LAST, i === 0 ? '' : 'Back', labels[i] || 'Continue');
     onBack = () => showStep(Math.max(0, i - 1));
+    // the pages before "Before you sign" are what the first one signed: there to read, and nothing on them changes
+    const read = i < 7 && othersSigned(), sec = $('.screen', main());
+    if (read) { $$('input,select,textarea', sec).forEach(x => { x.disabled = true; }); $$('#addPerson,[data-tickall]', sec).forEach(x => { x.hidden = true; });
+      sec.insertAdjacentHTML('afterbegin', '<div class="card note tight" id="agSettled"><p class="small" style="margin:0">Someone has already signed this agreement, so this page is here to read. If something is wrong, don\'t sign. Ring Tim on <strong>027 562 7207</strong>.</p></div>'); }
     onNext = async () => {
-      const ok = await (NEXT[i] || (async () => { await saveAns(collect()); return true; }))();
+      const ok = read || await (NEXT[i] || (async () => { await saveAns(collect()); return true; }))();
       if (ok) showStep(Math.min(LAST, i + 1));
     };
     top();
@@ -1385,11 +1396,12 @@
     const opts = sent
       ? [['have', 'Yes, I\'ve received my lawyer\'s advice', ''], ['waive', 'I\'m happy to go ahead without waiting for it', 'Your choice. You can still talk to your lawyer later']]
       : [['have', 'Yes, I\'ve already had legal advice', ''], ['send', 'Send it to my lawyer first', 'Your lawyer gets a link, and everything pauses until you\'ve heard back'], ['waive', 'I\'m happy to go ahead without legal advice', 'Your choice. You can still talk to a lawyer before the cooling-off period ends']];
+    const set = lawSettled();
     return `
     <h1>Before you sign</h1>
     <p class="lede">The law asks me to do certain things before you sign. Please only tick each one if I've actually done it.</p>
     <p class="clause">Clause 22.1</p>
-    <div class="card"><h3>Legal advice</h3><p class="small">I recommend you get legal advice before signing, and you're welcome to take your time. <span class="clause">Clause 22.1.1</span></p>
+    ${set ? `<div class="card" id="lawSet"><h3>Legal advice</h3><p style="margin:0">${set === 'have' ? 'You\'ve had legal advice.' : 'You\'re going ahead without legal advice.'}</p><p class="small" style="margin:8px 0 0">Someone has already signed with that answer, so it can't change here. If you'd like legal advice first, don't sign yet. Ring Tim on <strong>027 562 7207</strong>. <span class="clause">Clause 22.1.1</span></p></div>` : `<div class="card"><h3>Legal advice</h3><p class="small">I recommend you get legal advice before signing, and you're welcome to take your time. <span class="clause">Clause 22.1.1</span></p>
       <div class="choices">${opts.map(([val, t, d]) => `<label class="choice"><input type="radio" name="legal" value="${val}" ${L.choice === val ? 'checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span>${d ? `<span class="cd">${d}</span>` : ''}</span></label>`).join('')}</div>
       <div id="lawWrap" hidden>
         <label class="f" for="lawN">Lawyer's name</label><input type="text" id="lawN">
@@ -1398,7 +1410,7 @@
         <label class="f" for="lawP">Phone <span class="opt">(optional)</span></label><input type="tel" id="lawP" autocomplete="off">
         <p class="small">They'll get a read-only link to your agreement and your answers so far. Everything pauses until you've heard back.</p>
         <button class="btn primary" type="button" id="sendLaw" style="width:100%">Send to my lawyer and pause</button>
-      </div></div>
+      </div></div>`}
     <div class="card"><div class="toolbar" style="margin:0 0 8px"><button class="btn ghost" type="button" data-tickall="acks">Tick all: these all happened</button></div>
       ${acks.map((a, i) => `<div class="ack"><input type="checkbox" id="ak${i}" data-multi="acks" value="${i}" ${done.includes(String(i)) ? 'checked' : ''}><label for="ak${i}"><span class="what">${esc(a[0])}</span>${a[1] ? `<div class="how">${a[1]}</div>` : ''}</label>${a[2] ? `<div class="ack-more">${a[2]}</div>` : ''}</div>`).join('')}
       <p class="small" style="margin:12px 0 0">If anything above didn't happen, untick it. Text Tim and we'll fix it first.</p></div>
@@ -1407,13 +1419,14 @@
   BIND[7] = () => {
     const ak = $('#ak1'); if (ak && GUIDES.agency) ak.addEventListener('change', () => { if (ak.checked) ANS._reaAgencyAt = new Date().toISOString(); });
     const ak2 = $('#ak2'); if (ak2 && GUIDES.sale_purchase) ak2.addEventListener('change', () => { if (ak2.checked) ANS._reaSaleAt = new Date().toISOString(); });
-    wireTickAll();
+    wireTickAll(); if (!$('#sendLaw')) return;   // settled: nothing to choose
     const upd = () => { const c = $('input[name="legal"]:checked'); $('#lawWrap').hidden = !(c && c.value === 'send'); };
     $$('input[name="legal"]').forEach(r => r.addEventListener('change', upd)); upd();
     $('#sendLaw').addEventListener('click', async () => {
       const n = $('#lawN').value.trim(), fm = $('#lawF').value.trim(), e = $('#lawE').value.trim(), ph = $('#lawP').value.trim();
       if (!n || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return err('Add your lawyer\'s name and email.');
       if (ph && !LAW_PHONE_RE.test(ph)) return err('Check your lawyer\'s phone number (digits, spaces and + only).');
+      if (await signedMeanwhile()) return;
       collect(); await saveAns({ acks: ANS.acks || [] });
       await must(sb.rpc('vendor_send_to_lawyer', lawArgs({ a: A.id, l_name: n, l_firm: fm, l_email: e }, ph)));
       const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'lawyer', agreement_id: A.id } });
@@ -1423,7 +1436,8 @@
     });
   };
   NEXT[7] = async () => {
-    const a = collect(); const c = $('input[name="legal"]:checked');
+    if (await signedMeanwhile()) return false;
+    const a = collect(), set = lawSettled(), c = set ? { value: set } : $('input[name="legal"]:checked');
     if (!c) return err('Let us know about legal advice first.');
     if (c.value === 'send') return err('Use the button above to send it to your lawyer, or choose another option.');
     if (a.acks.length < acksList(CFG).length) return err('Tick each item, or text Tim about anything that didn\'t happen.');
@@ -5661,7 +5675,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const front = docViewer(`<div class="card" data-dv-page><table class="sum">${rows.map(r => `<tr><td>${r[0] ? `<span class="clause">${r[0]}</span> ` : ''}${r[1]}</td><td style="white-space:normal">${r[2]}</td></tr>`).join('')}</table></div>`, { id: 'tFrontDv', places: named.length > 1 }),
       guideRows = GUIDE.map((g, i) => `<details class="acc tguide"><summary><label class="choice cb" style="margin:0;border:0;padding:0;background:none" onclick="event.stopPropagation()"><input type="checkbox" data-tmulti="guide" value="${i}" ${guide.includes(String(i)) ? 'checked' : ''}><span class="mark"></span><span class="ct">${esc(g[0])}</span></label> <span class="clause">${esc(g[1])}</span></summary><div class="in"><ul>${g[2].map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></details>`).join(''),
       ackRows = acksL.map((a, i) => `<div class="ack"><input type="checkbox" id="tak${i}" data-tmulti="acks" value="${i}" ${acks.includes(String(i)) ? 'checked' : ''}><label for="tak${i}"><span class="what">${esc(a[0])}</span>${a[1] ? `<div class="how">${a[1]}</div>` : ''}</label>${a[2] ? `<div class="ack-more">${a[2]}</div>` : ''}</div>`).join(''),
-      lawPick = `<div class="choices">${[['have', 'They\'ve had legal advice', ''], ['waive', 'They\'re happy to go ahead without it', 'They can still talk to a lawyer before cooling-off ends'], ['send', 'Send it to their lawyer first', 'Their lawyer gets a read-only link, and signing pauses']].map(([v, t, d]) => `<label class="choice"><input type="radio" name="tLegal" value="${v}" ${(T.legalPick || L.choice) === v ? 'checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span>${d ? `<span class="cd">${d}</span>` : ''}</span></label>`).join('')}</div>
+      lawPick = tLawSet() ? `<div class="card tight" id="tLawSet"><p style="margin:0">${tLawSet() === 'have' ? 'They\'ve had legal advice.' : 'They\'re going ahead without it.'}</p><p class="small" style="margin:6px 0 0">Someone has signed with that answer, so it can't change here.</p></div>` : `<div class="choices">${[['have', 'They\'ve had legal advice', ''], ['waive', 'They\'re happy to go ahead without it', 'They can still talk to a lawyer before cooling-off ends'], ['send', 'Send it to their lawyer first', 'Their lawyer gets a read-only link, and signing pauses']].map(([v, t, d]) => `<label class="choice"><input type="radio" name="tLegal" value="${v}" ${(T.legalPick || L.choice) === v ? 'checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span>${d ? `<span class="cd">${d}</span>` : ''}</span></label>`).join('')}</div>
       <div id="tLawWrap" hidden><div class="row2 stack"><div><label class="f">Lawyer's name</label><input type="text" id="tLawN"></div><div><label class="f">Firm <span class="opt">(optional)</span></label><input type="text" id="tLawF"></div></div>
         <label class="f">Lawyer's email</label><input type="email" id="tLawE"><label class="f">Lawyer's phone <span class="opt">(optional)</span></label><input type="tel" id="tLawP" autocomplete="off"><div class="toolbar"><button class="btn primary" type="button" id="tLawGo">Send to lawyer and pause</button></div></div>`,
       cancels = priorList(T.an).length ? `<h2>Cancelling the previous agency</h2><p class="small">Each seller also signs ${priorList(T.an).length > 1 ? 'these notices' : 'this notice'} with the same signature. You check and send ${priorList(T.an).length > 1 ? 'them' : 'it'} from the agreement page.</p>${docViewer(priorList(T.an).map(x => noticeHTML(T.ag.address, fp.client || '(names to come)', x)).join(''), { id: 'tNoticeDv' })}` : '',
@@ -5708,8 +5722,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const end = () => { drawing = false; if (drawn) padUnsaved(cv, true); }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
     return { drawn: () => drawn, clear: () => { ctx.clearRect(0, 0, cv.width, cv.height); drawn = false; padUnsaved(cv, false); const h = cv.parentElement.querySelector('.hint'); if (h) h.hidden = false; } };
   }
+  // signed by one of them on this device already: the answer about legal advice is the one they signed under
+  const tLawSet = () => T.people.some(p => p.signed_at) && ['have', 'waive'].includes((T.ag.legal || {}).choice) ? T.ag.legal.choice : '';
   async function tRecordLegal() {
-    const pick = T.legalPick;
+    const pick = tLawSet() || T.legalPick;
     if (['have', 'waive'].includes(pick) && (T.ag.legal || {}).choice !== pick) { await must(sb.rpc('agent_set_legal', { a: T.id, choice: pick })); T.ag.legal = Object.assign({}, T.ag.legal, { choice: pick }); }
   }
   function tBind3() {
@@ -5727,9 +5743,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const tak = $('#tak1'); if (tak && GUIDES.agency) tak.addEventListener('change', () => { if (tak.checked) T.an._reaAgencyAt = new Date().toISOString(); });
     const tak2 = $('#tak2'); if (tak2 && GUIDES.sale_purchase) tak2.addEventListener('change', () => { if (tak2.checked) T.an._reaSaleAt = new Date().toISOString(); });
     $$('[data-tmulti="guide"]').forEach(cb => cb.addEventListener('change', () => { $('#tGuideCount').textContent = `${$$('[data-tmulti="guide"]:checked').length} of ${GUIDE.length}`; })); wireTickAll();
-    const lu = () => { const ch = $('input[name="tLegal"]:checked'); $('#tLawWrap').hidden = !(ch && ch.value === 'send'); };
+    const lu = () => { const ch = $('input[name="tLegal"]:checked'), w = $('#tLawWrap'); if (w) w.hidden = !(ch && ch.value === 'send'); };
     $$('input[name="tLegal"]').forEach(r => r.addEventListener('change', lu)); lu();
-    $('#tLawGo').addEventListener('click', async () => {
+    if ($('#tLawGo')) $('#tLawGo').addEventListener('click', async () => {
       const n = $('#tLawN').value.trim(), fm = $('#tLawF').value.trim(), e = $('#tLawE').value.trim(), ph = $('#tLawP').value.trim();
       if (!n || !EMAIL_RE.test(e)) return tErr('Add the lawyer\'s name and email.');
       if (ph && !LAW_PHONE_RE.test(ph)) return tErr('Check the lawyer\'s phone number (digits, spaces and + only).');
