@@ -2808,3 +2808,9 @@ No new table. `site_profile.example_pictures` (jsonb, `{kind: {path, at}}`) is T
 - `agent_appraisal_plan_settle(snapshot, plan, seen, package, package_was, checked)`: keeps the settled plan and writes the same thing to the home's marketing package (`agent_campaign_package`). `{ok: false, stale: 'plans' | 'package'}` when something is newer than he saw. Refused for an appraisal sent before this round of owners.
 
 Undo: `118_seller_plans_undo.sql`, before 117's. Practice run: `tests/seller-plans-practice.sql`.
+
+## 121_people_timelines.sql (Leads, Timeline, one row a person; built 30 December 2026, NOT applied; after 120; LEADS-CHART-PLAN.md)
+
+No table, no column, no change to anything there. One read, `agent_lead_tracks()` (Tim only): `{today, leads: {<lead id>: {stage, stage_at, touches: [[day, channel]], connected, target, target_on, words, words_on, warm_on}}}` for every open selling goal, what is not known left out, days New Zealand's. Which diary entries are a goal's follows `agent_home_ties` (108), so the days can differ from `last_touch` on a tile; the file's own comment says how. The four steps (New, Reaching out, In touch, Timing given) are worked out on the page (`src/people-time-core.js`) and never stored. A target date has no change log, so `target_on` is the day its timeline was made.
+
+Undo: `121_people_timelines_undo.sql`. Practice run: `tests/people-time-practice.sql`, which undoes itself. Without 121 the page doesn't offer People and Timeline is as 108 left it.

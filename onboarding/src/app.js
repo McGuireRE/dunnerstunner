@@ -13907,7 +13907,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 121: a next step saved on the People chart: the goal has it on every view, and the chart is drawn again where it stands. The homes' own touch points come after
     const stepped = (l, step) => { const td = nzDayOf(Date.now()), late = (l.task_late_ids || []).filter(x => x !== step.id).concat(nzDayOf(step.due_at) < td ? step.id : []);
       all1.filter(x => x === l || x.lead === l.id).forEach(x => { const ids = [...new Set((x.task_ids || []).concat(step.id || []))]; Object.assign(x, { step, task_ids: ids, tasks_open: ids.length, task_late_ids: late, tasks_overdue: late.length }); }); draw();
-      PT.load().then(x => { if (!x || LEADS !== L || !box.isConnected) return; TX = L.tl = x; PT.goLives(all, x); if (inTime() && !inFolk()) draw(); }); };
+      PT.load().then(x => { if (!x || LEADS !== L || !box.isConnected) return; if (!x.tracks) x.tracks = TX.tracks; TX = L.tl = x; PT.goLives(all, x); if (inTime() && !inFolk()) draw(); }); };
     const draw = (panel, typed) => { if (!timed) timeIs(TX); if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
     const docsIn = async () => { const [by, byC, circles] = await Promise.all([leadPicsLoad([...new Set(all.concat(timed ? sellers : []).map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.concat(timed ? sellers : []).flatMap(leadCids))], 'contact_id'), PFU.circles()]);   // 121: and those only on Timeline's People, for "Still to find: Photo"
       if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC, circles }; if (st.view === 'tiles' || st.todo.length) draw(); if (map && map.pics) map.pics(); };   // the List view reads its own small pictures
