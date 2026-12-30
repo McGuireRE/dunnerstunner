@@ -51,7 +51,7 @@ end $$;
 create trigger appraisal_views_basic before insert or update of status on public.appraisal_views for each row execute function public.appraisal_basic_ready();
 
 create function public.agent_quick_list(p_key uuid, p_property uuid, p_address text, p_different boolean, p_people jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare me text := lower(coalesce(auth.jwt()->>'email', 'agent')); addr text := btrim(regexp_replace(coalesce(p_address, ''), '\s+', ' ', 'g')); pid uuid := p_property; pr public.properties; ag public.agreements; x jsonb; r public.agreement_people;
+declare me text := lower(coalesce(auth.jwt()->>'email', 'agent')); addr text := btrim(regexp_replace(coalesce(p_address, ''), '\s+', ' ', 'g')); pid uuid := p_property; pr public.properties; ag public.agreements; x jsonb; r public.agreement_people; o public.agreement_people;
   who jsonb := '[]'::jsonb; nm text; em text; j jsonb; aid uuid; snap public.appraisal_snapshots; sent jsonb; gid uuid; fee jsonb := '{}'::jsonb; ans jsonb; made boolean := false; pos int; today date := (now() at time zone 'Pacific/Auckland')::date;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
@@ -122,10 +122,10 @@ begin
   for x in select value from jsonb_array_elements(who) loop
     r := null; em := x->>'email';
     select * into r from public.agreement_people p where p.agreement_id = ag.id and public.norm_name(p.legal_name) = public.norm_name(x->>'legal_name') order by p.position limit 1;
-    if r.id is null and em <> '' then
-      select * into r from public.agreement_people p where p.agreement_id = ag.id and lower(btrim(p.email)) = em order by p.position limit 1;
-      if r.id is not null then
-        raise exception '% is already on this agreement with that email. Check the owners', coalesce(nullif(btrim(r.legal_name), ''), 'Someone with no name yet') using detail = 'agreement ' || ag.id::text; end if; end if;
+    if em <> '' then   -- somebody else there with that email, whether this one is new to the agreement or has none on it yet
+      select * into o from public.agreement_people p where p.agreement_id = ag.id and p.id is distinct from r.id and lower(btrim(p.email)) = em order by p.position limit 1;
+      if o.id is not null then
+        raise exception '% is already on this agreement with that email. Check the owners', coalesce(nullif(btrim(o.legal_name), ''), 'Someone with no name yet') using detail = 'agreement ' || ag.id::text; end if; end if;
     if r.id is null then pos := pos + 1;
       insert into public.agreement_people (agreement_id, position, legal_name, pref_name, email, phone) values (ag.id, pos, x->>'legal_name', x->>'pref_name', em, x->>'phone');
     elsif em <> '' and btrim(coalesce(r.email, '')) = '' then update public.agreement_people set email = em where id = r.id;
@@ -205,6 +205,9 @@ end $x$;
   begin execute  format('select public.agent_quick_list(%L, %L, null, false, %L)', gen_random_uuid(), pid, '[{"legal_name":"Robin Rbowner"},{"legal_name":"Jo Rbnew"},{"legal_name":"Sam Rbdifferent","email":"RB-Other@example.com"}]'); bad := bad || E'\n' || upper('another name with an email somebody there has') || ' WAS ALLOWED'; exception when others then if position('Casey Rbother is already on this agreement with that email. Check the owners' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('another name with an email somebody there has') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   begin perform public.agent_quick_list(gen_random_uuid(), pid, null, false, '[{"legal_name":"Sam Rbdifferent","email":"rb-other@example.com"}]'); exception when others then get stacked diagnostics k0 = pg_exception_detail; if coalesce(( k0 = 'agreement ' || ag::text), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and it says which agreement, to open'); end if; end;
   if coalesce(( n = (select count(*) from public.agreement_people where agreement_id = ag) and (select legal_name = 'Casey Rbother' from public.agreement_people where agreement_id = ag and email = 'rb-other@example.com')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nobody added, nobody changed'); end if;
+  begin update public.agreement_people set email = '' where agreement_id = ag and legal_name = 'Robin Rbowner';
+    begin execute  format('select public.agent_quick_list(%L, %L, null, false, %L)', gen_random_uuid(), pid, '[{"legal_name":"Robin Rbowner","email":"rb-other@example.com"}]'); bad := bad || E'\n' || upper('somebody with no email yet, given another owner''s') || ' WAS ALLOWED'; exception when others then if position('Casey Rbother is already on this agreement with that email. Check the owners' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('somebody with no email yet, given another owner''s') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+    if coalesce(( (select count(distinct legal_name) from public.property_people where property_id = pid and legal_name in ('Robin Rbowner', 'Casey Rbother')) = 2), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and the home''s own file still names them both'); end if; raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nNO EMAIL: ' || sqlerrm; end if; end;
   begin update public.agreement_people set legal_name = '' where agreement_id = ag and email = 'rb-other@example.com';
     begin execute  format('select public.agent_quick_list(%L, %L, null, false, %L)', gen_random_uuid(), pid, '[{"legal_name":"Sam Rbdifferent","email":"rb-other@example.com"}]'); bad := bad || E'\n' || upper('the same when that person has no name yet') || ' WAS ALLOWED'; exception when others then if position('Someone with no name yet is already on this agreement with that email' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same when that person has no name yet') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nNO NAME: ' || sqlerrm; end if; end;
 

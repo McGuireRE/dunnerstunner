@@ -111,7 +111,7 @@ const G={agency:{file:'test-agency-guide.pdf',version:'TEST-1',sha256:SHA},sale_
 // D. An agreement someone signed before phase 2 stays on the old format for the next signer too
 { const {ctx,p}=await setup(G);
   await p.goto('https://packages.dunnerstunner.co.nz/onboarding/');
-  await seed(p,{agreements:[ag('A4')],agreement_people:[Object.assign(person('P4','A4','Ann Old','ann@example.com','v-ann','2026-10-30T01:00:00Z'),{position:1}),Object.assign(person('P5','A4','Ben Old','ben@example.com','v-ben'),{position:2})],signatures:[{id:'S1',agreement_id:'A4',person_id:'P4',signer_role:'client',signer_name:'Ann Old',snapshot:{agreement_version:'v3.15-26102026'},snapshot_sha256:'aa',signed_at:'2026-10-30T01:00:00Z'}]});
+  await seed(p,{agreements:[(x=>{x.answers.acks=['0','1','2','3','4','5','6','7','8','9','10'];return x;})(ag('A4'))],agreement_people:[Object.assign(person('P4','A4','Ann Old','ann@example.com','v-ann','2026-10-30T01:00:00Z'),{position:1}),Object.assign(person('P5','A4','Ben Old','ben@example.com','v-ben'),{position:2})],signatures:[{id:'S1',agreement_id:'A4',person_id:'P4',signer_role:'client',signer_name:'Ann Old',snapshot:{agreement_version:'v3.15-26102026'},snapshot_sha256:'aa',signed_at:'2026-10-30T01:00:00Z'}]});
   await login(p,'v-ben','ben@example.com');
   await signThrough(p);
   const d=await db(p), s=d.signatures.find(x=>x.person_id==='P5').snapshot;

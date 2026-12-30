@@ -1107,6 +1107,8 @@
     }
     return loadVendor(ids[0]);
   }
+  // what only the sellers can say, and which of their pages asks it: 1 who owns it, 2 the property questions, 0 all answered
+  const agAsks = an => !an.titleOk ? 1 : ['work', 'wt', 'meth', 'def'].some(k => !an[k] || (an[k] === 'yes' && !String(an[k + 'Detail'] || '').trim())) ? 2 : 0;
   async function loadVendor(id) {
     A = await must(sb.from('agreements').select('*').eq('id', id).single()); JCTX.pid = A.property_id || null; JVIEW = { ag: id };
     P = await must(sb.from('agreement_people').select('*').eq('agreement_id', id).order('position'));
@@ -1114,10 +1116,14 @@
     CFG = A.config || {}; ANS = Object.assign({}, A.answers || {});
     if (A.status === 'signed' || A.status === 'countersigned' || (ME && ME.signed_at)) { await loadCancelReq(); await loadVars(); await loadForms(); STEP = LAST; const vt = varToSign(); if (vt) return viewVendorVariation(vt); }
     else if (A.status === 'parked') return vendorParked();
-    else STEP = Math.min(+(ANS._step || 0), LAST - 1);
+    else { const asks = agAsks(ANS); STEP = othersSigned() ? Math.min(Math.max(+(ANS._step || 0), 7), LAST - 1) : Math.min(+(ANS._step || 0), asks || LAST - 1, LAST - 1); }   // with something only they can say still to come, never past the page that asks it
     showStep(STEP);
   }
-  async function saveAns(patch) { patch._step = Math.max(STEP, +(ANS._step || 0)); await must(sb.rpc('vendor_save', { a: A.id, patch })); }
+  // somebody has signed: what they signed can't change, so all that is left for the next one is to read what comes before signing, and sign the same
+  const othersSigned = () => P.some(p => p.signed_at);
+  async function saveAns(patch) {
+    if (othersSigned() && Object.keys(patch).every(k => k[0] === '_' || JSON.stringify((A.answers || {})[k]) === JSON.stringify(patch[k]))) return;
+    patch._step = Math.max(STEP, +(ANS._step || 0)); await must(sb.rpc('vendor_save', { a: A.id, patch })); }
 
   function showStep(i) {
     STEP = i;
@@ -1436,7 +1442,7 @@
       <div class="card"><h3>What happens now</h3><ul style="margin:6px 0 0;padding-left:20px"><li>Nothing is signed and nothing has started.</li><li>Your lawyer has been emailed a read-only link, and Tim has a copy.</li><li>Once you've heard back, come back here and carry on. You'll pick up right where you left off.</li></ul></div>
       <div class="card note"><p class="small" style="margin:0">Your lawyer can read the agreement but can't change your answers. If they suggest changes, let Tim know and he'll update it for you.</p></div></section>`;
     actions(true, '', 'I\'ve heard back from my lawyer');
-    onNext = async () => { showStep(7); };
+    onNext = async () => { showStep(othersSigned() ? 7 : agAsks(ANS) || 7); };
     top();
   }
 
@@ -1510,6 +1516,7 @@
   BIND[9] = () => { dvWire({ id: 'agDv' }); wirePdf(A.id); const clear = initPad('sig0'); const c = $('#clearSig'); if (c && clear) c.addEventListener('click', clear); if (!$('#sig0')) actions(true, 'Back', 'See status'); };
   NEXT[9] = async () => {
     if (!$('#sig0')) return true;
+    { const asks = othersSigned() ? 0 : agAsks(ANS); if (asks) { showStep(asks); return err(asks === 1 ? 'Please confirm the ownership details before you sign.' : 'Please answer each Yes or No question before you sign.'); } }
     if (!padDrawn) return err('Please sign in the box.');
     if ($('#noticeOk') && !$('#noticeOk').checked) return err('Tick the box to sign the cancellation notice as well. If you don\'t want to cancel your previous agency, call Tim before signing.');
     const blob = await new Promise(res => $('#sig0').toBlob(res, 'image/png'));
@@ -5778,9 +5785,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       { const named_ = T.people.filter(p => (p.legal_name || '').trim()), ems = named_.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);
         if (new Set(ems).size !== ems.length) { const m = 'Two people share an email. Each person needs their own email to sign on their own phone, or they can sign here with you.'; atBtn(sp, m, 'err'); return tErr(m); } }
       const guideDone = (T.an.guide || []).length >= GUIDE.length, acksDone = (T.an.acks || []).length >= acksList(T.c).length, legal = ['have', 'waive'].includes(T.legalPick || (T.ag.legal || {}).choice);
-      // who owns it and the property questions are theirs to answer: with any still to come, they start at the page that asks, and go on from there
-      const asks = !T.an.titleOk ? 1 : ['work', 'wt', 'meth', 'def'].some(k => !T.an[k] || (T.an[k] === 'yes' && !String(T.an[k + 'Detail'] || '').trim())) ? 2 : 0;
-      T.an._step = asks || (!guideDone ? 6 : (!acksDone || !legal) ? 7 : 9);
+      // who owns it and the property questions are theirs to answer: with any still to come, they start at the page that asks, and go on from there.
+      // Once one of them has signed here nothing more is written on it, and the next one opens at Before you sign (loadVendor)
+      if (unsigned.length === T.people.filter(p => (p.legal_name || '').trim()).length) T.an._step = agAsks(T.an) || (!guideDone ? 6 : (!acksDone || !legal) ? 7 : 9);
       if (!(await tSave())) return;
       if (legal) await tRecordLegal();
       await must(sb.from('agreements').update({ status: 'sent', sent_at: T.ag.sent_at || new Date().toISOString() }).eq('id', T.id).in('status', ['draft', 'sent']));

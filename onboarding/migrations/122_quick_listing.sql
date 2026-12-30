@@ -52,7 +52,7 @@ create trigger appraisal_views_basic before insert or update of status on public
 -- under agent_appraisal_create's own rules. p_people: [{ legal_name, pref_name, email, phone }].
 -- What only the sellers can say (the four questions, ownership, the guide, what happened before signing, legal advice) is never put in here
 create function public.agent_quick_list(p_key uuid, p_property uuid, p_address text, p_different boolean, p_people jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare me text := lower(coalesce(auth.jwt()->>'email', 'agent')); addr text := btrim(regexp_replace(coalesce(p_address, ''), '\s+', ' ', 'g')); pid uuid := p_property; pr public.properties; ag public.agreements; x jsonb; r public.agreement_people;
+declare me text := lower(coalesce(auth.jwt()->>'email', 'agent')); addr text := btrim(regexp_replace(coalesce(p_address, ''), '\s+', ' ', 'g')); pid uuid := p_property; pr public.properties; ag public.agreements; x jsonb; r public.agreement_people; o public.agreement_people;
   who jsonb := '[]'::jsonb; nm text; em text; j jsonb; aid uuid; snap public.appraisal_snapshots; sent jsonb; gid uuid; fee jsonb := '{}'::jsonb; ans jsonb; made boolean := false; pos int; today date := (now() at time zone 'Pacific/Auckland')::date;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
@@ -132,10 +132,10 @@ begin
   for x in select value from jsonb_array_elements(who) loop
     r := null; em := x->>'email';
     select * into r from public.agreement_people p where p.agreement_id = ag.id and public.norm_name(p.legal_name) = public.norm_name(x->>'legal_name') order by p.position limit 1;
-    if r.id is null and em <> '' then
-      select * into r from public.agreement_people p where p.agreement_id = ag.id and lower(btrim(p.email)) = em order by p.position limit 1;
-      if r.id is not null then
-        raise exception '% is already on this agreement with that email. Check the owners', coalesce(nullif(btrim(r.legal_name), ''), 'Someone with no name yet') using detail = 'agreement ' || ag.id::text; end if; end if;
+    if em <> '' then   -- somebody else there with that email, whether this one is new to the agreement or has none on it yet
+      select * into o from public.agreement_people p where p.agreement_id = ag.id and p.id is distinct from r.id and lower(btrim(p.email)) = em order by p.position limit 1;
+      if o.id is not null then
+        raise exception '% is already on this agreement with that email. Check the owners', coalesce(nullif(btrim(o.legal_name), ''), 'Someone with no name yet') using detail = 'agreement ' || ag.id::text; end if; end if;
     if r.id is null then pos := pos + 1;
       insert into public.agreement_people (agreement_id, position, legal_name, pref_name, email, phone) values (ag.id, pos, x->>'legal_name', x->>'pref_name', em, x->>'phone');
     elsif em <> '' and btrim(coalesce(r.email, '')) = '' then update public.agreement_people set email = em where id = r.id;

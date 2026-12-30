@@ -109,5 +109,60 @@ tap; no signal half way; a home already on file; a lead's home; a live signed ag
 reports-tabs). Run the files the change touches: agreement, appraisal-send, appraisal-steps, way-of-selling, sign-up, keep-*, home-*, portal-routes, lock-*,
 reports-tabs, screen-economy. The whole suite runs once, later, on the batch.
 
-## Part B: Doc signer (123)
-To be written when part A is reviewed. It adds the third tab, a sale and purchase agreement for any address, and any PDF with places to sign.
+## Part B: Doc signer (migration 123; page and `offer-sign` function)
+
+Tim, 5:28pm 30 Dec 2026: "if it do any doc, the tab should just be called doc signer ... no other company has created a doc signer that has the seal/lock/counteroffer
+feature"; 5:31pm: "re 4. the portal does both. remove the requirement for a solicitors ok. ok with the portal doing it". Built in two parts on one migration: B1 a sale and
+purchase agreement for any address, then B2 any PDF. The drawing's Doc signer screens are the design.
+
+### B0. What must not move
+- Real offers and everything already signed: no guard is weakened, no record wording changes for sale offers, `DRAW_VERSION` stays, old rounds redraw to the same bytes. The strict
+  checks (guides, chattels reminder, initials on every page, both sides, privacy, KiwiSaver) stay for the REINZ form, listed or not. Anything looser is only for `doc.kind = 'any'`, and a test shows a sale
+  offer is still refused each one.
+- One engine: links, codes, taps, seal, event chain, rounds, viewer, mail log as they are. New entry functions are `agent_doc_*`; shared functions change only behind the marker below.
+- The marker: `property_offers.doc jsonb null` (additive). Null: an ordinary offer, exactly as today. `{v: 1, kind: 'sale' | 'any', ...}`: made in Doc signer. `kind` never changes (guard_offer).
+- Lift-out: places, rounds, seal and lock know nothing about REINZ. Name, logo, sender and emails' words come from settings (`offer_settings`, site profile), not from code. No REINZ text is ever stored in the
+  repository, and the REINZ eForms site is never touched: Tim uploads his own blank.
+- Records map: one new table at most, `doc_forms` (B2). Homes stay in `properties`, files in the documents store, people as offers keep them now.
+
+### B1. A sale and purchase agreement for any address
+- **Tab** Doc signer (`doc-signer`), third in `REP_TABS`. The list: every sale agreement with a draft or a signing, and everything made here, newest first: "address: Sale and purchase agreement", "Not listed with you." when
+  there is no agency agreement in force, and its state (Draft, With <names> to sign, Counteroffer from <side>, Signed by everyone, Withdrawn). + New: Start.
+- **Start**: "Put in a document" (a PDF from the phone or computer) or "Or start with an address". A REINZ sale and purchase blank of the known edition is recognised by `readEdition` in the browser and goes the B1 way;
+  its address and sellers' names are read from what is printed on it when it is part filled. Any other PDF goes the B2 way (until B2 is there: said in one plain line).
+- **The home** (`agent_doc_home`): the address picker. On file: that home. Not on file: `lead_property_for` makes a `profile_only` one, with no lead. It must not show as a lead, start a timeline, reach the area
+  report, the buyer's link or a listing. Pickers and lists say "Not listed with you". Check everywhere a profile_only home is shown or opened (viewProperty sends it to the lead page: a home with no lead needs its
+  own answer: its Doc signer page).
+- **Home and sellers** (one page, autosaved): address; legal description and title ("Looked up. Check it before you use it.", the council engine, `properties.legal_description`, `title_ref`); sellers' full legal names and emails (`property_people` owners; on
+  file ones brought in for him to check, because they may be old); the sellers' lawyer (the Lawyers picker, `pickVendorLawyer`); "Who holds the deposit?" (Your usual trust account / The sellers' lawyer), nothing chosen to begin with. What belongs to this
+  agreement only (lawyer, deposit holder, the title and legal words used) is kept in `doc`; the home's own facts on the home, as the rest of the portal does.
+- **Sellers' sign-in**: `is_property_party` reads an owner's email as leave to see the property. For a `profile_only` home that must not be so (this only takes access away). Say what else reads it.
+- **The offer**: the offer form he already has (`viewOfferNew`), then "Make the draft". Then Ready to check, Send it to sign, Signing: `viewDraftReview`, `viewSignRelease`, `viewSigning`, `viewRoundPresent`, with their returns and up links
+  going to Doc signer when it began there.
+- **An empty blank** (draft-core.js): new optional places found by their printed labels: vendor names (front, back, under signatures), address, estate, legal description, area, title, deposit holder where the form has one. planDraft takes a `property` block for them.
+  Where words are already printed on the blank they are left alone, as the deposit is. `deposit_empty` becomes a box he can fill, so an empty one no longer stops him for good. The vendors' lawyer comes from `doc` when there is no agency agreement.
+  A draft from a pre-filled blank must come out byte for byte as it does now (a test).
+- **Agreed**: the date, the lock and the agreed emails as now. `agent_set_stage(... 'under_offer')` only where there is a countersigned agency agreement; no message about a stage otherwise. The deposit holder and lawyer he chose are filled in to begin with.
+- **Off for an unlisted home**: the buyer's own link and QR, Under offer, timeline. Home's Needs you names the address, and the "no blank ready" nag knows Doc signer.
+- OFFERS-PLAN.md: the lines that wait for a solicitor (31, 83, 352, 489, 515, 737) say Tim lifted it at 5:31pm NZDT 30 Dec 2026.
+
+### B2. Any PDF
+- **Upload**: any PDF up to the store's size limit. Encrypted, damaged or empty ones are refused in plain words. A turned page or one with an offset or cropped box is made upright first, so ink lands where the box was drawn; that made-upright file is what is
+  kept, hashed and signed (the original is kept beside it). Blanks from here have `edition_checked = false`, or they stop real drafts on that home (024:137).
+- **What and who** (one page): its name ("Access form"), which home it is about (the same picker; needed, because every file belongs to one home), who signs first and, if there is one, who signs after them (names; an email each to sign on their own phone).
+- **Places**: drag boxes on the pages: + Signature, + Initials, Date, each tied to a person, moved and resized by finger, mouse and keyboard. The canvas is lifted out of `viewDraftReview` into one shared editor, not copied. Every signer needs at least one signature.
+  A date box is filled with the day that person signs (NZ time), by the seal, never typed.
+- **"Remember these places for this form"**, ticked: `doc_forms` (name, a print of the form made of page count, page sizes and a hash of its printed words, never the words themselves; places by who signs, 1st, 2nd ...; last used; put away). The next PDF with the same print has its boxes
+  put in to begin with, for him to check and move. RLS as the other Tim-only tables.
+- **Signing**: `agent_doc_start`, `agent_doc_places`, `agent_doc_release`, `agent_doc_present` put the rows in themselves, so `offer_clean`, `agent_blank_add`, `agent_blank_map_save`, `agent_draft_add`, `agent_draft_approve`, `agent_signing_release` and `agent_round_present` stay as they are.
+  Consent to sign electronically, drawing the signature and tapping each place come first, as in offers. The two sale guides, the client acknowledgement and the chattels reminder are not shown: they aren't about this document. Initials are asked for only when there are initials boxes. In person: photo ID, or finish without
+  one after the warning, as now. By link: the personal link and emailed code, as now.
+- **Counteroffer, seal, lock**: a second side can strike out or write a change, which goes back as the next round, as in offers. When the last side has signed a round with nothing changed since, it is final: locked, "Signed by everyone", with Save or share the PDF and a copy emailed to
+  each signer (wording for a document, kept in mail-core). There is no agreement date step. With only one side, their round is final.
+- **Record page**: a neutral wording branch in sign-core and nego-core (names, not "purchaser", "vendor", "REINZ"). Sale rounds keep their bytes.
+- **Elsewhere**: not a sign of an offer for the timeline (`timeline_signs`), not in a home's Offers tile, buyer counts, area reports or "no blank ready"; search and the Diary call it by its name. Privacy checks that look for buyers' figures don't apply.
+- The `offer-sign` function must work for both kinds before and after 123 is applied. Go-live: 123, then the function, then the page.
+
+### B3. Tests
+B1: `doc-signer.test.js` (start both ways, an address on and off file, a full run to the lock at 390 light and dark, by link and in person, a counteroffer, an empty blank and a part filled one, nothing on the listing side stirred), draft-core's byte test, database rollback, race and undo tests. B2: `doc-any.test.js` (place, move,
+remember, find again; one side, two sides, two signers a side; a change back and forth; turned and cropped pages; encrypted refused; no initials), and one test that every rule loosened for `any` still refuses a sale offer. mock.js mirrors each changed condition. Then every existing offers, signing and draft file.
