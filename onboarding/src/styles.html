@@ -3260,6 +3260,7 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .pe-ctl .lt-chip, .pe .ht-bar .lt-chip, .pe .ht-bar .btn { min-height: 44px; }
 .pe-ctl .lt-chip[aria-pressed="true"] { position: relative; }
 .pe-ord { display: inline-flex; align-items: center; gap: 9px; }
+@media (max-width: 480px) { .pe-ctl { gap: 8px; } .pe-ord > .small { display: none; } .pe-ctl .lt-chip { padding-inline: 11px; } }   /* one line of switches on a phone */
 .pe-b { position: absolute; top: 19px; height: 16px; }
 .pe-b.s1 { background: var(--s1); } .pe-b.s2 { background: var(--s2); } .pe-b.s3 { background: var(--s3); } .pe-b.s4 { background: var(--s4); }
 .ht-tr .pe-b:first-child { border-radius: 4px 0 0 4px; }

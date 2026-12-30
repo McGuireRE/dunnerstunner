@@ -13659,8 +13659,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
   const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
   // 121: the same chart, one row a person (people-time.js). callTo: how to ring them, as their page would, or '' when they mustn't or can't be
-  const PEO = window.PEOPLETIME({ $, $$, esc, atBtn, toast, PT, plink: (p, t, c) => plink(p, t, c), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), dncTag: id => dncTag(id), nzDay: t => nzDayOf(t), tfChip: (...a) => tfChip(...a), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose(), gone: el => TYPED.gone(el),
-    callTo: async cid => { try { const [c, r] = await Promise.all([sb.rpc('agent_person_get', { p_contact: cid }), sb.rpc('agent_person_reach', { p_contact: cid })]); return c.error || r.error || !c.data ? '' : ppReachWays(Object.assign({}, c.data, { reach: r.data })).call; } catch (_) { return ''; } } });
+  const PEO = window.PEOPLETIME({ $, $$, esc, atBtn, toast, PT, plink: (p, t, c) => plink(p, t, c), leadCall: async (b, n, a, w) => { const was = JDIRTY, r = await leadCall(b, n, a, w); if (TYPED.any()) JDIRTY = was || 'typed'; return r; }, tileAddr: a => tileAddr(a), dncTag: id => dncTag(id), nzDay: t => nzDayOf(t), tfChip: (...a) => tfChip(...a), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose(), gone: el => TYPED.gone(el),
+    callTo: async cid => { try { const [c, r] = await Promise.all([sb.rpc('agent_person_get', { p_contact: cid }), sb.rpc('agent_person_reach', { p_contact: cid })]); return c.error || r.error || !c.data ? null : ppReachWays(Object.assign({}, c.data, { reach: r.data })).call || ''; } catch (_) { return null; } } });
   // 114: one search bar (search-ui.js): Home's, and the magnifier's beside his picture
   const SRCH = window.SEARCHUI({ $, $$, netErr, ask: (n, a) => dyAsk(n, a), off: () => dyOff(), at: () => CUR, nav: p => portalNav(p), over: o => pageOver(o), kept: async () => (await dyAll()).concat(await capAll()), how: c => DY.how(c), day: t => shortDay(t),
     stage: k => (STAGES.find(s => s[0] === k) || ['', ''])[1], quiet: () => PUI.quiet(), link: (p, h, c) => plink(p, h, c), openLetters: q => { PR.q = q; PR.found = null; },
@@ -13816,7 +13816,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 108: the timelines are asked for now, but waited for only when what he looks at needs them: Timeline, or Tiles or List arranged by Likely
     // go-live. TX: undefined while they are on their way, null on a database without them, false when they didn't load
     let TX; const wantsTime = () => st.view === 'timeline' || st.by === 'golive' && (st.view === 'tiles' || st.view === 'list'), timeP = PT.load();
-    const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined, dncLoad()]); TX = early;
+    const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP.then(async x => { if (x && st.view === 'timeline' && st.rows === 'people') await x.tracksIn; return x; }) : undefined, dncLoad()]); TX = early;
     if (!$('#main .loading')) return;
     // 107: the property files at Appraisal or Coming to market sit with the leads. Without 107, Leads is only the leads
     // 105: Leads is the people and homes that carry the Lead tag (Tim, 25 December 2026), so an open goal of someone connected isn't here
@@ -13889,6 +13889,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY.filter(x => timed || x[0] !== 'golive')))}`; };
     const drawOut = (shown, typed) => { placeLater(); if (!inTime()) at = null; if (inMap()) return mapOut(shown); if (map) { PUI.stop(); PUI.safeOn(); map = null; veil(false); capPaint(); }
       if (shown.folk) return PEO.draw($('#ldOut'), { st, D: TX, place: at, rows: shown.folk.rows, dnc: shown.folk.dnc, stepped, empty: st.tab === 'buyer' ? 'Buyers are not on this chart.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() ? 'No people match.' : 'Nobody here yet. Capture a lead with + New.' });
+      if (inTime() && TX && TX.tracks === undefined && st.rows === 'people') return PT.draw($('#ldOut'), { D: undefined });
       if (inTime() && TX && TX.tracks === false && st.rows === 'people') { $('#ldOut').innerHTML = `${PEO.top(st)}<div class="card note tight" id="htWait"><p class="small" style="margin:0" role="status">Your people didn't load. Check you have signal, then try again.</p><div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div></div>`; return; }
       if (inTime()) return PT.draw($('#ldOut'), { D: TX, top: TX && TX.tracks !== null ? PEO.top(st) : '', place: at, homes: PUI.groups(shown.flatMap(c => c.goals), PX), empty: st.tab === 'buyer' ? 'Buyers have no timeline here.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() || st.off.length ? 'No homes match.' : 'No homes yet. Capture a lead with + New.' });
       const none = !all.length || (!L.q.trim() && !st.src && !st.off.length && !TL.panelOn(st, TL.leadNone).length), out = [], pics = st.view === 'tiles';
@@ -13905,9 +13906,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!L.moves) { L.moves = []; rsGet('agent_report_moves').then(m => { L.moves = m; if (LEADS === L && st.tab === 'report' && box.isConnected) draw(); }); } }
       $('#ldOut').innerHTML = out.join(''); fill(); };
     // 121: a next step saved on the People chart: the goal has it on every view, and the chart is drawn again where it stands. The homes' own touch points come after
-    const stepped = (l, step) => { const td = nzDayOf(Date.now()), late = (l.task_late_ids || []).filter(x => x !== step.id).concat(nzDayOf(step.due_at) < td ? step.id : []);
-      all1.filter(x => x === l || x.lead === l.id).forEach(x => { const ids = [...new Set((x.task_ids || []).concat(step.id || []))]; Object.assign(x, { step, task_ids: ids, tasks_open: ids.length, task_late_ids: late, tasks_overdue: late.length }); }); draw();
-      PT.load().then(x => { if (!x || LEADS !== L || !box.isConnected) return; if (!x.tracks) x.tracks = TX.tracks; TX = L.tl = x; PT.goLives(all, x); if (inTime() && !inFolk()) draw(); }); };
+    const stepped = (l, step) => { if (LEADS !== L || !box.isConnected) return; const td = nzDayOf(Date.now()), late = (l.task_late_ids || []).filter(x => x !== step.id).concat(nzDayOf(step.due_at) < td ? step.id : []);
+      all1.filter(x => x === l || x.lead === l.id || x.home && !x.lead && x.home === l.property_id).forEach(x => { const ids = [...new Set((x.task_ids || []).concat(step.id || []))]; Object.assign(x, { step, task_ids: ids, tasks_open: ids.length, task_late_ids: late, tasks_overdue: late.length }); }); draw();
+      PT.load().then(async x => { if (x) await x.tracksIn; if (!x || LEADS !== L || !box.isConnected) return; if (!x.tracks) x.tracks = TX && TX.tracks; TX = L.tl = x; PT.goLives(all, x); if (inTime() && !inFolk()) draw(); }); };
     const draw = (panel, typed) => { if (!timed) timeIs(TX); if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
     const docsIn = async () => { const [by, byC, circles] = await Promise.all([leadPicsLoad([...new Set(all.concat(timed ? sellers : []).map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.concat(timed ? sellers : []).flatMap(leadCids))], 'contact_id'), PFU.circles()]);   // 121: and those only on Timeline's People, for "Still to find: Photo"
       if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC, circles }; if (st.view === 'tiles' || st.todo.length) draw(); if (map && map.pics) map.pics(); };   // the List view reads its own small pictures
@@ -13927,8 +13928,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const timeIn = (x, again) => { if (LEADS !== L || !box.isConnected) return; if (down || moving()) { held = () => timeIn(x, again); if (!down) rest(); return; } const on = wantsTime(); timeIs(x); L.tl = TX;
       if (!on) { if (PX && !timed && !inMap()) { if (panelAt.hidden) drawPanel(); if (!$('#ldPv').contains(document.activeElement)) drawViews(); } return; }   // a database without 108: neither is offered after all
       const back = spot(); draw(!timed); placed(); back(); const b = again && document.activeElement === document.body && $('#ldOut .ht-box, #ldOut [data-htagain], #ldRows a'); if (b) b.focus({ preventScroll: true }); };
-    if (TX === undefined) timeP.then(x => timeIn(x));
-    box.addEventListener('click', async e => { if (!e.target.closest('[data-htagain]')) return; TX = L.tl = undefined; draw(); timeIn(await PT.load(), true); });
+    // 121: the people come by themselves, and only a Timeline in sight is drawn again for them
+    const folkIn = (x, again) => { if (x && x.tracks === undefined) x.tracksIn.then(() => { if (TX === x && inTime()) timeIn(x, again); }); };
+    if (TX === undefined) timeP.then(x => { timeIn(x); folkIn(x); }); else folkIn(TX);
+    box.addEventListener('click', async e => { if (!e.target.closest('[data-htagain]')) return; TX = L.tl = undefined; draw(); const x = await PT.load(); if (x && st.rows === 'people') await x.tracksIn; timeIn(x, true); folkIn(x, true); });
     // 069: where people look from: a tap on a line shows who
     box.addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return; const w = b.nextElementSibling, on = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); if (w) w.hidden = !on; });
     // the camera square on a goal with no picture: the photo goes through the one uploader onto the lead's place (063: or with a buyer), and shows at once

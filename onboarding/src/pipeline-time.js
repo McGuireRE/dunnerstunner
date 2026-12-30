@@ -12,8 +12,9 @@
 
     // ── what was read. null: a database without 108. Everything here is then left out and the pages are as they were. false: it didn't load ──
     const none = e => e && (e.code === 'PGRST202' || /could not find the function/i.test(e.message || '')) ? null : false;
-    // tracks (121): what the People chart needs, or null on a database without it, or false when it didn't load
-    async function load() { const [D, t] = await Promise.all([homesLoad(), tracksLoad()]); if (D) D.tracks = t; return D; }
+    // tracks (121): what the People chart needs, or null on a database without it, or false when it didn't load. It comes by itself, so the homes never wait for it:
+    // undefined until then, and tracksIn says when
+    async function load() { const t = tracksLoad(), D = await homesLoad(); if (D) D.tracksIn = t.then(x => { D.tracks = x; return x; }); return D; }
     async function tracksLoad() { try { const { data, error } = await sb.rpc('agent_lead_tracks'); return error || !data || typeof data.leads !== 'object' || !data.leads ? none(error) : data.leads; } catch (e) { return none(e); } }
     async function homesLoad() { try { const { data, error } = await sb.rpc('agent_home_timelines'); if (error || !data || !Array.isArray(data.homes)) return none(error); data.by = new Map(data.homes.map(h => [h.property_id, h])); return data; } catch (e) { return none(e); } }
     async function ask(pid) { try { const { data, error } = await sb.rpc('agent_home_ties', { p_property: pid }); return error || !data || !Array.isArray(data.ties) ? none(error) : data; } catch (e) { return none(e); } }

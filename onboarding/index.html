@@ -3268,6 +3268,7 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .pe-ctl .lt-chip, .pe .ht-bar .lt-chip, .pe .ht-bar .btn { min-height: 44px; }
 .pe-ctl .lt-chip[aria-pressed="true"] { position: relative; }
 .pe-ord { display: inline-flex; align-items: center; gap: 9px; }
+@media (max-width: 480px) { .pe-ctl { gap: 8px; } .pe-ord > .small { display: none; } .pe-ctl .lt-chip { padding-inline: 11px; } }   /* one line of switches on a phone */
 .pe-b { position: absolute; top: 19px; height: 16px; }
 .pe-b.s1 { background: var(--s1); } .pe-b.s2 { background: var(--s2); } .pe-b.s3 { background: var(--s3); } .pe-b.s4 { background: var(--s4); }
 .ht-tr .pe-b:first-child { border-radius: 4px 0 0 4px; }
@@ -18223,8 +18224,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
     // ── what was read. null: a database without 108. Everything here is then left out and the pages are as they were. false: it didn't load ──
     const none = e => e && (e.code === 'PGRST202' || /could not find the function/i.test(e.message || '')) ? null : false;
-    // tracks (121): what the People chart needs, or null on a database without it, or false when it didn't load
-    async function load() { const [D, t] = await Promise.all([homesLoad(), tracksLoad()]); if (D) D.tracks = t; return D; }
+    // tracks (121): what the People chart needs, or null on a database without it, or false when it didn't load. It comes by itself, so the homes never wait for it:
+    // undefined until then, and tracksIn says when
+    async function load() { const t = tracksLoad(), D = await homesLoad(); if (D) D.tracksIn = t.then(x => { D.tracks = x; return x; }); return D; }
     async function tracksLoad() { try { const { data, error } = await sb.rpc('agent_lead_tracks'); return error || !data || typeof data.leads !== 'object' || !data.leads ? none(error) : data.leads; } catch (e) { return none(e); } }
     async function homesLoad() { try { const { data, error } = await sb.rpc('agent_home_timelines'); if (error || !data || !Array.isArray(data.homes)) return none(error); data.by = new Map(data.homes.map(h => [h.property_id, h])); return data; } catch (e) { return none(e); } }
     async function ask(pid) { try { const { data, error } = await sb.rpc('agent_home_ties', { p_property: pid }); return error || !data || !Array.isArray(data.ties) ? none(error) : data; } catch (e) { return none(e); } }
@@ -18450,7 +18452,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 // here: the next step is the goal's own (agent_lead_step), the same one Home and the profile show.
 (function () {
   window.PEOPLETIME = function (H) {
-    const { $, $$, esc, atBtn, toast, plink, PT } = H, C = window.TLC, R = window.PTC, TL = window.TILES; let PICKED = null;
+    const { $, $$, esc, atBtn, toast, plink, PT } = H, C = window.TLC, R = window.PTC, TL = window.TILES; let PICKED = null, S = null;   // S: the chart as it was last drawn, { o, host, all, side }
+    // how to call someone, asked once for each reading of the page. null: it didn't load, so it is asked again
+    let CALLS = new Map(), CALLSOF = null; const callTo = cid => { if (CALLSOF !== S.o.D) { CALLS = new Map(); CALLSOF = S.o.D; } if (!CALLS.has(cid)) CALLS.set(cid, H.callTo(cid).then(x => { if (x === null) CALLS.delete(cid); return x; })); return CALLS.get(cid); };
     const homeOf = l => H.tileAddr(l.address || l.place) || 'Address not known yet', nameOf = r => r.cid ? r.name : homeOf(r.goal);
     const legend = `<p class="small ht-key" aria-hidden="true">${[1, 2, 3, 4].map(k => `<span><i class="pe-b s${k}"></i>${R.STEPS[k]}</span>`).join('')}<span><i class="tlg-mark made"></i>You got in touch</span><span><i class="tlg-mark task"></i>Next step</span><span><i class="tlg-mark late"></i>Overdue</span><span><i class="pe-fu"></i>Follow-up due (4 to 6 weeks)</span><span><i class="pe-when"></i>When they want to sell</span><span><i class="ht-now"></i>Today</span></p>`;
     // the switch, and the order beside it on People. H.tfChip: kept with the other choices of the Leads page
@@ -18460,46 +18464,65 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     // o: { st, D (PT.load), rows, dnc (how many are left out), empty, place, stepped(goal, step) }
     function draw(host, o) {
       const td = o.D.today, by = o.st.order, wide = PT.wide(), left = o.dnc ? `<p class="small pe-dnc">${o.dnc === 1 ? '1 person marked do not contact is' : `${o.dnc} people marked do not contact are`} not shown.</p>` : '';
-      if (!o.rows.length) { host.innerHTML = `${top(o.st, true)}<div class="card note tight"><p class="small" style="margin:0">${o.empty}</p></div>${left}`; return; }
+      const put = hold(host, wide);
+      if (!o.rows.length) { S = { o, host, all: host, side: null }; host.innerHTML = `${top(o.st, true)}<div class="card note tight"><p class="small" style="margin:0">${o.empty}</p></div>${left}`; put(); return; }
       const r = R.span(o.rows, td), pc = d => C.diff(r.from, d) / r.days * 100, at = d => Math.max(0, Math.min(100, pc(d))).toFixed(3) + '%', wd = (a, b) => (Math.min(100, pc(b)) - Math.max(0, pc(a))).toFixed(3) + '%', inside = d => d >= r.from && d < r.to;
       const track = x => x.bars.filter(b => b.to > r.from).map(b => `<i class="pe-b s${b.step}" style="left:${at(b.from)};width:${wd(b.from, b.to)}"></i>`).join('') + (x.follow && x.follow[1] > r.from ? `<i class="pe-fu" style="left:${at(x.follow[0])};width:${wd(...x.follow)}"></i>` : '')
-        + x.touches.filter(inside).map(d => `<i class="tlg-mark made" style="left:${at(d)}"></i>`).join('') + (x.next && inside(x.next.day) ? `<i class="tlg-mark ${x.late ? 'late' : 'task'}" style="left:${at(x.next.day)}"></i>` : '')
+        + x.touches.filter(inside).map(d => `<i class="tlg-mark made" style="left:${at(d)}"></i>`).join('') + (x.next && (x.late ? x.next.day < r.to : inside(x.next.day)) ? `<i class="tlg-mark ${x.late ? 'late' : 'task'}" style="left:${at(x.next.day)}"></i>` : '')
         + (x.want && x.want.day && inside(x.want.day) ? `<i class="pe-when" style="left:${at(x.want.day)}"><span>${esc(x.want.say)}</span></i>` : '');
       const said = x => [x.cid && homeOf(x.goal), R.STEPS[x.step], x.next ? `${x.late ? 'overdue since' : 'next step'} ${C.short(x.next.day)}: ${x.next.title}` : 'no next step', x.last ? 'last in touch ' + R.ago(x.last, td) : 'no contact yet', x.want && 'wants to sell: ' + x.want.say].filter(Boolean).join('. ');
       const row = x => `<li class="ht-row" data-ht="${esc(x.key)}"><div class="ht-nm"><button type="button" class="ht-a"${wide ? '' : ' aria-haspopup="dialog"'}><strong translate="no">${esc(nameOf(x))}</strong><span class="ht-go${by === 'progress' && x.late ? ' late' : ''}" aria-hidden="true"><span>${esc(R.line(x, by, td))}</span></span><span class="tl-sr">${esc(said(x))}</span></button></div><div class="ht-tr" aria-hidden="true">${track(x)}</div></li>`;
       const { all, side } = PT.chart(host, { r, today: td, cls: 'pe', back: .48, top: top(o.st, true), legend, foot: left, place: o.place, label: 'Your leads, one row a person. It scrolls sideways.', side: 'The person picked',
         rows: R.groups(o.rows, by, td).map(([t, l]) => `<h3 class="pe-grp"><span>${t} <em>${l.length}</em></span></h3><ul class="ht-rows">${l.map(row).join('')}</ul>`).join('') });
-      const find = k => o.rows.find(x => x.key === k), li = k => $$('.ht-row', all).find(x => x.dataset.ht === k);
+      S = { o, host, all, side }; put();
       all.addEventListener('click', e => { const l = e.target.closest('.ht-row'), x = l && find(l.dataset.ht); if (x) (PT.wide() ? pick : sheet)(x); });
+      if (wide) pick(find(PICKED) || (card1(PICKED) || {})._x || R.groups(o.rows, by, td)[0][1][0]); }
 
-      // the card: who, where, how far along, what is next. el: where it is drawn; done: after a step is saved
-      function card(el, x, title, done) {
-        const td_ = o.D.today, g = x.goal, prof = window.LTAG.goalTo(g), src = TL.word(TL.SOURCES, TL.sourceOf(g)), road = R.STEPS.slice(1).concat('Appraisal'), more = x.goals.filter(l => l !== g && homeOf(l) !== homeOf(g));
-        title(x.cid ? x.people.map(p => H.dncTag(p.contact_id)).join('') + `<span translate="no">${esc(R.names(x.people.map(p => p.name)) || 'Name not known')}</span>` : `<span translate="no">${esc(homeOf(g))}</span>`);
-        el.innerHTML = `<p class="small pe-at"><span translate="no">${esc([x.cid ? homeOf(g) : 'Owner not known'].concat(more.map(homeOf)).join(' and '))}</span>${src ? ' · ' + esc(src) : ''}</p>
-          <ol class="pe-road">${road.map((w, i) => `<li${i + 1 === x.step ? ' class="cur" aria-current="step"' : ''}><i${i < x.step ? ` class="pe-b s${i + 1}"` : ''}></i>${w}</li>`).join('')}</ol>
-          <p><strong>Next:</strong> ${x.next ? `<span translate="no">${esc(x.next.title)}</span>, ${x.late ? '<span class="pe-late">was due ' : '<span>'}${esc(C.short(x.next.day))}</span>` : 'nothing set'}</p><p><strong>Last in touch:</strong> ${x.last ? R.ago(x.last, td_) : 'not yet'}</p>${x.want ? `<p><strong>Wants to sell:</strong> ${esc(x.want.say)}</p>` : ''}
-          <div class="toolbar pe-go"><button type="button" class="btn ${x.next ? 'ghost' : 'primary'}" data-peset>${x.next ? 'Change next step' : 'Set next step'}</button>${x.cid ? '<a class="btn ghost" data-pecall style="visibility:hidden">Call</a>' : ''}${plink(prof, 'Open profile', 'btn ghost')}</div>`;
-        $('[data-peset]', el).addEventListener('click', () => step(el, x, title, done, () => { card(el, x, title, done); $('[data-peset]', el).focus({ preventScroll: true }); }));
-        // Call keeps its place while it is asked for, so nothing moves under his finger, and goes when there is no way to call them
-        const b = $('[data-pecall]', el); if (b) H.callTo(x.cid).then(to => { if (!b.isConnected) return; if (to) { b.href = to; b.style.visibility = ''; } else b.remove(); }); }
-      function step(el, x, title, done, back) {
-        const td_ = o.D.today, days = [[1, 'Tomorrow'], [7, 'Next week'], [35, 'In 5 weeks']].map(([n, t]) => [C.add(td_, n), t]), words = ['Call', 'Text', 'Visit', 'Letter']; title('Next step');
-        el.innerHTML = `<p class="small pe-at"><span translate="no">${esc(nameOf(x))}</span></p><div class="pe-pick" role="group" aria-label="What">${words.map(w => `<button type="button" class="chip lt-chip" data-pew="${w}">${w}</button>`).join('')}</div>
-          <label class="f" for="peT">What to do</label><input type="text" id="peT" maxlength="200" autocomplete="off" value="${esc(x.next ? x.next.title : 'Call')}"><div class="pe-pick" role="group" aria-label="When">${days.map(([d, t]) => `<button type="button" class="chip lt-chip" data-ped="${d}">${t}</button>`).join('')}</div>
-          <label class="f" for="peD">Day</label><input type="date" id="peD" value="${x.next && !x.late ? x.next.day : days[x.step === 3 ? 2 : 0][0]}"><div class="toolbar pe-go"><button type="button" class="btn primary" data-pesave>Save</button><button type="button" class="btn ghost" data-peback>Back</button></div>`;
-        const t = $('#peT', el), d = $('#peD', el), save = $('[data-pesave]', el), press = () => { $$('[data-pew]', el).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pew === t.value.trim()))); $$('[data-ped]', el).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ped === d.value))); }; press();
-        el.oninput = press; $('[data-pew]', el).focus({ preventScroll: true });
-        const set = (i, v) => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }; $$('[data-pew]', el).forEach(b => b.addEventListener('click', () => set(t, b.dataset.pew))); $$('[data-ped]', el).forEach(b => b.addEventListener('click', () => set(d, b.dataset.ped)));
-        $('[data-peback]', el).addEventListener('click', () => { H.gone(el); back(); });
-        save.addEventListener('click', async () => { if (!t.value.trim()) { atBtn(save, 'Say what the step is.', 'err'); return t.focus(); } if (!C.ok(d.value)) { atBtn(save, 'Choose the day.', 'err'); return d.focus(); }
-          const l = await H.leadCall(save, 'agent_lead_step', { p_id: x.goal.id, p: { title: t.value.trim(), due_on: d.value } }); if (!l) return; const s = (Array.isArray(l) ? l : []).find(k => !k.done_at) || { title: t.value.trim(), due_at: d.value + 'T00:00:00Z' };
-          done(); toast(`Saved. Next step ${C.short(H.nzDay(s.due_at))}.`); o.stepped(x.goal, { id: s.id, title: s.title, due_at: s.due_at }); const a = $$('.ht-row', host).find(z => z.dataset.ht === x.key), f = a && $('.ht-a', a); if (f) f.focus({ preventScroll: true }); }); }
-      function sheet(x) { const d = H.sheet('', '<div class="pe-card" id="peCard"></div>'); if (!d) return; const h = $('#tlSheetH', d); card($('#peCard', d), x, t => { h.innerHTML = t; }, () => H.sheetClose());
-        d.addEventListener('tlclosed', () => { const l = li(x.key), a = l && $('.ht-a', l); if (a) a.focus({ preventScroll: true }); }); }
-      function pick(x) { PICKED = x.key; $$('.ht-row', all).forEach(l => { const on = l.dataset.ht === x.key, a = $('.ht-a', l); l.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
-        H.gone(side); side.innerHTML = '<div class="card tight pe-card"><h2></h2><div></div></div>'; const h = $('h2', side); card(h.nextElementSibling, x, t => { h.innerHTML = t; }, () => { }); }
-      if (wide) pick(find(PICKED) || R.groups(o.rows, by, td)[0][1][0]); }
+    const find = k => S.o.rows.find(x => x.key === k), li = k => $$('.ht-row', S.host).find(x => x.dataset.ht === k), cards = h => $$('.pe-card[data-pek]', h), card1 = k => S.side && cards(S.side).find(c => c.dataset.pek === k);
+    // the panel's cards: one a person, only the one picked in sight. A next step half typed stays in the page, out of sight, while he looks at someone else, searches or
+    // changes the order, and it is there when he comes back to that person. Taken out before the chart is drawn again, and put back after, with the keyboard
+    const half = c => !!c._half && c._half();
+    function hold(host, wide) { const f = document.activeElement, keep = cards(host).filter(c => half(c) || wide && c._half && c.dataset.pek === PICKED), had = keep.some(c => c.contains(f)), sel = had && f.type === 'text' ? [f.selectionStart, f.selectionEnd] : null; keep.forEach(c => c.remove());
+      return () => { if (!keep.length) return; let to = S.side; if (!to || !wide) { to = document.createElement('div'); to.hidden = true; host.appendChild(to); } keep.forEach(c => to.appendChild(c)); if (had && f.isConnected) { f.focus({ preventScroll: true }); if (sel) f.setSelectionRange(...sel); } }; }
+
+    // the card: who, where, how far along, what is next. el: where it is drawn, on a sheet or in the panel
+    function card(el, x, title) {
+      x = find(x.key) || x; el._half = null; el.dataset.pek = x.key; el._x = x; const box = el.closest('.tl-sheet') || el; box.dataset.kpid = 'step:' + x.goal.id; box.dataset.kpfor = nameOf(x) + ', next step';
+      const td = S.o.D.today, g = x.goal, prof = window.LTAG.goalTo(g), src = TL.word(TL.SOURCES, TL.sourceOf(g)), road = R.STEPS.slice(1).concat('Appraisal'), more = x.goals.filter(l => l !== g && homeOf(l) !== homeOf(g)), body = $('.pe-body', el);
+      const tags = x.people.map(p => H.dncTag(p.contact_id)), whole = x.people.map(p => String(p.name || '').trim() || 'Name not known');   // with a mark on one of several, each whole name has its own beside it
+      title(!x.cid ? `<span translate="no">${esc(homeOf(g))}</span>` : tags.some(Boolean) && tags.length > 1 ? whole.map((n, i) => `<span translate="no">${esc(n)}</span>${tags[i]}`).join(' and ') : tags.join('') + `<span translate="no">${esc(R.names(x.people.map(p => p.name)) || 'Name not known')}</span>`);
+      body.innerHTML = `<p class="small pe-at"><span translate="no">${esc([x.cid ? homeOf(g) : 'Owner not known'].concat(more.map(homeOf)).join(' and '))}</span>${src ? ' · ' + esc(src) : ''}</p>
+        <ol class="pe-road">${road.map((w, i) => `<li${i + 1 === x.step ? ' class="cur" aria-current="step"' : ''}><i${i < x.step ? ` class="pe-b s${i + 1}"` : ''}></i>${w}</li>`).join('')}</ol>
+        <p><strong>Next:</strong> ${x.next ? `<span translate="no">${esc(x.next.title)}</span>, ${x.late ? '<span class="pe-late">was due ' : '<span>'}${esc(C.short(x.next.day))}</span>` : 'nothing set'}</p><p><strong>Last in touch:</strong> ${x.last ? R.ago(x.last, td) : 'not yet'}</p>${x.want ? `<p><strong>Wants to sell:</strong> ${esc(x.want.say)}</p>` : ''}
+        <div class="toolbar pe-go"><button type="button" class="btn ${x.next ? 'ghost' : 'primary'}" data-peset>${x.next ? 'Change next step' : 'Set next step'}</button>${x.cid ? '<a class="btn ghost" data-pecall style="visibility:hidden">Call</a>' : ''}${plink(prof, 'Open profile', 'btn ghost')}</div>`;
+      $('[data-peset]', body).addEventListener('click', () => step(el, x, title));
+      // Call keeps its place while it is asked for, so nothing moves under his finger, and goes when there is no way to call them
+      const b = $('[data-pecall]', body); if (b) callTo(x.cid).then(to => { if (!b.isConnected) return; if (to) { b.href = to; b.style.visibility = ''; } else b.remove(); }); }
+    function step(el, x, title) {
+      const td = S.o.D.today, days = [[1, 'Tomorrow'], [7, 'Next week'], [35, 'In 5 weeks']].map(([n, t]) => [C.add(td, n), t]), words = ['Call', 'Text', 'Visit', 'Letter'], body = $('.pe-body', el), id = x.goal.id; title('Next step');
+      body.innerHTML = `<p class="small pe-at"><span translate="no">${esc(nameOf(x))}</span></p><div class="pe-pick" role="group" aria-label="What">${words.map(w => `<button type="button" class="chip lt-chip" data-pew="${w}">${w}</button>`).join('')}</div>
+        <label class="f" for="peT-${esc(id)}">What to do</label><input type="text" id="peT-${esc(id)}" data-pet maxlength="200" autocomplete="off" value="${esc(x.next ? x.next.title : 'Call')}"><div class="pe-pick" role="group" aria-label="When">${days.map(([d, t]) => `<button type="button" class="chip lt-chip" data-ped="${d}">${t}</button>`).join('')}</div>
+        <label class="f" for="peD-${esc(id)}">Day</label><input type="date" id="peD-${esc(id)}" data-pedate value="${x.next && !x.late ? x.next.day : days[x.step === 3 ? 2 : 0][0]}"><div class="toolbar pe-go"><button type="button" class="btn primary" data-pesave>Save</button><button type="button" class="btn ghost" data-peback>Back</button></div>`;
+      const t = $('[data-pet]', body), d = $('[data-pedate]', body), save = $('[data-pesave]', body), back = $('[data-peback]', body), was = [t.value, d.value]; el._half = () => t.value !== was[0] || d.value !== was[1];
+      const press = () => { $$('[data-pew]', body).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pew === t.value.trim()))); $$('[data-ped]', body).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ped === d.value))); }; press();
+      body.oninput = press; $('[data-pew]', body).focus({ preventScroll: true });
+      const set = (i, v) => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }; $$('[data-pew]', body).forEach(b => b.addEventListener('click', () => set(t, b.dataset.pew))); $$('[data-ped]', body).forEach(b => b.addEventListener('click', () => set(d, b.dataset.ped)));
+      back.addEventListener('click', () => { H.gone(el); card(el, x, title); $('[data-peset]', el).focus({ preventScroll: true }); });
+      save.addEventListener('click', async () => { if (!t.value.trim()) { atBtn(save, 'Say what the step is.', 'err'); return t.focus(); } if (!C.ok(d.value)) { atBtn(save, 'Choose the day.', 'err'); return d.focus(); }
+        const h = $('h2', el.closest('.tl-sheet') || el), sent = [t.value.trim(), d.value]; if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } back.disabled = t.readOnly = d.readOnly = true; $$('.chip', body).forEach(b => { b.disabled = true; });   // the keyboard stays on the card while it saves
+        const l = await H.leadCall(save, 'agent_lead_step', { p_id: id, p: { title: sent[0], due_on: sent[1] } }), here = el.isConnected && !el.hidden && !el.closest('[hidden]');
+        if (!l) { back.disabled = t.readOnly = d.readOnly = false; $$('.chip', body).forEach(b => { b.disabled = false; }); if (here && document.activeElement === h) save.focus({ preventScroll: true }); return; }
+        const s = (Array.isArray(l) ? l : []).find(k => !k.done_at) || { title: sent[0], due_at: sent[1] + 'T00:00:00Z' };
+        // only this card is done with: he may have closed it and begun someone else's while it saved
+        const mine = here && (!h || el.contains(document.activeElement) || document.activeElement === h || document.activeElement === document.body), now = el.closest('.tl-sheet'); el._half = null; H.gone(el); if (now && here) H.sheetClose();
+        toast(`Saved${here ? '' : ` for ${nameOf(x)}`}. Next step ${C.short(H.nzDay(s.due_at))}.`); S.o.stepped(x.goal, { id: s.id, title: s.title, due_at: s.due_at });
+        const open = $('#peCard'); if (open && open.dataset.pek === x.key && !open._half) card(open, x, v => { $('#tlSheetH').innerHTML = v; });
+        const a = li(x.key), f = a && $('.ht-a', a); if (mine && f) f.focus({ preventScroll: true }); }); }
+    function sheet(x) { const d = H.sheet('', '<div class="pe-card" id="peCard"><div class="pe-body"></div></div>'); if (!d) return; const h = $('#tlSheetH', d); card($('#peCard', d), x, t => { h.innerHTML = t; });
+      d.addEventListener('tlclosed', () => { const l = li(x.key), a = l && $('.ht-a', l); if (a) a.focus({ preventScroll: true }); }); }
+    function pick(x) { PICKED = x.key; $$('.ht-row', S.all).forEach(l => { const on = l.dataset.ht === x.key, a = $('.ht-a', l); l.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+      cards(S.side).forEach(c => { const me = c.dataset.pek === x.key && c._half; if (!me && !half(c)) { H.gone(c); c.remove(); } else c.hidden = !me; }); if (card1(x.key)) return;
+      const c = document.createElement('div'); c.className = 'card tight pe-card'; c.innerHTML = '<h2></h2><div class="pe-body"></div>'; S.side.prepend(c); card(c, x, t => { $('h2', c).innerHTML = t; }); }
     return { draw, top };
   };
 })();
@@ -32814,8 +32837,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
   const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
   // 121: the same chart, one row a person (people-time.js). callTo: how to ring them, as their page would, or '' when they mustn't or can't be
-  const PEO = window.PEOPLETIME({ $, $$, esc, atBtn, toast, PT, plink: (p, t, c) => plink(p, t, c), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), dncTag: id => dncTag(id), nzDay: t => nzDayOf(t), tfChip: (...a) => tfChip(...a), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose(), gone: el => TYPED.gone(el),
-    callTo: async cid => { try { const [c, r] = await Promise.all([sb.rpc('agent_person_get', { p_contact: cid }), sb.rpc('agent_person_reach', { p_contact: cid })]); return c.error || r.error || !c.data ? '' : ppReachWays(Object.assign({}, c.data, { reach: r.data })).call; } catch (_) { return ''; } } });
+  const PEO = window.PEOPLETIME({ $, $$, esc, atBtn, toast, PT, plink: (p, t, c) => plink(p, t, c), leadCall: async (b, n, a, w) => { const was = JDIRTY, r = await leadCall(b, n, a, w); if (TYPED.any()) JDIRTY = was || 'typed'; return r; }, tileAddr: a => tileAddr(a), dncTag: id => dncTag(id), nzDay: t => nzDayOf(t), tfChip: (...a) => tfChip(...a), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose(), gone: el => TYPED.gone(el),
+    callTo: async cid => { try { const [c, r] = await Promise.all([sb.rpc('agent_person_get', { p_contact: cid }), sb.rpc('agent_person_reach', { p_contact: cid })]); return c.error || r.error || !c.data ? null : ppReachWays(Object.assign({}, c.data, { reach: r.data })).call || ''; } catch (_) { return null; } } });
   // 114: one search bar (search-ui.js): Home's, and the magnifier's beside his picture
   const SRCH = window.SEARCHUI({ $, $$, netErr, ask: (n, a) => dyAsk(n, a), off: () => dyOff(), at: () => CUR, nav: p => portalNav(p), over: o => pageOver(o), kept: async () => (await dyAll()).concat(await capAll()), how: c => DY.how(c), day: t => shortDay(t),
     stage: k => (STAGES.find(s => s[0] === k) || ['', ''])[1], quiet: () => PUI.quiet(), link: (p, h, c) => plink(p, h, c), openLetters: q => { PR.q = q; PR.found = null; },
@@ -32971,7 +32994,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 108: the timelines are asked for now, but waited for only when what he looks at needs them: Timeline, or Tiles or List arranged by Likely
     // go-live. TX: undefined while they are on their way, null on a database without them, false when they didn't load
     let TX; const wantsTime = () => st.view === 'timeline' || st.by === 'golive' && (st.view === 'tiles' || st.view === 'list'), timeP = PT.load();
-    const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined, dncLoad()]); TX = early;
+    const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP.then(async x => { if (x && st.view === 'timeline' && st.rows === 'people') await x.tracksIn; return x; }) : undefined, dncLoad()]); TX = early;
     if (!$('#main .loading')) return;
     // 107: the property files at Appraisal or Coming to market sit with the leads. Without 107, Leads is only the leads
     // 105: Leads is the people and homes that carry the Lead tag (Tim, 25 December 2026), so an open goal of someone connected isn't here
@@ -33044,6 +33067,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY.filter(x => timed || x[0] !== 'golive')))}`; };
     const drawOut = (shown, typed) => { placeLater(); if (!inTime()) at = null; if (inMap()) return mapOut(shown); if (map) { PUI.stop(); PUI.safeOn(); map = null; veil(false); capPaint(); }
       if (shown.folk) return PEO.draw($('#ldOut'), { st, D: TX, place: at, rows: shown.folk.rows, dnc: shown.folk.dnc, stepped, empty: st.tab === 'buyer' ? 'Buyers are not on this chart.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() ? 'No people match.' : 'Nobody here yet. Capture a lead with + New.' });
+      if (inTime() && TX && TX.tracks === undefined && st.rows === 'people') return PT.draw($('#ldOut'), { D: undefined });
       if (inTime() && TX && TX.tracks === false && st.rows === 'people') { $('#ldOut').innerHTML = `${PEO.top(st)}<div class="card note tight" id="htWait"><p class="small" style="margin:0" role="status">Your people didn't load. Check you have signal, then try again.</p><div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div></div>`; return; }
       if (inTime()) return PT.draw($('#ldOut'), { D: TX, top: TX && TX.tracks !== null ? PEO.top(st) : '', place: at, homes: PUI.groups(shown.flatMap(c => c.goals), PX), empty: st.tab === 'buyer' ? 'Buyers have no timeline here.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() || st.off.length ? 'No homes match.' : 'No homes yet. Capture a lead with + New.' });
       const none = !all.length || (!L.q.trim() && !st.src && !st.off.length && !TL.panelOn(st, TL.leadNone).length), out = [], pics = st.view === 'tiles';
@@ -33060,9 +33084,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!L.moves) { L.moves = []; rsGet('agent_report_moves').then(m => { L.moves = m; if (LEADS === L && st.tab === 'report' && box.isConnected) draw(); }); } }
       $('#ldOut').innerHTML = out.join(''); fill(); };
     // 121: a next step saved on the People chart: the goal has it on every view, and the chart is drawn again where it stands. The homes' own touch points come after
-    const stepped = (l, step) => { const td = nzDayOf(Date.now()), late = (l.task_late_ids || []).filter(x => x !== step.id).concat(nzDayOf(step.due_at) < td ? step.id : []);
-      all1.filter(x => x === l || x.lead === l.id).forEach(x => { const ids = [...new Set((x.task_ids || []).concat(step.id || []))]; Object.assign(x, { step, task_ids: ids, tasks_open: ids.length, task_late_ids: late, tasks_overdue: late.length }); }); draw();
-      PT.load().then(x => { if (!x || LEADS !== L || !box.isConnected) return; if (!x.tracks) x.tracks = TX.tracks; TX = L.tl = x; PT.goLives(all, x); if (inTime() && !inFolk()) draw(); }); };
+    const stepped = (l, step) => { if (LEADS !== L || !box.isConnected) return; const td = nzDayOf(Date.now()), late = (l.task_late_ids || []).filter(x => x !== step.id).concat(nzDayOf(step.due_at) < td ? step.id : []);
+      all1.filter(x => x === l || x.lead === l.id || x.home && !x.lead && x.home === l.property_id).forEach(x => { const ids = [...new Set((x.task_ids || []).concat(step.id || []))]; Object.assign(x, { step, task_ids: ids, tasks_open: ids.length, task_late_ids: late, tasks_overdue: late.length }); }); draw();
+      PT.load().then(async x => { if (x) await x.tracksIn; if (!x || LEADS !== L || !box.isConnected) return; if (!x.tracks) x.tracks = TX && TX.tracks; TX = L.tl = x; PT.goLives(all, x); if (inTime() && !inFolk()) draw(); }); };
     const draw = (panel, typed) => { if (!timed) timeIs(TX); if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
     const docsIn = async () => { const [by, byC, circles] = await Promise.all([leadPicsLoad([...new Set(all.concat(timed ? sellers : []).map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.concat(timed ? sellers : []).flatMap(leadCids))], 'contact_id'), PFU.circles()]);   // 121: and those only on Timeline's People, for "Still to find: Photo"
       if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC, circles }; if (st.view === 'tiles' || st.todo.length) draw(); if (map && map.pics) map.pics(); };   // the List view reads its own small pictures
@@ -33082,8 +33106,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const timeIn = (x, again) => { if (LEADS !== L || !box.isConnected) return; if (down || moving()) { held = () => timeIn(x, again); if (!down) rest(); return; } const on = wantsTime(); timeIs(x); L.tl = TX;
       if (!on) { if (PX && !timed && !inMap()) { if (panelAt.hidden) drawPanel(); if (!$('#ldPv').contains(document.activeElement)) drawViews(); } return; }   // a database without 108: neither is offered after all
       const back = spot(); draw(!timed); placed(); back(); const b = again && document.activeElement === document.body && $('#ldOut .ht-box, #ldOut [data-htagain], #ldRows a'); if (b) b.focus({ preventScroll: true }); };
-    if (TX === undefined) timeP.then(x => timeIn(x));
-    box.addEventListener('click', async e => { if (!e.target.closest('[data-htagain]')) return; TX = L.tl = undefined; draw(); timeIn(await PT.load(), true); });
+    // 121: the people come by themselves, and only a Timeline in sight is drawn again for them
+    const folkIn = (x, again) => { if (x && x.tracks === undefined) x.tracksIn.then(() => { if (TX === x && inTime()) timeIn(x, again); }); };
+    if (TX === undefined) timeP.then(x => { timeIn(x); folkIn(x); }); else folkIn(TX);
+    box.addEventListener('click', async e => { if (!e.target.closest('[data-htagain]')) return; TX = L.tl = undefined; draw(); const x = await PT.load(); if (x && st.rows === 'people') await x.tracksIn; timeIn(x, true); folkIn(x, true); });
     // 069: where people look from: a tap on a line shows who
     box.addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return; const w = b.nextElementSibling, on = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); if (w) w.hidden = !on; });
     // the camera square on a goal with no picture: the photo goes through the one uploader onto the lead's place (063: or with a buyer), and shows at once

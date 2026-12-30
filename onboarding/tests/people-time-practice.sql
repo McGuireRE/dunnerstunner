@@ -33,21 +33,21 @@ begin
       from (select lp.lead_id, lp.contact_id, lp.connect_first, lp.created_at from public.lead_people lp join g on g.id = lp.lead_id
         union all select g.id, g.contact_id, false, null from g where g.contact_id is not null and not exists (select 1 from public.lead_people lp where lp.lead_id = g.id)) q
       join public.crm_contacts c on c.id = q.contact_id and c.archived_at is null order by q.lead_id, q.connect_first desc, q.created_at),
-  who as materialized (select g.id, o.contact_id from g join public.property_touch_people() o on o.property_id = g.property_id
-      union select lp.lead_id, lp.contact_id from public.lead_people lp join g on g.id = lp.lead_id where lp.part in ('owner', 'co_owner')
-      union select f.lead_id, f.id from first_ f),
+  who as materialized (select g.id, g.cycle_at, o.contact_id from g join public.property_touch_people() o on o.property_id = g.property_id
+      union select lp.lead_id, g.cycle_at, lp.contact_id from public.lead_people lp join g on g.id = lp.lead_id where lp.part in ('owner', 'co_owner')
+      union select f.lead_id, g.cycle_at, f.id from first_ f join g on g.id = f.lead_id),
   m as materialized (select x.id, x.channel, x.occurred_at from public.crm_communications x
      where x.channel in ('call', 'sms', 'email', 'letter', 'meeting', 'door_knock', 'direct_message', 'open_home', 'event') and x.direction is distinct from 'internal'
        and x.occurred_at <= now() and x.removed_at is null and x.corrects is null
        and not exists (select 1 from public.crm_communications z where z.corrects = x.id and z.source = 'area_report')),
   k as materialized (select x.communication_id, x.lead_id, x.property_id, x.contact_id, bool_or(x.lead_id is not null or x.property_id is not null) over (partition by x.communication_id) as named
       from public.crm_communication_links x join m on m.id = x.communication_id),
-  mine as (select g.id, k.communication_id from g join k on k.lead_id = g.id
-      union select g.id, k.communication_id from g join k on k.property_id = g.property_id
-      union select who.id, k.communication_id from who join k on k.contact_id = who.contact_id and not k.named),
+  mine as (select g.id, g.cycle_at, k.communication_id from g join k on k.lead_id = g.id
+      union select g.id, g.cycle_at, k.communication_id from g join k on k.property_id = g.property_id
+      union select who.id, who.cycle_at, k.communication_id from who join k on k.contact_id = who.contact_id and not k.named),
   t as (select d.id, jsonb_agg(jsonb_build_array(d.day, d.channel) order by d.day, d.channel) j
-      from (select distinct mine.id, public.timeline_nzday(m.occurred_at) as day, m.channel from mine join m on m.id = mine.communication_id join g on g.id = mine.id
-         where g.cycle_at is null or m.occurred_at >= g.cycle_at) d group by d.id),
+      from (select distinct mine.id, public.timeline_nzday(m.occurred_at) as day, m.channel from mine join m on m.id = mine.communication_id
+         where mine.cycle_at is null or m.occurred_at >= mine.cycle_at) d group by d.id),
   w as materialized (select distinct on (g.id) g.id, x.id want, btrim(x.timeframe) words, x.created_at from g left join first_ f on f.lead_id = g.id
       join public.crm_profiles x on x.profile_type = 'seller' and btrim(coalesce(x.timeframe, '')) <> ''
         and (x.lead_id = g.id or (x.lead_id is null and (x.property_id = g.property_id or (x.property_id is null and x.contact_id = f.id))))

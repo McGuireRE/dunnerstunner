@@ -42,6 +42,7 @@ eq(say('urgency'), ['Overdue ba', 'Due this week cd', 'No next step jgfh', 'Comi
 eq(say('progress'), ['Timing given j', 'In touch i', 'Reaching out f', 'New bacdegh'], 'progress: the furthest first, soonest step first, none last'); eq(R.groups([all[0]], 'urgency', T).map(x => x[0]), ['Overdue'], 'an empty group has no heading'); eq(R.groups([], 'progress', T), [], 'and nobody, none');
 const L = (id, by) => R.line(all.find(x => x.goal.id === id), by, T); eq([L('a', 'urgency'), L('g', 'urgency'), L('f', 'urgency'), L('a', 'progress'), L('b', 'progress'), L('g', 'progress'), L('c', 'progress')], ['New', 'New, no contact yet', 'Reaching out, 3 weeks ago', 'Overdue 1 day', 'Overdue 9 days', 'No next step', '10 Jan: Ring'], 'the line under the name');
 eq([0, 1, 2, 13, 14, 46].map(n => R.ago(on(-n), T)), ['today', 'yesterday', '2 days ago', '13 days ago', '2 weeks ago', '7 weeks ago'], 'how long ago');
+eq([one({}, { connected: on(-50), warm_on: on(-9) }).follow, one({}, { target_on: on(-5) }).step, one({}, { target_on: on(-20), warm_on: on(-5) }).bars.pop().from], [null, 1, on(-5)], 'no follow-up box once a time is given, and the day of a target date counts only with one');
 // the days it covers
 let s = R.span([one()], T); eq([s.from, s.to >= on(98)], ['2026-11-01', true], 'from the month noted, 14 weeks ahead'); s = R.span([one({ created_at: at(-900) }, { target: on(4000), target_on: on(-1) })], T); eq([s.from, s.to], [on(-92).slice(0, 8) + '01', on(1095)], 'three months back and three years on at most');
 // what the phone keeps
