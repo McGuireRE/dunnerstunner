@@ -438,6 +438,10 @@ src = read('sales-report.html')
 rcss = src[src.index('<style>') + 7:src.index('</style>')]
 brand = re.search(r'<div class="hd-brand">.*?</div>\n', src, re.S).group(0).rstrip('\n')
 assert 'wmk' in brand and '__LOGO_DARK__' in brand, 'sale texts: the top bar moved in sales-report.html'
+# "report" after the name belongs to the report alone: this page keeps the name by itself
+assert brand.count(' <span class="wmk-r">report</span>') == 1 and 'dunnerstunner report (opens' in brand, 'sale texts: the name moved in sales-report.html'
+brand = brand.replace(' <span class="wmk-r">report</span>', '').replace('dunnerstunner report (opens', 'dunnerstunner (opens')
+rcss = re.sub(r'/\* "dunnerstunner report".*?\*/\n(?:@media [^\n]*wmk[^\n]*\n)+', '', rcss)
 rcss = rcss[rcss.index('__SHARED_CSS__'):]
 # the parts only the report draws (its header picture and scenes, the weather, the pinned bar, tiles, tables, suburb list) are left out
 drop = re.compile(r'^(?:\[data-look="(?:fun|elegant)"\] )?(?:\.hero|\.own|\.early|#hero|#poster|\.hs|\.pin|\.tq|\.tile|\.subs|\.find|\.figs|\.fg|table\.t|\.who|\.scroll|\.saleat|\.me-pic|\.note|\.two|\.more-steps|\.upd-first|\.vbtn|details|\.seg|fieldset|legend|\.chk|#callWords)')
