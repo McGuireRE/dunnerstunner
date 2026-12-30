@@ -4235,6 +4235,15 @@ details.add-src:not([open]), button.add-src:not([aria-expanded="true"]) { displa
 #daPlaces .btn.link, #daAsk .btn.link, #dsOwners .btn.link, #daLive .btn.link, #daDone .btn.link { min-height: 44px; } #daPlaces .dr-nav { justify-content: space-between; } #daPlaces .dr-nav[data-one] { justify-content: flex-end; }
 .dr-box.sg-date { border-style: dashed; border-color: #6B7A90; background: rgba(107, 122, 144, .10); color: #37455A; font-size: 11px; display: flex; align-items: center; padding: 0 3px; pointer-events: none; cursor: default; }
 .ds-fill { margin: 8px 0 0; } .ds-fill input { flex: 1 1 200px; min-width: 0; }
+/* the dunnerstunner reports page (report-links-ui.js). A code stays dark on white in both looks: phones read it so */
+.rl-k { margin: 6px 0 0; font-weight: 600; color: var(--accent); } .rl-k + h1 { margin-top: 0; }
+.rl .p-head h2 { margin: 0; } .rl > h2 { margin-top: 18px; } .rl-card { margin: 14px 0 4px; } .rl-card .qk-ag { border-color: var(--accent); }
+.rl .pfold-b > .qk-row:last-child { border-bottom: 0; } .rl .qk-row > span { flex: 1 1 auto; } .rl .pfold-t { max-width: 82%; }
+.rl-q { flex: none; width: 64px; height: 64px; border: 1px solid var(--line); border-radius: 6px; background: #fff; overflow: hidden; } .rl-q svg { display: block; width: 100%; height: 100%; }
+.rl-q:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rl-big { max-width: 420px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px; } .rl-big svg { display: block; width: 100%; height: auto; }
+.rl #rlFind { width: 100%; min-height: 48px; margin-top: 8px; } .rl .needs .btn.link { min-height: 44px; }
+.rl-url { overflow-wrap: anywhere; } .rl-sub { margin-top: 12px; border-top: 1px solid var(--line); border-bottom: 0; padding-bottom: 0; }
 </style>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -17763,6 +17772,111 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     // is this home here because of an agreement made here (and nothing else)?
     const made = async pid => { const [a, b] = await Promise.all([soft(sb.from('properties').select('id,doc_draft').eq('id', pid), []), soft(sb.from('property_offers').select('id,doc').eq('property_id', pid), [])]); return ((a || [])[0] || {}).doc_draft || (b || []).some(o => o.doc && !D.isAny(o)) ? 'sale' : (b || []).some(D.isAny) ? 'any' : ''; };
     return { other: oid => !!(OTHERS[oid] || AWAY[oid]), list, start, home, facts, mark, is, leaves, left, after, way, made, checkHTML, checkWire, roundsHTML, roundsWire, anyKeeps: ANY.keeps };
+  };
+})();
+
+</script>
+<script>
+// The links to the dunnerstunner report (Tim, 31 December 2026: "one new page" with every version and every suburb, "with all the QR codes too"): the rules only, no page.
+// One public report, many ways in: ?from=<tag> says where somebody came from (REPORT-WAYS-IN-PLAN.md), #<suburb> opens it at a suburb.
+//   RLINKS.GROUPS            the four sections: { key, name, note, qr, links: [[name, tag], ...] }
+//   RLINKS.url(tag, slug)    the address; no slug: all of Dunedin
+//   RLINKS.entries(open)     the suburbs from the public report's own door: { name, slug, subs, n }, an area that opens as one being one entry
+//   RLINKS.at(E, slug)       the entry a slug means, as the report reads it: its own, a suburb inside an area, or "st-" for "saint-"
+//   RLINKS.find(E, words)    the search
+// The slugs, the areas and the search words must match the public report's (sale-texts-form.js): report-links.test.js holds the two together.
+(function (root) {
+  'use strict';
+  const BASE = 'https://portal.dunnerstunner.co.nz/sales-report/', ALL = 'dunedin';
+  const FORM = 'Asks for a name and email first.';
+  const GROUPS = [
+    { key: 'email', name: 'By email', note: 'Opens with no form. Only for your own emails.', links: [['Email you write yourself', 'email'], ['Email signature', 'email-signature'], ['Email newsletter', 'email-newsletter'], ['ActivePipe campaigns', 'activepipe']] },
+    { key: 'text', name: 'By text', note: FORM, links: [['Text message', 'text'], ['WhatsApp', 'whatsapp']] },
+    { key: 'online', name: 'Online', note: FORM, links: [['Facebook page or profile', 'facebook'], ['Facebook groups', 'facebook-group'], ['Facebook ads', 'facebook-ad'], ['Messenger', 'messenger'], ['Instagram', 'instagram'], ['LinkedIn', 'linkedin'], ['TikTok', 'tiktok'], ['YouTube', 'youtube'], ['Neighbourly', 'neighbourly'], ['Google Business Profile', 'google'], ['Your own website', 'website']] },
+    { key: 'print', name: 'In print, with QR codes', note: FORM + ' Tap a code to make it big.', qr: true, links: [['Print, general', 'print'], ['Golden Letters', 'print-letter'], ['Flyers', 'print-flyer'], ['Printed newsletter', 'print-newsletter'], ['Business card', 'print-card'], ['Signs', 'print-sign'], ['Open homes', 'print-openhome']] },
+  ];
+  const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const plain = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const url = (tag, sl) => `${BASE}?from=${tag}${sl && sl !== ALL ? '#' + sl : ''}`;
+  const print = tag => (GROUPS[3].links.find(l => l[1] === tag) || [])[0] || '';
+  function entries(j) {
+    const n = (j && j.suburbs) || {}, names = Object.keys(n).filter(k => +n[k] > 0), has = new Set(names);
+    const groups = ((j && j.groups) || []).filter(g => g && g.name && Array.isArray(g.suburbs) && g.suburbs.length), inside = new Set(groups.flatMap(g => g.suburbs));
+    const one = (name, subs) => ({ name, slug: slug(name), subs, n: subs.reduce((a, s) => a + (+n[s] || 0), 0) });
+    return groups.filter(g => g.suburbs.some(s => has.has(s))).map(g => one(g.name, g.suburbs)).concat(names.filter(x => !inside.has(x)).map(x => one(x, [x]))).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  const at = (E, s) => { s = String(s || '').replace(/^st-/, 'saint-'); return E.find(e => e.slug === s) || E.find(e => e.subs.some(x => slug(x) === s)) || null; };
+  const words = e => plain(e.name + ' ' + e.subs.join(' ') + (e.name.startsWith('Saint ') ? ' st ' + e.name.slice(6) : ''));
+  const find = (E, q) => { const w = plain(q).trim().replace(/\s+/g, ' ').replace(/^st\. ?/, 'st ').trim(); return w ? E.filter(e => words(e).includes(w)) : E; };
+  const sales = n => n + (n === 1 ? ' sale' : ' sales');
+  const andList = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  const file = (name, tag) => `qr-${slug(name)}-${slug(print(tag) || tag)}.png`;
+  const RLINKS = { BASE, ALL, GROUPS, slug, url, print, entries, at, find, sales, andList, file };
+  if (typeof module !== 'undefined' && module.exports) module.exports = RLINKS; else root.RLINKS = RLINKS;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// The dunnerstunner reports page (31 December 2026), under Documents, Area reports: every link to the public report and every QR code, for all of Dunedin and for each suburb,
+// and a way to start a report for someone from a suburb. Rules: report-links-core.js. Codes: qr.js, drawn here, so no link goes to an outside service.
+// It writes nothing. The suburbs and counts come from the public report's own door (the same answer a visitor's phone gets), so a link listed here always lands on its suburb.
+//   const RLU = window.RLINKSUI(H)
+//     .card()                       the card at the top of the Area reports tab
+//     .page() .suburb(slug) .code(slug, tag) .start(slug)      its four pages
+//     .up(path)                     the way up from one of them, or null
+(function () {
+  window.RLINKSUI = function (H) {
+    const X = window.RLINKS, { $, $$, esc } = H, HOME = 'area-reports/links', KICK = '<p class="rl-k">dunnerstunner report</p>';
+    const nm = s => `<span translate="no">${esc(s)}</span>`, to = (sl, more) => `${HOME}/${sl}${more || ''}`, ALLOF = { name: 'All of Dunedin', slug: X.ALL, subs: [] };
+    let KEPT = null;   // { at, E }: ten minutes, so going from page to page doesn't ask again
+    async function read() {
+      if (KEPT && Date.now() - KEPT.at < 6e5) return KEPT.E;
+      try { const r = await fetch(H.fn, { method: 'POST', headers: { apikey: H.key, 'Content-Type': 'application/json' }, body: '{"action":"open"}' }), j = await r.json(); if (!j || j.ok !== true) return null; const E = X.entries(j); if (!E.length) return null; KEPT = { at: Date.now(), E }; return E; } catch (_) { return null; }
+    }
+    const name = sl => sl === X.ALL ? ALLOF.name : ((KEPT && X.at(KEPT.E, sl)) || {}).name || '';
+    const up = path => { const m = /^area-reports\/links(?:\/([^/]+)(?:\/(.+))?)?$/.exec(path || ''); if (!m) return null; return !m[1] ? ['area-reports', 'Area reports'] : m[2] && m[1] !== X.ALL ? [to(m[1]), name(m[1]) || 'Suburb'] : [HOME, 'dunnerstunner reports']; };
+    const card = () => `<div class="qk-ags rl-card">${H.plink(HOME, '<span><strong>dunnerstunner reports</strong><span class="small">Dunedin and every suburb: links and QR codes</span></span>', 'qk-ag')}</div>`;
+    const flag = '<span class="agent-flag af-plain">Only you see this</span>', noLoad = '<div class="card warnc tight"><p class="small" style="margin:0">The suburbs didn\'t load. Check you have signal, then open this page again.</p></div>';
+    const open = () => { const seq = H.seq(); H.header('dunnerstunner reports', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>'; return () => seq === H.seq(); };
+    const draw = html => { H.main().innerHTML = `<div class="view-pad rl" data-nodirty>${flag}${html}</div>`; H.top(); };
+
+    // the four sections, the same for Dunedin and for a suburb. Only one is open to begin with
+    const folds = (e, first) => `<div class="pfolds">${X.GROUPS.map(g => `<details class="pfold" data-rlg="${g.key}"${g.key === first ? ' open' : ''}><summary><span class="pfold-t">${g.name}</span><small class="pfold-f">${g.links.length}</small></summary><div class="pfold-b"><p class="small" style="margin:8px 0 4px">${g.note}</p>
+      ${g.links.map(([t, tag]) => `<div class="qk-row">${g.qr ? H.plink(to(e.slug, '/qr/' + tag), window.QR.svg(X.url(tag, e.slug), { label: t + ' QR code, make it big' }), 'rl-q') : ''}<span>${t}</span><button class="btn ghost" type="button" data-rlcopy="${esc(X.url(tag, e.slug))}" aria-label="Copy the ${esc(t)} link">Copy</button></div>`).join('')}</div></details>`).join('')}</div>`;
+    const wire = () => $$('[data-rlcopy]').forEach(b => b.addEventListener('click', async () => { const was = b.dataset.was || (b.dataset.was = b.textContent), row = b.closest('.qk-row') || b.closest('.toolbar'); let ok = true; try { await navigator.clipboard.writeText(b.dataset.rlcopy); } catch (_) { ok = false; }
+      clearTimeout(b.rlT); b.textContent = ok ? 'Copied' : was; const old = row.nextElementSibling; if (old && old.matches('.rl-hold')) old.remove();
+      if (!ok) row.insertAdjacentHTML('afterend', `<p class="small rl-url rl-hold" role="status">Couldn't copy. Press and hold: ${esc(b.dataset.rlcopy)}</p>`); else b.rlT = setTimeout(() => { b.textContent = was; }, 1800); }));
+
+    async function page() {
+      const here = open(), E = await read(); if (!here()) return;
+      const row = e => `<li>${H.plink(to(e.slug), `<span><strong translate="no">${esc(e.name)}</strong><span class="small">${e.subs.length > 1 ? nm(X.andList(e.subs)) + ' · ' : ''}${X.sales(e.n)}</span></span>`, 'qk-ag')}</li>`;
+      draw(`<h1>dunnerstunner reports</h1><section class="card tight"><div class="p-head"><h2>All of Dunedin</h2><a class="btn ghost" href="${esc(X.url('email'))}" target="_blank" rel="noopener">Open</a></div>${folds(ALLOF, 'email')}</section>
+        <h2>Suburbs</h2>${E ? `<input type="search" id="rlFind" maxlength="60" autocomplete="off" placeholder="Find a suburb" aria-label="Find a suburb" data-nodirty><p class="small" style="margin:8px 0 0">Homes sold in the past year.</p><ul class="qk-ags" id="rlSubs" aria-live="polite"></ul>` : noLoad}`);
+      wire(); if (!E) return; const list = () => { const L = X.find(E, $('#rlFind').value); $('#rlSubs').innerHTML = L.length ? L.map(row).join('') : '<li class="small">No suburb by that name with a sale in the past year.</li>'; }; $('#rlFind').addEventListener('input', list); list();
+    }
+    // a suburb's own page and those under it: the entry, or the page said to be missing. An address that says a suburb inside an area shows the area
+    async function entry(sl, all) { const here = open(); if (all && sl === X.ALL) return ALLOF; const E = await read(); if (!here()) return null; const e = E && X.at(E, sl); if (e) return e; if (E) H.missing(); else draw(noLoad); return null; }
+    async function suburb(sl) {
+      const e = await entry(sl); if (!e) return;
+      draw(`${KICK}<h1 translate="no">${esc(e.name)}</h1><p class="small">${e.subs.length > 1 ? nm(X.andList(e.subs)) + '. ' : ''}${X.sales(e.n)}, past year</p>
+        <div class="toolbar"><a class="btn ghost" id="rlOpen" href="${esc(X.url('email', e.slug))}" target="_blank" rel="noopener">Open the report</a>${H.plink(to(e.slug, '/new'), 'Start one for someone', 'btn primary')}</div><h2>Links and QR codes</h2>${folds(e, 'print')}`); wire();
+    }
+    async function code(sl, tag) {
+      const t = X.print(tag); if (!t) return H.missing(); const e = await entry(sl, true); if (!e) return; const u = X.url(tag, e.slug);
+      draw(`${KICK}<h1 translate="no">${esc(e.name)}</h1><p>${t}</p><div class="rl-big">${window.QR.svg(u, { label: 'QR code' })}</div><p class="small rl-url" id="rlUrl">${esc(u)}</p>
+        <div class="toolbar"><button class="btn primary" type="button" id="rlSave">Save picture</button><button class="btn ghost" type="button" data-rlcopy="${esc(u)}">Copy link</button></div><p class="small" id="rlSaid" role="status">Test-scan a printed proof before a big run.</p>`); wire();
+      $('#rlSave').addEventListener('click', async () => { try { H.save(await png(u), X.file(e.name, tag), 'image/png'); $('#rlSaid').textContent = 'Saved. Test-scan a printed proof before a big run.'; } catch (_) { $('#rlSaid').textContent = 'The picture didn\'t save. Try again.'; } });
+    }
+    // the code as a picture for print: whole dots, never blurred, with the white edge a scanner needs
+    function png(u) { const q = window.QR.encode(u), edge = 4, n = q.size + edge * 2, s = Math.ceil(1500 / n), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = n * s; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+      q.modules.forEach((r, y) => r.forEach((on, x) => { if (on) g.fillRect((x + edge) * s, (y + edge) * s, s, s); })); return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('no picture')), 'image/png')); }
+    async function start(sl) {
+      const e = await entry(sl); if (!e) return;
+      draw(`${KICK}<h1>New report</h1><section class="card tight"><label class="f" for="rlWho" style="margin-top:0">Who is it for?</label><input type="text" id="rlWho" maxlength="120" autocomplete="off" placeholder="Part of their name" data-nodirty><ul class="needs" id="rlHits" aria-live="polite"></ul>
+        <div class="qk-row rl-sub"><span><span class="small">Suburb</span><strong translate="no">${esc(e.name)}</strong></span>${H.plink(HOME, 'Change', 'btn ghost')}</div></section><p class="small">Next: set up, sales, preview, send.</p>`);
+      H.who($('#rlWho'), $('#rlHits'), (b, id) => H.begin(b, id, e.subs));
+    }
+    return { card, page, suburb, code, start, up };
   };
 })();
 
@@ -33689,6 +33803,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/:id/present', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, true))),
     R('directory(?:/(agents))?', 'directory', k => viewDirectory(k || 'lawyers')),   // the directory: Lawyers and Agents
     R('area-reports', 'areaReports', () => viewAreaReports()),   // 086: area reports, made for one person
+    R('area-reports/links', 'reportLinks', () => RLU.page()),   // every link to the public report and its QR codes (report-links-ui.js); before a report's own id
+    R('area-reports/links/:id', 'reportLinks', s => RLU.suburb(s)),
+    R('area-reports/links/:id/qr/:id', 'reportLinks', (s, t) => RLU.code(s, t)),
+    R('area-reports/links/:id/new', 'reportLinks', s => RLU.start(s)),
     R('area-reports/:id(?:/(setup|sales|preview|copy))?', 'areaReport', (a, s) => viewAreaReport(a, s)),
     R('translations', 'viewTranslations', () => APP_TRANSLATION ? RAW.viewTranslations() : viewPortalMissing()),
     R('settings/fee', 'signupSettings', () => SGU.settings()),   // 119: his usual fee, and the agreement in short
@@ -33804,6 +33922,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
     if (path === 'area-reports' || path === 'agreements' || path === 'doc-signer') return null;   // beside Appraisals, by the tabs at the top of Documents
+    if ((m = RLU.up(path))) return m;
     if (/^area-reports\/.+/.test(path)) return ['area-reports', 'Area reports'];
     return null;
   }
@@ -34502,6 +34621,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the appointment itself (T): its boxes, its checks, its saving, and its signing page's parts
     TF, ID_PHOTO, chattels: CHATTELS_DEFAULT, front: () => tFront(), feePart: () => tFeePart(), feeShape: f => tFeeShape(f), collect: () => tCollect(), save: () => tSave(), show: p => tShow(p), validate: p => tValidate(p), filled: t => tFilled(t), err: m => tErr(m), reveals: () => tReveals(), tKeep: () => tKeep(), page3: () => tPage3(), bind3: () => tBind3(), counterDraw: (b, o) => counterDraw(b, o),
     steer: (b, n) => { onBack = b; onNext = n; }, at: p => portalAt(p), inPerson: on => { INPERSON_VIEW = on; } });
+  // the dunnerstunner reports page (report-links-ui.js; report-links-core.js for the rules): every link to the public report, and its QR codes. It writes nothing itself
+  const RLU = window.RLINKSUI({ $, $$, esc, main, top, header, actions, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), fn: SB_URL + '/functions/v1/sales-report', key: SB_KEY, save: (b, n, t) => ngSave(b, n, t), who: (...a) => arWhoPick(...a), begin: (b, id, subs) => arStart(b, 'person', id, 'seller', subs) });
   // 123: Doc signer (doc-ui.js; doc-core.js for the rules): a sale and purchase agreement for any address. The offer, the draft and the signing stay here
   const DOCS = window.DOCUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, atBtn, crFetch, addrPicker, markLeadProps, setAddr, portalOpen, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), portalNav: p => portalNav(p), pickBlock: st => addrPickerBlock(st), clean: () => { JDIRTY = false; }, chrome: () => portalChrome(), keep: () => KEEP,
     propsGone: () => propsGoneQuick(), goneShow: pid => propGoneShow(pid), repTabs: on => repTabs(on), blanks: pid => drLoadBlanks(pid), blankUse: l => drUsable(l), blankSave: (pid, R, say) => drSaveBlank(pid, R, say), blankRead: async f => { const R = await drReadBlank(f, () => { }); R.known = DR.editionOk(R.edition); if (R.known) R.places = DR.buildMap(R.pages).places; return R; },
@@ -37549,7 +37670,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + (rows.length ? `<ul class="needs">${rows.map(r => arRowHTML(r)).join('')}</ul>` : '');
     const f = el.closest('.pfold'), ff = f && f.querySelector(':scope > summary .pfold-f'); if (ff) ff.textContent = rows.length ? `${arN(rows.length, 'report', 'reports')} · ${arStand(rows[0])}` : 'None yet';
   }
-  async function arStart(b, from, id, kind) { const r = await leadCall(b, 'agent_area_report_new', { p: { from, id, kind: kind || 'seller' } }, 'Starting...'); if (r && okId(r.id)) { AR_SAVED = null; await portalNav(arGo(r.id, 'setup')); return r; } return null; }
+  // subs: the suburb he started from (the dunnerstunner reports page). A new draft is about it; one they already had keeps what is on it, and gets it added
+  async function arStart(b, from, id, kind, subs) {
+    const r = await leadCall(b, 'agent_area_report_new', { p: { from, id, kind: kind || 'seller' } }, 'Starting...'); if (!r || !okId(r.id)) return null;
+    if (subs) { await arFlush(r.id); const have = (r.units || []).flatMap(u => u.suburbs), more = subs.filter(s => !have.includes(s)); let note = r.again ? 'They already had a draft, so this is it.' : '';
+      if (more.length) { let e = null; try { e = (await sb.rpc('agent_area_report_save', { p_id: r.id, p: { suburbs: r.again ? have.concat(more) : subs } })).error; } catch (x) { e = x; } note = e ? 'The suburb wasn\'t saved. Add it here.' : r.again ? 'They already had a draft, so the suburb was added to it.' : ''; }
+      if (note) toastOnly(note, 6000); }
+    AR_SAVED = null; await portalNav(arGo(r.id, 'setup')); return r;
+  }
+  // part of a name typed in q, the people it could be under it; pick(button, id) is told which
+  function arWhoPick(q, hits, pick) {
+    let seq = 0, tmr = 0; const look = async () => { const t = q.value.trim(), my = ++seq; if (!t) { hits.innerHTML = ''; return; }
+      let ps = null; try { const { data, error } = await sb.rpc('agent_person_pick', { p_q: t }); ps = !error && Array.isArray(data) ? data.filter(x => okId(x.id)).slice(0, 8) : null; } catch (_) { }
+      if (my !== seq || !hits.isConnected) return;
+      hits.innerHTML = !ps ? '<li class="small">Couldn\'t look just now. Try again.</li>' : ps.length ? ps.map(x => `<li><button class="btn link" type="button" data-arwho="${esc(x.id)}"><span translate="no">${esc(x.name || 'Name not known')}</span></button><span class="small">${esc(LEAD_REL[x.relationship] || 'Contact')}</span></li>`).join('') : '<li class="small">Nobody in People by that name.</li>';
+      $$('[data-arwho]', hits).forEach(b => b.addEventListener('click', () => pick(b, b.dataset.arwho))); };
+    q.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(look, 250); });
+  }
 
   // Documents (Reports until Tim's drawing of 30 December 2026: "Reports becomes Documents"): its lists are its tabs, each at its own address, in this
   // order. Two by two on a phone, one row from 640 px
@@ -37565,18 +37702,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${repTabs('area-reports')}
       <div class="card tight" id="arNewBox" hidden><label class="f" for="arNewQ" style="margin-top:0">Who is it for?</label><input type="text" id="arNewQ" maxlength="120" autocomplete="off" placeholder="Part of their name" data-nodirty><ul class="needs" id="arNewHits" aria-live="polite"></ul>
         <p class="small" style="margin:8px 0 0">Or open the ${plink('leads', 'lead')} or the ${plink('properties', 'property')} and tap "Make an area report" there.</p></div>
+      ${RLU.card()}<h2>Made for one person</h2>
       ${!rows ? '<div class="card warnc tight"><p class="small" style="margin:0">The reports didn\'t load. Check you have signal, then open this page again.</p></div>'
         : rows.length ? `<div class="card tight"><ul class="needs" id="arRows">${rows.map(r => arRowHTML(r, true)).join('')}</ul></div>`
         : '<div class="card note tight"><p class="small" style="margin:0">No area reports here yet. Each one is a year of sales around a home, made for one person.</p></div>'}
       <p class="small">A report stays as it was sent until you tap "Update it". The link stays the same.</p></div>`;
-    const nb = $('#arNew'), box = $('#arNewBox'), q = $('#arNewQ'), hits = $('#arNewHits'); let seq = 0, tmr = 0;
+    const nb = $('#arNew'), box = $('#arNewBox'), q = $('#arNewQ'), hits = $('#arNewHits');
     nb.addEventListener('click', () => { box.hidden = !box.hidden; nb.setAttribute('aria-expanded', String(!box.hidden)); if (!box.hidden) q.focus(); });
-    const look = async () => { const t = q.value.trim(), my = ++seq; if (!t) { hits.innerHTML = ''; return; }
-      let ps = null; try { const { data, error } = await sb.rpc('agent_person_pick', { p_q: t }); ps = !error && Array.isArray(data) ? data.filter(x => okId(x.id)).slice(0, 8) : null; } catch (_) { }
-      if (my !== seq || !hits.isConnected) return;
-      hits.innerHTML = !ps ? '<li class="small">Couldn\'t look just now. Try again.</li>' : ps.length ? ps.map(x => `<li><button class="btn link" type="button" data-arwho="${esc(x.id)}"><span translate="no">${esc(x.name || 'Name not known')}</span></button><span class="small">${esc(LEAD_REL[x.relationship] || 'Contact')}</span></li>`).join('') : '<li class="small">Nobody in People by that name.</li>';
-      $$('[data-arwho]', hits).forEach(b => b.addEventListener('click', () => arStart(b, 'person', b.dataset.arwho))); };
-    q.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(look, 250); });
+    arWhoPick(q, hits, (b, id) => arStart(b, 'person', id));
     $$('[data-arup]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to update'; return; }
       if (await arReady(b.dataset.arup, b) && await leadCall(b, 'agent_area_report_make', { p_id: b.dataset.arup }, 'Updating...')) { toastOnly('Updated. Same link, new sales.'); if (CUR === 'area-reports') viewAreaReports(); } }));
     top();

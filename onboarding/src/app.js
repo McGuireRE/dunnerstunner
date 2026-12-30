@@ -13117,6 +13117,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/:id/present', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, true))),
     R('directory(?:/(agents))?', 'directory', k => viewDirectory(k || 'lawyers')),   // the directory: Lawyers and Agents
     R('area-reports', 'areaReports', () => viewAreaReports()),   // 086: area reports, made for one person
+    R('area-reports/links', 'reportLinks', () => RLU.page()),   // every link to the public report and its QR codes (report-links-ui.js); before a report's own id
+    R('area-reports/links/:id', 'reportLinks', s => RLU.suburb(s)),
+    R('area-reports/links/:id/qr/:id', 'reportLinks', (s, t) => RLU.code(s, t)),
+    R('area-reports/links/:id/new', 'reportLinks', s => RLU.start(s)),
     R('area-reports/:id(?:/(setup|sales|preview|copy))?', 'areaReport', (a, s) => viewAreaReport(a, s)),
     R('translations', 'viewTranslations', () => APP_TRANSLATION ? RAW.viewTranslations() : viewPortalMissing()),
     R('settings/fee', 'signupSettings', () => SGU.settings()),   // 119: his usual fee, and the agreement in short
@@ -13232,6 +13236,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
     if (path === 'area-reports' || path === 'agreements' || path === 'doc-signer') return null;   // beside Appraisals, by the tabs at the top of Documents
+    if ((m = RLU.up(path))) return m;
     if (/^area-reports\/.+/.test(path)) return ['area-reports', 'Area reports'];
     return null;
   }
@@ -13930,6 +13935,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the appointment itself (T): its boxes, its checks, its saving, and its signing page's parts
     TF, ID_PHOTO, chattels: CHATTELS_DEFAULT, front: () => tFront(), feePart: () => tFeePart(), feeShape: f => tFeeShape(f), collect: () => tCollect(), save: () => tSave(), show: p => tShow(p), validate: p => tValidate(p), filled: t => tFilled(t), err: m => tErr(m), reveals: () => tReveals(), tKeep: () => tKeep(), page3: () => tPage3(), bind3: () => tBind3(), counterDraw: (b, o) => counterDraw(b, o),
     steer: (b, n) => { onBack = b; onNext = n; }, at: p => portalAt(p), inPerson: on => { INPERSON_VIEW = on; } });
+  // the dunnerstunner reports page (report-links-ui.js; report-links-core.js for the rules): every link to the public report, and its QR codes. It writes nothing itself
+  const RLU = window.RLINKSUI({ $, $$, esc, main, top, header, actions, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), fn: SB_URL + '/functions/v1/sales-report', key: SB_KEY, save: (b, n, t) => ngSave(b, n, t), who: (...a) => arWhoPick(...a), begin: (b, id, subs) => arStart(b, 'person', id, 'seller', subs) });
   // 123: Doc signer (doc-ui.js; doc-core.js for the rules): a sale and purchase agreement for any address. The offer, the draft and the signing stay here
   const DOCS = window.DOCUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, atBtn, crFetch, addrPicker, markLeadProps, setAddr, portalOpen, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), portalNav: p => portalNav(p), pickBlock: st => addrPickerBlock(st), clean: () => { JDIRTY = false; }, chrome: () => portalChrome(), keep: () => KEEP,
     propsGone: () => propsGoneQuick(), goneShow: pid => propGoneShow(pid), repTabs: on => repTabs(on), blanks: pid => drLoadBlanks(pid), blankUse: l => drUsable(l), blankSave: (pid, R, say) => drSaveBlank(pid, R, say), blankRead: async f => { const R = await drReadBlank(f, () => { }); R.known = DR.editionOk(R.edition); if (R.known) R.places = DR.buildMap(R.pages).places; return R; },
@@ -16199,7 +16206,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + (rows.length ? `<ul class="needs">${rows.map(r => arRowHTML(r)).join('')}</ul>` : '');
     const f = el.closest('.pfold'), ff = f && f.querySelector(':scope > summary .pfold-f'); if (ff) ff.textContent = rows.length ? `${arN(rows.length, 'report', 'reports')} · ${arStand(rows[0])}` : 'None yet';
   }
-  async function arStart(b, from, id, kind) { const r = await leadCall(b, 'agent_area_report_new', { p: { from, id, kind: kind || 'seller' } }, 'Starting...'); if (r && okId(r.id)) { AR_SAVED = null; await portalNav(arGo(r.id, 'setup')); return r; } return null; }
+  // subs: the suburb he started from (the dunnerstunner reports page). A new draft is about it; one they already had keeps what is on it, and gets it added
+  async function arStart(b, from, id, kind, subs) {
+    const r = await leadCall(b, 'agent_area_report_new', { p: { from, id, kind: kind || 'seller' } }, 'Starting...'); if (!r || !okId(r.id)) return null;
+    if (subs) { await arFlush(r.id); const have = (r.units || []).flatMap(u => u.suburbs), more = subs.filter(s => !have.includes(s)); let note = r.again ? 'They already had a draft, so this is it.' : '';
+      if (more.length) { let e = null; try { e = (await sb.rpc('agent_area_report_save', { p_id: r.id, p: { suburbs: r.again ? have.concat(more) : subs } })).error; } catch (x) { e = x; } note = e ? 'The suburb wasn\'t saved. Add it here.' : r.again ? 'They already had a draft, so the suburb was added to it.' : ''; }
+      if (note) toastOnly(note, 6000); }
+    AR_SAVED = null; await portalNav(arGo(r.id, 'setup')); return r;
+  }
+  // part of a name typed in q, the people it could be under it; pick(button, id) is told which
+  function arWhoPick(q, hits, pick) {
+    let seq = 0, tmr = 0; const look = async () => { const t = q.value.trim(), my = ++seq; if (!t) { hits.innerHTML = ''; return; }
+      let ps = null; try { const { data, error } = await sb.rpc('agent_person_pick', { p_q: t }); ps = !error && Array.isArray(data) ? data.filter(x => okId(x.id)).slice(0, 8) : null; } catch (_) { }
+      if (my !== seq || !hits.isConnected) return;
+      hits.innerHTML = !ps ? '<li class="small">Couldn\'t look just now. Try again.</li>' : ps.length ? ps.map(x => `<li><button class="btn link" type="button" data-arwho="${esc(x.id)}"><span translate="no">${esc(x.name || 'Name not known')}</span></button><span class="small">${esc(LEAD_REL[x.relationship] || 'Contact')}</span></li>`).join('') : '<li class="small">Nobody in People by that name.</li>';
+      $$('[data-arwho]', hits).forEach(b => b.addEventListener('click', () => pick(b, b.dataset.arwho))); };
+    q.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(look, 250); });
+  }
 
   // Documents (Reports until Tim's drawing of 30 December 2026: "Reports becomes Documents"): its lists are its tabs, each at its own address, in this
   // order. Two by two on a phone, one row from 640 px
@@ -16215,18 +16238,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${repTabs('area-reports')}
       <div class="card tight" id="arNewBox" hidden><label class="f" for="arNewQ" style="margin-top:0">Who is it for?</label><input type="text" id="arNewQ" maxlength="120" autocomplete="off" placeholder="Part of their name" data-nodirty><ul class="needs" id="arNewHits" aria-live="polite"></ul>
         <p class="small" style="margin:8px 0 0">Or open the ${plink('leads', 'lead')} or the ${plink('properties', 'property')} and tap "Make an area report" there.</p></div>
+      ${RLU.card()}<h2>Made for one person</h2>
       ${!rows ? '<div class="card warnc tight"><p class="small" style="margin:0">The reports didn\'t load. Check you have signal, then open this page again.</p></div>'
         : rows.length ? `<div class="card tight"><ul class="needs" id="arRows">${rows.map(r => arRowHTML(r, true)).join('')}</ul></div>`
         : '<div class="card note tight"><p class="small" style="margin:0">No area reports here yet. Each one is a year of sales around a home, made for one person.</p></div>'}
       <p class="small">A report stays as it was sent until you tap "Update it". The link stays the same.</p></div>`;
-    const nb = $('#arNew'), box = $('#arNewBox'), q = $('#arNewQ'), hits = $('#arNewHits'); let seq = 0, tmr = 0;
+    const nb = $('#arNew'), box = $('#arNewBox'), q = $('#arNewQ'), hits = $('#arNewHits');
     nb.addEventListener('click', () => { box.hidden = !box.hidden; nb.setAttribute('aria-expanded', String(!box.hidden)); if (!box.hidden) q.focus(); });
-    const look = async () => { const t = q.value.trim(), my = ++seq; if (!t) { hits.innerHTML = ''; return; }
-      let ps = null; try { const { data, error } = await sb.rpc('agent_person_pick', { p_q: t }); ps = !error && Array.isArray(data) ? data.filter(x => okId(x.id)).slice(0, 8) : null; } catch (_) { }
-      if (my !== seq || !hits.isConnected) return;
-      hits.innerHTML = !ps ? '<li class="small">Couldn\'t look just now. Try again.</li>' : ps.length ? ps.map(x => `<li><button class="btn link" type="button" data-arwho="${esc(x.id)}"><span translate="no">${esc(x.name || 'Name not known')}</span></button><span class="small">${esc(LEAD_REL[x.relationship] || 'Contact')}</span></li>`).join('') : '<li class="small">Nobody in People by that name.</li>';
-      $$('[data-arwho]', hits).forEach(b => b.addEventListener('click', () => arStart(b, 'person', b.dataset.arwho))); };
-    q.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(look, 250); });
+    arWhoPick(q, hits, (b, id) => arStart(b, 'person', id));
     $$('[data-arup]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to update'; return; }
       if (await arReady(b.dataset.arup, b) && await leadCall(b, 'agent_area_report_make', { p_id: b.dataset.arup }, 'Updating...')) { toastOnly('Updated. Same link, new sales.'); if (CUR === 'area-reports') viewAreaReports(); } }));
     top();
