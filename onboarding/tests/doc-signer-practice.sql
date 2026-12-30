@@ -68,6 +68,7 @@ create function public.doc_row(p_property uuid, p_offer uuid) returns jsonb lang
   select jsonb_build_object('property_id', h.id, 'offer_id', p_offer, 'profile_only', h.profile_only, 'listed', public.doc_listed(h.id),
     'readdress', h.profile_only and not exists (select 1 from public.leads l where l.property_id = h.id),
     'sent', p_offer is not null and exists (select 1 from public.offer_signings s where s.offer_id = p_offer and s.status not in ('cancelled', 'withdrawn')),
+    'agreed', p_offer is not null and exists (select 1 from public.offer_agreements a where a.offer_id = p_offer),
     'now', public.doc_facts_now(h.id, p_offer), 'print', public.doc_print(h.id, p_offer))
   from public.properties h where h.id = p_property
 $$;
@@ -109,14 +110,16 @@ begin
   if p_offer is not null then
     select * into o from public.property_offers where id = p_offer for update;
     if o.id is null or o.property_id is distinct from p_property or o.doc->>'kind' is distinct from 'sale' then raise exception 'No such agreement'; end if;
-    if exists (select 1 from public.offer_signings x where x.offer_id = o.id and x.status not in ('cancelled', 'withdrawn')) or exists (select 1 from public.offer_agreements x where x.offer_id = o.id) then
-      raise exception 'This has gone to be signed, so the home and the sellers can''t change'; end if;
   end if;
   select * into h from public.properties where id = p_property for update;
   if h.id is null then raise exception 'No such property'; end if;
   if public.property_is_removed(h.id) then raise exception 'That address is a property file in Removed. Put it back first'; end if;
   d := case when p_offer is null then h.doc_draft else o.doc end; if d is null then raise exception 'No such agreement'; end if;
   cur := public.doc_facts_now(h.id, p_offer);
+  if p_offer is not null and (exists (select 1 from public.offer_agreements x where x.offer_id = o.id) or (public.doc_row(h.id, o.id)->>'sent')::boolean and not (p - 'sellers' = '{}'::jsonb and jsonb_typeof(p->'sellers') = 'array'
+      and (select jsonb_agg(jsonb_build_array(t.x->>'id', t.x->>'name') order by t.n) from jsonb_array_elements(p->'sellers') with ordinality t(x, n))
+        is not distinct from (select jsonb_agg(jsonb_build_array(t.x->>'id', t.x->>'name') order by t.n) from jsonb_array_elements(cur->'sellers') with ordinality t(x, n)))) then
+    raise exception 'This has gone to be signed, so the home and the sellers can''t change'; end if;
   for k in select jsonb_object_keys(p) loop
     if not cur ? k then raise exception 'Nothing to save'; end if;
     if cur->k is distinct from p_was->k and cur->k is distinct from p->k then st := st || jsonb_build_object(k, cur->k); end if;
@@ -328,6 +331,12 @@ grant execute on function public.agent_doc_home(uuid, text), public.agent_doc_re
   set local session_replication_role = replica; insert into public.offer_signings (offer_id, property_id, draft_id, draft_sha256, method, pages, places, places_sha256, released_by) values (o1, pid, dr, h, 'in_person', '[[595,842]]', '[]', h, 'rb'); set local session_replication_role = origin;
   perform set_config('offers.fn', '', true);
   begin execute  format('select public.agent_doc_save(%L, %L, ''{"title":"x"}'', %L)', pid, o1, public.agent_doc_read(pid, o1)->'now'); bad := bad || E'\n' || upper('home and sellers once it is with them') || ' WAS ALLOWED'; exception when others then if position('gone to be signed' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('home and sellers once it is with them') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; if coalesce(( (public.agent_doc_read(pid, o1)->>'sent')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and the page is told'); end if;
+  -- a seller's email is where their own link goes and isn't on the paper: that alone still goes in
+  j := public.agent_doc_read(pid, o1)->'now'->'sellers';
+  begin execute  format('select public.agent_doc_save(%L, %L, %L, %L)', pid, o1, jsonb_build_object('sellers', jsonb_set(j, '{0,name}', '"Someone Else"')), jsonb_build_object('sellers', j)); bad := bad || E'\n' || upper('a seller''s name once it is with them') || ' WAS ALLOWED'; exception when others then if position('gone to be signed' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a seller''s name once it is with them') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  begin execute  format('select public.agent_doc_save(%L, %L, %L, %L)', pid, o1, jsonb_build_object('sellers', j - 0), jsonb_build_object('sellers', j)); bad := bad || E'\n' || upper('one seller fewer once it is with them') || ' WAS ALLOWED'; exception when others then if position('gone to be signed' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('one seller fewer once it is with them') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  if coalesce(( (public.agent_doc_save(pid, o1, jsonb_build_object('sellers', jsonb_set(j, '{0,email}', '"new.rb@example.com"')), jsonb_build_object('sellers', j))->>'ok')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a seller''s email once it is with them'); end if;
+  if coalesce(( exists (select 1 from public.property_people where property_id = pid and email = 'new.rb@example.com') and public.agent_doc_read(pid, o1)->>'print' = pr), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and nothing on the paper moves'); end if;
   -- a second one for the same home starts afresh, and the first keeps its own
   j := public.agent_doc_home(pid, null); if coalesce(( j->'now'->>'holder' = '' and (select doc->>'holder' = 'nzret' from public.property_offers where id = o1)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('another for the same home'); end if;
 

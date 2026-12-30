@@ -74,6 +74,7 @@ create function public.doc_row(p_property uuid, p_offer uuid) returns jsonb lang
     -- the address can be put right here only where nothing else hangs on it
     'readdress', h.profile_only and not exists (select 1 from public.leads l where l.property_id = h.id),
     'sent', p_offer is not null and exists (select 1 from public.offer_signings s where s.offer_id = p_offer and s.status not in ('cancelled', 'withdrawn')),
+    'agreed', p_offer is not null and exists (select 1 from public.offer_agreements a where a.offer_id = p_offer),
     'now', public.doc_facts_now(h.id, p_offer), 'print', public.doc_print(h.id, p_offer))
   from public.properties h where h.id = p_property
 $$;
@@ -121,14 +122,17 @@ begin
   if p_offer is not null then
     select * into o from public.property_offers where id = p_offer for update;
     if o.id is null or o.property_id is distinct from p_property or o.doc->>'kind' is distinct from 'sale' then raise exception 'No such agreement'; end if;
-    if exists (select 1 from public.offer_signings x where x.offer_id = o.id and x.status not in ('cancelled', 'withdrawn')) or exists (select 1 from public.offer_agreements x where x.offer_id = o.id) then
-      raise exception 'This has gone to be signed, so the home and the sellers can''t change'; end if;
   end if;
   select * into h from public.properties where id = p_property for update;
   if h.id is null then raise exception 'No such property'; end if;
   if public.property_is_removed(h.id) then raise exception 'That address is a property file in Removed. Put it back first'; end if;
   d := case when p_offer is null then h.doc_draft else o.doc end; if d is null then raise exception 'No such agreement'; end if;
   cur := public.doc_facts_now(h.id, p_offer);
+  -- gone to be signed: nothing on the paper changes. A seller's email isn't on it, and is where their own link goes, so that can still be put in until it is agreed
+  if p_offer is not null and (exists (select 1 from public.offer_agreements x where x.offer_id = o.id) or (public.doc_row(h.id, o.id)->>'sent')::boolean and not (p - 'sellers' = '{}'::jsonb and jsonb_typeof(p->'sellers') = 'array'
+      and (select jsonb_agg(jsonb_build_array(t.x->>'id', t.x->>'name') order by t.n) from jsonb_array_elements(p->'sellers') with ordinality t(x, n))
+        is not distinct from (select jsonb_agg(jsonb_build_array(t.x->>'id', t.x->>'name') order by t.n) from jsonb_array_elements(cur->'sellers') with ordinality t(x, n)))) then
+    raise exception 'This has gone to be signed, so the home and the sellers can''t change'; end if;
   for k in select jsonb_object_keys(p) loop
     if not cur ? k then raise exception 'Nothing to save'; end if;
     if cur->k is distinct from p_was->k and cur->k is distinct from p->k then st := st || jsonb_build_object(k, cur->k); end if;

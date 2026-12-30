@@ -3328,7 +3328,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // offers: emails waiting for Tim to read and send (drafts; nothing goes by itself), one item per signing or agreed copy
     const mds = await safe(sb.from('offer_mail_drafts').select('id,offer_id,property_id,kind,signing_id,status').in('status', ['draft', 'sending']));
     const mdGroups = {}; (mds || []).forEach(m => { const k = /^agreed_/.test(m.kind) ? 'a:' + m.offer_id : /^withdraw_/.test(m.kind) ? 'w:' + m.offer_id : 's:' + m.signing_id; (mdGroups[k] ||= []).push(m); });   // a withdrawal's emails have no signing: grouped by offer
-    Object.values(mdGroups).forEach(list => { const m = list[0], pr = props.find(x => x.id === m.property_id), agreed = /^agreed_/.test(m.kind), wd = /^withdraw_/.test(m.kind);
+    Object.values(mdGroups).forEach(list => { const m = list[0], pr = props0.find(x => x.id === m.property_id), agreed = /^agreed_/.test(m.kind), wd = /^withdraw_/.test(m.kind);
       needs.push({ what: list.some(x => x.status === 'sending') ? 'An email may have gone: check it' : `${list.length} email${list.length === 1 ? '' : 's'} to read and send`, where: (pr && pr.address) || 'Property', sub: agreed ? 'The agreed copy, to both parties' : wd ? 'The withdrawal, to that side and the other side\'s lawyer' : list.some(x => x.kind === 'reopened') ? 'Please initial again, after a change' : 'Signing links',
         go: () => agreed || wd ? viewOfferAgent(m.offer_id) : viewSigning(m.signing_id), mail: true }); });
     // LW3 phase E (037): what vendors did with an appraisal Tim sent (until he ticks it Done), and an appraisal email that didn't go
@@ -3411,15 +3411,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       go: async () => { await viewProperty(pid); const f = $('#offSpam'); if (f) { f.open = true; pfReveal(f); } } }); });
     fresh.filter(o => o.source === 'buyer' && !o.suspected_spam).forEach(o => { const pr = props.find(p => p.id === o.property_id); needs.push({ what: o.related_party ? 'New offer: a purchaser is connected with you' : 'New offer to read', where: (pr && pr.address) || 'Property', sub: money(+o.amount) + ', ' + fmtDT(o.received_at), go: () => viewOfferAgent(o.id), hot: true, offer: o.id }); });
     // offers waiting with no agreement blank ready to place them on (Tim, 25 November 2026): one item per property
-    const live = (await safe(sb.from('property_offers').select('property_id,status,source,suspected_spam'))).filter(drLiveOffer);
-    const livePids = [...new Set(live.map(o => o.property_id))].filter(pid => { const pr = props.find(p => p.id === pid); return !pr || !DR_DONE_STAGES.includes(pr.stage); });
+    const live = (await safe(sb.from('property_offers').select('id,property_id,status,source,suspected_spam,doc'))).filter(o => drLiveOffer(o) && !gone.has(o.property_id));
+    const livePids = [...new Set(live.map(o => o.property_id))].filter(pid => { const pr = props0.find(p => p.id === pid); return !pr || !DR_DONE_STAGES.includes(pr.stage); });
     if (livePids.length) {
       const bls = await safe(sb.from('offer_blanks').select('id,property_id,edition_checked,created_at').in('property_id', livePids).order('created_at', { ascending: false }));
       const mps = bls.length ? await safe(sb.from('offer_blank_maps').select('id,blank_id,approved').in('blank_id', bls.map(b => b.id))) : [];
       livePids.forEach(pid => { const mine = bls.filter(b => b.property_id === pid).map(b => Object.assign({}, b, { approvedMap: mps.find(m => m.blank_id === b.id && m.approved) || null })), st = drBlankState(mine); if (st === 'ok') return;
-        const pr = props.find(p => p.id === pid);
+        const pr = props0.find(p => p.id === pid), here = live.filter(o => o.property_id === pid), made = here.every(o => o.doc) ? here[0] : null;   // made in Doc signer: its Home and sellers holds the form (123)
         needs.push({ what: 'Offer waiting: no agreement blank ready', where: (pr && pr.address) || 'Property', sub: st === 'none' ? 'Load the REINZ agreement blank' : st === 'unapproved' ? 'Its places aren\'t approved yet' : 'Its edition hasn\'t been checked yet', hot: true, noBlank: pid,
-          go: async () => { await viewProperty(pid); pfReveal($('#offNoBlank') || $('#offTile')); } }); });
+          go: async () => { if (made) return portalNav(`doc-signer/${pid}/${made.id}`); await viewProperty(pid); pfReveal($('#offNoBlank') || $('#offTile')); } }); });
     }
     insps.forEach(x => { const pr = props.find(p => p.id === x.property_id); needs.push({ what: 'Disclosures check started, not finished', where: (pr && pr.address) || 'Property', sub: 'Started ' + fmtDT(x.started_at), go: () => { INS = null; viewInspection(x.id); }, insp: x.id }); });
     crs.forEach(r => needs.push({ what: 'Call them about cancelling', where: addr(r.agreement_id), sub: 'Request from ' + r.requested_by, go: () => viewAgentDetail(r.agreement_id), hot: true }));
@@ -8989,6 +8989,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (x.lawyer && typeof x.lawyer === 'object') ['firm', 'person', 'email', 'phone'].forEach(k => { F.lawyer[k] = x.lawyer[k] || ''; });
     ['chattels_add', 'chattels_exclude'].forEach(k => { if (Array.isArray(x[k])) F[k] = x[k].filter(v => typeof v === 'string'); });
     if (typeof x.gst_registered === 'boolean') F.gst_registered = x.gst_registered; if (typeof x.gst_number === 'string') F.gst_number = x.gst_number;
+    if (typeof x.deposit_text === 'string') F.deposit_text = x.deposit_text;   // Doc signer (123): the deposit, on a blank with none printed. It goes on the draft, never in the offer's own details
     return F;
   }
   // what is sent: the fields the server takes, nothing else
@@ -9008,8 +9009,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const ofOpts = ctx => ({ asAt: ctx.asAt || OF.nzToday(), province: ctx.province || OF.DEFAULT_PROVINCE, ksDays: ctx.ksDays || OF.KS_DAYS_DEFAULT });
   const ofErrors = (ctx, F) => OF.validate(ofPayload(F), ofOpts(ctx)).filter(e => !(ctx.mode !== 'public' && e.field === 'email' && !F.email.trim()));
   // keep what is typed on this device (never sent anywhere until Send)
-  const ofKey = ctx => ctx.mode === 'public' ? 'offerDraft:' + ctx.token.slice(0, 20) : ctx.mode === 'agent' ? 'offerDraftA:' + ctx.pid : null;
-  function ofStore(ctx, F) { const k = ofKey(ctx); if (!k) return; try { localStorage.setItem(k, JSON.stringify({ at: new Date().toISOString(), F })); } catch (_) { } }
+  const ofKey = ctx => ctx.mode === 'public' ? 'offerDraft:' + ctx.token.slice(0, 20) : ctx.mode === 'agent' ? (ctx.doc ? 'offerDraftD:' : 'offerDraftA:') + ctx.pid : null;
+  function ofStore(ctx, F) { const k = ofKey(ctx); if (!k) return; try { localStorage.setItem(k, JSON.stringify(Object.assign({ at: new Date().toISOString(), F }, ctx.doc ? { ask: ctx.ask } : {}))); } catch (_) { } }
   function ofRestore(ctx) { const k = ofKey(ctx); if (!k) return null; try { const j = JSON.parse(localStorage.getItem(k) || 'null'); return j && j.F && typeof j.F === 'object' ? j : null; } catch (_) { return null; } }
   function ofForget(ctx) { const k = ofKey(ctx); if (!k) return; try { localStorage.removeItem(k); } catch (_) { } }
 
@@ -9188,12 +9189,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pub = ctx.mode === 'public', fix = ctx.mode === 'correct', S = F.settlement;
     const sec = (id, title, inner, opt) => `<section class="card of-sec" id="ofSec_${id}" data-sec="${id}"><h2>${title}${opt ? ` <span class="opt">${opt}</span>` : ''}</h2>${inner}<div class="err of-secerr" data-secerr="${id}" role="alert"></div></section>`;
     return `<div class="view-pad of-page" id="ofForm">
-      ${pub ? '' : `<div class="toolbar no-print"><button class="btn ghost" type="button" id="ofBack">${fix ? 'Back to the offer' : 'Back to the property'}</button></div><span class="agent-flag af-plain">Only you see this</span>`}
-      <h1>${fix ? 'Correct this offer' : pub ? 'Make an offer' : 'Fill in an offer for a buyer'}</h1>
+      ${pub ? '' : `<div class="toolbar no-print"><button class="btn ghost" type="button" id="ofBack">${fix ? 'Back to the offer' : ctx.doc ? 'Back to Home and sellers' : 'Back to the property'}</button></div><span class="agent-flag af-plain">Only you see this</span>`}
+      <h1>${ctx.doc ? 'The offer' : fix ? 'Correct this offer' : pub ? 'Make an offer' : 'Fill in an offer for a buyer'}</h1>
       <p class="lede of-addr">${nt(ctx.address || '')}</p>
       ${ctx.mode === 'agent' ? ctx.blankWarn || '' : ''}
       ${pub ? `<p>Tell Tim the details of your offer, and he will prepare the agreement for you. Nothing here is binding and nothing is signed on this page. Tim recommends you get legal advice before you sign anything.</p>
-        <p class="small">What you type is kept on this device as you go, so you can come back to it later. Questions? Call or text Tim on <a href="tel:0275627207">027 562 7207</a>.</p>` : fix ? `<p class="small">The buyer's original offer stays as they sent it. Your correction and your note are recorded with it.</p>` : `<p class="small">For a buyer who gave you their offer by phone or in person. It goes straight onto the property's Offers tile.</p>`}
+        <p class="small">What you type is kept on this device as you go, so you can come back to it later. Questions? Call or text Tim on <a href="tel:0275627207">027 562 7207</a>.</p>` : fix ? `<p class="small">The buyer's original offer stays as they sent it. Your correction and your note are recorded with it.</p>` : ctx.doc ? '' : `<p class="small">For a buyer who gave you their offer by phone or in person. It goes straight onto the property's Offers tile.</p>`}
       ${restored ? `<div class="card note tight" id="ofRestored"><p class="small" style="margin:0">We kept what you typed on this device on ${esc(fmtDT(restored.at))}. <button class="btn link" type="button" id="ofReset">Start again</button></p></div>` : ''}
       ${sec('contact', pub ? 'Your contact details' : 'Contact details', `<div class="row2 stack"><div><label class="f" for="ofEmail">Main email${pub ? '' : ' <span class="opt">(optional here)</span>'}</label><input type="email" id="ofEmail" maxlength="254" inputmode="email" autocomplete="email" data-f="email" value="${esc(F.email)}"></div>
         <div><label class="f" for="ofPhone">Best phone</label><input type="tel" id="ofPhone" maxlength="40" autocomplete="tel" data-f="phone" value="${esc(F.phone)}"></div></div>
@@ -9212,7 +9213,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="of-settle" id="ofSettleIn">${S.kind === 'date' ? `<label class="f" for="ofSetDate">Settlement date</label><input type="date" id="ofSetDate" min="${ofMinDate(ctx)}" data-fs="date" value="${esc(S.date)}">` : `<label class="f" for="ofSetDays">Working days after unconditional</label><input type="number" id="ofSetDays" min="1" max="250" inputmode="numeric" data-fs="days" value="${esc(S.days)}" style="max-width:120px">`}</div>
         <div id="ofSetWarn" aria-live="polite">${ofSettleWarnHTML(ctx, F)}</div>`)}
       ${sec('dates', 'Your dates', `<div id="ofDates">${ofDatesHTML(ctx, F)}</div>`)}
-      ${sec('deposit', 'KiwiSaver and your deposit', `<p class="small">Will any KiwiSaver funds go into the deposit?</p><div class="choices two">${ofRadio('kiwisaver', 'yes', ofYes(F.kiwisaver), 'Yes')}${ofRadio('kiwisaver', 'no', ofYes(F.kiwisaver), 'No')}</div><div id="ofDeposit">${ofDepositHTML(ctx, F)}</div>`)}
+      ${sec('deposit', 'KiwiSaver and your deposit', `${ctx.doc && ctx.doc.deposit ? `<label class="f" for="ofDepText" style="margin-top:0">Deposit</label><input type="text" id="ofDepText" maxlength="300" autocomplete="off" data-f="deposit_text" value="${esc(F.deposit_text || '')}" placeholder="How much, and when">` : ''}<p class="small">Will any KiwiSaver funds go into the deposit?</p><div class="choices two">${ofRadio('kiwisaver', 'yes', ofYes(F.kiwisaver), 'Yes')}${ofRadio('kiwisaver', 'no', ofYes(F.kiwisaver), 'No')}</div><div id="ofDeposit">${ofDepositHTML(ctx, F)}</div>`)}
       ${sec('chattels', 'Chattels', `<p class="small">Chattels are the items that stay with the property, such as blinds, light fittings or a heat pump.</p>
         ${(ctx.chattels || []).length ? `<p class="small" style="margin-bottom:2px"><strong>Included in the sale:</strong></p><ul class="of-ul of-chl">${ctx.chattels.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="small of-chnone"><strong>Tim will confirm the chattels list with you.</strong></p>'}
         <div class="card note tight of-chnote"><p class="small" style="margin:0">${esc(OF.CHATTEL_NOTE)}</p></div>
@@ -9238,7 +9239,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="of-hp" aria-hidden="true"><label for="ofWebsite">Leave this empty</label><input type="text" id="ofWebsite" tabindex="-1" autocomplete="off"></div>
       ${fix && ctx.openSigning ? `<div class="card note tight" id="ocSignWarn"><p class="small" style="margin:0"><strong>A round of this offer is out for signing.</strong> Correcting the offer stops it. The signers see only that this version is no longer being signed, and you tell them yourself.</p><label class="choice cb"><input type="checkbox" id="ocSignWarnOk"><span class="mark"></span><span><span class="ct">I know this stops the round out for signing</span></span></label></div>` : ''}
       ${fix ? `<label class="f" for="ofNote">What changed, and how you heard <span class="opt">(needed, kept in the record)</span></label><textarea id="ofNote" rows="2" maxlength="500"></textarea>` : ''}
-      <div class="toolbar"><button class="btn primary" type="button" id="ofSend">${fix ? 'Save the correction' : pub ? 'Send my offer to Tim' : 'Save the offer'}</button></div>
+      <div class="toolbar"><button class="btn primary" type="button" id="ofSend">${fix ? 'Save the correction' : ctx.doc ? 'Make the draft' : pub ? 'Send my offer to Tim' : 'Save the offer'}</button></div>
       <div class="err" id="ofErr" role="alert"></div>
       <div class="of-ov" id="ofOv" role="dialog" aria-labelledby="ofOvT" hidden></div>
     </div>`;
@@ -9246,7 +9247,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   function ofOpen(ctx, F0) {
     const restored = F0 ? null : ofRestore(ctx);
-    const F = F0 || (restored ? ofShape(restored.F) : ofBlank());
+    const F = F0 || (restored ? ofShape(restored.F) : ofBlank()); if (ctx.doc && restored) ctx.ask = restored.ask || null;
     main().innerHTML = ofFormHTML(ctx, F, restored);
     ofWire(ctx, F);
     top();
@@ -9392,7 +9393,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         return;
       }
       if (t.id === 'ofReset') { if (!confirm('Clear what you typed and start again?')) return; ofForget(ctx); ofOpen(ctx, ofBlank()); return; }
-      if (t.id === 'ofBack') { if (ctx.mode === 'correct') viewOfferAgent(ctx.oid); else viewProperty(ctx.pid); return; }
+      if (t.id === 'ofBack') { if (ctx.mode === 'correct') viewOfferAgent(ctx.oid); else if (ctx.doc) portalNav('doc-signer/' + ctx.pid); else viewProperty(ctx.pid); return; }
       if (t.id === 'ofAi') return ofAiHelp(ctx, F, save);
       // Send (and Tim's save and correction, the same button): first settle, at once, the date box the person is in or has just left, so
       // what is sent is what the screen shows; a refused one stops it (validate). Held dates elsewhere are never emptied (R6).
@@ -9445,11 +9446,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     btn.disabled = true;
     try {
+      // Doc signer (123): the same offer keeps the same key, so a tap whose answer was lost gives back the offer it made; then straight to its draft
+      if (ctx.mode === 'agent' && ctx.doc) { const sig = JSON.stringify(payload); if (!ctx.ask || ctx.ask.sig !== sig) ctx.ask = { key: crypto.randomUUID(), sig }; ofStore(ctx, F); atBtn(btn, 'Making the draft...', 'busy');
+        const id = await must(sb.rpc('agent_doc_offer', { p_property: ctx.pid, p_offer: payload, p_key: ctx.ask.key })); ofForget(ctx); const dep = ctx.doc.deposit ? String(F.deposit_text || '').trim() : ''; return drDocDraft(id, dep ? { items: { deposit: dep } } : null); }
       if (ctx.mode === 'agent') { const id = await must(sb.rpc('agent_offer_add', { p_property: ctx.pid, p_offer: payload })); ofForget(ctx); toast('Offer saved'); return viewOfferAgent(id); }
       const note = ($('#ofNote').value || '').trim(); if (note.length < 3) { btn.disabled = false; return $('#ofErr').textContent = 'Say what changed and how you heard.'; }
       if (ctx.openSigning && !($('#ocSignWarnOk') || {}).checked) { btn.disabled = false; return $('#ofErr').textContent = 'Tick that you know this stops the round out for signing.'; }
-      await must(sb.rpc('agent_offer_correct', { p_offer: ctx.oid, p_details: payload, p_note: note })); toast('Correction saved'); return viewOfferAgent(ctx.oid);
-    } catch (e) { btn.disabled = false; $('#ofErr').textContent = (e && e.message) || 'That didn\'t save.'; }
+      await must(sb.rpc('agent_offer_correct', { p_offer: ctx.oid, p_details: payload, p_note: note })); toast('Correction saved'); if (ctx.made) { atBtn(btn, 'Making the draft...', 'busy'); return drDocDraft(ctx.oid); } return viewOfferAgent(ctx.oid);
+    } catch (e) { btn.disabled = false; if (ctx.doc || ctx.made) atBtn(btn, ''); $('#ofErr').textContent = (e && e.message) || 'That didn\'t save.'; }
   }
   // everything in an offer, for the buyer's copy and for Tim. Every value is the buyer's own text: always escaped.
   function ofSummaryHTML(d, ctx, asAt) {
@@ -9515,13 +9519,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function ofKs() { const r = await ofSafe(sb.from('offer_settings').select('ks_warn_working_days')); return ((r || [])[0] || {}).ks_warn_working_days || OF.KS_DAYS_DEFAULT; }
   async function ofWording() { const r = await ofSafe(sb.from('offer_clauses').select('key,wording')); const w = {}; (r || []).forEach(x => { if (x.wording) w[x.key] = x.wording; }); return w; }
-  async function viewOfferNew(pid) {
-    header('Offer for a buyer', '', 0); actions(false);
+  // doc: filled in from Doc signer (123): the home and its sellers are ready, and the draft comes straight after
+  async function viewOfferNew(pid, doc) {
+    header(doc ? 'The offer' : 'Offer for a buyer', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
-    const p = await must(sb.from('properties').select('id,address,stage').eq('id', pid).single());
+    const p = await must(sb.from('properties').select('id,address,stage' + (doc ? ',doc_draft' : '')).eq('id', pid).single());
+    if (doc && !p.doc_draft) { setAddr('doc-signer/' + pid, 'replace'); return portalOpen('doc-signer/' + pid); }   // taken off the list, or an offer already
     const l = ((await ofSafe(sb.from('offer_links').select('province,chattels').eq('property_id', pid))) || [])[0];
-    const blankWarn = drBlankWarnHTML(await drLoadBlanks(pid), 'entry', 'ofNoBlank');   // shown before the form; Tim can still take the details
-    ofOpen({ mode: 'agent', pid, blankWarn, address: p.address, province: (l && l.province) || OF.provinceFor(p.address), ksDays: await ofKs(), wording: await ofWording(), chattels: (l && l.chattels) || [] });
+    const blanks = await drLoadBlanks(pid), blankWarn = drBlankWarnHTML(blanks, 'entry', 'ofNoBlank', doc ? 'doc-signer/' + pid : ''), bl = doc && drUsable(blanks), dep = bl && ((((await ofSafe(sb.from('offer_blank_maps').select('id,places').eq('id', bl.approvedMap.id))) || [])[0] || {}).places || []).find(x => x.id === 'deposit');   // shown before the form; Tim can still take the details
+    ofOpen({ mode: 'agent', doc: doc ? { deposit: !!dep && !dep.printed } : null, pid, blankWarn, address: p.address, province: (l && l.province) || OF.provinceFor(p.address), ksDays: await ofKs(), wording: await ofWording(), chattels: (l && l.chattels) || [] });
   }
   // Home's "Draft an offer": choose the property. Properties that can take offers come first; the rest are listed quietly with why.
   async function viewOfferPick() {
@@ -9548,17 +9554,28 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // "This version is no longer being signed. Tim will be in touch." (024), and he tells them himself
   const OC_WARN = 'A round of this offer is out for signing. Correcting the offer stops it: the signers see only that this version is no longer being signed, and you tell them yourself. Carry on?';
   async function ocOpenSigning(oid) { return ((await ofSafe(sb.from('offer_signings').select('id,status,round_no,side').eq('offer_id', oid).in('status', ['ready', 'signing', 'held']))) || [])[0] || null; }
+  // an agreement made in Doc signer: its draft, straight after what was filled in. No form ready, or it couldn't be drafted: the offer's own page, which says why
+  async function drDocDraft(oid, edits) {
+    let id; try { id = await drDocMake(oid, edits); } catch (e) { await viewOfferAgent(oid); const b = $('#drDraftBtn'); if (b) { atBtn(b, e.message || 'That didn\'t draft.', 'err'); b.scrollIntoView({ block: 'center' }); } else { const n = $('#drNoBlank'); if (n) n.scrollIntoView({ block: 'center' }); } return; }
+    return viewDraftReview(id);
+  }
+  // draft it again with what he typed on the newest draft; { sameDraft } is that draft
+  const drLastCarry = async oid => drCarry((((await must(sb.from('offer_drafts').select('id,number,edits').eq('offer_id', oid).order('number', { ascending: false }).limit(1))) || [])[0] || {}).edits);
+  async function drDocMake(oid, edits) {
+    try { return await drMakeDraft(oid, edits || await drLastCarry(oid), null); } catch (e) { if (e && e.sameDraft) return e.sameDraft; throw e; }
+  }
   async function viewOfferCorrect(oid) {
     header('Correct an offer', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
     const o = await must(sb.from('property_offers').select('*').eq('id', oid).single());
     const p = await must(sb.from('properties').select('id,address').eq('id', o.property_id).single());
     const openSg = await ocOpenSigning(oid);
-    ofOpen({ mode: 'correct', openSigning: openSg, oid, pid: o.property_id, address: p.address, province: o.province || OF.DEFAULT_PROVINCE, ksDays: await ofKs(), wording: await ofWording(), asAt: o.as_at, chattels: (o.details || {}).chattels_listed || [] }, ofShape(o.details));
+    DOCS.mark(o);
+    ofOpen({ mode: 'correct', made: !!o.doc, openSigning: openSg, oid, pid: o.property_id, address: p.address, province: o.province || OF.DEFAULT_PROVINCE, ksDays: await ofKs(), wording: await ofWording(), asAt: o.as_at, chattels: (o.details || {}).chattels_listed || [] }, ofShape(o.details));
   }
   const OF_EVENT = { submitted: 'Received', read: 'Opened', corrected: 'Corrected', status: 'Status changed', gap_override: 'Short date gap accepted', gap_override_cleared: 'Gap acceptance cleared',
     party_request: 'A party asked you to stop or withdraw', offer_frozen: 'Frozen', offer_unfrozen: 'Unfrozen', request_carry_on: 'Let them carry on', offer_withdrawn_now: 'Withdrawn now', deposit_holder_chosen: 'Deposit holder chosen',
-    sign_undone: 'A signer undid a step', sign_redrawn: 'A signer drew their signature again', round_reset: 'You started a round again', round_reverted: 'Went back to the last sealed round', agreement_held: 'Confirmation held while frozen', agreement_hold_discarded: 'Held confirmation discarded' };
+    sign_undone: 'A signer undid a step', sign_redrawn: 'A signer drew their signature again', round_reset: 'You started a round again', round_reverted: 'Went back to the last sealed round', agreement_held: 'Confirmation held while frozen', agreement_hold_discarded: 'Held confirmation discarded', doc_changed: 'Home and sellers changed' };
   // Can this offer still be drafted or corrected? Not once it is agreed, a round is signed and locked, or it is withdrawn, lapsed or
   // declined: then a held date that breaks the rules shows only the plain note (signed and sealed records are never touched).
   async function ofClosed(o) {
@@ -9574,7 +9591,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('Offer', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
     let o = await must(sb.from('property_offers').select('*').eq('id', oid).single());
-    if (!o.read_at) { try { await must(sb.rpc('agent_offer_read', { p_offer: oid })); } catch (_) { } }
+    DOCS.mark(o); if (!o.read_at) { try { await must(sb.rpc('agent_offer_read', { p_offer: oid })); } catch (_) { } }
     const p = await must(sb.from('properties').select('id,address,stage').eq('id', o.property_id).single());
     const evs = (await ofSafe(sb.from('offer_events').select('*').eq('offer_id', oid).order('at', { ascending: true }))) || [];
     const ctx = { mode: 'view', address: p.address, province: o.province || OF.DEFAULT_PROVINCE, ksDays: await ofKs(), wording: {}, asAt: o.as_at };
@@ -9584,7 +9601,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const drH = await drOfferHTML(o);   // the agreement: drafting and the lawyer lookup (offers phase 2)
     const hdH = o.source === 'manual' ? '' : await hdOfferHTML(o);   // freeze and withdrawal (Tim only)
     main().innerHTML = `<div class="view-pad of-page" id="ofView">
-      <div class="toolbar no-print"><button class="btn ghost" type="button" id="ofBackP">Back to the property</button></div>
+      <div class="toolbar no-print"><button class="btn ghost" type="button" id="ofBackP">${o.doc ? 'Back to Doc signer' : 'Back to the property'}</button></div>
       <span class="agent-flag af-plain">Only you see this</span>
       <h1>${esc(money(+o.amount))} offer</h1>
       <p>${nt(p.address)}<br><span class="small">${o.source === 'agent' ? 'Entered by you' : 'From the offer form'}, ${esc(fmtDT(o.received_at))}</span>${off ? ` <span class="pill of-off">${o.status === 'withdrawn' ? 'Withdrawn' : 'Lapsed'} ${esc(fmtDT(o.status_at))}</span>` : o.status === 'declined' ? ` <span class="pill of-off">Declined by the vendors ${esc(fmtDT(o.status_at))}</span>` : ''}</p>
@@ -9607,7 +9624,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="card tight">${ofSummaryHTML(d, ctx, o.as_at)}</div>
       ${fixes.length ? `<h2>What they sent</h2><details class="card tight" id="ofOrig" open><summary class="small">The original, unchanged</summary>${ofSummaryHTML(o.submission || {}, ctx, o.as_at)}</details>
         <div class="card tight"><h3 style="margin:0 0 4px">Corrections</h3>${fixes.map(e => `<div class="fact"><div class="k">${esc(fmtDT(e.at))} · ${esc(e.actor)}</div><div class="v" style="font-weight:400">${esc((e.detail || {}).note || '')}</div></div>`).join('')}</div>` : ''}
-      <div class="toolbar no-print"><button class="btn primary" type="button" id="ofFix">Correct details</button></div>
+      <div class="toolbar no-print"><button class="btn primary" type="button" id="ofFix">Correct details</button>${o.doc ? plink(`doc-signer/${o.property_id}/${o.id}`, 'Home and sellers', 'btn ghost') : ''}</div>
       ${drH}
       <h2>Withdrawn or lapsed</h2>
       <div class="card tight" id="ofStatus">${off ? `<p class="small" style="margin:0">${o.status === 'withdrawn' ? 'Withdrawn' : 'Lapsed'} at ${esc(fmtDT(o.status_at))}.</p><div class="toolbar"><button class="btn ghost" type="button" id="ofStBack">Mark it current again</button></div>`
@@ -9615,10 +9632,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="toolbar"><button class="btn ghost" type="button" data-ofst="withdrawn">Withdrawn</button><button class="btn ghost" type="button" data-ofst="lapsed">Lapsed</button></div>`}<div class="err" id="ofStErr" role="alert"></div></div>
       <details class="card tight"><summary class="small">Record (${evs.length})</summary>${evs.map(e => `<div class="fact"><div class="k">${esc(fmtDT(e.at))} · ${esc(e.actor)}</div><div class="v" style="font-weight:400">${esc(OF_EVENT[e.kind] || e.kind)}${e.kind === 'status' ? ': ' + esc((e.detail || {}).to || '') : ''}</div></div>`).join('')}</details>
     </div>`;
-    $('#ofBackP').addEventListener('click', () => viewProperty(o.property_id));
+    $('#ofBackP').addEventListener('click', () => o.doc ? portalNav('doc-signer') : viewProperty(o.property_id));
     $('#ofFix').addEventListener('click', () => viewOfferCorrect(oid));
     drOfferWire(o); ngOfferWire(o, p); hdOfferWire(o, p);
-    const ns = $('#ofNotSpam'); if (ns) ns.addEventListener('click', async () => { ns.disabled = true; try { await must(sb.rpc('agent_offer_not_spam', { p_offer: oid })); toast('Moved to the offers list as a new offer'); viewProperty(o.property_id); } catch (_) { ns.disabled = false; } });
+    const ns = $('#ofNotSpam'); if (ns) ns.addEventListener('click', async () => { ns.disabled = true; try { await must(sb.rpc('agent_offer_not_spam', { p_offer: oid })); toast('Moved to the offers list as a new offer'); $('#ofBackP').click(); } catch (_) { ns.disabled = false; } });
     const go = async (fn, args, errBox) => { try { await must(sb.rpc(fn, args)); viewOfferAgent(oid); } catch (e) { if (errBox) $(errBox).textContent = e.message || 'That didn\'t save.'; } };
     const gk = $('#ofGapOk'); if (gk) gk.addEventListener('click', () => { const r = $('#ofGapWhy').value.trim(); if (r.length < 5) return $('#ofGapErr').textContent = 'Give your reason.'; go('agent_offer_gap', { p_offer: oid, p_reason: r }, '#ofGapErr'); });
     const gc = $('#ofGapClear'); if (gc) gc.addEventListener('click', () => go('agent_offer_gap', { p_offer: oid, p_reason: null }));
@@ -9768,7 +9785,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function drLiveOffer(o) { return !!(o && o.source && o.source !== 'manual' && !o.suspected_spam && !['withdrawn', 'lapsed', 'declined'].includes(o.status)); }
   function drBlankState(blanks) { blanks = blanks || []; return !blanks.length ? 'none' : drUsable(blanks) ? 'ok' : blanks.some(b => b.edition_checked) ? 'unapproved' : 'unchecked'; }
   // the warning card, for the offer entry ('entry'), the Offers tile ('tile') and the offer page ('offer'); '' when a blank is ready
-  function drBlankWarnHTML(blanks, where, id) {
+  function drBlankWarnHTML(blanks, where, id, to) {   // to: the page that holds the form, for an agreement made in Doc signer
     const st = drBlankState(blanks); if (st === 'ok') return '';
     const until = st === 'none' ? 'until you load the blank and approve its places' : st === 'unapproved' ? 'until you check and approve the places on the blank' : 'until a checked edition of the blank is loaded and its places approved';
     const say = where === 'entry' ? `You can take the offer details now, but it can't be placed on the agreement ${until}.`
@@ -9777,13 +9794,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const head = st === 'none' ? 'No REINZ agreement blank is ready for this property.' : st === 'unapproved' ? 'The agreement blank is loaded, but its places aren\'t approved yet.' : 'The agreement blank is loaded, but its edition hasn\'t been checked yet.';
     const nb = st === 'unapproved' ? (blanks.find(b => b.edition_checked) || {}).id || '' : '';
     return `<div class="card warnc dr-nb no-print"${id ? ` id="${id}"` : ''} data-blankwarn="${st}" role="note"><h3 style="margin:0 0 4px">${head}</h3><p class="small" style="margin:0">${say}</p>
-      <div class="toolbar"><button class="btn primary" type="button" data-blankgo="${esc(nb)}">${st === 'unapproved' ? 'Check the places on the blank' : 'Load the agreement blank'}</button></div></div>`;
+      <div class="toolbar"><button class="btn primary" type="button" data-blankgo="${esc(nb)}"${to ? ` data-blankto="${esc(to)}"` : ''}>${st === 'unapproved' ? 'Check the places on the blank' : 'Load the agreement blank'}</button></div></div>`;
   }
   // the card's button: the places checker for a loaded blank, otherwise the Offers tile's blank section
   function drBlankGoWire(pid, scope) {
     if (!scope) return;   // the tile or page isn't shown
     $$('[data-blankgo]', scope).forEach(b => b.addEventListener('click', async () => {
-      if (b.dataset.blankgo) return viewBlankMap(b.dataset.blankgo);
+      if (b.dataset.blankgo) { if (b.dataset.blankto) DOCS.leaves(b.dataset.blankgo, CUR); return viewBlankMap(b.dataset.blankgo); }
+      if (b.dataset.blankto) return portalNav(b.dataset.blankto);   // made in Doc signer: its Home and sellers holds the form
       if (!$('#drBlank')) await viewProperty(pid);
       const t = $('#drBlank'); if (t) t.scrollIntoView({ block: 'start' });
     }));
@@ -9822,6 +9840,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // file the PDF as it is (never changed), then register it with its edition and pages
   async function drLoadBlank(pid, file) {
     const err = $('#drErr'); const say = t => { if (err) { err.className = 'small'; err.textContent = t; } };
+    const r = await drSaveBlank(pid, await drReadBlank(file, say), say);
+    if (!r.edition_checked) { toast('Blank kept, but its edition hasn\'t been checked', 'err'); return viewProperty(pid); }
+    toast('Blank loaded'); return viewBlankMap(r.id);
+  }
+  // read it here first, before any home is chosen: Doc signer's Start does too (123)
+  async function drReadBlank(file, say) {
     if (file.size > REPO.MAX_BYTES) throw new Error('That file is over 25 MB.');
     const bytes = new Uint8Array(await file.arrayBuffer());
     const kind = REPO.sniff(bytes.subarray(0, 65536), bytes.subarray(Math.max(0, bytes.length - 65536)), file.name);
@@ -9829,7 +9853,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     say('Reading the blank...');
     let pdfjs; try { pdfjs = await drPdfjs(); } catch (_) { throw new Error(drNoLib); }
     let pages; try { pages = await DR.readPages(pdfjs, bytes, PDF_OPTS); } catch (_) { throw new Error('That PDF couldn\'t be read. Download it from the portal again and load the new copy.'); }
-    const edition = DR.readEdition(pages), sha = await REPO.sha256(bytes), key = crypto.randomUUID();
+    return { file, bytes, pages, edition: DR.readEdition(pages) };
+  }
+  async function drSaveBlank(pid, R, say) {
+    const { file, bytes, pages, edition } = R, sha = await REPO.sha256(bytes), key = crypto.randomUUID();
     const pth = REPO.paths(pid, key, BLANK_KIND, file.name, 'application/pdf').path;
     say('Saving the blank on the property file...');
     const up = await sb.storage.from('property-files').upload(pth, new Blob([bytes], { type: 'application/pdf' }), { contentType: 'application/pdf', upsert: false });
@@ -9837,14 +9864,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const doc = await must(sb.rpc('agent_repo_add', { p_property: pid, p_item: { key, kind: BLANK_KIND, name: file.name, title: 'Agreement blank' + (edition ? ', ' + edition : ''), path: pth, mime_type: 'application/pdf', size_bytes: bytes.length, sha256: sha } }));
     await drConfirm(pth, sha);
     const r = await must(sb.rpc('agent_blank_add', { p_document: doc.id, p_pages: pages.length, p_sizes: pages.map(x => [x.w, x.h]), p_edition: edition }));
-    DR_CACHE[r.id] = { bytes, pages };
-    if (!r.edition_checked) { toast('Blank kept, but its edition hasn\'t been checked', 'err'); return viewProperty(pid); }
-    toast('Blank loaded'); return viewBlankMap(r.id);
+    DR_CACHE[r.id] = { bytes, pages }; return r;
   }
 
   // ── the places on the blank ──
   const DR_COLOURS = { anchor: 'dr-anchor', ai: 'dr-ai', tim: 'dr-tim' };
   const DR_ADD_KINDS = [['initial', 'Initials'], ['signature', 'Signature'], ['ack', 'Acknowledgement tick'], ['text', 'Text to fill in']];
+  // the home's and the sellers' own places, and the deposit's: put on by hand where the reader found none, each known by its own name so the draft fills it (123)
+  const drOwnPlaces = () => { const on = new Set(drVisible().map(x => x.id)); return Object.keys(DR.SELLER_PLACES).concat('deposit').filter(k => !on.has(k)).map(k => ['own:' + k, DR.LABELS[k]]); };
+  // back from the places: to Doc signer for a form put in there, else to the property as always
+  const drMapLeave = async b => { if (!(await DOCS.after(b))) return viewProperty(b.property_id); };
   let DRM = null;   // the map being checked
   async function viewBlankMap(bid) {
     header('Places on the blank', '', 0); actions(false);
@@ -9852,7 +9881,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const b = await must(sb.from('offer_blanks').select('*').eq('id', bid).single());
     const maps = (await ofSafe(sb.from('offer_blank_maps').select('*').eq('blank_id', bid).order('version', { ascending: false }))) || [];
     const p = await must(sb.from('properties').select('id,address').eq('id', b.property_id).single());
-    let pages; try { pages = await drBlankPages(b); } catch (e) { main().innerHTML = `<div class="view-pad"><p class="err">${esc(e.message === 'pdf-lib' ? drNoLib : e.message || drNoLib)}</p><div class="toolbar"><button class="btn ghost" type="button" id="drBk">Back to the property</button></div></div>`; $('#drBk').addEventListener('click', () => viewProperty(b.property_id)); return; }
+    let pages; try { pages = await drBlankPages(b); } catch (e) { main().innerHTML = `<div class="view-pad"><p class="err">${esc(e.message === 'pdf-lib' ? drNoLib : e.message || drNoLib)}</p><div class="toolbar"><button class="btn ghost" type="button" id="drBk">Back to the property</button></div></div>`; $('#drBk').addEventListener('click', () => drMapLeave(b)); return; }
     const found = DR.buildMap(pages), last = maps[0];
     const props = last ? (last.proposals || []).map(x => Object.assign({}, x)) : [];
     const places = last ? last.places.filter(x => x.source !== 'ai').map(x => Object.assign({}, x)) : found.places.map(x => Object.assign({}, x));
@@ -9893,7 +9922,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const sel = M.sel ? drVisible().find(x => x.id === M.sel) : null;
     const pagesWith = [...new Set(drVisible().map(x => x.page))].sort((a, c) => a - c);
     main().innerHTML = `<div class="view-pad dr-page" id="drMap">
-      <div class="toolbar no-print"><button class="btn ghost" type="button" id="drBack">Back to the property</button></div><span class="agent-flag af-plain">Only you see this</span>
+      <div class="toolbar no-print"><button class="btn ghost" type="button" id="drBack">${DOCS.left(b.id) ? 'Back' : 'Back to the property'}</button></div><span class="agent-flag af-plain">Only you see this</span>
       <h1>Places on the blank</h1>
       <p class="lede">${nt(M.p.address)}</p>
       <p class="small">${esc(b.file_name)} · ${esc(b.edition)} · ${b.pages} pages · fingerprint <span translate="no">${esc(drShort(b.sha256))}</span>${M.maps[0] ? ` · last saved as version ${M.maps[0].version}${M.maps[0].approved ? ', approved' : ''}` : ''}</p>
@@ -9911,7 +9940,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <button class="btn ghost" type="button" id="drNext" ${M.page >= M.pages.length ? 'disabled' : ''}>Next</button></div>
         <p class="small dr-legend"><span class="dr-key dr-anchor"></span>Found from the labels <span class="dr-key dr-ai"></span>Suggested by the AI <span class="dr-key dr-tim"></span>Added by you</p>
         <div id="drCanvas" class="dr-holder"></div>
-        <div class="toolbar"><label class="sr" for="drAddKind">Kind of place</label><select id="drAddKind">${DR_ADD_KINDS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><button class="btn ghost" type="button" id="drAdd">${M.adding ? 'Tap the page where it goes' : 'Add a place on this page'}</button></div>
+        <div class="toolbar"><label class="sr" for="drAddKind">Kind of place</label><select id="drAddKind">${DR_ADD_KINDS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}${(l => l.length ? `<optgroup label="Home, sellers and deposit">${l.map(([k, t]) => `<option value="${k}"${M.adding === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</optgroup>` : '')(drOwnPlaces())}</select><button class="btn ghost" type="button" id="drAdd">${M.adding ? 'Tap the page where it goes' : 'Add a place on this page'}</button></div>
         ${sel ? `<div class="card tight dr-sel" id="drSel"><p class="small" style="margin:0"><strong>${esc(sel.label)}</strong> (page ${sel.page})${sel.reason ? '<br>' + esc(sel.reason) : ''}${sel.printed ? `<br>Already on the blank: "${esc(sel.printed.slice(0, 120))}"` : ''}</p>
           <div class="dr-move" role="group" aria-label="Move this place"><button class="btn ghost" type="button" data-mv="0,4" aria-label="Move up">Up</button><button class="btn ghost" type="button" data-mv="-4,0" aria-label="Move left">Left</button><button class="btn ghost" type="button" data-mv="4,0" aria-label="Move right">Right</button><button class="btn ghost" type="button" data-mv="0,-4" aria-label="Move down">Down</button></div>
           <div class="toolbar">${sel.source === 'ai' && !['kept', 'moved'].includes(sel.decision) ? '<button class="btn ghost" type="button" id="drSelKeep">Keep</button>' : ''}<button class="btn ghost" type="button" id="drSelDel">Delete this place</button><button class="btn link" type="button" id="drSelDone">Done</button></div></div>` : ''}
@@ -9931,8 +9960,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     r.wrapEl.addEventListener('click', e => {
       const bx = e.target.closest('.dr-box');
       if (M.adding) { const rect = r.wrapEl.getBoundingClientRect(), x = (e.clientX - rect.left) / rect.width * r.W, y = r.H - (e.clientY - rect.top) / rect.height * r.H;
-        const k = M.adding, d = k === 'text' ? { w: 160, h: 12 } : k === 'signature' ? { w: 150, h: 22 } : k === 'ack' ? { w: 120, h: 18 } : { w: 46, h: 18 };
-        const id = 'tim' + Date.now().toString(36); M.places.push({ id, key: 'tim_' + k, kind: k === 'ack' ? 'ack' : k, page: M.page, x: Math.round(Math.max(0, Math.min(r.W - d.w, x - d.w / 2)) * 10) / 10, y: Math.round(Math.max(0, Math.min(r.H - d.h, y - d.h / 2)) * 10) / 10, w: d.w, h: d.h, label: (DR_ADD_KINDS.find(z => z[0] === k) || [0, 'Place'])[1] + ' (page ' + M.page + ')', source: 'tim' });
+        const own = /^own:(.+)$/.exec(M.adding), k = own ? 'text' : M.adding, d = own ? { w: Math.max(80, Math.min(260, Math.round(r.W - 30 - x + 80))), h: 12 } : k === 'text' ? { w: 160, h: 12 } : k === 'signature' ? { w: 150, h: 22 } : k === 'ack' ? { w: 120, h: 18 } : { w: 46, h: 18 };
+        const id = own ? own[1] : 'tim' + Date.now().toString(36); if (own) { M.missing = M.missing.filter(z => z !== id); M.places = M.places.filter(z => z.id !== id); } M.places.push({ id, key: own ? id : 'tim_' + k, kind: own && id === 'vendor_back' ? 'area' : k === 'ack' ? 'ack' : k, page: M.page, x: Math.round(Math.max(0, Math.min(r.W - d.w, x - d.w / 2)) * 10) / 10, y: Math.round(Math.max(0, Math.min(r.H - d.h, y - d.h / 2)) * 10) / 10, w: d.w, h: d.h, label: own ? DR.LABELS[id] : (DR_ADD_KINDS.find(z => z[0] === k) || [0, 'Place'])[1] + ' (page ' + M.page + ')', source: 'tim' });
         M.adding = null; M.sel = id; M.dirty = true; return drMapPaint(); }
       if (bx) { M.sel = bx.dataset.id; drMapPaint(); }
     });
@@ -9940,7 +9969,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function drFindSel() { const M = DRM; const pl = M.places.find(x => x.id === M.sel); if (pl) return { pl }; const pr = M.props.find(x => x.place.id === M.sel); return pr ? { pr } : {}; }
   function drMapWire() {
     const M = DRM, on = (s, f, ev) => { const el = $(s); if (el) el.addEventListener(ev || 'click', f); };
-    on('#drBack', () => { if (!M.dirty || confirm('You have changes that aren\'t saved. Leave anyway?')) viewProperty(M.b.property_id); });
+    on('#drBack', () => { if (!M.dirty || confirm('You have changes that aren\'t saved. Leave anyway?')) drMapLeave(M.b); });
     on('#drPrev', () => { M.page--; M.sel = null; drMapPaint(); }); on('#drNext', () => { M.page++; M.sel = null; drMapPaint(); });
     on('#drPick', e => { M.page = +e.target.value; M.sel = null; drMapPaint(); }, 'change');
     on('#drAdd', () => { M.adding = M.adding ? null : $('#drAddKind').value; drMapPaint(); });
@@ -9987,7 +10016,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try {
       const r = await must(sb.rpc('agent_blank_map_save', { p_blank: M.b.id, p_places: places, p_proposals: proposals, p_chattels: M.chat.filter(c => c.on).map(c => c.name), p_notes: M.notes, p_missing: M.missing, p_approve: !!approve }));
       M.dirty = false; toast(approve ? 'Places approved' : 'Saved');
-      if (approve) return viewProperty(M.b.property_id);
+      if (approve) return drMapLeave(M.b);
       M.maps.unshift({ version: r.version, approved: false }); drMapPaint();
     } catch (e) { err.textContent = e.message || 'That didn\'t save.'; }
   }
@@ -10047,7 +10076,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return `<h2>The agreement</h2><div class="card tight" id="drOffer">
       ${use && held.length ? `<p class="small" id="drHeldDates" style="margin:0 0 6px"><strong>Drafting waits for the dates.</strong> Correct the offer to a working day${held.some(x => x.kind === 'settle_before') ? ', with settlement after the last condition date,' : ''} first (see Dates above).</p>` : ''}
       ${use ? `<p class="small" style="margin:0 0 6px">Drafted on ${esc(use.file_name)} (${esc(use.edition)}), places version ${use.approvedMap.version}.</p><div class="toolbar"><button class="btn primary" type="button" id="drDraftBtn"${held.length ? ' disabled' : ''}>${drafts.length ? 'Re-draft after a change' : 'Draft on the agreement'}</button></div>`
-        : drBlankWarnHTML(blanks, 'offer', 'drNoBlank')}
+        : drBlankWarnHTML(blanks, 'offer', 'drNoBlank', o.doc ? `doc-signer/${o.property_id}/${o.id}` : '')}
       <p class="small err" id="drDraftErr" role="alert"></p>
       ${drafts.length ? `<ul class="dr-list" id="drDrafts">${drafts.map((x, i) => { const ap = apps.find(a => a.draft_id === x.id); const nb = (x.needs || []).filter(n => n.blocking).length;
         return `<li><button class="of-row" type="button" data-draft="${x.id}"><span class="of-r1"><strong>Draft ${x.number}</strong>${i === 0 ? ' <span class="pill">Newest</span>' : ''}${ap ? ' <span class="pill okp">Approved</span>' : nb ? ` <span class="pill of-warnp">${nb} need${nb === 1 ? 's' : ''} you</span>` : ''}</span><span class="small">${esc(fmtDT(x.created_at))} · <span translate="no">${esc(drShort(x.sha256))}</span>${x.note ? ' · ' + esc(x.note) : ''}</span></button></li>`; }).join('')}</ul>` : ''}
@@ -10061,7 +10090,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   function drOfferWire(o) {
     const b = $('#drDraftBtn'); if (b) b.addEventListener('click', async () => { b.disabled = true; $('#drDraftErr').textContent = ''; atBtn(b, 'Drafting...', 'busy');
-      try { const id = await drMakeDraft(o.id, null, null); await viewDraftReview(id); }
+      try { const id = await drMakeDraft(o.id, o.doc ? await drLastCarry(o.id) : null, null); await viewDraftReview(id); }
       catch (e) { if (e && e.sameDraft) { await viewDraftReview(e.sameDraft); toast(e.message); return; } atBtn(b, e.message || 'That didn\'t draft.', 'err'); b.disabled = false; } });
     $$('[data-draft]').forEach(x => x.addEventListener('click', () => viewDraftReview(x.dataset.draft)));
     const lb = $('#drLawBtn'); if (lb) lb.addEventListener('click', () => drLawLookup(o));
@@ -10078,6 +10107,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="toolbar"><button class="btn primary" type="button" id="drLawUse">Use the ticked details</button></div><p class="small">${links}</p><p class="small err" id="drLawErr" role="alert"></p></div>`;
     $('#drLawUse').addEventListener('click', async () => { const keys = $$('[data-lawv]').filter(x => x.checked).map(x => x.dataset.lawv); if (!keys.length) return $('#drLawErr').textContent = 'Tick at least one.';
       try { await must(sb.rpc('agent_lawyer_use', { p_lookup: r.lookup_id, p_keys: keys })); toast('Lawyer\'s details updated'); viewOfferAgent(o.id); } catch (e) { $('#drLawErr').textContent = e.message || 'That didn\'t save.'; } });
+  }
+  // the sellers' lawyer an agency agreement on file gives, as a draft picks them; null for none
+  async function drFileLawyer(pid) {
+    const [ps, ags] = await Promise.all([ofSafe(sb.from('properties').select('id,cycle_at').eq('id', pid)), ofSafe(sb.from('agreements').select('id,status,created_at').eq('property_id', pid))]);
+    if (!(ps || [])[0] || !(ags || []).length) return null; return DR.pickVendorLawyer(ps[0], ags, (await ofSafe(sb.from('lawyer_links').select('*').in('agreement_id', ags.map(x => x.id)))) || [], []) || null;
+  }
+  // what a draft made again carries over: everything but Tim's edits to single values (phase 2, choice 10). A draft made in Doc signer keeps what he typed for places the
+  // blank and Home and sellers both lack (the deposit, the estate, the area; the legal description and title until Home and sellers has them), and never an old name or address
+  const DOC_SELLER = /^(vendor|vendor_back|prop_address|prop_legal|prop_title|deposit_holder|name_vendor_\d+|vl_\w+)$/;
+  function drCarry(E) {
+    E = E || {}; const c = { date_format: E.date_format, extra_terms: E.extra_terms, custom_ok: E.custom_ok, custom_wording: E.custom_wording, retired_numbers: E.retired_numbers }, it = E.items || {}, some = l => { const o = {}; l.forEach(k => { if (it[k]) o[k] = it[k]; }); return o; };
+    ['added_terms', 'term_order', 'term_timing', 'marks', 'moves'].forEach(k => { if (E[k] != null) c[k] = E[k]; }); Object.keys(c).forEach(k => { if (c[k] === undefined) delete c[k]; });
+    if (it.doc_print) { c.items = some(['deposit', 'prop_estate', 'prop_area']); c.typed = some(['prop_legal', 'prop_title']); } else if (it.deposit) c.items = some(['deposit']); return c;
   }
   // one tap: the plan, the PDF on top of the blank, filed with its fingerprints
   async function drMakeDraft(oid, edits, note) {
@@ -10099,10 +10141,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const parties = ppl.map(x => ({ who: 'a vendor', email: x.email, phone: x.phone })).concat(apl.map(x => ({ who: 'a vendor', email: x.email, phone: x.phone })));
     // the vendor's lawyer, if the file holds one: only from a signed agreement of the current owners
     const links = ags.length ? ((await ofSafe(sb.from('lawyer_links').select('*').in('agreement_id', ags.map(x => x.id)))) || []) : [];   // with the phone (030) once it is there
-    const vendorLawyer = DR.pickVendorLawyer(prop, ags, links, parties);
+    let vendorLawyer = DR.pickVendorLawyer(prop, ags, links, parties), property;
+    // made in Doc signer (123): its own facts about the home and the sellers go on the blank too, and the draft says which facts it was made from
+    if (o.doc && o.doc.kind === 'sale') { const D = await must(sb.rpc('agent_doc_read', { p_property: o.property_id, p_offer: oid })); if (!D) throw new Error('Home and sellers didn\'t load. Try again.');
+      const e = Object.assign({}, edits), typed = e.typed || {}; delete e.typed; e.items = Object.assign({}, e.items, { doc_print: D.print }); ['legal', 'title'].forEach(k => { if (typed['prop_' + k] && !D.now[k]) e.items['prop_' + k] = typed['prop_' + k]; }); edits = e;
+      vendorLawyer = DOC.lawyerFor(D.now) || vendorLawyer; property = DOC.homeFor(D.now, { nzret: MAIL.DEPOSIT_HOLDERS.nzret.payee, vendor_lawyer: MAIL.DEPOSIT_HOLDERS.vendor_lawyer.payee }); }
     // read from the blank itself each time: the chattels, and the further terms numbering and continuation bands
     const fresh = DR.buildMap(DR_CACHE[b.id] && DR_CACHE[b.id].pages ? DR_CACHE[b.id].pages : await drBlankPages(b));
-    const plan = DR.planDraft({ details: o.details || {}, map: { places: map.places, chattels: fresh.chattels }, numbering: fresh.numbering, terms: terms || [], clauses, edits: edits || {}, today: OF.nzToday(), province: o.province || OF.DEFAULT_PROVINCE, vendorLawyer, parties });
+    const plan = DR.planDraft({ details: o.details || {}, map: { places: map.places, chattels: fresh.chattels }, numbering: fresh.numbering, terms: terms || [], clauses, edits: edits || {}, today: OF.nzToday(), province: o.province || OF.DEFAULT_PROVINCE, vendorLawyer, parties, property });
     // the header and footer bands of a continuation page are pictures of the blank's page: rendered with pdf.js at scale 4, cropped
     const bandCache = {}, bandImage = async (pageNo, b) => {
       const pdfjs = await drPdfjs(), S = 4;
@@ -10116,13 +10162,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const r = await DR.renderDraft(PDFLib, bytes, plan, { title: 'Draft agreement: ' + (o.buyer_ref || 'offer'), bandImage });
     // the drafts already made: this must load, so a new draft never takes an earlier one's number or place (Tim, 26 November 2026)
     let prev;
-    try { prev = (await must(sb.from('offer_drafts').select('id,number,path,sha256,map_id,details').eq('offer_id', oid).order('number', { ascending: false }))) || []; }
+    try { prev = (await must(sb.from('offer_drafts').select('id,number,path,sha256,map_id,details,edits').eq('offer_id', oid).order('number', { ascending: false }))) || []; }
     catch (_) { throw new Error('The earlier drafts couldn\'t be loaded, so nothing was drafted. Check you have signal, then try again.'); }
     const sha = await REPO.sha256(r.bytes);
     // nothing changed: the same file, on the same approved places, for the offer as it stands, so Tim is taken to that draft
     // instead of a copy of it (a draft on superseded places, or before a correction, is still re-drafted)
     // only the newest draft counts: going back to an older one's wording is a new draft, as only the newest can be approved
-    const same = [prev[0]].find(x => x && x.sha256 === sha && x.map_id === map.id && JSON.stringify(drCanon(x.details || {})) === JSON.stringify(drCanon(o.details || {})));
+    const same = [prev[0]].find(x => x && x.sha256 === sha && x.map_id === map.id && (!property || ((x.edits || {}).items || {}).doc_print === edits.items.doc_print) && JSON.stringify(drCanon(x.details || {})) === JSON.stringify(drCanon(o.details || {})));
     if (same) { DR_CACHE['draft-' + same.id] = { bytes: r.bytes }; const e = new Error(`Nothing changed, so this is the same as Draft ${same.number}.`); e.sameDraft = same.id; throw e; }
     let n = ((prev[0] || {}).number || 0) + 1;
     const used = new Set(prev.map(x => x.path)), at = k => `properties/${o.property_id}/docs/offer-draft-${oid}-${k}-${sha.slice(0, 12)}.pdf`;
@@ -10233,23 +10279,30 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const newerMap = (myBlank.maps || []).some(m => m.approved && m.version > (myMap.version || 0)), newerBlank = blanks.some(x => x.edition_checked && x.created_at > (myBlank.created_at || ''));
     const heldNeeds = heldR.map(x => ({ id: x.kind === 'cond_not_working' ? 'date_not_working_' + x.key : x.kind === 'settle_before' ? 'settlement_before' : 'settlement_not_working', text: x.timText, blocking: true, live: true }));
     const block = d.needs.filter(n => n.blocking && !n.ackable).concat(heldNeeds.filter(h => !d.needs.some(n => n.id === h.id))), acks = d.needs.filter(n => n.blocking && n.ackable), check = d.needs.filter(n => !n.blocking), E = d.edits || {};
-    const stale = changed || newerMap || newerBlank;
+    // made in Doc signer (123): its home and sellers as they are now. The database refuses a draft made from older ones too (guard_doc_facts)
+    const docF = o.doc ? await must(sb.rpc('agent_doc_read', { p_property: o.property_id, p_offer: o.id })) : null, moved = !!docF && docF.print !== (E.items || {}).doc_print, doc = !!docF && newest; DOCS.mark(o);
+    const stale = changed || newerMap || newerBlank || moved;
+    // a place left empty on the blank: typed here, on the line that asks for it
+    const fillBox = n => n.fill && newest && !ap ? `<div class="toolbar ds-fill"><label class="sr" for="drFill_${esc(n.fill)}">${esc(DR.LABELS[n.fill] || n.fill)}</label><input type="text" id="drFill_${esc(n.fill)}" data-edit="${esc(n.fill)}" data-orig="" maxlength="1000" autocomplete="off"><button class="btn ghost" type="button" data-fillgo="${esc(n.fill)}">Put it on</button></div>`
+      : n.id === 'home_places' && newest && !ap ? '<div class="toolbar"><button class="btn ghost" type="button" id="drPlacesGo">Put its place on the form</button></div>' : '';
     const items = d.placed.filter(x => x.kind !== 'strike' && x.kind !== 'lines' && x.id !== 'further_terms'), strikes = d.placed.filter(x => x.kind === 'strike' || x.kind === 'lines'), ft = d.placed.find(x => x.id === 'further_terms');
     const customT = ft && (ft.terms || []).find(t => t.custom);
     const boxes = []; d.placed.forEach((x, i) => (x.boxes || []).forEach(bx => boxes.push(Object.assign({ id: x.id, label: x.label, kind: 'text', cls: x.placeholder ? 'dr-ph' : 'dr-fill', badge: String(i + 1) }, bx, { y: bx.y }))));
     const pagesWith = [...new Set(boxes.map(x => x.page))].sort((a, b) => a - b);
     main().innerHTML = `<div class="view-pad dr-page" id="drReview">
       <div class="toolbar no-print"><button class="btn ghost" type="button" id="drRvBack">Back to the offer</button></div><span class="agent-flag af-plain">Only you see this</span>
-      <h1>Draft ${d.number} of the agreement</h1>
-      <p class="lede">${nt(p.address)}</p><p class="small">For ${esc(o.buyer_ref || 'the buyer')}, ${esc(money(+o.amount))}. Made ${esc(fmtDT(d.created_at))}. Draft fingerprint <span translate="no">${esc(drShort(d.sha256))}</span>, on the blank <span translate="no">${esc(drShort(d.blank_sha256))}</span>.</p>
-      ${ap ? `<div class="card okc tight" id="drApproved"><p class="small" style="margin:0"><strong>Approved</strong> by ${esc(ap.approved_by)}, ${esc(fmtDT(ap.approved_at))}. Fingerprint <span translate="no">${esc(drShort(ap.sha256))}</span>.</p>${newest && !stale ? `<div class="toolbar"><button class="btn primary" type="button" id="sgReady">Ready to sign</button></div>` : ''}</div>` : ''}
+      <h1>${doc ? 'Ready to check' : `Draft ${d.number} of the agreement`}</h1>
+      ${doc ? DOCS.checkHTML({ o, p, facts: docF, price: money(+o.amount), settle: (s => s.kind === 'date' ? OF.longDate(s.date) : s.days ? `${s.days} working days after it goes unconditional` : '')((o.details || {}).settlement || {}) }) : `<p class="lede">${nt(p.address)}</p>`}<p class="small">${doc ? `Draft ${d.number}. ` : ''}For ${esc(o.buyer_ref || 'the buyer')}, ${esc(money(+o.amount))}. Made ${esc(fmtDT(d.created_at))}. Draft fingerprint <span translate="no">${esc(drShort(d.sha256))}</span>, on the blank <span translate="no">${esc(drShort(d.blank_sha256))}</span>.</p>
+      ${ap ? `<div class="card okc tight" id="drApproved"><p class="small" style="margin:0"><strong>Approved</strong> by ${esc(ap.approved_by)}, ${esc(fmtDT(ap.approved_at))}. Fingerprint <span translate="no">${esc(drShort(ap.sha256))}</span>.</p>${newest && !stale && !doc ? `<div class="toolbar"><button class="btn primary" type="button" id="sgReady">Ready to sign</button></div>` : ''}</div>` : ''}
       ${!newest ? '<div class="card warnc tight" id="drNotNewest"><p class="small" style="margin:0">There is a newer draft of this offer. This one is kept as it was.</p></div>' : ''}
       ${changed && newest ? `<div class="card warnc tight" id="drChanged"><p class="small" style="margin:0">The offer has been corrected since this draft. Re-draft it so the agreement matches${ap ? '' : '; this draft can\'t be approved'}.</p></div>` : ''}
       ${(newerMap || newerBlank) && !ap ? `<div class="card warnc tight" id="drStaleBlank"><p class="small" style="margin:0">${newerBlank ? 'A newer agreement blank has been loaded' : 'The places on the blank have been approved again'} since this draft. ${newerBlank ? 'Approve its places, then re-draft' : 'Re-draft'}; this draft can't be approved.</p></div>` : ''}
+      ${moved && newest && !closedR ? '<div class="card warnc tight" id="drMoved"><p class="small" style="margin:0">The home or the sellers have changed since this draft.</p></div>' : ''}
+      ${doc && stale && !closedR ? '<div class="toolbar"><button class="btn primary" type="button" id="dsRemake">Make the draft again</button></div>' : ''}
       ${drDatesHTML(o, ksR, closedR)}
       <section class="card" id="drNeeds"><h2>Needs you ${block.length ? `<span class="pill of-warnp">${block.length}</span>` : ''}</h2>
-        ${block.length ? `<ul class="dr-list">${block.map(n => /^(date_not_working_|settlement_not_working$|settlement_before$)/.test(n.id) ? `<li class="dr-need" data-need="${esc(n.id)}">${ofTimStopHTML({ timText: n.text })}</li>` : `<li class="dr-need" data-need="${esc(n.id)}">${esc(n.text)}</li>`).join('')}</ul>` : ''}
-        ${acks.length ? `<ul class="dr-list" id="drAcks">${acks.map(n => `<li><label class="choice cb"><input type="checkbox" data-ack="${esc(n.id)}" ${ap && (ap.checked || []).includes(n.id) ? 'checked' : ''} ${ap ? 'disabled' : ''}><span class="mark"></span><span><span class="ct dr-need">${esc(n.text)}</span><span class="cd">Tick once you have checked it on the page</span></span></label></li>`).join('')}</ul>` : ''}
+        ${block.length ? `<ul class="dr-list">${block.map(n => /^(date_not_working_|settlement_not_working$|settlement_before$)/.test(n.id) ? `<li class="dr-need" data-need="${esc(n.id)}">${ofTimStopHTML({ timText: n.text })}</li>` : `<li class="dr-need" data-need="${esc(n.id)}">${esc(n.text)}${fillBox(n)}</li>`).join('')}</ul>` : ''}
+        ${acks.length ? `<ul class="dr-list" id="drAcks">${acks.map(n => `<li><label class="choice cb"><input type="checkbox" data-ack="${esc(n.id)}" ${ap && (ap.checked || []).includes(n.id) ? 'checked' : ''} ${ap ? 'disabled' : ''}><span class="mark"></span><span><span class="ct dr-need">${esc(n.text)}</span><span class="cd">Tick once you have checked it on the page</span></span></label>${fillBox(n)}</li>`).join('')}</ul>` : ''}
         ${!block.length && !acks.length ? '<p class="small" id="drNoNeeds">Nothing is waiting on you before approval.</p>' : ''}
         ${check.length ? `<details class="of-more" open><summary class="small">To check (${check.length})</summary><ul class="dr-list">${check.map(n => `<li class="small" data-check="${esc(n.id)}">${esc(n.text)}</li>`).join('')}</ul></details>` : ''}</section>
       <section class="card" id="drPagesRv"><h2>The drafted pages</h2><p class="small">Every place filled or marked is highlighted and numbered. Placeholders are in yellow.${newest && !ap ? ' You can mark an area on any page, or tap a filled place to move or resize it. Marks are only ever added; the printed form is never changed.' : ''}</p>
@@ -10310,11 +10363,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const correctedButNotDrafted = (box, edits, note) => { const el = $(box); if (!el) return;
       el.innerHTML = `The offer was corrected, but the new draft wasn't made. <button class="btn link" type="button" id="drRedraftNow">Re-draft now</button>`;
       $('#drRedraftNow').addEventListener('click', async () => { el.textContent = 'Drafting...'; if (!(await go(edits, note, $('#drRedraftNow')))) correctedButNotDrafted(box, edits, note); }); };
-    // what "Re-draft after a change" carries over: everything but Tim's edits to single values (phase 2, choice 10)
-    const carry = () => { const c = { date_format: E.date_format, extra_terms: E.extra_terms, custom_ok: E.custom_ok, custom_wording: E.custom_wording, retired_numbers: E.retired_numbers };
-      ['added_terms', 'term_order', 'term_timing', 'marks', 'moves'].forEach(k => { if (E[k] != null) c[k] = E[k]; }); Object.keys(c).forEach(k => { if (c[k] === undefined) delete c[k]; }); return c; };
+    const carry = () => drCarry(E);   // what "Re-draft after a change" carries over
     const TT = Object.assign({}, E.term_timing || {}), MK = { marks: JSON.parse(JSON.stringify(E.marks || [])), moves: JSON.parse(JSON.stringify(E.moves || {})) };
     const collect = () => { const ed = { items: Object.assign({}, E.items || {}), retired_numbers: (E.retired_numbers || []).slice() };
+      if (moved) Object.keys(ed.items).forEach(k => { if (DOC_SELLER.test(k)) delete ed.items[k]; });   // Home and sellers changed since: its words, not the old ones
       $$('[data-edit]').forEach(x => { const v = x.value.trim(); if (v !== x.dataset.orig) ed.items[x.dataset.edit] = v; });
       $$('[data-rich]').forEach(x => { const id = x.dataset.rich; if (customT && id === customT.id) return; const v = drRichText(x); if (v !== x.dataset.base) ed.items[id] = v; });
       if (customT) { ed.custom_ok = $('#drCustomTick').checked; const ta = $(`[data-rich="${customT.id}"]`); if (ta) { ed.custom_wording = drRichText(ta); delete ed.items[customT.id]; } }
@@ -10325,6 +10377,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#drRvBack').addEventListener('click', () => viewOfferAgent(d.offer_id));
     const sr = $('#sgReady'); if (sr) sr.addEventListener('click', () => viewSignRelease(did));
     $('#drRedraft').addEventListener('click', () => go(collect(), $('#drNote').value.trim() || 'Re-drafted with your changes', $('#drRedraft')));
+    $$('[data-fillgo]').forEach(b => b.addEventListener('click', () => { const i = $('#drFill_' + b.dataset.fillgo); if (!i.value.trim()) return i.focus(); go(collect(), 'Filled in ' + (DR.LABELS[b.dataset.fillgo] || 'a place'), b); }));
+    const pg = $('#drPlacesGo'); if (pg) pg.addEventListener('click', () => { DOCS.leaves(d.blank_id, `properties/${d.property_id}/offers/${d.offer_id}/draft/${did}`); viewBlankMap(d.blank_id); });
+    const rm = $('#dsRemake'); if (rm) rm.addEventListener('click', () => go(carry(), 'Re-drafted after a change', rm));
     const rc = $('#drRedraftChange'); if (rc) rc.addEventListener('click', () => go(carry(), $('#drNote').value.trim() || 'Re-drafted after a change', rc));
     // a date Tim chose from a refusal box: it goes in the field; he presses the button again to save it (never filled in unasked)
     $('#drReview').addEventListener('click', e => { const b = e.target.closest('[data-druse]'); if (!b) return; const [target, iso] = b.dataset.druse.split('|'); if (!OF.isDate(iso)) return;
@@ -10419,11 +10474,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ed.added_terms = (ed.added_terms || []).concat({ id: 'add_' + key + '_1', key }); toast('Saved to your clause library'); return go(ed, 'Added ' + c.title + ' (saved to your library)'); });
     const ackBoxes = $$('[data-ack]'), canApprove = () => !ap && newest && !block.length && !stale && ackBoxes.every(x => x.checked);
     ackBoxes.forEach(x => x.addEventListener('change', () => { $('#drApproveDraft').disabled = !canApprove(); }));
-    $('#drApproveDraft').addEventListener('click', async () => { try { atBtn($('#drApproveDraft'), 'Approving...', 'busy');
+    const approveNow = async () => {
       // the offer's dates checked live at approval too: a draft made before the rule may hold a moved or refused date
       const oNow = await must(sb.from('property_offers').select('*').eq('id', d.offer_id).single()), h = (await ofClosed(oNow)) ? [] : OF.heldRefusals(oNow.details || {}, ofHeldOpts(oNow));
-      if (h.length) return atBtn($('#drApproveDraft'), h[0].timText, 'err');
-      await must(sb.rpc('agent_draft_approve', { p_draft: did, p_sha256: d.sha256, p_checked: ackBoxes.filter(x => x.checked).map(x => x.dataset.ack) })); await viewDraftReview(did); atBtn($('#drApproveDraft'), 'Draft approved.', 'ok'); } catch (e) { atBtn($('#drApproveDraft'), e.message || 'That didn\'t save.', 'err'); } });
+      if (h.length) throw new Error(h[0].timText);
+      await must(sb.rpc('agent_draft_approve', { p_draft: did, p_sha256: d.sha256, p_checked: ackBoxes.filter(x => x.checked).map(x => x.dataset.ack) })); };
+    // Ready to check: Send it to sign approves this draft, then opens the signing step. Nothing is sent there until he sends it
+    if (doc) DOCS.checkWire({ approved: !!ap, stale, sign: () => viewSignRelease(did), approve: approveNow, why: () => canApprove() ? '' : heldR.length ? heldR[0].timText : stale ? 'Make the draft again first.' : block.length ? 'Something needs you first.' : 'Tick what needs you first.',
+      file: async () => ({ bytes: await drDraftBytes(d), name: `Draft-${d.number}-${(p.address || 'agreement').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 60)}.pdf` }) });
+    $('#drApproveDraft').addEventListener('click', async () => { try { atBtn($('#drApproveDraft'), 'Approving...', 'busy'); await approveNow(); await viewDraftReview(did); atBtn($('#drApproveDraft'), 'Draft approved.', 'ok'); } catch (e) { atBtn($('#drApproveDraft'), e.message || 'That didn\'t save.', 'err'); } });
     $('#drDownload').addEventListener('click', async () => { try { const bytes = await drDraftBytes(d); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); a.download = `Draft-${d.number}-${(p.address || 'agreement').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 60)}.pdf`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); } catch (e) { $('#drRvErr').textContent = e.message; } });
     // ── the pages: zoom, marks Tim draws, and filled places he moves or resizes (pointer events: mouse, finger and stylus) ──
     const PM = drPageMaps(d.placed), editable = newest && !ap, MIN_W = 10, MIN_H = 8;
@@ -10786,7 +10845,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const sideOf = id => ((sgs || []).find(g => g.id === id) || {}).side, sgIds = (sgs || []).map(g => g.id);
     const signers = sgIds.length ? ((await ofSafe(sb.from('offer_signers').select('signing_id,name,email,void_at').in('signing_id', sgIds))) || []) : [];
     const agIds = (ags || []).map(a => a.id), apl = agIds.length ? ((await ofSafe(sb.from('agreement_people').select('email,phone').in('agreement_id', agIds))) || []) : [];
-    if (!vendorLawyer.person && !vendorLawyer.firm && !vendorLawyer.email && !vendorLawyer.service) {
+    // made in Doc signer (123): the lawyer he chose there, when the page has no place for one. Emails only ever go to a lawyer the agreement names (025), so theirs is for him to add
+    const DL = !vendorLawyer.person && !vendorLawyer.firm && !vendorLawyer.email && !vendorLawyer.service ? DOC.lawyerFor(o.doc) : null;
+    if (DL) { vendorLawyer = { person: DL.person, firm: DL.firm, email: '', phone: vendorLawyer.phone || DL.phone, service: '' }; sources.push('The vendors\' lawyer isn\'t named on the agreement\'s contact page: taken from Home and sellers. Their email isn\'t on the agreement, so they aren\'t copied in.'); }
+    else if (!vendorLawyer.person && !vendorLawyer.firm && !vendorLawyer.email && !vendorLawyer.service) {
       const prop = ((await ofSafe(sb.from('properties').select('id,cycle_at').eq('id', o.property_id))) || [])[0] || {};
       const newest = (ags || []).filter(a => ['signed', 'countersigned'].includes(a.status)).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0];
       const links = newest ? ((await ofSafe(sb.from('lawyer_links').select('*').eq('agreement_id', newest.id))) || []) : [];   // with the phone (030) once it is there
@@ -10808,6 +10870,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ag0 = ((await ofSafe(sb.from('offer_agreements').select('id').eq('offer_id', o.id))) || [])[0]; if (!ag0) throw new Error('The agreement hasn\'t been made yet.');
     // who holds the deposit: Tim's newest choice, kept with the agreement; none yet, the recommended one is recorded as his choice now
     let dh = ((await ofSafe(sb.from('offer_deposit_holders').select('*').eq('offer_id', o.id).order('id', { ascending: false }).limit(1))) || [])[0];
+    if (!dh && o.doc && o.doc.holder) { await sgRpc('agent_offer_deposit_holder', { p_offer: o.id, p_holder: o.doc.holder, p_other: null, p_default: false }); dh = { holder: o.doc.holder }; }   // Doc signer (123): he chose it on Home and sellers
     if (!dh) { const agT = ((await ofSafe(sb.from('offer_agreements').select('terms').eq('offer_id', o.id))) || [])[0]; await sgRpc('agent_offer_deposit_holder', { p_offer: o.id, p_holder: MAIL.depositRecommended(ngKs(o, agT)), p_other: null, p_default: true }); dh = { holder: MAIL.depositRecommended(ngKs(o, agT)) }; }   // kept as the recommendation, not as his choice
     const { r, ag } = await mlAgreedResult(o, p, dh);
     const att = { path: ag.path, sha256: ag.sha256, name: `Agreement ${String(p.address || '').replace(/[^A-Za-z0-9 ,.-]+/g, '').slice(0, 80)}.pdf` };
@@ -10815,6 +10878,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!m.to.length) continue;   // nobody to send to: Tim adds the address on the property or the offer first
       await sgRpc('agent_mail_draft_add', { p_offer: o.id, p_kind: kind, p_signer: null, p_to: m.to, p_cc: m.cc, p_subject: m.subject, p_body: m.body, p_attach: att }); }
     return r;
+  }
+  // the top of the signing page of an agreement made in Doc signer (123): its rounds with who has signed and the price of each, the one next step, and its newest copy.
+  // Every step is one that is there already: nothing is sent, presented or confirmed from here without its own page
+  async function sgDocTop(o, p, g, d, S_, drafts, stale) {
+    const by = (t, c) => ofSafe(sb.from(t).select(c).eq('offer_id', o.id)), [rounds, signings, docs, ags] = await Promise.all([by('offer_rounds', 'id,document_id,doc_round,side,changes,outstanding,signing_id,path,sha256'), by('offer_signings', 'id,side,status,round_no,document_id'), by('offer_documents', 'id,status'), by('offer_agreements', 'id,path,sha256')]);
+    const R_ = rounds || [], G_ = signings || [], ag = (ags || [])[0], mine = R_.find(r => r.signing_id === g.id), docId = g.document_id || (mine && mine.document_id) || null, own = R_.filter(r => docId && r.document_id === docId).sort((a, z) => a.doc_round - z.doc_round), last = own[own.length - 1] || null;
+    const [sg, ly] = await Promise.all([G_.length ? ofSafe(sb.from('offer_signers').select('id,signing_id,position,name,finished_at,void_at').in('signing_id', G_.map(x => x.id))) : [], own.length > 1 ? sgRpc('agent_offer_layers', { p_offer: o.id, p_document: docId }).catch(() => null) : null]);
+    const pr = (d.placed || []).find(x => x.id === 'price'), first = money(+(d.details || {}).price || +o.amount), price = n => { if (n < 2) return first; if (!ly || !Array.isArray(ly.layers)) return ''; const a = MAIL.agreedPrice({ terms: { price: first }, layers: ly.layers.filter(l => l.doc_round <= n), priceBoxes: pr ? (pr.boxes && pr.boxes.length ? pr.boxes : [pr]) : [] }); return a.unsure ? '' : a.text; };
+    const live = ['ready', 'signing'].includes(g.status) && !stale, todo = S_.filter(s => !s.finished_at && !s.void_at), call = l => DOC.and(l.map(s => DOC.first(s.name))); let next = null, remind = null;
+    const open = (docs || []).some(x => x.id === docId && x.status === 'open'), busy = G_.some(x => x.document_id === docId && ['ready', 'signing', 'held', 'complete'].includes(x.status)), over = ['withdrawn', 'lapsed', 'declined'].includes(o.status);
+    if (live && todo.length && g.method === 'in_person') next = { text: `Start ${DOC.first(todo[0].name)}'s turn`, go: () => { const b = $(`[data-turn="${todo[0].id}"]`); if (b) b.click(); } };
+    else if (live && todo.length) remind = { text: g.status === 'ready' ? (todo.length > 1 ? 'Send the links' : `Send ${call(todo)} the link`) : `Remind ${call(todo)}`, go: async b => { b.disabled = true;   // the emails, ready for him to read and send himself
+      try { if (!drafts.some(m => m.status === 'draft')) { await mlPrepareLinks(g, p); await viewSigning(g.id); } const m = $('#sgMail'); if (m) m.scrollIntoView({ block: 'start' }); } catch (e) { atBtn(b, e.message || 'That didn\'t work.', 'err'); } b.disabled = false; } };
+    else if (last && open && !busy && !ag && !over) next = last.doc_round > 1 && !last.changes && !(last.outstanding || []).length ? { text: 'Confirm the agreement', go: async () => { await viewOfferAgent(o.id); const f = $('#ngFormed') || $('#ngHeld'); if (f) f.scrollIntoView({ block: 'start' }); } }
+      : { text: `Present ${last.doc_round > 1 ? 'back ' : ''}to the ${last.side === 'purchaser' ? 'sellers' : 'buyers'}`, go: () => viewRoundPresent(o.id) };
+    const nm_ = ngSlug(p.address), file = async () => ag ? { bytes: await ngFile(ag.path, ag.sha256), name: `Agreement-${nm_}.pdf` } : last ? { bytes: await ngFile(last.path, last.sha256), name: `Round-${last.doc_round}-${nm_}.pdf` } : { bytes: await drDraftBytes(d), name: `Draft-${d.number}-${nm_}.pdf` };
+    return { o, g, rounds: R_, signings: G_, signers: sg || [], price, next, remind, file };
   }
   // after a turn on Tim's device ends or is left, his signing page waits behind a cover until he says it is him: no other offer, no
   // other party's details, no menu (P3's PIN replaces the tap later)
@@ -10845,9 +10925,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // everyone has finished: Round 1 is made and locked by the server
     if (g.status === 'complete' && !rd && !(opts && opts.tried)) { main().innerHTML = '<div class="loading" id="sgLocking">Everyone has signed. Making and locking Round ' + RN + '...</div>'; await offerCall('offer-sign', { action: 'lock', signing_id: sid }); return viewSigning(sid, { tried: true }); }
     const stateOf = s => s.void_at ? (['cancelled', 'withdrawn'].includes(g.status) ? 'Stopped' : 'Replaced (kept, void)') : s.finished_at ? 'Finished ' + fmtDT(s.finished_at) : s.consent_at ? `Signing: ${doneOf(s)} of ${need(s.position).length} places` : g.method === 'link' ? (s.verified_at ? 'Code checked' : s.opened_at ? 'Opened the link' : s.link_sent_at ? 'Link sent ' + fmtDT(s.link_sent_at) : 'Not sent yet') : 'Not started';
+    DOCS.mark(o); const dsX = o.doc ? await sgDocTop(o, p, g, d, S_, sgDrafts, stale) : null;   // made in Doc signer (123): every round of it, and what is next
     main().innerHTML = `<div class="view-pad dr-page" id="sgView"><div class="toolbar no-print"><button class="btn ghost" type="button" id="sgBackO">Back to the offer</button></div><span class="agent-flag af-plain">Only you see this</span>
       <h1>${RN > 1 ? `Round ${RN}: the ${ngSide(g.side)} sign` : 'Signing'}</h1><p class="lede">${nt(p.address)}</p>
       <p>${sgDot(g.status)} <span class="small">${RN > 1 ? `Answering Round ${RN - 1}` : `Draft ${d.number}`}, ${g.method === 'link' ? 'by personal link' : 'in person on this device'}. Fingerprint <span translate="no">${esc(drShort(g.draft_sha256))}</span>.</span></p>
+      ${dsX ? DOCS.roundsHTML(dsX) : ''}
       ${RN > 1 && Mk.length ? `<p class="small" id="ngChanges">${Mk.length} change${Mk.length === 1 ? '' : 's'} made so far in this round.</p>` : ''}
       ${g.status === 'replaced' ? `<div class="card warnc tight" id="sgReplaced"><p class="small" style="margin:0">Replaced by a newer draft ${esc(fmtDT(g.replaced_at))}. The signatures and initials given on this version are kept, but they are void. Everyone signs the new version.</p>${g.replaced_by ? '<div class="toolbar"><button class="btn ghost" type="button" id="sgNewer">Open the new signing</button></div>' : ''}</div>` : ''}
       ${g.status === 'withdrawn' ? `<div class="card note tight" id="sgWithdrawn"><p class="small" style="margin:0">Stopped because ${o.status === 'declined' ? 'the vendors declined the offer (or withdrew their counteroffer)' : o.status === 'lapsed' ? 'the offer lapsed' : 'the offer was withdrawn'}. What was signed is kept. Any links sent no longer work.</p></div>` : ''}
@@ -10880,7 +10962,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="f" for="sgResetWhy">Why</label><input type="text" id="sgResetWhy" maxlength="500"><div class="toolbar"><button class="btn ghost" type="button" id="sgResetGo">Start Round ${RN} again</button></div><p class="small err" id="sgResetErr" role="alert"></p></details>` : ''}
       ${Mk.length ? `<details class="card tight" id="sgMarks"><summary class="small">Marks (${Mk.length})</summary>${Mk.map(m => `<p class="small" style="margin:2px 0">Page ${m.page}: ${esc(sgMarkWords(m))} by ${nt(m.by_name)}, ${esc(fmtDT(m.at))}${Rv.some(r => (r.marks || []).includes(m.id)) ? ', re-approved' : ''}</p>`).join('')}</details>` : ''}
     </div>`;
-    $('#sgBackO').addEventListener('click', () => viewOfferAgent(g.offer_id));
+    $('#sgBackO').addEventListener('click', () => viewOfferAgent(g.offer_id)); if (dsX) DOCS.roundsWire(dsX);
     // a fresh "please finish again" draft (kind reopened: to that signer alone); nothing is sent until Tim presses Send
     $$('[data-sgfinagain]').forEach(b => b.addEventListener('click', async () => { const s = S_.find(x => x.id === b.dataset.sgfinagain); b.disabled = true;
       try { await mlAgentLoad(); const w = MAIL.finishAgainDraft({ first: String(s.name || '').split(' ')[0], address: p.address, side: g.side });
@@ -11494,7 +11576,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     NG_MAIL[o.id] = agMail;
     // who holds the deposit (Tim, 24 November 2026): recommended preselected and marked, his choice recorded with the agreement
     const dhRow = ag ? ((await ofSafe(sb.from('offer_deposit_holders').select('*').eq('offer_id', o.id).order('id', { ascending: false }).limit(1))) || [])[0] : null;
-    const ks = ag ? ngKs(o, ag) : false, rec = MAIL.depositRecommended(ks), dhNow = dhRow ? dhRow.holder : rec;
+    const ks = ag ? ngKs(o, ag) : false, rec = MAIL.depositRecommended(ks), dhNow = dhRow ? dhRow.holder : (o.doc || {}).holder || rec;
     const depHTML = ag ? `<section class="card" id="ngDeposit" data-ks="${ks ? 1 : 0}" data-rec="${rec}"><h3 style="margin:0 0 4px">Who holds the deposit</h3>
       <p class="small" style="margin:0 0 6px">For the emails to the parties. ${ks ? 'KiwiSaver is part of this deposit.' : 'No KiwiSaver is part of this deposit.'}</p>
       <label class="f" for="ngDepHolder">Deposit holder</label><select id="ngDepHolder">${Object.entries(MAIL.DEPOSIT_HOLDERS).map(([k, x]) => `<option value="${k}" ${k === dhNow ? 'selected' : ''}>${esc(x.label)}${k === rec ? ' (Recommended)' : ''}</option>`).join('')}</select>
@@ -11599,7 +11681,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       let msg = 'Agreement confirmed and locked.' + (r.agreement && r.agreement.emailed === false ? ' The email to you with the agreed copy didn\'t go: use "Email me the agreed copy again".' : '');
       if (r.agreement && !r.agreement.existing && r.agreement.emailed !== false) ngAgreedMailWatch(o, p);
       try { await mlBuildAgreed(o, p); msg += ' The emails to both parties are built for you to read and send.'; } catch (_) { msg += ' Build the emails to the parties on the offer page.'; }
-      if (p.stage !== 'under_offer') { try { await sgRpc('agent_set_stage', { pid: p.id, p_stage: 'under_offer', p_reason: null, p_confirmed: true }); msg += ' The property is now under offer.'; } catch (e) { msg += ' The stage didn\'t move (' + e.message + '). Change it on the property page.'; } }
+      // only a home he has listed goes under offer: nothing is said about a stage for one he hasn't (123)
+      const pr0 = ((await ofSafe(sb.from('properties').select('id,cycle_at,profile_only').eq('id', p.id))) || [])[0] || p, listed = (!o.doc && OFFER_STAGES.includes(p.stage)) || DOC.listed(pr0, (await ofSafe(sb.from('agreements').select('id,property_id,status,created_at').eq('property_id', p.id))) || []);
+      if (listed && p.stage !== 'under_offer') { try { await sgRpc('agent_set_stage', { pid: p.id, p_stage: 'under_offer', p_reason: null, p_confirmed: true }); msg += ' The property is now under offer.'; } catch (e) { msg += ' The stage didn\'t move (' + e.message + '). Change it on the property page.'; } }
       toast(msg); reload(); }
     const pk = $('#ngPack'); if (pk) pk.addEventListener('click', () => ngPack(o, p));
   }
@@ -12639,7 +12723,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a page sets its own address: the first time after it opens it goes into the history as that opening said; after that it replaces
   function portalAt(path) { if (!PORTAL || path == null) return; const mode = NAV_FRESH || 'replace'; NAV_FRESH = null; setAddr(path, mode); }
   // set-up screens a page moves on from (an offer's signing set-up, presenting a round, a signer's turn): the next page takes their place
-  const isCreation = p => /\/new(\?|$)/.test(p || '') || /^appraisals\/new\/[A-Za-z0-9_-]+$/.test(p || '') || p === 'processes/agreement' || p === 'processes/list' || p === 'processes/appraisal' || /\/offers\/[^/]+\/(draft\/[^/]+\/sign|present|signing\/[^/]+\/turn\/[^/]+)$/.test(p || '');
+  const isCreation = p => /\/new(\?|$)/.test(p || '') || /^appraisals\/new\/[A-Za-z0-9_-]+$/.test(p || '') || p === 'processes/agreement' || p === 'processes/list' || p === 'processes/appraisal' || /^doc-signer\/[^/]+\/offer$/.test(p || '') || /\/offers\/[^/]+\/(draft\/[^/]+\/sign|present|signing\/[^/]+\/turn\/[^/]+)$/.test(p || '');
   function portalView(name) { INPERSON_VIEW = IN_PERSON_VIEWS.includes(name); }
   // the property (and other ids) a page belongs to, looked up once and remembered
   const ROWS = {};
@@ -12662,7 +12746,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     viewFormAgent: async fid => { const r = await rowOf('property_forms', fid, 'id,property_id,agreement_id'); if (!r) return null; return under(okId(r.property_id) ? r.property_id : await pidOf('agreements', r.agreement_id), `forms/${fid}`); },
     viewOfferAgent: async oid => okId(oid) ? under(await pidOf('property_offers', oid), `offers/${oid}`) : null,
     viewOfferCorrect: async oid => okId(oid) ? under(await pidOf('property_offers', oid), `offers/${oid}/correct`) : null,
-    viewOfferNew: pid => under(pid, 'offers/new'),
+    viewOfferNew: (pid, doc) => doc && okId(pid) ? `doc-signer/${pid}/offer` : under(pid, 'offers/new'),
     viewOfferPick: () => 'processes/offer',
     viewBlankMap: async bid => okId(bid) ? under(await pidOf('offer_blanks', bid), `offers/blank/${bid}`) : null,
     viewClauseLibrary: pid => under(pid, 'offers/clauses'),
@@ -12789,6 +12873,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('processes/appraisal', 'viewPrelistingAgent', () => RAW.viewPrelistingAgent(null)),
     R('processes/list', 'quickList', () => QKU.list()),   // the quick listing: List a home
     R('agreements', 'agreements', () => QKU.agreements()),   // Documents: every agency agreement
+    // 123: Doc signer: the list, Start, the offer form, a home's own page there, and Home and sellers of an offer already filled in
+    R('doc-signer', 'docSigner', () => DOCS.list()), R('doc-signer/new', 'docSigner', () => DOCS.start()), R('doc-signer/:id/offer', 'viewOfferNew', p => RAW.viewOfferNew(p, true)), R('doc-signer/:id', 'docSigner', p => DOCS.home(p)), R('doc-signer/:id/:id', 'docSigner', (p, o) => DOCS.facts(p, o)),
     R('processes/agreement', 'viewTable', () => RAW.viewTable(null)),
     R('processes/inspection', 'viewInspectStart', () => RAW.viewInspectStart()),
     // LW1: the first visit. A visit whose property isn't on file yet lives under Processes; once filed, under its property
@@ -12911,6 +12997,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function upOf(path) {
     const id = '([A-Za-z0-9_-]{1,64})'; let m;
     if (!path) return null;
+    if ((m = DOCS.way(path))) return m;   // 123: an offer made in Doc signer, and a form being put in from there, go up to where they came from
+    if ((m = new RegExp(`^doc-signer/${id}/offer$`).exec(path))) return [`doc-signer/${m[1]}`, 'Home and sellers'];
+    if ((m = new RegExp(`^doc-signer/${id}/${id}$`).exec(path))) return [`properties/${m[1]}/offers/${m[2]}`, 'Offer'];
+    if (/^doc-signer\/.+/.test(path)) return ['doc-signer', 'Doc signer'];
     if ((m = new RegExp(`^properties/${id}/offers/${id}/signing/${id}/turn/${id}$`).exec(path))) return [`properties/${m[1]}/offers/${m[2]}/signing/${m[3]}`, 'Signing'];
     if ((m = new RegExp(`^properties/${id}/offers/${id}/(draft/${id}|draft/${id}/sign|correct|signing/${id}|present)$`).exec(path))) return [`properties/${m[1]}/offers/${m[2]}`, 'Offer'];
     if ((m = new RegExp(`^properties/${id}/agreement/${id}/edit`).exec(path))) return [`properties/${m[1]}/agreement/${m[2]}`, 'Agreement'];
@@ -12944,7 +13034,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^directory(\/|$)/.test(path)) return ['', 'Home'];
     if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
-    if (path === 'area-reports' || path === 'agreements') return null;   // beside Appraisals, by the tabs at the top of Documents
+    if (path === 'area-reports' || path === 'agreements' || path === 'doc-signer') return null;   // beside Appraisals, by the tabs at the top of Documents
     if (/^area-reports\/.+/.test(path)) return ['area-reports', 'Area reports'];
     return null;
   }
@@ -13010,7 +13100,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (nav) {
       nav.hidden = !on || inp || stepBar;
       const sec = CUR == null ? null : CUR.split('/')[0];
-      $$('a', nav).forEach(a => { const here = sec !== null && a.dataset.plink === (sec === 'translations' ? '-' : sec === 'leads' ? 'prospecting' : ['area-reports', 'agreements'].includes(sec) ? 'appraisals' : sec === 'diary' ? '' : sec); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+      $$('a', nav).forEach(a => { const here = sec !== null && a.dataset.plink === (sec === 'translations' ? '-' : sec === 'leads' ? 'prospecting' : ['area-reports', 'agreements', 'doc-signer'].includes(sec) ? 'appraisals' : sec === 'diary' ? '' : sec); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     }
     const u = on && !inp ? upOf(CUR) : null;
     if (upRow && up) { upRow.hidden = !u; if (u) { up.href = PORTAL_BASE + u[0]; up.dataset.plink = u[0]; up.querySelector('span').textContent = u[1]; } }
@@ -13039,7 +13129,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     hb.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>';
     $('#actions .actions-in').prepend(hb); hb.addEventListener('click', () => portalNav(''));
     const nav = document.createElement('nav'); nav.className = 'pnav no-print'; nav.id = 'pNav'; nav.setAttribute('aria-label', 'Portal menu'); nav.hidden = true;
-    nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['properties', 'Properties'], ['people', 'People'], ['prospecting', 'Prospecting'], ['appraisals', 'Documents']].map(([p, t]) => plink(p, t)).join('')}</div>`;   // 059: Leads took the Processes place; it is now a tab of Prospecting. The Diary is part of Home. Documents holds Appraisals, Area reports and Agency agreements
+    nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['properties', 'Properties'], ['people', 'People'], ['prospecting', 'Prospecting'], ['appraisals', 'Documents']].map(([p, t]) => plink(p, t)).join('')}</div>`;   // 059: Leads took the Processes place; it is now a tab of Prospecting. The Diary is part of Home. Documents holds Appraisals, Area reports, Doc signer and Agency agreements
     document.body.appendChild(nav);
     acctMount();
     // any portal link: a plain click moves within the portal (with the unsaved-work check); a new tab or window opens the address itself
@@ -13643,6 +13733,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the appointment itself (T): its boxes, its checks, its saving, and its signing page's parts
     TF, ID_PHOTO, chattels: CHATTELS_DEFAULT, front: () => tFront(), feePart: () => tFeePart(), feeShape: f => tFeeShape(f), collect: () => tCollect(), save: () => tSave(), show: p => tShow(p), validate: p => tValidate(p), filled: t => tFilled(t), err: m => tErr(m), reveals: () => tReveals(), tKeep: () => tKeep(), page3: () => tPage3(), bind3: () => tBind3(), counterDraw: (b, o) => counterDraw(b, o),
     steer: (b, n) => { onBack = b; onNext = n; }, at: p => portalAt(p), inPerson: on => { INPERSON_VIEW = on; } });
+  // 123: Doc signer (doc-ui.js; doc-core.js for the rules): a sale and purchase agreement for any address. The offer, the draft and the signing stay here
+  const DOCS = window.DOCUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, atBtn, crFetch, addrPicker, markLeadProps, setAddr, portalOpen, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), portalNav: p => portalNav(p), pickBlock: st => addrPickerBlock(st), clean: () => { JDIRTY = false; }, chrome: () => portalChrome(), keep: () => KEEP,
+    propsGone: () => propsGoneQuick(), repTabs: on => repTabs(on), blanks: pid => drLoadBlanks(pid), blankUse: l => drUsable(l), blankSave: (pid, R, say) => drSaveBlank(pid, R, say), blankRead: async f => { const R = await drReadBlank(f, () => { }); R.known = DR.editionOk(R.edition); if (R.known) R.places = DR.buildMap(R.pages).places; return R; },
+    fileLawyer: pid => drFileLawyer(pid), redraft: oid => drDocMake(oid), saveFile: (b, n) => ngSave(b, n, 'application/pdf') });
   // the marketing plan sellers build on page two of their appraisal, Tim's check of it, and the example pictures (plan-ui.js, and plan-core.js for the rules)
   const PLU = window.PLANUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, okId, toast, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, when: t => fmtDT(t), look: o => window.LBX && LBX.open(o), pubUrl: p => sitePublicUrl(p), image: (f, edge) => rqImage(f, edge),
     rand: () => crypto.randomUUID().replace(/-/g, '').slice(0, 20), sentData: id => apSentData(id, true), campTotal: k => Math.round((computeCampaign(k).total + LIM_IN_PACKAGE) * 100) / 100,who: (snap, em) => apWho(snap, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s),
@@ -13658,7 +13752,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     sub: p => { if (p !== 'leads/met') return ''; const r = metRun(); return r ? `:${r.kind}:${r.name}` : ''; },
     typed: t => TYPED.list(t), title: () => { const h = $('#main h1'), q = h && h.cloneNode(true); if (q) $$('button, .qm, .gx', q).forEach(x => x.remove()); return q ? q.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) : ''; },
     // where "You were part way through this" goes: under the page's heading, and under the whole row when the heading shares one with a button
-    under: () => { let e = $('#main h1'); const hd = e && e.closest('.pf-head'); if (hd && hd.nextElementSibling) return hd.nextElementSibling; while (e && e.parentElement && e.parentElement.id !== 'main' && (!e.nextElementSibling || /flex|grid/.test(getComputedStyle(e.parentElement).display))) e = e.parentElement; return (e && e.nextElementSibling) || $('#main > *'); }, keeps: p => !!p && !/^(diary|claude|settings\/security|dwellhub)(\/|\?|$)|\/inspection\/|\/(aml|forms|sign|signing|present|turn)(\/|$)|\/offers\/(?!clauses)/.test(p) });
+    under: () => { let e = $('#main h1'); const hd = e && e.closest('.pf-head'); if (hd && hd.nextElementSibling) return hd.nextElementSibling; while (e && e.parentElement && e.parentElement.id !== 'main' && (!e.nextElementSibling || /flex|grid/.test(getComputedStyle(e.parentElement).display))) e = e.parentElement; return (e && e.nextElementSibling) || $('#main > *'); }, keeps: p => !!p && !/^(diary|claude|settings\/security|dwellhub)(\/|\?|$)|\/inspection\/|\/(aml|forms|sign|signing|present|turn)(\/|$)|\/offers\/(?!clauses)|^doc-signer\/(new$|[^/]+\/offer$)/.test(p) });
   { const money = { type: 'fig', money: true }, F = (label, o) => Object.assign({ label }, o), price = v => v && !/^\d{1,9}$/.test(v) ? 'Type the price as a number, like 700000.' : '', beds = v => v && !/^\d{1,2}$/.test(v) ? 'Type bedrooms as a number, like 3.' : '';
     const wants = p => ({ [p + 'motivation']: F('Motivation'), [p + 'timeframe']: F('Timeframe'), [p + 'price_expectation']: F('Price hopes', money), [p + 'price_min']: F('Price from', money), [p + 'price_max']: F('Price to', money), [p + 'suburbs']: F('Areas'), [p + 'bedrooms_min']: F('Bedrooms', { type: 'fig' }), [p + 'note']: F('Wish-list') });
     const check = (f, v) => /price_/.test(f) ? price(String(v || '')) : /bedrooms_min$/.test(f) ? beds(String(v || '')) : f === 'link' && v && !/^https?:\/\//i.test(v.trim()) ? 'A link starts with https://' : '';
@@ -13684,6 +13778,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         FIG = ['c:ask', 'c:flat', 'c:thr', 'c:pct', 'c:aboveAmt', 'c:thr2', 'c:pct2', 'c:min', 'c:apprUrl', 'c:start', 'c:title', 'c:owners', 'a:pLove', 'a:chatOther'].concat(DESC_FIELDS.map(([k]) => 'a:' + k));
       const field = f => ({ label: N[f] || 'An answer in the agreement', say: v => typeof v === 'boolean' ? (v ? 'Ticked' : 'Not ticked') : KEEP_SAY(v), type: FIG.includes(f) ? 'fig' : 'words', both: /^a:.*(Detail|Other|pLove)$/.test(f) });
       KEEP.kind('agr', { field, send: (id, s) => agKeepSend(id, s) }); KEEP.kind('agl', { local: true, field }); }
+    // 123: Home and sellers in Doc signer: id is the home, or the home and the offer. The figures' way: a box goes when he leaves it, never half typed
+    { const H1 = l => (l || []).map(s => [s.name, s.email].filter(Boolean).join(', ')).join('\n') || 'Nobody', L1 = l => ['person', 'firm', 'email', 'phone'].map(k => (l || {})[k]).filter(Boolean).join(', ') || 'Nobody', fig = { type: 'fig' };
+      KEEP.kind('docs', { check: DOC.bad, fields: { address: AF('The address', 0, fig), legal: AF('The legal description', 0, fig), title: AF('The title', 0, fig), sellers: AF('The sellers', H1, fig), lawyer: AF('The sellers\' lawyer', L1, fig), holder: AF('Who holds the deposit', v => (DOC.HOLDERS.find(h => h[0] === v) || [])[1] || 'Not chosen', fig) },
+        send: (id, s) => { const [p, o] = id.split('/'); return bgRpc('agent_doc_save', { p_property: p, p_offer: o || null, p: s.p, p_was: s.was }); } }); }
     KEEP.kind('qlist', { local: true, fields: { address: AF('The address'), people: AF('The owners'), pid: AF('The home'), key: AF('Its own number'), sig: AF('Its own number') } });   // 122: List a home, kept on this device until Next
     // the Sales library and the for-sale list feed the public report, the sale texts and his appraisals, so a correction is still his tap
     KEEP.kind('sale', { local: true, field: f => ({ label: { why: 'Why', ad: 'The advert', note: 'A new note' }[f] || SL_LABEL[f] }) });
@@ -15808,6 +15906,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const safe = async (q, none) => { try { return (await must(q)) || none; } catch (_) { return none; } };
     const [H, p0, docs, facts] = await Promise.all([homeGet(pid), safe(sb.from('properties').select('*').eq('id', pid).single(), null), safe(sb.from('property_documents').select('*').eq('property_id', pid).order('created_at', { ascending: false }), []), profileLoad(pid), dncLoad()]);
     if (!here()) return; if ((!H || !p0) && msg && $('#hmPage')) return goalSettle(); if (!H || !p0) return viewPortalMissing(); if (!p0.profile_only) return RAW.viewProperty(pid);
+    // 123: on record only for a sale and purchase agreement, with no lead and nobody of his on it: its page is Doc signer's
+    const made = await DOCS.made(pid); if (!here()) return; if (made && !(H.goals || []).length && !(H.people || []).concat(H.interested || []).some(x => okId(x.id))) { setAddr('doc-signer/' + pid, 'replace'); return portalOpen('doc-signer/' + pid); }
     const goals = homeGoals(H), openG = goals.filter(g => g.status === 'open'), gid = goals.some(g => g.id === goal) ? goal : PF_SHUT === pid ? '' : (openG[0] || {}).id || '', main1 = gid || (openG[0] || goals[0] || {}).id;
     // the goal its notes and public records are kept through: the one open now, else its newest
     const d = !main1 ? null : GOAL_HAD && GOAL_HAD.id === main1 ? GOAL_HAD : await goalGet(main1); GOAL_HAD = null; const G = d && gid ? await goalMore(d, 'home') : null; if (!here()) return;
@@ -15819,6 +15919,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="pp-two"><div class="pp-l1">
       ${homePeopleHTML(H)}
       ${goals.length ? `<section class="card tight" id="hmGoals"><h2>${goals.length === 1 ? 'The lead' : 'Leads here'}</h2>${goalsHTML(goals, { open: gid, body: G ? goalBodyHTML(G) : gid ? '<p class="small" role="status">This goal didn\'t load. Check you have signal, then tap it again.</p>' : '' })}</section>` : ''}
+      ${made ? `<section class="card tight" id="hmDoc"><h2>Sale and purchase agreement</h2><div class="toolbar" style="margin:6px 0 0">${plink('doc-signer/' + pid, 'Open Doc signer', 'btn ghost')}</div></section>` : ''}
       ${CLU.slot('property', pid)}
       ${openG.length ? '' : `<div class="card note tight" id="hmStart"><p class="small" style="margin:0">${goals.length ? 'No lead is open here.' : 'This place is on record, with no lead on it and no property file.'}</p><div class="toolbar" style="margin:6px 0 0"><button class="btn ghost" type="button" id="hmStartGo">Start a lead</button></div></div>`}
       <section class="card tight dy-list" id="hmDiary"><h2>Diary${hvis.length ? ' and appraisal visits' : ''}</h2>${dyTapsHTML()}<div data-dykept="property:${esc(pid)}"></div><div data-dyblock="property:${esc(pid)}"><p class="small" role="status">Loading...</p></div></section>
@@ -15871,7 +15972,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   // Documents (Reports until Tim's drawing of 30 December 2026: "Reports becomes Documents"): its lists are its tabs, each at its own address, in this
   // order. Two by two on a phone, one row from 640 px
-  const REP_TABS = [['appraisals', 'Appraisals'], ['area-reports', 'Area reports'], ['agreements', 'Agency agreements']];
+  const REP_TABS = [['appraisals', 'Appraisals'], ['area-reports', 'Area reports'], ['doc-signer', 'Doc signer'], ['agreements', 'Agency agreements']];
   const repTabs = on => `<nav class="pros-seg rep-tabs no-print" id="repTabs" aria-label="Documents">${REP_TABS.map(([to, t]) => to === on ? plink(to, t).replace('<a ', '<a aria-current="page" ') : plink(to, t)).join('')}</nav>`;
 
   // the list: every report, the newest first, with New, "Update it" where sales have come in since, and the visits
@@ -16248,11 +16349,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const addrNorm = s => String(s || '').toLowerCase().replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
   // 059: where a match is from: a lead's property (profile only, not a file yet) says "On your leads"; choosing it starts its file
   // (after the review) a profile-only place that is only on someone's "Everything they own" says so instead (p.on_lead false)
-  const propMark = p => p && p.profile_only ? `<span class="pill lead-pill">${p.on_lead === false ? 'On a person\'s profile' : 'On your leads'}</span>` : stagePill(p.stage);
+  // 123: nor one that is only on record for an agreement made in Doc signer (p.on_doc)
+  const propMark = p => p && p.profile_only ? `<span class="pill lead-pill">${p.on_doc && p.on_lead === false ? DOC.NOT_LISTED : p.on_lead === false ? 'On a person\'s profile' : 'On your leads'}</span>` : stagePill(p.stage);
   // marks which profile-only places have a lead (one read, only when there are any); a failed read leaves the plain "On your leads"
   async function markLeadProps(props) {
     if (!(props || []).some(p => p && p.profile_only)) return props;
     try { const { data, error } = await sb.rpc('agent_leads'); if (error || !Array.isArray(data)) return props; const on = new Set(data.map(l => l.property_id).filter(Boolean)); props.forEach(p => { if (p && p.profile_only) p.on_lead = on.has(p.id); }); } catch (_) { }
+    const off = props.filter(p => p && p.profile_only && p.on_lead === false).map(p => p.id);
+    if (off.length) try { const [a, b] = await Promise.all([sb.from('properties').select('id,doc_draft').in('id', off), sb.from('property_offers').select('property_id,doc').in('property_id', off)]), on = new Set((a.data || []).filter(x => x.doc_draft).map(x => x.id).concat((b.data || []).filter(x => x.doc).map(x => x.property_id))); props.forEach(p => { if (p && on.has(p.id)) p.on_doc = true; }); } catch (_) { }
     return props;
   }
   function addrPicker(o) {

@@ -137,6 +137,12 @@ __MIGRATION__
   set local session_replication_role = replica; insert into public.offer_signings (offer_id, property_id, draft_id, draft_sha256, method, pages, places, places_sha256, released_by) values (o1, pid, dr, h, 'in_person', '[[595,842]]', '[]', h, 'rb'); set local session_replication_role = origin;
   perform set_config('offers.fn', '', true);
   REFUSED('home and sellers once it is with them', format('select public.agent_doc_save(%L, %L, ''{"title":"x"}'', %L)', pid, o1, public.agent_doc_read(pid, o1)->'now'), 'gone to be signed'); CHECK('and the page is told', (public.agent_doc_read(pid, o1)->>'sent')::boolean);
+  -- a seller's email is where their own link goes and isn't on the paper: that alone still goes in
+  j := public.agent_doc_read(pid, o1)->'now'->'sellers';
+  REFUSED('a seller''s name once it is with them', format('select public.agent_doc_save(%L, %L, %L, %L)', pid, o1, jsonb_build_object('sellers', jsonb_set(j, '{0,name}', '"Someone Else"')), jsonb_build_object('sellers', j)), 'gone to be signed');
+  REFUSED('one seller fewer once it is with them', format('select public.agent_doc_save(%L, %L, %L, %L)', pid, o1, jsonb_build_object('sellers', j - 0), jsonb_build_object('sellers', j)), 'gone to be signed');
+  CHECK('a seller''s email once it is with them', (public.agent_doc_save(pid, o1, jsonb_build_object('sellers', jsonb_set(j, '{0,email}', '"new.rb@example.com"')), jsonb_build_object('sellers', j))->>'ok')::boolean);
+  CHECK('and nothing on the paper moves', exists (select 1 from public.property_people where property_id = pid and email = 'new.rb@example.com') and public.agent_doc_read(pid, o1)->>'print' = pr);
   -- a second one for the same home starts afresh, and the first keeps its own
   j := public.agent_doc_home(pid, null); CHECK('another for the same home', j->'now'->>'holder' = '' and (select doc->>'holder' = 'nzret' from public.property_offers where id = o1));
 
