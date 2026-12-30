@@ -9069,7 +9069,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // one he typed that can't go on as typed: nothing he puts in the list is ever dropped without a word
   function ofOwnProblem(F) {
-    const own = F.own.map(x => x.trim()).filter(Boolean);
+    const own = F.own.map(x => x.trim()).filter(Boolean), odd = F.chosen.concat(own).find(x => !DR.winAnsi(x)); if (odd) return `"${odd}" has letters the form can't show, such as macrons. ${own.includes(odd) ? 'Type it without them.' : 'Untick it, and add it as something else without them.'}`;
     for (const [i, x] of own.entries()) {
       if (!OF.sameThing(x, x)) return `"${x}" isn't the name of a chattel. Change it, or remove it.`;
       if (F.chosen.some(y => OF.sameThing(x, y))) return `"${x}" is already ticked. Change how many there, or untick it.`;
@@ -9086,6 +9086,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!F.chosen) { const was = OF.chattelsIn({ chattels_listed: listed, chattels_add: F.chattels_add, chattels_exclude: F.chattels_exclude }), any = ctx.made || listed.length;
       F.chosen = any ? was.map(x => { const c = sched.find(s => OF.sameThing(s.name, x)); return !ctx.made && c && c.qty > 1 && OF.chattelQty(x) === 1 && !(F.chattels_add || []).includes(x) ? ofChSay(c.name, c.qty) : x; }) : sched.filter(c => c.qty == null || c.qty > 0).map(c => ofChSay(c.name, c.qty)); F.chosen_ok = !!ctx.made; }
     F.own = F.own || []; ctx.rows = []; sched.concat(listed.map(name => ({ name, qty: null })), F.chosen.map(x => ({ name: OF.chattelBase(x), qty: '' }))).forEach(c => { const name = OF.chattelBase(c.name); if (name && !ctx.rows.some(r => OF.sameThing(r.name, name))) ctx.rows.push({ name, many: c.qty != null }); });
+    // a form changed since, with something counted in that he has neither ticked nor left out: he looks at the list again
+    if (F.chosen_ok && (ctx.sched || []).some(c => (c.qty == null || c.qty > 0) && !ofChAll(F).concat(F.chattels_exclude || []).some(x => OF.sameThing(c.name, x)))) F.chosen_ok = false;
     ofChKeep(ctx, F);
   }
   // as the offer keeps them: what he chose beyond the home's own list, and what he didn't choose that the list or the form counts in
@@ -9095,8 +9097,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     L.concat((ctx.sched || []).filter(c => c.qty == null || c.qty > 0).map(c => c.name)).forEach(x => { if (!has(x) && !F.chattels_exclude.some(y => OF.sameThing(x, y))) F.chattels_exclude.push(x); });
   }
   const ofChOk = F => { const n = ofChAll(F).length; return n ? `${n === 1 ? 'This is the one chattel' : `These ${n} are the chattels`} in the sale` : 'No chattels are in the sale'; };
+  // the number in its box. One the form prints as a plain name ("Light fittings") is all of them until he says how many
+  const ofChN = (r, x) => { const n = OF.chattelQty(x); return r.many || n > 1 ? n : ''; };
   function ofChPickHTML(ctx, F) {
-    return `<p class="small">Tick what stays with the home. This is the list that goes on the agreement.</p><div id="ofTicks">${ctx.rows.map((r, i) => { const x = F.chosen.find(y => OF.sameThing(y, r.name)); return `<div class="of-tick"><label><input type="checkbox" data-pick="${i}" ${x ? 'checked' : ''}><span>${esc(r.name)}</span></label>${r.many && x ? `<label class="sr" for="ofQ${i}">How many: ${esc(r.name)}</label><input type="number" id="ofQ${i}" data-pickn="${i}" min="1" max="99" inputmode="numeric" value="${OF.chattelQty(x)}">` : ''}</div>`; }).join('')}</div>
+    return `<p class="small">Tick what stays with the home. This is the list that goes on the agreement.</p><div id="ofTicks">${ctx.rows.map((r, i) => { const x = F.chosen.find(y => OF.sameThing(y, r.name)); return `<div class="of-tick"><label><input type="checkbox" data-pick="${i}" ${x ? 'checked' : ''}><span>${esc(r.name)}</span></label>${x ? `<label class="sr" for="ofQ${i}">How many: ${esc(r.name)}${r.many ? '' : ', or empty for all of them'}</label><input type="number" id="ofQ${i}" data-pickn="${i}" min="1" max="99" inputmode="numeric" placeholder="All" value="${ofChN(r, x)}">` : ''}</div>`; }).join('')}</div>
       <div id="ofOwn">${F.own.map((v, i) => `<div class="of-chrow"><label class="f" for="ofOwn${i}">Something else</label><div class="of-chin"><input type="text" id="ofOwn${i}" maxlength="190" data-own="${i}" value="${esc(v)}"><button class="btn link" type="button" data-ownrm="${i}">Remove</button></div></div>`).join('')}<button class="btn link" type="button" id="ofOwnAdd">Add something else</button></div>
       <label class="choice cb" style="margin-top:10px"><input type="checkbox" id="ofChOk" ${F.chosen_ok ? 'checked' : ''}><span class="mark"></span><span><span class="ct" id="ofChOkT">${esc(ofChOk(F))}</span></span></label>`;
   }
@@ -9429,7 +9433,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (t.dataset.fc) { const [key, k] = t.dataset.fc.split(':'); if ((k === 'days' && v !== '') || (k === 'after' && v)) delete ctx.refused[key]; }
       if (t.dataset.lu === 'days' && v !== '') { delete ctx.refused.lineup; ctx.luApplied = null; }
       if (t.dataset.own) { F.own[+t.dataset.own] = v; return chMoved(); }
-      if (t.dataset.pickn) { const r = ctx.rows[+t.dataset.pickn], i = F.chosen.findIndex(x => OF.sameThing(x, r.name)), n = Math.floor(+v); if (i < 0 || !(n >= 1 && n <= 99)) return; F.chosen[i] = ofChSay(r.name, n); return chMoved(); }
+      if (t.dataset.pickn) { const r = ctx.rows[+t.dataset.pickn], i = F.chosen.findIndex(x => OF.sameThing(x, r.name)), n = !r.many && !String(v).trim() ? 1 : Math.floor(+v); if (i < 0 || !(n >= 1 && n <= 99)) return; F.chosen[i] = ofChSay(r.name, n); return chMoved(); }
       if (t.dataset.dep) F.dep[t.dataset.dep] = v;
       else if (t.dataset.f) F[t.dataset.f] = v;
       else if (t.dataset.fl) F.lawyer[t.dataset.fl] = v;
@@ -9455,7 +9459,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // a change on a touch picker, or one that arrives once the box is no longer focused (a desktop picker closing), is judged now
       if (t.type === 'date') { setTimeout(() => { if ((coarse || inBox !== t) && document.body.contains(t)) settleDate(t); }, 0); return; }
       if (t.dataset.pick) { const i = t.dataset.pick, r = ctx.rows[+i]; F.chosen = F.chosen.filter(x => !OF.sameThing(x, r.name)); if (t.checked) F.chosen.push(r.name); const at = x => ctx.rows.findIndex(y => OF.sameThing(x, y.name)); F.chosen.sort((x, y) => at(x) - at(y)); chMoved(true); const b = $(`[data-pick="${i}"]`); if (b) b.focus(); return; }
-      if (t.dataset.pickn) { const r = ctx.rows[+t.dataset.pickn], x = F.chosen.find(y => OF.sameThing(y, r.name)); if (x) t.value = OF.chattelQty(x); return; }   // left empty or out of range: back to the number that is kept
+      if (t.dataset.pickn) { const r = ctx.rows[+t.dataset.pickn], x = F.chosen.find(y => OF.sameThing(y, r.name)); if (x) t.value = ofChN(r, x); return; }   // left empty or out of range: back to the number that is kept
       if (t.id === 'ofChOk') { F.chosen_ok = t.checked; return save(); }
       if (t.dataset.fr) {
         const k = t.dataset.fr, v = t.value;
@@ -9671,7 +9675,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return viewDraftReview(id);
   }
   // draft it again with what he typed on the newest draft; { sameDraft } is that draft
-  const drLastCarry = async oid => drCarry((((await must(sb.from('offer_drafts').select('id,number,edits').eq('offer_id', oid).order('number', { ascending: false }).limit(1))) || [])[0] || {}).edits);
+  // the chattels are changed on the offer's page, so when they are all that changed there, everything else he typed on the draft stays
+  async function drLastCarry(oid) {
+    const l = ((await must(sb.from('offer_drafts').select('id,number,edits,details').eq('offer_id', oid).order('number', { ascending: false }).limit(1))) || [])[0] || {}, E = l.edits || {}, c = drCarry(E); if (!(E.items || {}).doc_print) return c;
+    const o = await must(sb.from('property_offers').select('id,details').eq('id', oid).single()), but = x => { const y = Object.assign({}, x); delete y.chattels_add; delete y.chattels_exclude; return JSON.stringify(drCanon(y)); };
+    if (l.details && but(l.details) === but(o.details)) { c.items = Object.assign({}, c.items); Object.entries(E.items).forEach(([k, v]) => { if (k !== 'doc_print' && k !== 'chattels_add' && !DOC_SELLER.test(k)) c.items[k] = v; }); }
+    return c;
+  }
   async function drDocMake(oid, edits) {
     try { return await drMakeDraft(oid, edits || await drLastCarry(oid), null); } catch (e) { if (e && e.sameDraft) return e.sameDraft; throw e; }
   }
@@ -10398,7 +10408,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const stale = changed || newerMap || newerBlank || moved;
     // a place left empty on the blank: typed here, on the line that asks for it
     const fillBox = n => n.fill && newest && !ap ? `<div class="toolbar ds-fill"><label class="sr" for="drFill_${esc(n.fill)}">${esc(DR.LABELS[n.fill] || n.fill)}</label><input type="text" id="drFill_${esc(n.fill)}" data-edit="${esc(n.fill)}" data-orig="" maxlength="1000" autocomplete="off"><button class="btn ghost" type="button" data-fillgo="${esc(n.fill)}">Put it on</button></div>`
-      : /^(home_places|deposit_place|chattels_place)$/.test(n.id) && newest && !ap ? '<div class="toolbar"><button class="btn ghost" type="button" data-placesgo>Put its place on the form</button></div>' : '';
+      : /^(home_places|deposit_place|chattels_place)$/.test(n.id) && newest && !ap ? '<div class="toolbar"><button class="btn ghost" type="button" data-placesgo>Put its place on the form</button></div>'
+      : o.doc && /^((font|privacy)_chattels_add|chattels_(check|new|unread))$/.test(n.id) && newest && !ap ? ` ${plink(`properties/${o.property_id}/offers/${o.id}/correct`, 'Change the chattels', 'btn link')}` : '';
     const items = d.placed.filter(x => x.kind !== 'strike' && x.kind !== 'lines' && x.id !== 'further_terms'), strikes = d.placed.filter(x => x.kind === 'strike' || x.kind === 'lines'), ft = d.placed.find(x => x.id === 'further_terms');
     const customT = ft && (ft.terms || []).find(t => t.custom);
     const boxes = []; d.placed.forEach((x, i) => (x.boxes || []).forEach(bx => boxes.push(Object.assign({ id: x.id, label: x.label, kind: 'text', cls: x.placeholder ? 'dr-ph' : 'dr-fill', badge: String(i + 1) }, bx, { y: bx.y }))));
@@ -10418,7 +10429,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${block.length ? `<ul class="dr-list">${block.map(n => /^(date_not_working_|settlement_not_working$|settlement_before$)/.test(n.id) ? `<li class="dr-need" data-need="${esc(n.id)}">${ofTimStopHTML({ timText: n.text })}</li>` : `<li class="dr-need" data-need="${esc(n.id)}">${esc(n.text)}${fillBox(n)}</li>`).join('')}</ul>` : ''}
         ${acks.length ? `<ul class="dr-list" id="drAcks">${acks.map(n => `<li><label class="choice cb"><input type="checkbox" data-ack="${esc(n.id)}" ${ap && (ap.checked || []).includes(n.id) ? 'checked' : ''} ${ap ? 'disabled' : ''}><span class="mark"></span><span><span class="ct dr-need">${esc(n.text)}</span><span class="cd">Tick once you have checked it on the page</span></span></label>${fillBox(n)}</li>`).join('')}</ul>` : ''}
         ${!block.length && !acks.length ? '<p class="small" id="drNoNeeds">Nothing is waiting on you before approval.</p>' : ''}
-        ${check.length ? `<details class="of-more" open><summary class="small">To check (${check.length})</summary><ul class="dr-list">${check.map(n => `<li class="small" data-check="${esc(n.id)}">${esc(n.text)}</li>`).join('')}</ul></details>` : ''}</section>
+        ${check.length ? `<details class="of-more" open><summary class="small">To check (${check.length})</summary><ul class="dr-list">${check.map(n => `<li class="small" data-check="${esc(n.id)}">${esc(n.text)}${fillBox(n)}</li>`).join('')}</ul></details>` : ''}</section>
       <section class="card" id="drPagesRv"><h2>The drafted pages</h2><p class="small">Every place filled or marked is highlighted and numbered. Placeholders are in yellow.${newest && !ap ? ' You can mark an area on any page, or tap a filled place to move or resize it. Marks are only ever added; the printed form is never changed.' : ''}</p>
         <div class="dr-nav"><label class="sr" for="drRvPick">Page</label><select id="drRvPick">${pagesWith.map(n => `<option value="${n}">Page ${n} (${boxes.filter(x => x.page === n).length})</option>`).join('')}</select>
           <span class="dr-zoom"><button class="btn link" type="button" id="drZoomOut" aria-label="Zoom out">&minus;</button><span id="drZoomV">100%</span><button class="btn link" type="button" id="drZoomIn" aria-label="Zoom in">+</button></span></div>
@@ -10444,7 +10455,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <section class="card" id="drPlaced"><h2>Everything placed</h2>
         <ol class="dr-items">${d.placed.map((x, i) => `<li data-item="${esc(x.id)}" value="${i + 1}"><span class="small"><strong>${esc(x.label)}</strong>${x.edited ? ' <span class="pill">Edited by you</span>' : ''}</span>
           ${x.kind === 'strike' || x.kind === 'lines' || x.kind === 'mark' || x.kind === 'page' ? '' : x.id === 'further_terms' ? `<p class="small" style="margin:0">${(x.terms || []).length} term${(x.terms || []).length === 1 ? '' : 's'}: change them under Further terms of sale above.</p>`
-            : o.doc && x.id === 'chattels_add' ? `<p class="small" style="margin:0">${esc(x.text || '')}</p>${newest && !ap ? plink(`properties/${o.property_id}/offers/${o.id}/correct`, 'Change the chattels', 'btn link') : ''}`
+            : o.doc && x.id === 'chattels_add' ? `<p class="small" style="margin:0">${esc(x.text || '')}</p>`
             : `<label class="sr" for="drEd_${esc(x.id)}">${esc(x.label)}</label><input type="text" id="drEd_${esc(x.id)}" data-edit="${esc(x.id)}" data-orig="${esc(x.text || '')}" value="${esc(x.text || '')}">`}</li>`).join('')}</ol>
         ${customT ? `<label class="choice cb" id="drCustomOk"><input type="checkbox" id="drCustomTick" ${E.custom_ok ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Use the wording above for the buyer's own condition</span><span class="cd">It goes on the agreement only once you tick this and re-draft.</span></span></label>` : ''}
         <label class="f" for="drExtra">Add a further term <span class="opt">(your own wording, one per line)</span></label><textarea id="drExtra" rows="2">${esc((E.extra_terms || []).filter(x => typeof x === 'string').join('\n'))}</textarea>
@@ -10491,9 +10502,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (MK.marks.length) ed.marks = MK.marks; if (Object.keys(MK.moves).length) ed.moves = MK.moves; return ed; };
     $('#drRvBack').addEventListener('click', () => viewOfferAgent(d.offer_id));
     const sr = $('#sgReady'); if (sr) sr.addEventListener('click', () => viewSignRelease(did));
-    $('#drRedraft').addEventListener('click', () => go(collect(), $('#drNote').value.trim() || 'Re-drafted with your changes', $('#drRedraft')));
-    $$('[data-fillgo]').forEach(b => b.addEventListener('click', () => { const i = $('#drFill_' + b.dataset.fillgo); if (!i.value.trim()) return i.focus();
-      if (b.dataset.fillgo === 'deposit') { const a = OF.depositAmount(i.value), over = a && (a.pct > 100 || a.amt > +o.amount); if (!a || over) { i.focus(); return atBtn(b, over ? 'That is more than the price.' : 'Say how much, for example 10% or $50,000.', 'err'); } }
+    // a deposit typed in its box says how much, and no more than the price on the page
+    const depBad = b => { const i = $('#drFill_deposit'); if (!i || !i.value.trim()) return false; const pe = $('#drEd_price'), pr = OF.parsePrice(pe ? pe.value : '') || +o.amount, a = OF.depositAmount(i.value), over = a && (a.pct > 100 || a.amt > pr); if (a && !over) return false;
+      i.focus(); atBtn(b, over ? 'The deposit is more than the price.' : 'Say how much the deposit is, for example 10% or $50,000.', 'err'); return true; };
+    $('#drRedraft').addEventListener('click', () => { if (!depBad($('#drRedraft'))) go(collect(), $('#drNote').value.trim() || 'Re-drafted with your changes', $('#drRedraft')); });
+    $$('[data-fillgo]').forEach(b => b.addEventListener('click', () => { const i = $('#drFill_' + b.dataset.fillgo); if (!i.value.trim()) return i.focus(); if (b.dataset.fillgo === 'deposit' && depBad(b)) return;
       go(collect(), 'Filled in ' + (DR.LABELS[b.dataset.fillgo] || 'a place'), b); }));
     $$('[data-placesgo]').forEach(pg => pg.addEventListener('click', () => { DOCS.leaves(d.blank_id, `properties/${d.property_id}/offers/${d.offer_id}/draft/${did}`); viewBlankMap(d.blank_id); }));
     const rm = $('#dsRemake'); if (rm) rm.addEventListener('click', () => go(carry(), 'Re-drafted after a change', rm));

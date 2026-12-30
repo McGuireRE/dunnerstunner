@@ -528,11 +528,14 @@
     } else need('gst_unknown', 'The buyer did not say whether they are registered for GST for this purchase.', false);
     // price
     if (d.price != null) put('price', P('price'), money(+d.price), { label: 'Purchase price' });
+    // the price as it is on the page: one he typed over the offer's is the one the deposit is measured against
+    const pricePut = has('price') ? String(edits.price || '').trim() : '', price = OF && pricePut ? (n => n > 0 ? n : +d.price)(OF.parsePrice(pricePut.replace(/[^\d.,kKmM$].*$/, ''))) : d.price;
+    if (input.property && has('price') && !pricePut) { need('price_empty', 'Purchase price: empty on the agreement. Type it in.', true); fillFor('price_empty', 'price'); }
     need('gst_inclusive', 'Plus GST or inclusive of GST: strike out one if it applies (if neither is struck out, the price includes GST, if any).', false);
     // deposit: the blank's own (printed) unless it has none
     // it must say how much, as a percentage of the price or in dollars (Tim, 31 December 2026)
     const dp = P('deposit'), typedDep = String(edits.deposit || '').trim(), said1 = dp && dp.printed ? dp.printed.slice(0, 120) : '', typed1 = typedDep.slice(0, 120), plain = t => String(t).toLowerCase().replace(/[\s.,]+/g, ' ').trim();
-    const saysHow = t => !OF || !!OF.depositAmount(t), tooMuch = t => { const a = OF && OF.depositAmount(t); return !!a && (a.pct > 100 || (d.price != null && a.amt > +d.price)); }, HOW = 'as a percentage of the price or in dollars, for example 10% or $50,000';
+    const saysHow = t => !OF || !!OF.depositAmount(t), tooMuch = t => { const a = OF && OF.depositAmount(t); return !!a && (a.pct > 100 || (price != null && a.amt > +price)); }, HOW = 'as a percentage of the price or in dollars, for example 10% or $50,000';
     if (dp && dp.printed) {
       if (!saysHow(dp.printed)) need('deposit_how_much', `Deposit: the blank says "${said1}", which doesn't say how much. Check the page states it${typedDep ? ` (you put "${typed1}")` : ''}.`, true, true);
       else if (tooMuch(dp.printed)) need('deposit_over', `Deposit: the blank says "${said1}", which is more than the price. Check it.`, true, true);
@@ -541,6 +544,7 @@
     else if (!dp) need('deposit_place', `No place was found on this blank for the deposit${typedDep ? ` (${typed1})` : ''}. Add its place, or check the page says how much it is.`, true, true);
     else if (typedDep && saysHow(typedDep) && !tooMuch(typedDep)) put('deposit', dp, typedDep, { label: 'Deposit' });   // Doc signer (B1): from the offer's page, or typed beside this line on the draft
     else { need('deposit_empty', !typedDep ? `Deposit: the blank has no deposit filled in. Add it, ${HOW}.` : saysHow(typedDep) ? `Deposit: "${typed1}" is more than the price. Type it again, ${HOW}.` : `Deposit: "${typed1}" doesn't say how much. Add it, ${HOW}.`, true); fillFor('deposit_empty', 'deposit'); }
+    fillFor('font_deposit', 'deposit');
     // dates that break the rules (Tim, 9 December 2026): a chosen date that is not a working day, or a chosen settlement on or before the
     // last condition date. Each blocks approval with Tim's line, and is never drafted.
     // (heldRefusals: every held date that breaks them, whether or not it has passed)
@@ -731,6 +735,8 @@
       // each printed one counts for one he chose, with the same number (a plain name is one of them); any other printed one is struck out, a second printing of it too
       const sched = all.filter(c => c.qty !== '' && c.qty !== 0), numbered = sched.some(c => c.qty > 0), kept = new Set(), there = inc.map(x => { const c = sched.find(c => !kept.has(c) && OF.sameThing(c.name, x) && (c.qty == null ? 1 : c.qty) === OF.chattelQty(x)); if (c) kept.add(c); return !!c; });
       add = numbered ? inc.filter((x, i) => !there[i]) : inc; exc = sched.filter(c => !kept.has(c)); lead = numbered ? lead : 'Included in the sale: ';
+      // counted in on the form, and neither ticked nor left out by him: the form was changed after he said the list was right
+      const fresh = exc.filter(c => !inc.concat(d.chattels_exclude || []).some(x => OF.sameThing(c.name, x))).map(c => c.name); if (fresh.length) need('chattels_new', `Schedule 2 on this form also lists ${fresh.join(', ')}, which you haven't been asked about. Struck out: tick if that is right, or change the chattels.`, true, true);
       const un = input.map.chattels_unread || []; if (un.length) need('chattels_unread', `Schedule 2 also says "${un.join('", "').slice(0, 300)}", which couldn't be read as a chattel, so it wasn't on the list to tick. Check the page.`, true, true);
       if (!inc.length) { add = ['none']; lead = 'Chattels included in the sale: '; }
       if (where === 'schedule' && !P('chattels')) need('chattels_place', `No place was found on this blank for the chattels (${inc.join(', ') || 'none'}). Add its place, or check the page lists them.`, true, true);
@@ -740,7 +746,8 @@
       if (where === 'schedule' && P('chattels')) {
         if (add.length) put('chattels_add', P('chattels'), lead + add.join(', '), input.property ? { label: 'Schedule 2: chattels', item: { fixed: true } } : { label: 'Schedule 2: chattels added' });
         exc.forEach((x, i) => { const hit = typeof x === 'object' ? x : (input.map.chattels || []).find(c => sameChattel(c.name, x));
-          if (hit) items.push({ id: 'chattel_x_' + (i + 1), key: 'chattels', place: 'chattels', page: hit.page, kind: 'strike', x: hit.x0, y: hit.y, w: hit.x1 - hit.x0, h: hit.h, label: `Schedule 2: ${hit.name} struck out (excluded)` });
+          // a strike he moved is found again by its id, so in Doc signer that is the chattel's own name and place, never its turn in the list
+          if (hit) items.push({ id: 'chattel_x_' + (input.property ? `${hit.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 40)}_${hit.page}_${Math.round(hit.x0)}_${Math.round(hit.y)}` : i + 1), key: 'chattels', place: 'chattels', page: hit.page, kind: 'strike', x: hit.x0, y: hit.y, w: hit.x1 - hit.x0, h: hit.h, label: `Schedule 2: ${hit.name} struck out (excluded)` });
           else need('chattel_x_' + (i + 1), `The buyer wants "${x}" left out, but it isn't on Schedule 2. Add it to the further terms if it matters.`, false); });
       } else {
         const w = chT && String(chT.wording || '').trim();
@@ -837,7 +844,7 @@
     (input.parties || []).forEach(p => own.push({ who: p.who || 'a vendor', email: p.email, phone: p.phone }));
     const O = ownContacts(own);
     for (let i = items.length - 1; i >= 0; i--) { const hit = holdsOwn(items[i].text, O); if (!hit) continue;
-      need('privacy_' + items[i].id, `${items[i].label}: left off, because it holds ${hit}'s own phone or email. Only the lawyers' details go on the agreement.`, true); items.splice(i, 1); }
+      need('privacy_' + items[i].id, `${items[i].label}: left off, because it holds ${hit}'s own phone or email. Only the lawyers' details go on the agreement.`, true); if (items[i].id === 'deposit') fillFor('privacy_deposit', 'deposit'); items.splice(i, 1); }
     if (!needs.find(n => n.id === 'privacy_check')) need('privacy_check', "Only the lawyers' contact details are on the agreement, never the purchasers' or vendors' own.", false);
     // the highest further term number used or retired: later terms (a re-draft, a counteroffer) carry on from it
     const term_last = Math.max(base, ftn, ...[...retired]);

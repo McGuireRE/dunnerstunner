@@ -480,11 +480,12 @@
   // what a percentage comes to today, said on the page only
   const depositComesTo = (dep, price) => { const P = parsePrice(price), n = depositNumber(dep); return dep && dep.kind === 'pct' && P > 0 && !depositProblem(dep, price) ? `${n}% of ${dollars(P)} is ${dollars(Math.round(P * n) / 100)}.` : ''; };
   // how much a deposit already written somewhere says it is: { pct } or { amt } (or { words } for one written out), or null when it doesn't say ("within 3 working days" is no amount, nor is $0)
-  const PCT_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const PCT_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
   function depositAmount(t) {
-    t = String(t || ''); let m = /(?<![\d.,])(\d{1,3}(?:\.\d+)?)\s*(?:%|per\s?cent\b)/i.exec(t); if (m && +m[1] > 0) return { pct: +m[1] };
-    m = /\b(one|two|three|four|five|six|seven|eight|nine|ten)\s+per\s?cent\b/i.exec(t); if (m) return { pct: PCT_WORDS.indexOf(m[1].toLowerCase()) + 1 };
-    m = /\$\s*(\d[\d,]*(?:\.\d+)?)\s*([km]\b)?/i.exec(t) || /(?<![\d.,])(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\s*dollars\b/i.exec(t); const n = m ? +m[1].replace(/,/g, '') * (/k/i.test(m[2] || '') ? 1e3 : m[2] ? 1e6 : 1) : 0;
+    t = String(t || ''); let m = /(?<![\d.,])(\d{1,3}(?:\.\d+)?|\.\d+)\s*\)?\s*(?:%|per\s?cent(?:um)?\b)/i.exec(t); if (m && +m[1] > 0) return { pct: +m[1] };
+    m = new RegExp('\\b(' + PCT_WORDS.join('|') + ')\\s+per\\s?cent(?:um)?\\b', 'i').exec(t); if (m) return { pct: PCT_WORDS.indexOf(m[1].toLowerCase()) + 1 };
+    const big = '\\s*(?:(k|m|mil|thousand|million)\\b)?'; m = new RegExp('\\$\\s*(\\d[\\d,]*(?:\\.\\d+)?)' + big, 'i').exec(t) || new RegExp('(?<![\\d.,])(\\d[\\d,]*(?:\\.\\d+)?)' + big + '\\s*dollars\\b', 'i').exec(t);
+    const n = m ? +m[1].replace(/,/g, '') * (/^(k|thousand)$/i.test(m[2] || '') ? 1e3 : m[2] ? 1e6 : 1) : 0;
     return n > 0 ? { amt: n } : /\b(hundred|thousand|million)\s+dollars\b/i.test(t) ? { words: true } : null;
   }
   // chattels: "Heat pump (2)" is two of them. The name alone, how many, and whether two names are the same thing
