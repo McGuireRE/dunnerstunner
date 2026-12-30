@@ -17471,7 +17471,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const loading = t => { H.header(t || 'Doc signer', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>'; };
 
     // any other document's own pages
-    const OTHERS = {}, ANY = window.DOCANY(Object.assign({}, H, { go: (p, i) => go(p, i), call, why, share: (b, f) => share(b, f), known: oid => { if (!OTHERS[oid]) { OTHERS[oid] = true; H.chrome(); } } }));
+    const OTHERS = {}, AWAY = {}, ANY = window.DOCANY(Object.assign({}, H, { go: (p, i) => go(p, i), call, why, share: (b, f) => share(b, f), known: oid => { if (!OTHERS[oid]) { OTHERS[oid] = true; H.chrome(); } } }));
     // the agreement form filed, and the file as it came beside it where a form on it was drawn on
     const saveForm = async (pid, R, btn) => { if (R.original && !R.kept) { await ANY.asItCame(pid, R.original, R.file.name, 'Agreement blank'); R.kept = true; } return H.blankSave(pid, R, t => H.atBtn(btn, t, 'busy')); };
 
@@ -17553,7 +17553,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         <div class="toolbar"><button class="btn ${L.length ? 'ghost' : 'primary'}" type="button" id="dsAgain">Start ${L.length ? 'another' : 'one'}</button>${p.profile_only ? '' : H.plink('properties/' + p.id, 'Property file', 'btn ghost')}</div></div>`; H.top();
       $('#dsAgain').addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; const q = await call('agent_doc_home', { p_property: pid, p_address: null }); if (seq !== H.seq()) return; if (q.error || !q.data) { b.disabled = false; return H.atBtn(b, why(q.error, 'Not started yet.'), 'err'); } go('doc-signer/' + pid, true); });
     }
-    async function facts(pid, oid) { const seq = H.seq(); loading(); if (await gone(pid) || seq !== H.seq()) return; const o = ((await soft(sb.from('property_offers').select('id,doc').eq('id', oid), [])) || [])[0]; if (seq !== H.seq()) return; if (D.isAny(o)) return ANY.open(pid, oid); const r = await call('agent_doc_read', { p_property: pid, p_offer: oid }); if (seq !== H.seq()) return; if (r.error) throw r.error; if (!r.data) return H.missing(); mark({ id: oid, property_id: pid, doc: { kind: 'sale' } }); return draw(r.data, seq); }
+    async function facts(pid, oid) { const seq = H.seq(); loading(); AWAY[oid] = await gone(pid); if (AWAY[oid]) return H.chrome(); if (seq !== H.seq()) return; const o = ((await soft(sb.from('property_offers').select('id,doc').eq('id', oid), [])) || [])[0]; if (seq !== H.seq()) return; if (D.isAny(o)) return ANY.open(pid, oid); const r = await call('agent_doc_read', { p_property: pid, p_offer: oid }); if (seq !== H.seq()) return; if (r.error) throw r.error; if (!r.data) return H.missing(); mark({ id: oid, property_id: pid, doc: { kind: 'sale' } }); return draw(r.data, seq); }
 
     /* ── Home and sellers: it saves as he goes ── */
     async function draw(X, seq) {
@@ -17642,7 +17642,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
     // is this home here because of an agreement made here (and nothing else)?
     const made = async pid => { const [a, b] = await Promise.all([soft(sb.from('properties').select('id,doc_draft').eq('id', pid), []), soft(sb.from('property_offers').select('id,doc').eq('property_id', pid), [])]); return ((a || [])[0] || {}).doc_draft || (b || []).some(o => o.doc && !D.isAny(o)) ? 'sale' : (b || []).some(D.isAny) ? 'any' : ''; };
-    return { other: oid => !!OTHERS[oid], list, start, home, facts, mark, is, leaves, left, after, way, made, checkHTML, checkWire, roundsHTML, roundsWire, anyKeeps: ANY.keeps };
+    return { other: oid => !!(OTHERS[oid] || AWAY[oid]), list, start, home, facts, mark, is, leaves, left, after, way, made, checkHTML, checkWire, roundsHTML, roundsWire, anyKeeps: ANY.keeps };
   };
 })();
 
