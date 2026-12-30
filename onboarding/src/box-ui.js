@@ -1,7 +1,7 @@
 // The page Tim puts boxes on: one page of a PDF at a time, with zoom, and boxes he draws, drags, resizes and takes off, by finger, mouse or keyboard. One editor, used by the
 // draft review (app.js, viewDraftReview: marks and moved places) and by any other document in Doc signer (doc-any.js: where each person signs). It knows nothing about
 // what a box is for: the page using it keeps the boxes, in page points from the bottom left, and is asked for them by key.
-//   const S = window.BOXUI(O)      S.paint(n)  S.cur()  S.sel()  S.select(k)  S.layer()  S.draw(on)  S.drawing()  S.label(k, text)
+//   const S = window.BOXUI(O)      S.paint(n)  S.cur()  S.sel()  S.select(k)  S.layer()  S.draw(on)  S.drawing()  S.label(k, text)  S.place(k)
 //   O.holder, O.render (drRender), O.bytes (async), O.key, O.under (boxes drawn under these), O.zoom { out, in, say }, O.free (the page still scrolls with a box chosen)
 //   O.list(n, sel)  what is on page n: [{ k, b, label, cls, text }]      O.get(k)  O.put(k, b)  O.min(k) { w, h }
 //   O.make(n, pt)   a new box begun by drawing: its key, or null         O.keep(k)  a way back for a drag that is cancelled    O.remove(k)  true if it went
@@ -63,6 +63,6 @@
         if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (call('remove', k)) { sel = null; layer(); const n = els()[0]; if (n) n.focus({ preventScroll: true }); } }
         else if (e.key === 'Escape') { sel = null; mk.blur(); layer(); } });
     }
-    return { paint, layer, cur: () => cur, sel: () => sel, select: k => { sel = k; layer(); }, draw: on => { drawOn = !!on; sync(); }, drawing: () => drawOn, label: (k, t) => { const e = elOf(k), l = e && e.querySelector('.dr-mk-lbl'); if (l) l.textContent = t; }, el: elOf };
+    return { paint, layer, cur: () => cur, sel: () => sel, select: k => { sel = k; layer(); }, draw: on => { drawOn = !!on; sync(); }, drawing: () => drawOn, label: (k, t) => { const e = elOf(k), l = e && e.querySelector('.dr-mk-lbl'); if (l) l.textContent = t; }, el: elOf, place: k => { const e = elOf(k); if (e) place(e, O.get(k)); } };
   };
 })();

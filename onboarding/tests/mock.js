@@ -6489,7 +6489,7 @@ async function signInvoke(o){ const b=(o&&o.body)||{}, me=S&&S.user, net='h:'+mo
       const rq={id:uid(),offer_id:g.offer_id,property_id:g.property_id,signing_id:g.id,signer_id:s.id,side:g.side||'purchaser',kind,reason_key:b.reason_key,reason:why,at:now(),net_hash:net,handled_at:null,handled_by:null,handled_as:null}; ORQ().push(rq);
       sgEv(g,s.name,'party_request',{request_id:rq.id,kind,side:rq.side,signer:s.position,round:g.round_no||1,reason_key:b.reason_key,reason:why}); let emailed=true; const v=rq.side==='vendor';
       try{ sgMail('offer_sign_request','tim',{side:rq.side,request:kind,reason:why,subject:window.MAIL.requestNotice({kind,side:rq.side,round:g.round_no||1,name:s.name,address:p.address,reason:why,portalUrl:''}).subject}); }catch(_){ emailed=false; } save(); return res({ok:true,emailed}); }
-    if(b.action==='finish'){ const r=sgFinish(s,ua,net,null,null); save(); if(!r.complete) return res({ok:true,complete:false}); try{ const rd=await sgLock(r.signing_id,'system (last signer finished)'); return res({ok:true,complete:true,locked:true,round:rd.round}); }catch(_){ return res({ok:true,complete:true,locked:false}); } }
+    if(b.action==='finish'){ const r=sgFinish(s,ua,net,null,null); save(); if(!r.complete) return res({ok:true,complete:false}); try{ const rd=await sgLock(r.signing_id,'system (last signer finished)'); return res({ok:true,complete:true,locked:true,round:rd.round,final:!!rd.formed}); }catch(_){ return res({ok:true,complete:true,locked:false}); } }
   }catch(e){ return fail(e); }
   return res({error:'Bad request'},400); }
 // 036: the private video bucket (MP4, WebM, MOV, 50 MB), Tim only, under appraisals/<id>/header/ or /intro/, nothing added or

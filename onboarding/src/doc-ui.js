@@ -3,7 +3,7 @@
 // them. Nothing here sends anything. Rules and words: doc-core.js
 //   const DOCUI = window.DOCUI(H)
 //     .list()                      Documents: every sale and purchase agreement
-//     .start()                     put in the PDF, or type the address
+//     .start()                     put in the PDF (this agreement's form, or any other document: doc-any.js), or type the address
 //     .home(pid)                   a home's own page here: the one being got ready (Home and sellers), else its agreements
 //     .facts(pid, oid)             Home and sellers of an offer already filled in
 //     .mark(o) .is(oid)            the offers known to have been made here: their way back is here
@@ -17,6 +17,9 @@
     const call = async (n, a) => { try { const r = await sb.rpc(n, a); return r; } catch (e) { return { error: e }; } }, tidy = s => String(s || '').replace(/\s+/g, ' ').trim();
     const go = (path, instead) => { if (!instead) return H.portalNav(path); H.clean(); H.setAddr(path, 'replace'); return H.portalOpen(path); };
     const loading = t => { H.header(t || 'Doc signer', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>'; };
+
+    // any other document's own pages
+    const OTHERS = {}, ANY = window.DOCANY(Object.assign({}, H, { go: (p, i) => go(p, i), call, why, share: (b, f) => share(b, f), known: oid => { if (!OTHERS[oid]) { OTHERS[oid] = true; H.chrome(); } } }));
 
     /* ── what was made here ── */
     const mark = o => { if (o && o.id && o.doc && o.doc.kind === 'sale' && MADE[o.id] !== o.property_id) { MADE[o.id] = o.property_id; H.chrome(); } return o; };
@@ -38,11 +41,11 @@
       const live = (signings || []).filter(g => ['ready', 'signing', 'held'].includes(g.status)).map(g => g.id), signers = live.length ? (await soft(sb.from('offer_signers').select('id,signing_id,position,name,finished_at,void_at').in('signing_id', live), [])) || [] : [];
       return { props: props || [], offers: offers || [], drafts: drafts || [], signings: signings || [], rounds: rounds || [], agreed: agreed || [], ags: ags || [], signers, gone };
     }
-    const li = r => `<li>${H.plink(r.to, `<span><strong translate="no">${esc(r.address)}</strong><span class="small">${esc(r.paper)}${r.buyer ? `, ${nm(r.buyer)}` : ''}${r.listed ? '' : `. ${D.NOT_LISTED}.`}</span></span><span class="qk-st${r.hot ? ' hot' : ''}">${esc(r.text)}</span>`, 'qk-ag')}</li>`;
+    const li = r => `<li>${H.plink(r.to, `<span><strong translate="no">${esc(r.any ? `${r.name}, ${r.address}` : r.address)}</strong><span class="small">${esc(r.paper)}${r.buyer ? `, ${nm(r.buyer)}` : ''}${r.any || r.listed ? '' : `. ${D.NOT_LISTED}.`}</span></span><span class="qk-st${r.hot ? ' hot' : ''}">${esc(r.text)}</span>`, 'qk-ag')}</li>`;
     async function list() {
       const seq = H.seq(); loading('Documents'); const L = D.rows(await read()); if (seq !== H.seq()) return;
       H.main().innerHTML = `<div class="view-pad qk" id="dsList"><div class="p-head"><h1>Documents</h1>${H.plink('doc-signer/new', '+ New', 'btn primary')}</div>${H.repTabs('doc-signer')}
-        ${L.length ? `<ul class="qk-ags" id="dsRows">${L.map(li).join('')}</ul>` : '<p class="small" id="dsRows" style="margin-top:12px">Nothing here yet. Tap + New to start a sale and purchase agreement.</p>'}</div>`; H.top();
+        ${L.length ? `<ul class="qk-ags" id="dsRows">${L.map(li).join('')}</ul>` : '<p class="small" id="dsRows" style="margin-top:12px">Nothing here yet. Tap + New to put in a document.</p>'}</div>`; H.top();
     }
 
     /* ── Start ── */
@@ -50,17 +53,21 @@
       const seq = H.seq(), S = { pid: '', file: null, pick: null }; H.header('Doc signer', '', 0); H.actions(false);
       H.main().innerHTML = `<div class="view-pad qk" id="dsStart"><h1>Doc signer</h1>
         <button class="ds-drop" type="button" id="dsPut"><b>Put in a document</b><span class="small">PDF from your phone or computer</span></button><input type="file" id="dsFile" accept="application/pdf,.pdf" hidden><p class="small" id="dsFileSay" role="status"></p>
-        <div class="card tight" id="dsNextUp"><p class="qk-h">What it does next</p><p style="margin:0"><b>Sale and purchase agreement</b><br><span class="small">Fills it in with you</span></p></div>
-        <div class="card tight"><label class="f" for="dsAddr" style="margin-top:0" id="dsAddrL">Or start with an address</label><input type="text" id="dsAddr" autocomplete="off" maxlength="300"><div id="dsMatch"></div><p class="small" id="dsOn" role="status" hidden>On file.</p></div>
+        <div class="card tight" id="dsNextUp"><p class="qk-h">What it does next</p><p style="margin:0"><b>${D.PAPER}</b><br><span class="small">Fills it in with you</span></p><p style="margin:10px 0 0"><b>${D.OTHER}</b><br><span class="small">You place the boxes</span></p></div>
+        <div class="card tight"><label class="f" for="dsAddr" style="margin-top:0" id="dsAddrL">Or start with an address</label><input type="text" id="dsAddr" autocomplete="off" maxlength="300"><div id="dsMatch"></div><p class="small" id="dsOn" role="status" hidden>On file.</p></div><div id="dsAny" hidden></div>
         <div class="toolbar"><button class="btn primary" type="button" id="dsNext">Next</button></div></div>`;
       const page = $('#dsStart'), addr = $('#dsAddr'), btn = $('#dsNext'), inp = $('#dsFile'), put = $('#dsPut'), say = $('#dsFileSay'), here = () => page.isConnected && seq === H.seq();
       const onFile = () => { $('#dsOn').hidden = !S.pid; $('#dsMatch').hidden = !!S.pid; };
       addr.addEventListener('input', () => { S.pid = ''; onFile(); });
       const ready = (async () => { const props = (await H.markLeadProps((await soft(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }), [])) || [])) || [];
-        if (here()) { S.pick = H.addrPicker({ input: addr, box: $('#dsMatch'), props, attr: 'ds-prop', pick: 'Use this home', differId: 'dsDiffer', onPick: id => { S.pid = id; addr.value = (props.find(p => p.id === id) || {}).address || addr.value; onFile(); } }); onFile(); } })();
-      const take = async f => { if (!f) return; put.disabled = btn.disabled = true; S.file = null; say.className = 'small'; say.textContent = 'Reading it...';
-        try { const R = await H.blankRead(f); if (!here()) return;
-          if (!R.edition) { say.textContent = 'Doc signer takes the REINZ sale and purchase agreement so far. This isn\'t one it knows.'; return; }
+        if (here()) { S.pick = H.addrPicker({ input: addr, box: $('#dsMatch'), props, attr: 'ds-prop', pick: 'Use this home', differId: 'dsDiffer', onPick: id => { S.pid = id; addr.value = (props.find(p => p.id === id) || {}).address || addr.value; onFile(); owners(); } }); onFile(); } })();
+      // any other document: who owns the home it is about, to put in with a tap rather than type
+      const owners = async () => { const box = $('#dsOwners'); if (!box) return; box.innerHTML = ''; if (!S.any || !S.pid) return; const pid = S.pid, l = ((await soft(sb.from('property_people').select('id,legal_name,email,role,position').eq('property_id', pid).order('position'), [])) || []).filter(p => (p.role || 'owner') === 'owner' && tidy(p.legal_name)).slice(0, 4); if (!here() || pid !== S.pid || !box.isConnected) return;
+        box.innerHTML = l.map((p, i) => `<button class="btn link" type="button" data-dsown="${i}">+ ${nm(p.legal_name)}</button>`).join(''); $$('[data-dsown]', box).forEach(b => b.addEventListener('click', () => { const p = l[+b.dataset.dsown]; S.ask.fill([{ name: tidy(p.legal_name), email: tidy(p.email).toLowerCase() }]); b.remove(); })); };
+      const any = P => { S.any = P; const box = $('#dsAny'); box.hidden = !P; $('#dsNextUp').hidden = !!P; $('#dsAddrL').textContent = P ? 'Address' : 'Or start with an address'; box.innerHTML = P ? ANY.askHTML(P) : ''; S.ask = P ? ANY.askWire(P) : null; if (P) owners(); };
+      const take = async f => { if (!f) return; put.disabled = btn.disabled = true; S.file = null; any(null); say.className = 'small'; say.textContent = 'Reading it...';
+        try { await ANY.check(f); const R = await H.blankRead(f); if (!here()) return;
+          if (!R.edition) { const P = await ANY.prepare(R); if (!here()) return; say.innerHTML = `<b>${esc(D.OTHER)}</b><br>${nm(f.name)}`; any(P); return; }
           if (!R.known) { say.textContent = `This is the ${R.edition} edition, which hasn't been checked yet, so it can't be filled in.`; return; }
           S.file = R; const said = D.print(R.places); S.names = said.names; $('#dsNextUp').hidden = true; $('#dsAddrL').textContent = 'Address';
           say.innerHTML = `<b>${esc(D.PAPER)}</b><br>${nm(f.name)}`; if (said.address && !S.pid) { addr.value = said.address; addr.dispatchEvent(new Event('input', { bubbles: true })); } if (!tidy(addr.value)) addr.focus(); }
@@ -70,8 +77,10 @@
       ['dragenter', 'dragover'].forEach(t => put.addEventListener(t, e => { e.preventDefault(); put.classList.add('over'); })); ['dragleave', 'drop'].forEach(t => put.addEventListener(t, e => { e.preventDefault(); put.classList.remove('over'); })); put.addEventListener('drop', e => take(((e.dataTransfer && e.dataTransfer.files) || [])[0]));
       btn.addEventListener('click', async () => {
         const a = tidy(addr.value), stop = t => { btn.disabled = false; H.atBtn(btn, t, 'err'); }; if (!S.pid && a.length < 5) { addr.focus(); return stop('Add the address.'); }
-        btn.disabled = true; await ready; if (!here()) return; const block = S.pid ? '' : H.pickBlock(S.pick ? S.pick.state() : {}); if (block) return stop(block); H.atBtn(btn, 'Starting...', 'busy');
-        const r = await call('agent_doc_home', { p_property: S.pid || null, p_address: a }); if (r.error || !r.data) return stop(why(r.error, 'Not started yet.')); const h = r.data, pid = h.property_id; S.pid = pid;
+        btn.disabled = true; await ready; if (!here()) return; const block = S.pid ? '' : H.pickBlock(S.pick ? S.pick.state() : {}); if (block) return stop(block);
+        const no = S.any && S.ask.bad(); if (no) { const i = $(no[0]); if (i) i.focus(); return stop(no[1]); } H.atBtn(btn, 'Starting...', 'busy');
+        const r = await call('agent_doc_home', Object.assign({ p_property: S.pid || null, p_address: a }, S.any ? { p_any: true } : {})); if (r.error || !r.data) return stop(why(r.error, 'Not started yet.')); const h = r.data, pid = h.property_id; S.pid = pid;
+        if (S.any) { try { const oid = await ANY.begin(pid, S.any, S.ask.read(), t => H.atBtn(btn, t, 'busy')); return here() && go(`doc-signer/${pid}/${oid}`, true); } catch (e) { return here() && stop(e.message || 'It didn\'t save. Tap Next again.'); } }
         // who the form says is selling, only where nobody is on this home yet. He checks them on the next page
         if (S.file && S.names.length && !(h.now.sellers || []).length) await call('agent_doc_save', { p_property: pid, p_offer: null, p: { sellers: S.names.map(n => ({ id: crypto.randomUUID(), name: n, email: '' })) }, p_was: { sellers: [] } });
         if (!S.file) return here() && go('doc-signer/' + pid, true);
@@ -87,7 +96,7 @@
         <div class="toolbar"><button class="btn ${L.length ? 'ghost' : 'primary'}" type="button" id="dsAgain">Start ${L.length ? 'another' : 'one'}</button>${p.profile_only ? '' : H.plink('properties/' + p.id, 'Property file', 'btn ghost')}</div></div>`; H.top();
       $('#dsAgain').addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; const q = await call('agent_doc_home', { p_property: pid, p_address: null }); if (seq !== H.seq()) return; if (q.error || !q.data) { b.disabled = false; return H.atBtn(b, why(q.error, 'Not started yet.'), 'err'); } go('doc-signer/' + pid, true); });
     }
-    async function facts(pid, oid) { const seq = H.seq(); loading(); const r = await call('agent_doc_read', { p_property: pid, p_offer: oid }); if (seq !== H.seq()) return; if (r.error) throw r.error; if (!r.data) return H.missing(); mark({ id: oid, property_id: pid, doc: { kind: 'sale' } }); return draw(r.data, seq); }
+    async function facts(pid, oid) { const seq = H.seq(); loading(); const o = ((await soft(sb.from('property_offers').select('id,doc').eq('id', oid), [])) || [])[0]; if (seq !== H.seq()) return; if (D.isAny(o)) return ANY.open(pid, oid); const r = await call('agent_doc_read', { p_property: pid, p_offer: oid }); if (seq !== H.seq()) return; if (r.error) throw r.error; if (!r.data) return H.missing(); mark({ id: oid, property_id: pid, doc: { kind: 'sale' } }); return draw(r.data, seq); }
 
     /* ── Home and sellers: it saves as he goes ── */
     async function draw(X, seq) {
@@ -173,7 +182,7 @@
     function roundsWire(X) { const n = $('#dsNextStep'), r = $('#dsRemind'), s = $('#dsShare'); if (n) n.addEventListener('click', () => X.next.go()); if (r) r.addEventListener('click', () => X.remind.go(r)); s.addEventListener('click', () => share(s, X.file)); }
 
     // is this home here because of an agreement made here (and nothing else)?
-    const made = async pid => { const [a, b] = await Promise.all([soft(sb.from('properties').select('id,doc_draft').eq('id', pid), []), soft(sb.from('property_offers').select('id,doc').eq('property_id', pid), [])]); return !!((a || [])[0] || {}).doc_draft || (b || []).some(o => o.doc); };
-    return { list, start, home, facts, mark, is, leaves, left, after, way, made, checkHTML, checkWire, roundsHTML, roundsWire };
+    const made = async pid => { const [a, b] = await Promise.all([soft(sb.from('properties').select('id,doc_draft').eq('id', pid), []), soft(sb.from('property_offers').select('id,doc').eq('property_id', pid), [])]); return ((a || [])[0] || {}).doc_draft || (b || []).some(o => o.doc && !D.isAny(o)) ? 'sale' : (b || []).some(D.isAny) ? 'any' : ''; };
+    return { other: oid => !!OTHERS[oid], list, start, home, facts, mark, is, leaves, left, after, way, made, checkHTML, checkWire, roundsHTML, roundsWire };
   };
 })();

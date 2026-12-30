@@ -373,7 +373,7 @@ export function makeHandler(d: Deps) {
       if (action === "finish") {
         const r = await call("offer_sign_finish", { p_token: token, p_session: session, p_net: net, p_ua: ua });
         if (!r.complete) return json({ ok: true, complete: false });
-        try { const rd = await lockRound(r.signing_id, "system (last signer finished)"); return json({ ok: true, complete: true, locked: true, round: rd.round }); }
+        try { const rd = await lockRound(r.signing_id, "system (last signer finished)"); return json({ ok: true, complete: true, locked: true, round: rd.round, final: !!rd.formed }); }
         catch (_) { return json({ ok: true, complete: true, locked: false }); }   // everyone has signed; Tim locks it from his screen
       }
     } catch (e) { return json({ ok: false, error: plain((e as Error).message) }, 400); }

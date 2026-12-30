@@ -4174,6 +4174,18 @@ details.add-src:not([open]), button.add-src:not([aria-expanded="true"]) { displa
 .ds-drop b { font-size: 18px; } .ds-drop:hover, .ds-drop.over { border-color: var(--accent); } .ds-drop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } .ds-drop:disabled { opacity: .6; cursor: default; }
 .qk-row > .ds-k { flex: none; } .ds-v { text-align: right; font-weight: 500; } #dsChangeBox[hidden] { display: none; }
 #dsFacts .btn.link { min-height: 44px; }
+/* any other document (doc-any.js): what each box is for is written in it, and a small box is easy to pick up with a finger */
+.da-mk { border-color: #1F5FBF; background: rgba(31, 95, 191, .10); border-radius: 4px; } .da-mk.dr-sel { background: rgba(31, 95, 191, .18); } .da-mk.da-s1 { border-color: #1E7A45; background: rgba(30, 122, 69, .12); }
+.da-mk::before { content: ''; position: absolute; inset: -9px -5px; } .da-mk .dr-h { border-color: #1F5FBF; } .da-mk.da-s1 .dr-h { border-color: #1E7A45; }
+.dr-mark.da-mk .dr-mk-lbl, .dr-mark.da-mk.dr-sel .dr-mk-lbl, .dr-mark.da-mk.dr-at-t .dr-mk-lbl { inset: 0; display: flex; align-items: center; max-width: none; padding: 0 3px; background: none; border-radius: 0; color: #123E80; font-weight: 600; font-size: 12px; } .dr-mark.da-mk.da-s1 .dr-mk-lbl { color: #14532F; }
+.dr-mark.da-mk.da-i .dr-mk-lbl, .dr-mark.da-mk.da-d .dr-mk-lbl { font-size: 9px; white-space: normal; line-height: 1; }
+/* thin boxes keep their corners only, and the smallest just one, always outside the box: the middle is free to drag by */
+.dr-mark.dr-sel.da-mk :is(.dr-h-n, .dr-h-s, .dr-h-e, .dr-h-w), .dr-mark.dr-sel.da-mk:is(.da-i, .da-d) .dr-h { display: none; }
+.dr-mark.dr-sel.da-mk:is(.da-i, .da-d):not(.dr-at-r):not(.dr-at-b) .dr-h-se, .dr-mark.dr-sel.da-mk:is(.da-i, .da-d).dr-at-r:not(.dr-at-b) .dr-h-sw, .dr-mark.dr-sel.da-mk:is(.da-i, .da-d).dr-at-b:not(.dr-at-r) .dr-h-ne, .dr-mark.dr-sel.da-mk:is(.da-i, .da-d).dr-at-r.dr-at-b .dr-h-nw { display: block; }
+.dr-mark:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.da-tools { margin: 4px 0 10px; } .da-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .da-people { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; } .da-people[hidden] { display: none; } #daSay { margin: 8px 0 0; min-height: 1.4em; } #daSaved:empty { display: none; }
+#daPlaces .btn.link, #daAsk .btn.link, #dsOwners .btn.link, #daLive .btn.link, #daDone .btn.link { min-height: 44px; } #daPlaces .dr-nav { justify-content: space-between; } #daPlaces .dr-nav[data-one] { justify-content: flex-end; }
+.dr-box.sg-date { border-style: dashed; border-color: #6B7A90; background: rgba(107, 122, 144, .10); color: #37455A; font-size: 11px; display: flex; align-items: center; padding: 0 3px; pointer-events: none; cursor: default; }
 .ds-fill { margin: 8px 0 0; } .ds-fill input { flex: 1 1 200px; min-width: 0; }
 </style>
 
@@ -17247,17 +17259,26 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 //   DOC.short(facts)             the first thing Home and sellers still needs before the offer: { box, text }, or null
 //   DOC.lawyers(rows, q)         the Lawyers list, for the picker
 //   DOC.print(places)            what a part filled blank says about the home: { address, names }
+// Any other document: a PDF of his, signed where he puts the boxes, by one side or two (kind 'any'; the pages are doc-any.js, the boxes box-ui.js)
+//   DOC.isAny(o)                 is this row one?     DOC.anyBlanks(offers)  the ids of their PDFs                DOC.docName(file)       its name, from the file's
+//   DOC.prints(pages)            { head, words } its print is made from, or null when it has too few words to know it again (a scan)
+//   DOC.upright(p)               how a turned, cropped or offset page is put on an upright one, or null when it is upright already
+//   DOC.spot(kind, page, boxes, mid)  where a new box goes      DOC.boxLabel(b, sides)  what is written on it
+//   DOC.whoBad(sides)            why the names can't be used yet, or ''     DOC.needBox(sides, boxes)  those with nowhere to sign
 (function (root) {
   'use strict';
   const tidy = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim(), low = s => tidy(s).toLowerCase(), EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-  const PAPER = 'Sale and purchase agreement', NOT_LISTED = 'Not listed with you';
+  const PAPER = 'Sale and purchase agreement', OTHER = 'Any other document', NOT_LISTED = 'Not listed with you';
   const HOLDERS = [['nzret', 'Your usual trust account'], ['vendor_lawyer', 'The sellers\' lawyer']];
   const and = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '', first = n => tidy(n).split(' ')[0] || '';
   const newest = (l, k) => (l || []).slice().sort((a, b) => (String(a[k] || '') < String(b[k] || '') ? 1 : -1))[0] || null;
   const listed = (p, ags) => (ags || []).some(a => a.property_id === (p || {}).id && a.status === 'countersigned' && (!p.cycle_at || String(a.created_at) >= String(p.cycle_at)));
   const OUT = { withdrawn: 'Withdrawn', lapsed: 'Lapsed', declined: 'Declined' }, LIVE = ['ready', 'signing', 'held', 'complete'];
   // X: { offer, drafts, signings, signers, rounds, agreement }, that offer's own
+  const isAny = o => !!o && !!o.doc && o.doc.kind === 'any';
+  const anyBlanks = l => new Set((l || []).filter(isAny).map(o => o.doc.blank_id));   // their PDFs are kept beside the agreement blanks: these aren't any
   function state(X) {
+    if (isAny(X.offer)) return anyState(X);
     const o = X.offer || {}, sgs = X.signings || [], live = newest(sgs.filter(g => LIVE.includes(g.status)), 'released_at'), last = newest(X.rounds, 'locked_at');
     if (X.agreement) return { text: 'Signed by everyone', step: 'signing', done: true };
     if (OUT[o.status]) return { text: OUT[o.status], step: 'offer', done: true };
@@ -17274,18 +17295,29 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     }
     return { text: 'Draft', step: (X.drafts || []).length ? 'draft' : 'offer' };
   }
+  // the same for any other document: who it is with, by name, and never as a buyer or a seller
+  function anyState(X) {
+    const o = X.offer, sides = o.doc.sides || [], live = newest((X.signings || []).filter(g => LIVE.includes(g.status)), 'released_at'), last = newest(X.rounds, 'locked_at'), of = s => and((sides[s === 'vendor' ? 1 : 0] || []).map(p => first(p.name)));
+    if (X.agreement) return { text: 'Signed by everyone', done: true };
+    if (OUT[o.status]) return { text: 'Stopped', done: true };
+    if (live) { const who = (X.signers || []).filter(s => s.signing_id === live.id && !s.void_at && !s.finished_at).sort((a, b) => (a.position || 0) - (b.position || 0)).map(s => first(s.name)).filter(Boolean);
+      return live.status === 'held' ? { text: 'A change for you to check', hot: true, signing: live.id } : live.status === 'ready' ? { text: 'Ready to sign', hot: true, signing: live.id } : { text: who.length ? `Waiting for ${and(who)}` : 'Everyone has signed', signing: live.id }; }
+    if (last) return { text: last.changes ? `Changed by ${of(last.side)}` : `Signed by ${of(last.side)}`, hot: true, signing: last.signing_id };
+    return { text: 'Draft' };
+  }
   // D: { props, offers, drafts, signings, signers, rounds, agreed, ags, gone }
   function rows(D) {
     const P = new Map((D.props || []).map(p => [p.id, p])), of = (l, id) => (l || []).filter(x => x.offer_id === id), gone = D.gone || new Set(), out = [];
     const row = (p, more) => out.push(Object.assign({ pid: p.id, address: tidy(p.address) || 'No address yet', paper: PAPER, listed: listed(p, D.ags) }, more));
     (D.props || []).filter(p => p.doc_draft && !gone.has(p.id)).forEach(p => row(p, { id: 'home:' + p.id, at: p.doc_draft.at || p.updated_at || '', text: 'Draft', to: 'doc-signer/' + p.id }));
-    (D.offers || []).forEach(o => { const p = P.get(o.property_id); if (!p || gone.has(p.id) || o.suspected_spam || o.source === 'manual' || !o.source || (o.doc && o.doc.kind !== 'sale')) return;
+    (D.offers || []).forEach(o => { const p = P.get(o.property_id); if (!p || gone.has(p.id) || o.suspected_spam || o.source === 'manual' || !o.source || (o.doc && !['sale', 'any'].includes(o.doc.kind))) return;
       const drafts = of(D.drafts, o.id), signings = of(D.signings, o.id); if (!o.doc && !drafts.length && !signings.length) return;
-      const rounds = of(D.rounds, o.id), s = state({ offer: o, drafts, signings, signers: D.signers, rounds, agreement: of(D.agreed, o.id)[0] }), base = `properties/${p.id}/offers/${o.id}`, dr = drafts.slice().sort((a, b) => b.number - a.number)[0];
+      const rounds = of(D.rounds, o.id), s = state({ offer: o, drafts, signings, signers: D.signers, rounds, agreement: of(D.agreed, o.id)[0] }), any = isAny(o), base = any ? `doc-signer/${p.id}/${o.id}` : `properties/${p.id}/offers/${o.id}`, dr = drafts.slice().sort((a, b) => b.number - a.number)[0];
+      if (any) return row(p, { id: o.id, any: true, name: tidy(o.doc.name), paper: OTHER, made: true, at: [o.received_at].concat(signings.map(g => g.released_at), rounds.map(r => r.locked_at)).filter(Boolean).sort().pop() || '', text: s.text, hot: !!s.hot, done: !!s.done, to: base });
       row(p, { id: o.id, buyer: tidy(o.buyer_ref), made: !!o.doc, at: [o.received_at].concat(drafts.map(d => d.created_at), signings.map(g => g.released_at), rounds.map(r => r.locked_at)).filter(Boolean).sort().pop() || '', text: s.text, hot: !!s.hot, done: !!s.done,
         to: s.step === 'signing' && s.signing ? `${base}/signing/${s.signing}` : s.step === 'draft' ? `${base}/draft/${dr.id}` : base }); });
     out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? -1 : 1));
-    const n = {}; out.forEach(r => { n[r.pid] = (n[r.pid] || 0) + 1; }); out.forEach(r => { if (n[r.pid] < 2) delete r.buyer; });   // the buyer, only where one home has more than one
+    const n = {}; out.forEach(r => { if (!r.any) n[r.pid] = (n[r.pid] || 0) + 1; }); out.forEach(r => { if (n[r.pid] < 2) delete r.buyer; });   // the buyer, only where one home has more than one
     return out;
   }
   // "First Last & Other Last", "First and Other Last": one name each where that is plain. A trust or a company stays whole, and so does anything that can't be told apart
@@ -17322,7 +17354,38 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   // the sellers' lawyer as the drafting takes one (draft-core's pickVendorLawyer), and the home and sellers as it takes them (planHome)
   const lawyerFor = d => { const l = (d || {}).lawyer || {}; return l.person || l.firm || l.email || l.phone ? { firm: l.firm || '', person: l.person || '', email: l.email || '', phone: l.phone || '', source: 'Home and sellers' } : null; };
   const homeFor = (now, holders) => ({ vendors: sellers(now.sellers).map(s => s.name).filter(Boolean), address: now.address || '', legal: now.legal || '', title: now.title || '', holder: now.holder || '', holder_text: now.holder ? tidy((holders || {})[now.holder]) : '' });
-  const API = { PAPER, NOT_LISTED, HOLDERS, rows, state, listed, names, address, print, sellers, bad, short, lawyers, lawyerFor, homeFor, and, first };
+
+  /* ───── any other document ───── */
+  const docName = f => { const t = tidy(String(f || '').replace(/\.pdf$/i, '').replace(/[_+]+/g, ' ').replace(/([A-Za-z])-(?=[A-Za-z])/g, '$1 ').replace(/\s*\(\d+\)$/, '')).slice(0, 120); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
+  const r1 = n => Math.round(n * 10) / 10;
+  // the page count and sizes, and its words in order, spaces and capitals aside. Only a fingerprint of either is ever kept (doc_forms)
+  const prints = pages => { const words = (pages || []).map(p => tidy((p.items || []).map(i => i.s).join(' ')).toLowerCase()).join(' | '); return words.replace(/[^a-z]+/g, ' ').trim().split(' ').length < 12 ? null : { head: JSON.stringify([pages.length, pages.map(p => [r1(p.w), r1(p.h)])]), words }; };
+  // p: { media, crop: { x, y, width, height }, turn (degrees clockwise, as the page says), unit }. The new page is w by h; the part that shows is drawn at x, y, turned by `rotate`
+  function upright(p) {
+    const m = p.media, c = p.crop || m, u = p.unit || 1, turn = (((p.turn || 0) % 360) + 360) % 360, near = (a, b) => Math.abs(a - b) < 0.01;
+    const l = Math.max(m.x, c.x), b = Math.max(m.y, c.y), r = Math.min(m.x + m.width, c.x + c.width), t = Math.min(m.y + m.height, c.y + c.height), box = r > l && t > b ? { left: l, bottom: b, right: r, top: t } : { left: m.x, bottom: m.y, right: m.x + m.width, top: m.y + m.height };
+    if (!turn && near(u, 1) && near(box.left, 0) && near(box.bottom, 0) && near(m.x, 0) && near(m.y, 0) && near(box.right, m.width) && near(box.top, m.height)) return null;
+    const w = (box.right - box.left) * u, h = (box.top - box.bottom) * u, side = turn === 90 || turn === 270;
+    return { box, w: side ? h : w, h: side ? w : h, dw: w, dh: h, x: turn === 180 ? w : turn === 270 ? h : 0, y: turn === 90 ? w : turn === 180 ? h : 0, rotate: turn ? -turn : 0 };
+  }
+  const SIZE = { signature: [160, 28], date: [90, 20], initial: [40, 20] }, MIN = { signature: { w: 40, h: 12 }, date: { w: 80, h: 12 }, initial: { w: 14, h: 10 } };
+  // near the middle of what he is looking at, clear of the boxes there: a signature with its date beside it (under it on a narrow page), or initials
+  function spot(kind, page, boxes, mid) {
+    const { w: W, h: H } = page, [w, h] = SIZE[kind], [dw, dh] = SIZE.date, wide = kind === 'signature' && w + 12 + dw + 40 <= W, bw = kind !== 'signature' ? w : wide ? w + 12 + dw : Math.max(w, dw), bh = kind !== 'signature' || wide ? h : h + 6 + dh;
+    const here = (boxes || []).filter(b => b.page === page.n), hits = (x, y) => here.some(b => x < b.x + b.w + 4 && b.x < x + bw + 4 && y < b.y + b.h + 4 && b.y < y + bh + 4), x0 = Math.max(0, Math.min(W - bw, 40)), y0 = Math.max(0, Math.min(H - bh, (mid == null ? H / 2 : mid) - bh / 2)); let at = [x0, y0];
+    out: for (let i = 0; i < 60; i++) for (const s of i ? [-1, 1] : [1]) for (const x of [x0, Math.max(0, W - bw - 40), Math.max(0, (W - bw) / 2)]) { const y = y0 + s * i * 16; if (y < 0 || y + bh > H || hits(x, y)) continue; at = [x, y]; break out; }
+    const [x, y] = at.map(r1), one = { kind, page: page.n, x, y: kind === 'signature' && !wide ? r1(y + dh + 6) : y, w, h }; return kind === 'signature' ? [one, { kind: 'date', page: page.n, x: wide ? r1(x + w + 12) : x, y: wide ? r1(y + (h - dh) / 2) : y, w: dw, h: dh }] : [one];
+  }
+  const everyone = sides => (sides || []).flat();
+  const callOf = (p, sides) => { const f = first(p.name); return everyone(sides).filter(q => first(q.name).toLowerCase() === f.toLowerCase()).length > 1 ? tidy(p.name) : f; };   // two Sams go by their whole names
+  function boxLabel(b, sides) { const all = everyone(sides), p = all.find(q => q.id === b.who), n = p ? callOf(p, sides) : ''; return b.kind === 'signature' ? `${n} signs` : b.kind === 'initial' ? `${n} initials` : all.length > 1 ? `Date, ${n}` : 'Date'; }
+  function whoBad(sides) {
+    const seen = new Set(); if (!everyone(sides).length || !(sides[0] || []).length) return 'Add who signs.';
+    for (const p of everyone(sides)) { if (!tidy(p.name)) return tidy(p.email) ? `Add the name for ${tidy(p.email)}.` : 'Add who signs.'; if (tidy(p.email) && !EMAIL.test(tidy(p.email))) return `Check the email for ${tidy(p.name)}.`; const k = low(p.name) + '|' + low(p.email); if (seen.has(k)) return `${tidy(p.name)} is there twice.`; seen.add(k); }
+    return '';
+  }
+  const needBox = (people, boxes) => (people || []).filter(p => !(boxes || []).some(b => b.who === p.id && b.kind === 'signature'));
+  const API = { OTHER, isAny, anyBlanks, docName, prints, upright, SIZE, MIN, spot, everyone, callOf, boxLabel, whoBad, needBox, r1, PAPER, NOT_LISTED, HOLDERS, rows, state, listed, names, address, print, sellers, bad, short, lawyers, lawyerFor, homeFor, and, first };
   root.DOC = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -17334,7 +17397,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 // them. Nothing here sends anything. Rules and words: doc-core.js
 //   const DOCUI = window.DOCUI(H)
 //     .list()                      Documents: every sale and purchase agreement
-//     .start()                     put in the PDF, or type the address
+//     .start()                     put in the PDF (this agreement's form, or any other document: doc-any.js), or type the address
 //     .home(pid)                   a home's own page here: the one being got ready (Home and sellers), else its agreements
 //     .facts(pid, oid)             Home and sellers of an offer already filled in
 //     .mark(o) .is(oid)            the offers known to have been made here: their way back is here
@@ -17348,6 +17411,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const call = async (n, a) => { try { const r = await sb.rpc(n, a); return r; } catch (e) { return { error: e }; } }, tidy = s => String(s || '').replace(/\s+/g, ' ').trim();
     const go = (path, instead) => { if (!instead) return H.portalNav(path); H.clean(); H.setAddr(path, 'replace'); return H.portalOpen(path); };
     const loading = t => { H.header(t || 'Doc signer', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>'; };
+
+    // any other document's own pages
+    const OTHERS = {}, ANY = window.DOCANY(Object.assign({}, H, { go: (p, i) => go(p, i), call, why, share: (b, f) => share(b, f), known: oid => { if (!OTHERS[oid]) { OTHERS[oid] = true; H.chrome(); } } }));
 
     /* ── what was made here ── */
     const mark = o => { if (o && o.id && o.doc && o.doc.kind === 'sale' && MADE[o.id] !== o.property_id) { MADE[o.id] = o.property_id; H.chrome(); } return o; };
@@ -17369,11 +17435,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const live = (signings || []).filter(g => ['ready', 'signing', 'held'].includes(g.status)).map(g => g.id), signers = live.length ? (await soft(sb.from('offer_signers').select('id,signing_id,position,name,finished_at,void_at').in('signing_id', live), [])) || [] : [];
       return { props: props || [], offers: offers || [], drafts: drafts || [], signings: signings || [], rounds: rounds || [], agreed: agreed || [], ags: ags || [], signers, gone };
     }
-    const li = r => `<li>${H.plink(r.to, `<span><strong translate="no">${esc(r.address)}</strong><span class="small">${esc(r.paper)}${r.buyer ? `, ${nm(r.buyer)}` : ''}${r.listed ? '' : `. ${D.NOT_LISTED}.`}</span></span><span class="qk-st${r.hot ? ' hot' : ''}">${esc(r.text)}</span>`, 'qk-ag')}</li>`;
+    const li = r => `<li>${H.plink(r.to, `<span><strong translate="no">${esc(r.any ? `${r.name}, ${r.address}` : r.address)}</strong><span class="small">${esc(r.paper)}${r.buyer ? `, ${nm(r.buyer)}` : ''}${r.any || r.listed ? '' : `. ${D.NOT_LISTED}.`}</span></span><span class="qk-st${r.hot ? ' hot' : ''}">${esc(r.text)}</span>`, 'qk-ag')}</li>`;
     async function list() {
       const seq = H.seq(); loading('Documents'); const L = D.rows(await read()); if (seq !== H.seq()) return;
       H.main().innerHTML = `<div class="view-pad qk" id="dsList"><div class="p-head"><h1>Documents</h1>${H.plink('doc-signer/new', '+ New', 'btn primary')}</div>${H.repTabs('doc-signer')}
-        ${L.length ? `<ul class="qk-ags" id="dsRows">${L.map(li).join('')}</ul>` : '<p class="small" id="dsRows" style="margin-top:12px">Nothing here yet. Tap + New to start a sale and purchase agreement.</p>'}</div>`; H.top();
+        ${L.length ? `<ul class="qk-ags" id="dsRows">${L.map(li).join('')}</ul>` : '<p class="small" id="dsRows" style="margin-top:12px">Nothing here yet. Tap + New to put in a document.</p>'}</div>`; H.top();
     }
 
     /* ── Start ── */
@@ -17381,17 +17447,21 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const seq = H.seq(), S = { pid: '', file: null, pick: null }; H.header('Doc signer', '', 0); H.actions(false);
       H.main().innerHTML = `<div class="view-pad qk" id="dsStart"><h1>Doc signer</h1>
         <button class="ds-drop" type="button" id="dsPut"><b>Put in a document</b><span class="small">PDF from your phone or computer</span></button><input type="file" id="dsFile" accept="application/pdf,.pdf" hidden><p class="small" id="dsFileSay" role="status"></p>
-        <div class="card tight" id="dsNextUp"><p class="qk-h">What it does next</p><p style="margin:0"><b>Sale and purchase agreement</b><br><span class="small">Fills it in with you</span></p></div>
-        <div class="card tight"><label class="f" for="dsAddr" style="margin-top:0" id="dsAddrL">Or start with an address</label><input type="text" id="dsAddr" autocomplete="off" maxlength="300"><div id="dsMatch"></div><p class="small" id="dsOn" role="status" hidden>On file.</p></div>
+        <div class="card tight" id="dsNextUp"><p class="qk-h">What it does next</p><p style="margin:0"><b>${D.PAPER}</b><br><span class="small">Fills it in with you</span></p><p style="margin:10px 0 0"><b>${D.OTHER}</b><br><span class="small">You place the boxes</span></p></div>
+        <div class="card tight"><label class="f" for="dsAddr" style="margin-top:0" id="dsAddrL">Or start with an address</label><input type="text" id="dsAddr" autocomplete="off" maxlength="300"><div id="dsMatch"></div><p class="small" id="dsOn" role="status" hidden>On file.</p></div><div id="dsAny" hidden></div>
         <div class="toolbar"><button class="btn primary" type="button" id="dsNext">Next</button></div></div>`;
       const page = $('#dsStart'), addr = $('#dsAddr'), btn = $('#dsNext'), inp = $('#dsFile'), put = $('#dsPut'), say = $('#dsFileSay'), here = () => page.isConnected && seq === H.seq();
       const onFile = () => { $('#dsOn').hidden = !S.pid; $('#dsMatch').hidden = !!S.pid; };
       addr.addEventListener('input', () => { S.pid = ''; onFile(); });
       const ready = (async () => { const props = (await H.markLeadProps((await soft(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }), [])) || [])) || [];
-        if (here()) { S.pick = H.addrPicker({ input: addr, box: $('#dsMatch'), props, attr: 'ds-prop', pick: 'Use this home', differId: 'dsDiffer', onPick: id => { S.pid = id; addr.value = (props.find(p => p.id === id) || {}).address || addr.value; onFile(); } }); onFile(); } })();
-      const take = async f => { if (!f) return; put.disabled = btn.disabled = true; S.file = null; say.className = 'small'; say.textContent = 'Reading it...';
-        try { const R = await H.blankRead(f); if (!here()) return;
-          if (!R.edition) { say.textContent = 'Doc signer takes the REINZ sale and purchase agreement so far. This isn\'t one it knows.'; return; }
+        if (here()) { S.pick = H.addrPicker({ input: addr, box: $('#dsMatch'), props, attr: 'ds-prop', pick: 'Use this home', differId: 'dsDiffer', onPick: id => { S.pid = id; addr.value = (props.find(p => p.id === id) || {}).address || addr.value; onFile(); owners(); } }); onFile(); } })();
+      // any other document: who owns the home it is about, to put in with a tap rather than type
+      const owners = async () => { const box = $('#dsOwners'); if (!box) return; box.innerHTML = ''; if (!S.any || !S.pid) return; const pid = S.pid, l = ((await soft(sb.from('property_people').select('id,legal_name,email,role,position').eq('property_id', pid).order('position'), [])) || []).filter(p => (p.role || 'owner') === 'owner' && tidy(p.legal_name)).slice(0, 4); if (!here() || pid !== S.pid || !box.isConnected) return;
+        box.innerHTML = l.map((p, i) => `<button class="btn link" type="button" data-dsown="${i}">+ ${nm(p.legal_name)}</button>`).join(''); $$('[data-dsown]', box).forEach(b => b.addEventListener('click', () => { const p = l[+b.dataset.dsown]; S.ask.fill([{ name: tidy(p.legal_name), email: tidy(p.email).toLowerCase() }]); b.remove(); })); };
+      const any = P => { S.any = P; const box = $('#dsAny'); box.hidden = !P; $('#dsNextUp').hidden = !!P; $('#dsAddrL').textContent = P ? 'Address' : 'Or start with an address'; box.innerHTML = P ? ANY.askHTML(P) : ''; S.ask = P ? ANY.askWire(P) : null; if (P) owners(); };
+      const take = async f => { if (!f) return; put.disabled = btn.disabled = true; S.file = null; any(null); say.className = 'small'; say.textContent = 'Reading it...';
+        try { await ANY.check(f); const R = await H.blankRead(f); if (!here()) return;
+          if (!R.edition) { const P = await ANY.prepare(R); if (!here()) return; say.innerHTML = `<b>${esc(D.OTHER)}</b><br>${nm(f.name)}`; any(P); return; }
           if (!R.known) { say.textContent = `This is the ${R.edition} edition, which hasn't been checked yet, so it can't be filled in.`; return; }
           S.file = R; const said = D.print(R.places); S.names = said.names; $('#dsNextUp').hidden = true; $('#dsAddrL').textContent = 'Address';
           say.innerHTML = `<b>${esc(D.PAPER)}</b><br>${nm(f.name)}`; if (said.address && !S.pid) { addr.value = said.address; addr.dispatchEvent(new Event('input', { bubbles: true })); } if (!tidy(addr.value)) addr.focus(); }
@@ -17401,8 +17471,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       ['dragenter', 'dragover'].forEach(t => put.addEventListener(t, e => { e.preventDefault(); put.classList.add('over'); })); ['dragleave', 'drop'].forEach(t => put.addEventListener(t, e => { e.preventDefault(); put.classList.remove('over'); })); put.addEventListener('drop', e => take(((e.dataTransfer && e.dataTransfer.files) || [])[0]));
       btn.addEventListener('click', async () => {
         const a = tidy(addr.value), stop = t => { btn.disabled = false; H.atBtn(btn, t, 'err'); }; if (!S.pid && a.length < 5) { addr.focus(); return stop('Add the address.'); }
-        btn.disabled = true; await ready; if (!here()) return; const block = S.pid ? '' : H.pickBlock(S.pick ? S.pick.state() : {}); if (block) return stop(block); H.atBtn(btn, 'Starting...', 'busy');
-        const r = await call('agent_doc_home', { p_property: S.pid || null, p_address: a }); if (r.error || !r.data) return stop(why(r.error, 'Not started yet.')); const h = r.data, pid = h.property_id; S.pid = pid;
+        btn.disabled = true; await ready; if (!here()) return; const block = S.pid ? '' : H.pickBlock(S.pick ? S.pick.state() : {}); if (block) return stop(block);
+        const no = S.any && S.ask.bad(); if (no) { const i = $(no[0]); if (i) i.focus(); return stop(no[1]); } H.atBtn(btn, 'Starting...', 'busy');
+        const r = await call('agent_doc_home', Object.assign({ p_property: S.pid || null, p_address: a }, S.any ? { p_any: true } : {})); if (r.error || !r.data) return stop(why(r.error, 'Not started yet.')); const h = r.data, pid = h.property_id; S.pid = pid;
+        if (S.any) { try { const oid = await ANY.begin(pid, S.any, S.ask.read(), t => H.atBtn(btn, t, 'busy')); return here() && go(`doc-signer/${pid}/${oid}`, true); } catch (e) { return here() && stop(e.message || 'It didn\'t save. Tap Next again.'); } }
         // who the form says is selling, only where nobody is on this home yet. He checks them on the next page
         if (S.file && S.names.length && !(h.now.sellers || []).length) await call('agent_doc_save', { p_property: pid, p_offer: null, p: { sellers: S.names.map(n => ({ id: crypto.randomUUID(), name: n, email: '' })) }, p_was: { sellers: [] } });
         if (!S.file) return here() && go('doc-signer/' + pid, true);
@@ -17418,7 +17490,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         <div class="toolbar"><button class="btn ${L.length ? 'ghost' : 'primary'}" type="button" id="dsAgain">Start ${L.length ? 'another' : 'one'}</button>${p.profile_only ? '' : H.plink('properties/' + p.id, 'Property file', 'btn ghost')}</div></div>`; H.top();
       $('#dsAgain').addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; const q = await call('agent_doc_home', { p_property: pid, p_address: null }); if (seq !== H.seq()) return; if (q.error || !q.data) { b.disabled = false; return H.atBtn(b, why(q.error, 'Not started yet.'), 'err'); } go('doc-signer/' + pid, true); });
     }
-    async function facts(pid, oid) { const seq = H.seq(); loading(); const r = await call('agent_doc_read', { p_property: pid, p_offer: oid }); if (seq !== H.seq()) return; if (r.error) throw r.error; if (!r.data) return H.missing(); mark({ id: oid, property_id: pid, doc: { kind: 'sale' } }); return draw(r.data, seq); }
+    async function facts(pid, oid) { const seq = H.seq(); loading(); const o = ((await soft(sb.from('property_offers').select('id,doc').eq('id', oid), [])) || [])[0]; if (seq !== H.seq()) return; if (D.isAny(o)) return ANY.open(pid, oid); const r = await call('agent_doc_read', { p_property: pid, p_offer: oid }); if (seq !== H.seq()) return; if (r.error) throw r.error; if (!r.data) return H.missing(); mark({ id: oid, property_id: pid, doc: { kind: 'sale' } }); return draw(r.data, seq); }
 
     /* ── Home and sellers: it saves as he goes ── */
     async function draw(X, seq) {
@@ -17504,8 +17576,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     function roundsWire(X) { const n = $('#dsNextStep'), r = $('#dsRemind'), s = $('#dsShare'); if (n) n.addEventListener('click', () => X.next.go()); if (r) r.addEventListener('click', () => X.remind.go(r)); s.addEventListener('click', () => share(s, X.file)); }
 
     // is this home here because of an agreement made here (and nothing else)?
-    const made = async pid => { const [a, b] = await Promise.all([soft(sb.from('properties').select('id,doc_draft').eq('id', pid), []), soft(sb.from('property_offers').select('id,doc').eq('property_id', pid), [])]); return !!((a || [])[0] || {}).doc_draft || (b || []).some(o => o.doc); };
-    return { list, start, home, facts, mark, is, leaves, left, after, way, made, checkHTML, checkWire, roundsHTML, roundsWire };
+    const made = async pid => { const [a, b] = await Promise.all([soft(sb.from('properties').select('id,doc_draft').eq('id', pid), []), soft(sb.from('property_offers').select('id,doc').eq('property_id', pid), [])]); return ((a || [])[0] || {}).doc_draft || (b || []).some(o => o.doc && !D.isAny(o)) ? 'sale' : (b || []).some(D.isAny) ? 'any' : ''; };
+    return { other: oid => !!OTHERS[oid], list, start, home, facts, mark, is, leaves, left, after, way, made, checkHTML, checkWire, roundsHTML, roundsWire };
   };
 })();
 
@@ -17514,7 +17586,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 // The page Tim puts boxes on: one page of a PDF at a time, with zoom, and boxes he draws, drags, resizes and takes off, by finger, mouse or keyboard. One editor, used by the
 // draft review (app.js, viewDraftReview: marks and moved places) and by any other document in Doc signer (doc-any.js: where each person signs). It knows nothing about
 // what a box is for: the page using it keeps the boxes, in page points from the bottom left, and is asked for them by key.
-//   const S = window.BOXUI(O)      S.paint(n)  S.cur()  S.sel()  S.select(k)  S.layer()  S.draw(on)  S.drawing()  S.label(k, text)
+//   const S = window.BOXUI(O)      S.paint(n)  S.cur()  S.sel()  S.select(k)  S.layer()  S.draw(on)  S.drawing()  S.label(k, text)  S.place(k)
 //   O.holder, O.render (drRender), O.bytes (async), O.key, O.under (boxes drawn under these), O.zoom { out, in, say }, O.free (the page still scrolls with a box chosen)
 //   O.list(n, sel)  what is on page n: [{ k, b, label, cls, text }]      O.get(k)  O.put(k, b)  O.min(k) { w, h }
 //   O.make(n, pt)   a new box begun by drawing: its key, or null         O.keep(k)  a way back for a drag that is cancelled    O.remove(k)  true if it went
@@ -17576,13 +17648,214 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (call('remove', k)) { sel = null; layer(); const n = els()[0]; if (n) n.focus({ preventScroll: true }); } }
         else if (e.key === 'Escape') { sel = null; mk.blur(); layer(); } });
     }
-    return { paint, layer, cur: () => cur, sel: () => sel, select: k => { sel = k; layer(); }, draw: on => { drawOn = !!on; sync(); }, drawing: () => drawOn, label: (k, t) => { const e = elOf(k), l = e && e.querySelector('.dr-mk-lbl'); if (l) l.textContent = t; }, el: elOf };
+    return { paint, layer, cur: () => cur, sel: () => sel, select: k => { sel = k; layer(); }, draw: on => { drawOn = !!on; sync(); }, drawing: () => drawOn, label: (k, t) => { const e = elOf(k), l = e && e.querySelector('.dr-mk-lbl'); if (l) l.textContent = t; }, el: elOf, place: k => { const e = elOf(k); if (e) place(e, O.get(k)); } };
   };
 })();
 
 </script>
 <script>
-// Any other document (written next)
+// Any other document in Doc signer (migration 123, part B2; onboarding/QUICK-LISTING-PLAN.md): a PDF of Tim's, with a box where each person signs, signed by one side or two.
+// The rounds, the seal, the lock and a change sent back are the offers' own; the signing screens are app.js's (signFlow). Here: taking the PDF in, and its one page, which is
+// the page with its boxes until it goes out, then who has signed and what is next. Nothing here sends anything he hasn't read. Rules and words: doc-core.js. The boxes: box-ui.js
+//   const ANY = window.DOCANY(H)      H: what doc-ui.js is given, with its own go, call, why, share and the signing's helpers under H.any
+//     .check(file)                    a PDF nobody could sign is refused, plainly
+//     .prepare(R)                     R: { file, bytes, pages }: turned, cropped and offset pages made upright, and the print it is known by
+//     .askHTML(P, C) .askWire()       on Start: its name and who signs     .begin(pid, P, A, say)   filed and started: its id
+//     .open(pid, oid, more)           its page
+(function () {
+  window.DOCANY = function (H) {
+    const D = window.DOC, G = H.any, { $, $$, esc, sb } = H, nm = s => `<span translate="no">${esc(s)}</span>`, tidy = s => String(s || '').replace(/\s+/g, ' ').trim(), rid = () => crypto.randomUUID(), copy = x => JSON.parse(JSON.stringify(x)), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const LIVE = ['ready', 'signing', 'held', 'complete'], SIDES = ['purchaser', 'vendor'], other = s => s === 'vendor' ? 'purchaser' : 'vendor', boxId = () => 'b' + rid().replace(/-/g, '').slice(0, 11), EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+    const HURT = 'That PDF is damaged, so it won\'t open. Try another copy of it.';
+
+    /* ── taking the PDF in ── */
+    async function check(f) {
+      if (!f.size) throw new Error('That file is empty. Try another copy of it.'); if (f.size > G.max) throw new Error('That file is over 25 MB.');
+      const b = new Uint8Array(await f.arrayBuffer()); if (!String.fromCharCode(...b.subarray(0, 1024)).includes('%PDF')) throw new Error('That isn\'t a PDF. Save it as a PDF and put that in.');
+      let lib; try { lib = await G.pdfjs(); } catch (_) { throw new Error(G.noLib); }
+      let d; try { d = await lib.getDocument(Object.assign({ data: b, isEvalSupported: false, verbosity: 0 }, G.pdfOpts)).promise; } catch (e) { throw new Error(e && e.name === 'PasswordException' ? 'That PDF is locked with a password. Save a copy without one and put that in.' : HURT); }
+      if (!d.numPages) throw new Error('That PDF has no pages.'); if (d.numPages > 400) throw new Error('That PDF has more than 400 pages.');
+    }
+    // a page that is turned, cut down or off to one side is drawn upright on a new page, so ink lands where he put the box. The words and lines on it are the same ones
+    async function prepare(R) {
+      let L; try { L = await G.pdflib(); } catch (_) { throw new Error(G.noLib); }
+      let doc; try { doc = await L.PDFDocument.load(R.bytes, { updateMetadata: false }); if (doc.getPageCount() !== R.pages.length) throw new Error('pages'); } catch (e) { throw new Error(/encrypt/i.test(String(e && e.message)) ? 'That PDF is locked, so nobody can sign on it. Save an unlocked copy and put that in.' : HURT); }
+      const N = L.PDFName, unit = p => { const u = p.node.lookup(N.of('UserUnit')); return u && u.asNumber ? u.asNumber() : 1; }, pages = doc.getPages(), plan = pages.map(p => D.upright({ media: p.getMediaBox(), crop: p.getCropBox(), turn: p.getRotation().angle, unit: unit(p) }));
+      let bytes = R.bytes, P = R.pages; const lost = 'That PDF has a sideways page with notes or a form on it that wouldn\'t come across. Print it to a new PDF and put that in.';
+      if (plan.some(Boolean)) {
+        // what is stuck on top of a page (a comment, a stamp) isn't part of it and would be lost: refused, so nobody signs less than he put in. A form's answers are put on the page first
+        for (const [i, u] of plan.entries()) { const a = u && pages[i].node.Annots(); for (let k = 0; a && k < a.size(); k++) { const x = a.lookup(k), t = x && x.get && x.get(N.of('Subtype')); if (!t || !['/Link', '/Widget', '/Popup'].includes(String(t))) throw new Error(lost); } }
+        try { if (doc.catalog.has(N.of('AcroForm')) && doc.getForm().getFields().length) doc.getForm().flatten();
+          for (const [i, u] of plan.entries()) { if (!u) continue; const p = doc.getPage(i), e = p.node.Contents() ? await doc.embedPage(p, u.box) : null; doc.removePage(i); const q = doc.insertPage(i, [u.w, u.h]); if (e) q.drawPage(e, { x: u.x, y: u.y, width: u.dw, height: u.dh, rotate: L.degrees(u.rotate) }); }
+          bytes = await doc.save(); P = await G.readPages(bytes); } catch (_) { throw new Error(lost); }
+      }
+      if (P.some(p => p.w < 50 || p.h < 50 || p.w > 5000 || p.h > 5000)) throw new Error('One of its pages is too big or too small to sign on.');
+      const t = D.prints(P), enc = s => new TextEncoder().encode(s), print = t ? await G.sha(enc(t.head + '|' + await G.sha(enc(t.words)))) : null;
+      const known = print ? ((await soft(sb.from('doc_forms').select('id,name,pages,boxes').eq('print', print).is('away_at', null), [])) || [])[0] || null : null;
+      const rows = known ? [0, 1].map(s => Math.max(0, ...(known.boxes || []).filter(b => +b.side === s).map(b => +b.pos))) : [1, 0];
+      return { key: rid(), name: known ? known.name : D.docName(R.file.name), file: R.file.name, bytes, original: bytes === R.bytes ? null : R.bytes, pages: P, print, known, sides: rows.filter((n, i) => !i || n).map(n => Array.from({ length: Math.max(1, n) }, () => ({ id: rid(), name: '', email: '' }))) };
+    }
+    const soft = async (q, none) => { try { const { data, error } = await q; return error ? none : data; } catch (_) { return none; } };
+    async function put(pid, bytes, name, title) {
+      const key = rid(), sha = await G.sha(bytes), path = G.paths(pid, key, 'Other', name, 'application/pdf').path, up = await sb.storage.from('property-files').upload(path, new Blob([bytes], { type: 'application/pdf' }), { contentType: 'application/pdf', upsert: false }).catch(e => ({ error: e }));
+      if (up.error) throw new Error('The document didn\'t save. Check you have signal, then try again.');
+      return { doc: await H.must(sb.rpc('agent_repo_add', { p_property: pid, p_item: { key, kind: 'Other', name, title, path, mime_type: 'application/pdf', size_bytes: bytes.length, sha256: sha } })), path, sha };
+    }
+    async function begin(pid, P, A, say) {
+      say('Saving it...'); if (!P.filed || P.filed.pid !== pid) { const f = await put(pid, P.bytes, P.file, A.name); P.filed = { pid, id: f.doc.id, path: f.path, sha: f.sha }; }
+      if (P.original && !P.kept) { await put(pid, P.original, P.file.replace(/(\.pdf)?$/i, ' (as it came).pdf'), A.name + ', as it came'); P.kept = true; }
+      await G.confirm(P.filed.path, P.filed.sha); const r = await H.call('agent_doc_start', { p_property: pid, p_key: P.key, p: { name: A.name, document_id: P.filed.id, sizes: P.pages.map(p => [p.w, p.h]), print: P.print, sides: A.sides } });
+      if (r.error || !r.data) throw new Error(H.why(r.error, 'Not started yet.')); return r.data.offer_id;
+    }
+
+    /* ── its name and who signs: on Start, and on its own page ── */
+    const nameHTML = v => `<label class="f" for="daName" style="margin-top:0">What it's called</label><input type="text" id="daName" autocomplete="off" maxlength="120" value="${esc(v)}">`;
+    // locked: the sides that have signed, whose names stay as they are
+    function who(box, sides, locked, changed) {
+      const S = copy(sides).map(s => s.length ? s : [{ id: rid(), name: '', email: '' }]), no = i => (locked || []).includes(i);
+      const pull = () => { $$('[data-dap]', box).forEach(c => { const [i, j] = c.dataset.dap.split('.'), p = S[i][j]; p.name = no(+i) ? p.name : $('[data-k=name]', c).value; p.email = $('[data-k=email]', c).value; }); return S; };
+      const row = (p, i, j) => `<div class="qk-owner" data-dap="${i}.${j}">${no(i) ? `<p style="margin:8px 0 0" translate="no"><b>${esc(p.name)}</b></p>` : `<label class="f" for="daN${i}${j}">Name</label><input type="text" id="daN${i}${j}" data-k="name" autocomplete="off" maxlength="200" value="${esc(p.name)}">`}<label class="f" for="daE${i}${j}">Email, to sign on their own phone</label><input type="email" id="daE${i}${j}" data-k="email" autocomplete="off" maxlength="254" value="${esc(p.email)}">${!no(i) && (S[i].length > 1 || i) ? `<button class="btn link" type="button" data-darm="${i}.${j}">Take them off</button>` : ''}</div>`;
+      const draw = at => { box.innerHTML = S.map((s, i) => `<div data-daside="${i}"><p class="qk-h"${i ? ' style="margin-top:16px"' : ''}>${S.length < 2 ? 'Who signs' : i ? 'Who signs after them' : 'Who signs first'}</p>${s.map((p, j) => row(p, i, j)).join('')}${no(i) || s.length > 11 ? '' : `<button class="btn link" type="button" data-daadd="${i}">+ Someone who signs with them</button>`}</div>`).join('') + (S.length < 2 && !(locked || []).length ? '<button class="btn link" type="button" id="daTwo">+ Someone who signs after them</button>' : '');
+        const add = (i, fresh) => { pull(); if (fresh) S.push([]); S[i].push({ id: rid(), name: '', email: '' }); draw(`#daN${i}${S[i].length - 1}`); if (changed) changed(); };
+        $$('[data-daadd]', box).forEach(b => b.addEventListener('click', () => add(+b.dataset.daadd))); const t = $('#daTwo', box); if (t) t.addEventListener('click', () => add(1, true));
+        $$('[data-darm]', box).forEach(b => b.addEventListener('click', () => { pull(); const [i, j] = b.dataset.darm.split('.').map(Number); S[i].splice(j, 1); if (!S[i].length) S.splice(i, 1); draw(); if (changed) changed(); })); const f = at && $(at, box); if (f) f.focus(); };
+      draw(); if (changed) box.addEventListener('input', () => changed());
+      return { all: () => pull().map(s => s.map(p => ({ id: p.id, name: tidy(p.name), email: tidy(p.email).toLowerCase() }))), fill: names => { pull(); const free = S[0].filter(p => !tidy(p.name)); names.forEach(n => { const p = free.shift(); if (p) Object.assign(p, n); else S[0].push(Object.assign({ id: rid() }, n)); }); draw(); if (changed) changed(); } };
+    }
+    // empty rows nobody filled in are left out; a second side with nobody in it isn't a side
+    const cleanSides = s => s.map(l => l.filter(p => p.name || p.email)).filter((l, i) => !i || l.length);
+    const askHTML = P => `<div class="card tight" id="daAsk">${nameHTML(P.name)}${P.known ? '<p class="small" id="daKnown">You\'ve used this form before, so its places are ready.</p>' : ''}<div id="daWho" style="margin-top:14px"></div></div>`;
+    const askWire = P => { const W = who($('#daWho'), P.sides); return { fill: W.fill, read: () => ({ name: tidy($('#daName').value), sides: cleanSides(W.all()) }), bad: () => { const n = tidy($('#daName').value); if (!n) return ['#daName', 'Add what it\'s called.']; const t = D.whoBad(cleanSides(W.all())); return t ? ['#daWho input', t] : null; } }; };
+
+    /* ── its page ── */
+    const NOW = {};   // the page he is on: what is saved, and what isn't yet
+    async function read(pid, oid) {
+      const by = (t, c, o) => H.must(o ? sb.from(t).select(c).eq('offer_id', oid).order(o) : sb.from(t).select(c).eq('offer_id', oid)), [o, ps, signings, rounds, docs, ags, drafts, mails, asks, sets] = await Promise.all([H.must(sb.from('property_offers').select('*').eq('id', oid).single()), H.must(sb.from('properties').select('id,address').eq('id', pid)),
+        by('offer_signings', '*', 'released_at'), by('offer_rounds', '*', 'number'), by('offer_documents', '*', 'number'), by('offer_agreements', '*'), by('offer_drafts', '*', 'number'), by('offer_mail_drafts', '*', 'created_at'), by('offer_sign_asks', '*', 'at').catch(() => []), soft(sb.from('offer_settings').select('link_changes_default'), [])]);
+      if (!o || o.property_id !== pid || !D.isAny(o)) return null; const ids = signings.map(g => g.id), signers = ids.length ? await H.must(sb.from('offer_signers').select(G.cols).in('signing_id', ids).order('position')) : [], blank = await H.must(sb.from('offer_blanks').select('*').eq('id', o.doc.blank_id).single());
+      return { o, pid, oid, address: ((ps || [])[0] || {}).address || '', signings, signers, rounds, docs, ag: (ags || [])[0] || null, draft: drafts[drafts.length - 1] || null, mails, asks: asks || [], blank, changes: (((sets || [])[0]) || {}).link_changes_default === true };
+    }
+    const sideOf = (doc, s) => (doc.sides || [])[s === 'vendor' ? 1 : 0] || [], call = (l, doc) => D.and(l.map(p => D.callOf(p, doc.sides)));
+    async function open(pid, oid, more) {
+      const seq = H.seq(), m = more || {}; if (NOW.stop) NOW.stop(); H.header('Doc signer', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>'; const X = await read(pid, oid); if (seq !== H.seq()) return; if (!X) return H.missing(); H.known(oid);
+      const done = new Set(X.rounds.map(r => r.signing_id)); X.live = X.signings.filter(g => LIVE.includes(g.status) && !done.has(g.id)).pop() || null; X.doc = X.o.doc; X.last = X.rounds[X.rounds.length - 1] || null; X.two = X.doc.sides.length > 1;
+      // the last of a side has just signed: the server makes the sealed copy
+      if (X.live && X.live.status === 'complete' && !m.tried) { H.main().innerHTML = '<div class="loading" id="sgLocking">Everyone has signed. Sealing it...</div>'; X.lockSay = await G.offerCall('offer-sign', { action: 'lock', signing_id: X.live.id }); if (seq !== H.seq()) return; return open(pid, oid, Object.assign({}, m, { tried: true, lockSay: X.lockSay })); }
+      X.here = () => seq === H.seq(); X.again = (o) => open(pid, oid, o); H.header(X.doc.name, '', 0); X.lockSay = m.lockSay;
+      if (X.ag || ['withdrawn', 'lapsed', 'declined'].includes(X.o.status)) return drawDone(X, m); if (X.live && !m.edit) return drawLive(X, m); return drawPlaces(X, m);
+    }
+    const head = X => `<h1 translate="no">${esc(X.doc.name)}</h1><p class="small" style="margin-top:0" translate="no">${esc(X.address)}</p>`;
+    // each round, with who has signed
+    function cards(X) {
+      const card = (g, r) => { const n = (r || g).doc_round || g.round_no || 1, P = X.signers.filter(s => s.signing_id === g.id && !s.void_at), rest = P.filter(s => !s.finished_at), turn = !r && g.method === 'in_person' && ['ready', 'signing'].includes(g.status);
+        return `<div class="card qk-rows" data-daround="${n}"><h2 style="margin-top:0">${X.two ? `Round ${n}${n > 1 && r && r.changes ? ', counteroffer' : ''}` : 'Signing'}</h2>${P.map(s => `<div class="qk-row"><span>${nm(s.name)}</span>${turn && !s.finished_at && s !== rest[0] ? `<button class="btn link" type="button" data-daturn="${s.id}">Start ${nm(D.first(s.name))}'s turn</button>` : `<span class="${r || s.finished_at ? 'qk-ok' : 'small'}">${r || s.finished_at ? 'Signed' : s.verified_at || s.consent_at ? 'Has it open' : 'Waiting'}</span>`}</div>`).join('')}${r ? '<p class="small" style="margin:8px 0 0">Sealed. It can\'t change now.</p>' : ''}</div>`; };
+      return `<div id="daRounds">${X.rounds.map(r => card(X.signings.find(g => g.id === r.signing_id) || {}, r)).join('')}${X.live ? card(X.live, null) : ''}</div>`;
+    }
+    const foot = (X, stop) => `<button class="btn ghost" type="button" id="daShare">Save or share the PDF</button>${H.plink('doc-signer', 'Back to Documents', 'btn ghost')}${stop ? '<button class="btn link" type="button" id="daStop">Stop this one</button>' : ''}`;
+    const slug = X => G.slug(X.doc.name + ' ' + X.address);
+    function footWire(X) {
+      const file = async () => X.ag ? { bytes: await G.file(X.ag.path, X.ag.sha256), name: `Signed-${slug(X)}.pdf` } : X.last ? { bytes: await G.file(X.last.path, X.last.sha256), name: `${X.two ? 'Round-' + (X.last.doc_round || 1) + '-' : 'Signed-'}${slug(X)}.pdf` } : { bytes: await G.blank(X.blank), name: `${slug(X)}.pdf` };
+      const s = $('#daShare'), b = $('#daStop'); s.addEventListener('click', () => H.share(s, file)); if (!b) return;
+      b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = X.live || X.last ? 'Tap again to stop it. Any links stop working' : 'Tap again to stop it'; return; } b.disabled = true; const r = await H.call('agent_offer_status', { p_offer: X.oid, p_status: 'withdrawn', p_at: new Date().toISOString(), p_note: null }); if (r.error) { b.disabled = false; return H.atBtn(b, H.why(r.error, 'Not stopped.'), 'err'); } if (X.here()) X.again(); });
+    }
+    const mailsOf = X => { const g = X.live && X.live.id; return X.mails.filter(x => x.status !== 'void' && (X.ag ? /^agreed_/.test(x.kind) : x.signing_id === g)); };
+
+    /* ── out to be signed ── */
+    function drawLive(X, m) {
+      const g = X.live, S = X.signers.filter(s => s.signing_id === g.id && !s.void_at), todo = S.filter(s => !s.finished_at), names = call(todo, X.doc), open_ = ['ready', 'signing'].includes(g.status), M = mailsOf(X), waiting = M.some(x => x.status === 'draft'), asks = X.asks.filter(a => S.some(s => s.id === a.signer_id));
+      const main = open_ && todo.length && g.method === 'in_person' ? `<button class="btn primary" type="button" data-daturn="${todo[0].id}">Start ${nm(D.first(todo[0].name))}'s turn</button>` : open_ && todo.length && !waiting ? `<button class="btn primary" type="button" id="daLinks">${M.some(x => x.status === 'sent') ? `Remind ${nm(names)}` : `Send ${nm(names)} the link`}</button>` : g.status === 'complete' ? '<button class="btn primary" type="button" id="daLock">Seal it</button>' : '';
+      H.main().innerHTML = `<div class="view-pad dr-page" id="daLive">${head(X)}${cards(X)}
+        ${asks.map(a => `<div class="card note tight" data-daask><p style="margin:0"><b>${nm((S.find(s => s.id === a.signer_id) || {}).name || '')} says</b></p><p style="margin:4px 0 0">${esc(a.text)}</p></div>`).join('')}
+        ${g.status === 'held' ? '<div class="card note tight"><p class="small" style="margin:0">A mark was made on it, so signing has stopped.</p><div class="toolbar"><button class="btn ghost" type="button" id="daReset">Start this round again</button></div></div>' : ''}
+        ${G.mailHTML(M, waiting ? 'Ready to send' : 'Emails', 'sgMail', waiting ? 'Read it, then press Send.' : '', true)}
+        <div class="toolbar" id="daBar">${main}${open_ ? '<button class="btn ghost" type="button" id="daEdit">Change it</button>' : ''}${foot(X, true)}</div></div>`;
+      H.top(); footWire(X); G.mailWire(M, () => X.again()); if (X.lockSay && !X.lockSay.ok && $('#daLock')) H.atBtn($('#daLock'), X.lockSay.error || 'It wasn\'t sealed yet. Tap to try again.', 'err');
+      $$('[data-daturn]').forEach(b => b.addEventListener('click', () => turn(X, g, b.dataset.daturn, b)));
+      const on = (q, f) => { const b = $(q); if (b) b.addEventListener('click', () => f(b)); };
+      on('#daLinks', async b => { b.disabled = true; try { await links(X, g); if (X.here()) X.again(); } catch (e) { b.disabled = false; H.atBtn(b, H.why(e, 'Not ready yet.'), 'err'); } });
+      on('#daEdit', () => X.again({ edit: true })); on('#daLock', () => X.again());
+      on('#daReset', async b => { b.disabled = true; const r = await H.call('agent_signing_revert_round', { p_signing: g.id, p_reason: 'A mark was made on it' }); if (r.error) { b.disabled = false; return H.atBtn(b, H.why(r.error, 'Not done.'), 'err'); } if (X.here()) X.again(); });
+    }
+    async function turn(X, g, id, b) { b.disabled = true; const r = g.status === 'ready' ? await H.call('agent_signing_start', { p_signing: g.id }) : {}; if (r.error) { b.disabled = false; return H.atBtn(b, H.why(r.error, 'Not started.'), 'err'); } if (X.here()) G.turn(g.id, id); }
+    const links = (X, g) => G.links(Object.assign({}, g, { doc: X.doc.name }), { address: X.address });
+
+    /* ── signed by everyone, or stopped ── */
+    function drawDone(X, m) {
+      const M = mailsOf(X), asked = M.length > 0;
+      H.main().innerHTML = `<div class="view-pad dr-page" id="daDone">${head(X)}${X.ag ? '<div class="card okc tight" id="daFinal"><p style="margin:0"><b>Signed by everyone</b></p><p class="small" style="margin:4px 0 0">It is locked, so it can\'t change.</p></div>' : '<div class="card note tight" id="daStopped"><p style="margin:0">Stopped. Any links no longer work.</p></div>'}${X.rounds.length ? cards(X) : ''}
+        ${X.ag ? G.mailHTML(M, 'Their copies', 'sgMail', M.some(x => x.status === 'draft') ? 'Read each one, then press Send.' : '', true) : ''}<div class="toolbar">${X.ag && !asked ? '<button class="btn primary" type="button" id="daCopies">Send everyone their copy</button>' : ''}${foot(X, false)}</div></div>`; H.top(); footWire(X); if (X.ag) G.mailWire(M, () => X.again());
+      const c = $('#daCopies'); if (c) c.addEventListener('click', async () => { c.disabled = true; try { let n = 0; await G.agentLoad(); for (const [i, side] of SIDES.entries()) { const g = X.signings.filter(x => x.side === side && X.rounds.some(r => r.signing_id === x.id)).pop(); if (!g) continue;
+          for (const s of X.signers.filter(y => y.signing_id === g.id && !y.void_at && y.email)) { const w = G.mail.docCopyDraft({ first: D.first(s.name), doc: X.doc.name, address: X.address }); await H.must(sb.rpc('agent_mail_draft_add', { p_offer: X.oid, p_kind: i ? 'agreed_vendors' : 'agreed_purchasers', p_signer: s.id, p_to: [s.email], p_cc: [], p_subject: w.subject, p_body: w.body, p_attach: { path: X.ag.path, sha256: X.ag.sha256, name: `${X.doc.name.replace(/[^A-Za-z0-9 ,.-]+/g, '').slice(0, 80) || 'Signed copy'}.pdf` } })); n++; } }
+        if (!X.here()) return; if (!n) { c.disabled = false; return H.atBtn(c, 'Nobody who signed has an email here. Save or share the PDF instead.', 'err'); } X.again(); } catch (e) { c.disabled = false; H.atBtn(c, H.why(e, 'Not ready yet.'), 'err'); } });
+    }
+
+    /* ── the page with its boxes ── */
+    async function drawPlaces(X, m) {
+      const R = X.rounds, signed = SIDES.filter(s => R.some(r => r.side === s)), side = X.last ? other(X.last.side) : 'purchaser', locked = signed.map(s => SIDES.indexOf(s)), fixed = signed.includes(side), doc = copy(X.doc), P = { srv: copy(X.doc), pend: null, busy: null, timer: 0, err: '' };
+      const T = { me: null }, people = () => doc.sides.filter((_, i) => !locked.includes(i)).flat(), mine = () => new Set(people().map(p => p.id)), sizes = X.blank.sizes, sd = () => sideOf(doc, side);
+      let layers = [], st = null; if (R.length) { layers = (await G.layers(X.oid)).layers || []; if (!X.here()) return; st = G.nego.standing(layers); } const changed = X.last && layers.length ? [...new Set((layers[layers.length - 1].marks || []).map(k => k.page))].sort((a, b) => a - b) : [];
+      let page = changed[0] || (doc.boxes.filter(b => mine().has(b.who)).sort((a, b) => a.page - b.page)[0] || { page: 1 }).page;
+      H.main().innerHTML = `<div class="view-pad dr-page" id="daPlaces">${head(X)}${X.last ? `<div class="card note tight" id="daBack"><p style="margin:0"><b>${changed.length ? 'Changed' : 'Signed'} by ${nm(call(sideOf(doc, X.last.side), doc))}.</b> Look it over, then send it to ${nm(call(sd(), doc))}.</p></div>` : ''}
+        <div class="dr-nav"${sizes.length < 2 ? ' data-one' : ''}><label class="sr" for="daPage">Page</label><select id="daPage"${sizes.length < 2 ? ' hidden' : ''}></select><span class="dr-zoom"><button class="btn link" type="button" id="daOut" aria-label="Zoom out">&minus;</button><span id="daZoom">100%</span><button class="btn link" type="button" id="daIn" aria-label="Zoom in">+</button></span></div>
+        <div id="daCanvas" class="dr-holder"></div>
+        ${fixed ? '' : `<div class="da-tools" id="daTools"><div id="daPeople" class="da-people" role="group" aria-label="Who the box is for"></div><div class="da-two"><button class="btn ghost" type="button" id="daSig">+ Signature</button><button class="btn ghost" type="button" id="daInit">+ Initials</button></div><p class="small" id="daSay" role="status" aria-live="polite"></p><button class="btn link" type="button" id="daOff" hidden>Take this box off</button></div>`}
+        ${doc.print && !R.length ? `<label class="choice cb" id="daRem"><input type="checkbox" id="daRemember"${doc.remember ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Remember these places for this form</span></span></label>` : ''}
+        ${R.length ? `<label class="choice cb"><input type="checkbox" id="daChanges"${X.changes ? ' checked' : ''}><span class="mark"></span><span><span class="ct">They can change it from their link</span></span></label>` : ''}
+        <p class="small err" id="daSaved" role="alert"></p><div class="toolbar" id="daBar"><button class="btn primary" type="button" id="daSend">Send to sign</button><button class="btn ghost" type="button" id="daHere">Sign on this device</button></div>
+        <details class="card tight" id="daNames"><summary>Its name and who signs</summary>${R.length ? '' : nameHTML(doc.name)}<div id="daWho" style="margin-top:14px"></div></details>${R.length ? cards(X) : ''}
+        <div class="toolbar">${X.live ? '<button class="btn ghost" type="button" id="daLeave">Leave it as it went out</button>' : ''}${foot(X, true)}</div></div>`;
+      H.top(); footWire(X); const lv = $('#daLeave'); if (lv) lv.addEventListener('click', () => X.again()); const pageEl = $('#daPlaces'), here = () => pageEl.isConnected && X.here(), say = t => { const e = $('#daSay'); if (e) e.textContent = t; };
+
+      // it saves as he goes: one save at a time, what changed since goes in the next
+      const told = t => { P.err = t || ''; $('#daSaved').textContent = P.err; };
+      const push = () => { clearTimeout(P.timer); if (P.busy) return P.busy; if (!P.pend) return Promise.resolve(); const p = P.pend, was = {}; P.pend = null; Object.keys(p).forEach(k => { was[k] = P.srv[k] === undefined ? null : P.srv[k]; });
+        P.busy = H.call('agent_doc_places', { p_offer: X.oid, p, p_was: was }).then(r => { P.busy = null; const d = r.data; if (!pageEl.isConnected) { if (!r.error && d.ok) { P.srv = d.doc; if (P.pend) push(); } return; }
+          if (r.error) { P.pend = Object.assign({}, p, P.pend || {}); told(H.why(r.error, 'Not saved yet.')); if (H.netErr(r.error)) P.timer = setTimeout(push, 4000); return; }
+          if (!d.ok) { Object.assign(P.srv, d.stale); Object.assign(doc, copy(P.srv)); P.pend = null; told(''); X.doc = copy(P.srv); return X.again(Object.assign({}, m, { note: 'It was changed on another screen. This is how it is now.' })); }
+          P.srv = d.doc; told(''); if (P.pend) return push(); });
+        return P.busy; };
+      const save = p => { P.pend = Object.assign(P.pend || {}, copy(p)); clearTimeout(P.timer); P.timer = setTimeout(push, 500); };
+      const flush = async () => { for (let i = 0; i < 6 && (P.pend || P.busy); i++) { await push(); if (P.err) break; } return P.err; };
+      NOW.stop = () => { NOW.stop = null; if (P.pend) push(); };
+
+      const boxes = () => doc.boxes.filter(b => mine().has(b.who)), at = k => doc.boxes.find(b => b.id === k), sideAt = b => doc.sides.findIndex(s => s.some(p => p.id === b.who)), bytes = await G.blank(X.blank).catch(e => { $('#daCanvas').innerHTML = `<p class="small err">${esc(e.message || G.noLib)}</p>`; return null; }); if (!here() || !bytes) return;
+      const options = () => { $('#daPage').innerHTML = sizes.map((_, i) => { const n = i + 1, c = boxes().filter(b => b.page === n).length; return `<option value="${n}"${n === page ? ' selected' : ''}>Page ${n}${changed.includes(n) ? ', changed' : c ? ` (${c})` : ''}</option>`; }).join(''); };
+      const off = k => { if (!at(k)) return false; doc.boxes = doc.boxes.filter(b => b.id !== k); save({ boxes: doc.boxes }); options(); say('Taken off.'); return true; };
+      // a date still beside its signature (as spot() set them down) goes where the signature goes; moved on its own, it stays where he put it
+      const beside = s => { const n = (a, b) => Math.abs(a - b) < 0.3, b = s.kind === 'signature' && doc.boxes.find(d => d.kind === 'date' && d.who === s.who && d.page === s.page && (n(d.x, s.x + s.w + 12) && n(d.y, D.r1(s.y + (s.h - d.h) / 2)) || n(d.x, s.x) && n(d.y + d.h + 6, s.y))); return b ? { b, x: b.x - s.x, y: b.y - s.y } : null; };
+      const put = (k, b) => { const s = at(k), d = b.w === s.w && b.h === s.h && (T.pair || beside(s)), c = S.cur(); Object.assign(s, { x: b.x, y: b.y, w: b.w, h: b.h }); if (!d || !c) return; d.b.x = D.r1(Math.max(0, Math.min(c.W - d.b.w, b.x + d.x))); d.b.y = D.r1(Math.max(0, Math.min(c.H - d.b.h, b.y + d.y))); S.place(d.b.id); };
+      const S = window.BOXUI({ holder: $('#daCanvas'), render: G.render, bytes: async () => bytes, key: 'any-' + X.blank.id, noLib: G.noLib, free: true, fixed: fixed, first: () => page, zoom: { in: $('#daIn'), out: $('#daOut'), say: $('#daZoom') },
+        list: n => fixed ? [] : boxes().filter(b => b.page === n).map(b => { const t = D.boxLabel(b, doc.sides); return { k: b.id, b, label: t, text: t, cls: `da-mk da-s${sideAt(b)}${b.kind === 'initial' ? ' da-i' : b.kind === 'date' ? ' da-d' : ''}` }; }),
+        get: k => { const b = at(k); return { x: b.x, y: b.y, w: b.w, h: b.h }; }, min: k => D.MIN[at(k).kind], put, keep: k => { const b = copy(at(k)), d = beside(b), was = d && copy(d.b); T.pair = d; return () => { Object.assign(at(k), b); if (d) Object.assign(d.b, was); T.pair = null; }; }, make: () => null, remove: off,
+        done: () => { T.pair = null; save({ boxes: doc.boxes }); }, sync: k => { const b = $('#daOff'); if (b) b.hidden = !k; const x = k && at(k); if (x && T.me !== x.who) { T.me = x.who; chips(); } }, painted: cur => { if (st) G.layer(cur, st, cur.n, null); cur.wrapEl.dataset.any = '1'; } });
+      const go = n => { page = n; S.select(null); options(); return S.paint(n); }; $('#daPage').addEventListener('change', e => go(+e.target.value)); options(); S.paint(page); if (m.note) say(m.note);
+      // who the next box is for: asked only where there is more than one person
+      const chips = () => { const e = $('#daPeople'), l = people(); if (!e) return; if (!l.some(p => p.id === T.me)) T.me = (D.needBox(l, doc.boxes)[0] || l[0] || {}).id || null; e.hidden = l.length < 2; e.innerHTML = l.length < 2 ? '' : l.map(p => `<button class="btn ${p.id === T.me ? 'primary' : 'ghost'}" type="button" data-dame="${p.id}" aria-pressed="${p.id === T.me}">${nm(D.callOf(p, doc.sides) || 'No name yet')}</button>`).join(''); $$('[data-dame]', e).forEach(b => b.addEventListener('click', () => { T.me = b.dataset.dame; T.picked = true; chips(); const n = $(`[data-dame="${T.me}"]`); if (n) n.focus(); })); }; chips();
+      const add = kind => { const cur = S.cur(); if (!cur) return; if (!T.me) { $('#daNames').open = true; return say('Add who signs first.'); } const r = cur.wrapEl.getBoundingClientRect(), t = Math.max(r.top, 60), b = Math.min(r.bottom, innerHeight - 90), mid = b > t ? cur.H - ((t + b) / 2 - r.top) / r.height * cur.H : null, made = D.spot(kind, { n: cur.n, w: cur.W, h: cur.H }, doc.boxes, mid).map(x => Object.assign({ id: boxId(), who: T.me }, x));
+        doc.boxes = doc.boxes.concat(made); save({ boxes: doc.boxes }); options(); S.select(made[0].id); say('Drag it to where it goes.'); ['#daSend', '#daHere'].forEach(q => H.atBtn($(q), '')); };
+      if (!fixed) { // one tap each: whoever still has nowhere to sign is next, unless he has just chosen who
+        $('#daSig').addEventListener('click', () => { const need = D.needBox(people(), doc.boxes); if (!T.picked && need.length && !need.some(p => p.id === T.me)) { T.me = need[0].id; chips(); } T.picked = false; add('signature'); }); $('#daInit').addEventListener('click', () => add('initial')); $('#daOff').addEventListener('click', () => { if (off(S.sel())) S.select(null); }); if (!m.note) say(boxes().length ? doc.known && !R.length ? 'These are the places from last time. Drag one to move it.' : 'Drag a box to move it.' : 'Add a box, then drag it to where they sign.'); }
+      const rm = $('#daRemember'); if (rm) rm.addEventListener('change', () => { doc.remember = rm.checked; save({ remember: rm.checked }); });
+      const W = who($('#daWho'), doc.sides, locked, () => names()), nameI = $('#daName'); let NB = '';
+      const names = () => { const s = cleanSides(W.all()); NB = D.whoBad(s) || (nameI && !tidy(nameI.value) ? 'Add what it\'s called.' : ''); if (NB) return; const p = {}; if (!same(s, doc.sides)) { p.sides = s; doc.sides = s; const all = new Set(D.everyone(s).map(q => q.id)); if (doc.boxes.some(b => !all.has(b.who))) { doc.boxes = doc.boxes.filter(b => all.has(b.who)); p.boxes = doc.boxes; } S.layer(); chips(); options(); } if (nameI && tidy(nameI.value) !== doc.name) { doc.name = p.name = tidy(nameI.value); $('h1', pageEl).textContent = doc.name; } if (Object.keys(p).length) save(p); };
+      if (nameI) nameI.addEventListener('input', names);
+
+      let sure = false; const send = async (method, b) => {
+        const all = ['#daSend', '#daHere'].map(q => $(q)), stop = (t, q) => { all.forEach(x => { x.disabled = false; }); H.atBtn(b, t, 'err'); if (q) { $('#daNames').open = true; const e = $(q); if (e) e.focus(); } };
+        names(); if (NB) return stop(NB, '#daWho input'); const need = D.needBox(people(), doc.boxes); if (need.length && !fixed) { T.me = need[0].id; chips(); return stop(`Place a signature box for ${call(need, doc)}.`); }
+        const S_ = sd(), mail = method === 'link' && S_.find(p => !EMAIL.test(p.email)); if (mail) return stop(`Add ${D.callOf(mail, doc.sides)}'s email, or sign on this device.`, `#daE${side === 'vendor' ? 1 : 0}${S_.indexOf(mail)}`);
+        all.forEach(x => { x.disabled = true; }); H.atBtn(b, method === 'link' ? 'Getting it ready...' : 'Opening...', 'busy'); const bad = await flush(); if (!here()) return; if (bad) return stop(bad);
+        let r; if (!R.length) r = await H.call('agent_doc_release', { p_offer: X.oid, p_method: method, p_seen: { name: P.srv.name, sides: P.srv.sides, boxes: P.srv.boxes }, p_again: sure });
+        else { let q; try { q = G.nego.presentAny({ doc: P.srv, side, layers, pages: await G.readPages(bytes) }); } catch (e) { return here() && stop(H.why(e, 'Not ready yet.')); } if (q.blocking.length) return stop(q.blocking[0].why); r = await H.call('agent_doc_present', { p_offer: X.oid, p_method: method, p_places: q.change, p_checked: true, p_changes: !!($('#daChanges') || {}).checked, p_again: sure }); }
+        if (!here()) return; if (r.error || !r.data) return stop(H.why(r.error, 'Not ready yet.')); if (!r.data.ok) { sure = true; return stop(`${r.data.started} has started signing it. Tap again to start over with this one.`); }
+        const g = (await soft(sb.from('offer_signings').select('*').eq('id', r.data.id), []) || [])[0], ps = (await soft(sb.from('offer_signers').select('id,position').eq('signing_id', r.data.id).order('position'), [])) || []; if (!here()) return;
+        if (method === 'link') { try { if (g) await links(X, g); } catch (_) { } return here() && X.again(); }
+        if (g && ps.length === 1) return turn(X, g, ps[0].id, b); X.again(); };
+      $('#daSend').addEventListener('click', e => send('link', e.currentTarget)); $('#daHere').addEventListener('click', e => send('in_person', e.currentTarget));
+    }
+    return { check, prepare, askHTML, askWire, begin, open };
+  };
+})();
 
 </script>
 <script>
@@ -19319,6 +19592,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     if (k === 'reach') return REACH[a] || 'Contact'; if (k === 'owner') return a === 'contact' ? 'Contact' : 'Owner'; if (k === 'fact') return a || 'About the home'; if (k === 'lead') return LEAD[a] || 'Lead';
     if (k === 'room') return 'Room by room, ' + a; if (k === 'homenote') return a === 'prospects' ? 'Property note, for prospects' : 'Property note, only yours'; if (k === 'visit') return a === 'next' ? 'First visit, what\'s next' : 'First visit notes';
     if (k === 'step') return a === 'done' ? 'Next step, done' : 'Next step'; if (k === 'appraisal') return 'Appraisal' + (a ? ', ' + long(a) : ''); if (k === 'comp') return 'Appraisal, comparable ' + long(a); if (k === 'comppricing') return 'Appraisal, your notes on ' + long(a);
+    if (k === 'offer' && a === 'document') return 'Document';   // 123: any other document in Doc signer
     if (k === 'agreement') return 'Agreement' + (a ? ' ' + a : ''); if (k === 'file' && a && a !== 'Other') return 'File, ' + a; if (k === 'answer:first_visit') return 'First visit' + (a ? ', ' + long(a) : ''); if (k === 'answer:tim') return 'Your answers' + (a ? ', ' + long(a) : '');
     if (k.startsWith('answer:')) return 'Their answers' + (THEIRS[k.slice(7)] ? ', ' + THEIRS[k.slice(7)] : '');
     return PLAIN[k] || 'Found';
@@ -23242,8 +23516,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // offers: emails waiting for Tim to read and send (drafts; nothing goes by itself), one item per signing or agreed copy
     const mds = await safe(sb.from('offer_mail_drafts').select('id,offer_id,property_id,kind,signing_id,status').in('status', ['draft', 'sending']));
     const mdGroups = {}; (mds || []).forEach(m => { const k = /^agreed_/.test(m.kind) ? 'a:' + m.offer_id : /^withdraw_/.test(m.kind) ? 'w:' + m.offer_id : 's:' + m.signing_id; (mdGroups[k] ||= []).push(m); });   // a withdrawal's emails have no signing: grouped by offer
-    Object.values(mdGroups).forEach(list => { const m = list[0], pr = props0.find(x => x.id === m.property_id), agreed = /^agreed_/.test(m.kind), wd = /^withdraw_/.test(m.kind);
-      needs.push({ what: list.some(x => x.status === 'sending') ? 'An email may have gone: check it' : `${list.length} email${list.length === 1 ? '' : 's'} to read and send`, where: (pr && pr.address) || 'Property', sub: agreed ? 'The agreed copy, to both parties' : wd ? 'The withdrawal, to that side and the other side\'s lawyer' : list.some(x => x.kind === 'reopened') ? 'Please initial again, after a change' : 'Signing links',
+    const mdDocs = mds.length ? new Map((await safe(sb.from('property_offers').select('id,doc').in('id', [...new Set(mds.map(m => m.offer_id))]))).filter(DOC.isAny).map(o => [o.id, o.doc.name])) : new Map();   // any other document (123), by its name
+    Object.values(mdGroups).forEach(list => { const m = list[0], pr = props0.find(x => x.id === m.property_id), dn = mdDocs.get(m.offer_id), agreed = /^agreed_/.test(m.kind), wd = /^withdraw_/.test(m.kind);
+      needs.push({ what: list.some(x => x.status === 'sending') ? 'An email may have gone: check it' : `${list.length} email${list.length === 1 ? '' : 's'} to read and send`, where: (pr && pr.address) || 'Property', sub: dn ? `${dn}: ${agreed ? 'their signed copies' : 'to sign'}` : agreed ? 'The agreed copy, to both parties' : wd ? 'The withdrawal, to that side and the other side\'s lawyer' : list.some(x => x.kind === 'reopened') ? 'Please initial again, after a change' : 'Signing links',
         go: () => agreed || wd ? viewOfferAgent(m.offer_id) : viewSigning(m.signing_id), mail: true }); });
     // LW3 phase E (037): what vendors did with an appraisal Tim sent (until he ticks it Done), and an appraisal email that didn't go
     const quiet = async q => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (_) { return []; } };
@@ -23325,10 +23600,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       go: async () => { await viewProperty(pid); const f = $('#offSpam'); if (f) { f.open = true; pfReveal(f); } } }); });
     fresh.filter(o => o.source === 'buyer' && !o.suspected_spam).forEach(o => { const pr = props.find(p => p.id === o.property_id); needs.push({ what: o.related_party ? 'New offer: a purchaser is connected with you' : 'New offer to read', where: (pr && pr.address) || 'Property', sub: money(+o.amount) + ', ' + fmtDT(o.received_at), go: () => viewOfferAgent(o.id), hot: true, offer: o.id }); });
     // offers waiting with no agreement blank ready to place them on (Tim, 25 November 2026): one item per property
-    const live = (await safe(sb.from('property_offers').select('id,property_id,status,source,suspected_spam,doc'))).filter(o => drLiveOffer(o) && !gone.has(o.property_id));
+    const offs0 = await safe(sb.from('property_offers').select('id,property_id,status,source,suspected_spam,doc')), theirs0 = DOC.anyBlanks(offs0), live = offs0.filter(o => drLiveOffer(o) && !gone.has(o.property_id));
     const livePids = [...new Set(live.map(o => o.property_id))].filter(pid => { const pr = props0.find(p => p.id === pid); return !pr || !DR_DONE_STAGES.includes(pr.stage); });
     if (livePids.length) {
-      const bls = await safe(sb.from('offer_blanks').select('id,property_id,edition_checked,created_at').in('property_id', livePids).order('created_at', { ascending: false }));
+      const bls = (await safe(sb.from('offer_blanks').select('id,property_id,edition_checked,created_at').in('property_id', livePids).order('created_at', { ascending: false }))).filter(b => !theirs0.has(b.id));
       const mps = bls.length ? await safe(sb.from('offer_blank_maps').select('id,blank_id,approved').in('blank_id', bls.map(b => b.id))) : [];
       livePids.forEach(pid => { const mine = bls.filter(b => b.property_id === pid).map(b => Object.assign({}, b, { approvedMap: mps.find(m => m.blank_id === b.id && m.approved) || null })), st = drBlankState(mine); if (st === 'ok') return;
         const pr = props0.find(p => p.id === pid), here = live.filter(o => o.property_id === pid), made = here.every(o => o.doc) ? here[0] : null;   // made in Doc signer: its Home and sellers holds the form (123)
@@ -29450,8 +29725,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('Draft an offer', '', 0); actions(false); setAgentNav('home');
     main().innerHTML = '<div class="loading">Loading...</div>';
     const props = ((await ofSafe(sb.from('properties').select('id,address,stage,profile_only').order('updated_at', { ascending: false }))) || []).filter(p => !p.profile_only);   // 059: never a lead's property
-    const offs = (await ofSafe(sb.from('property_offers').select('property_id,read_at,source,suspected_spam'))) || [];
-    const count = pid => offs.filter(o => o.property_id === pid && o.source && o.source !== 'manual' && !o.suspected_spam);
+    const offs = (await ofSafe(sb.from('property_offers').select('property_id,read_at,source,suspected_spam,doc'))) || [];
+    const count = pid => offs.filter(o => o.property_id === pid && !DOC.isAny(o) &&o.source && o.source !== 'manual' && !o.suspected_spam);
     const stageName = st => (STAGES.find(x => x[0] === st) || [st, st || 'No stage'])[1];
     const ready = props.filter(p => OFFER_STAGES.includes(p.stage)), other = props.filter(p => !OFFER_STAGES.includes(p.stage) && !['sold', 'settled', 'withdrawn'].includes(p.stage));
     const row = p => { const c = count(p.id), n = c.filter(o => !o.read_at).length;
@@ -29480,10 +29755,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function drDocMake(oid, edits) {
     try { return await drMakeDraft(oid, edits || await drLastCarry(oid), null); } catch (e) { if (e && e.sameDraft) return e.sameDraft; throw e; }
   }
+  // any other document (123) is kept as one of these, and has its own page in Doc signer: every way to it goes there
+  const docAnyGo = o => { const to = `doc-signer/${o.property_id}/${o.id}`; if (!PORTAL) return DOCS.facts(o.property_id, o.id); setAddr(to, 'replace'); return portalOpen(to); };
   async function viewOfferCorrect(oid) {
     header('Correct an offer', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
-    const o = await must(sb.from('property_offers').select('*').eq('id', oid).single());
+    const o = await must(sb.from('property_offers').select('*').eq('id', oid).single()); if (DOC.isAny(o)) return docAnyGo(o);
     const p = await must(sb.from('properties').select('id,address').eq('id', o.property_id).single());
     const openSg = await ocOpenSigning(oid);
     DOCS.mark(o);
@@ -29506,7 +29783,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function viewOfferAgent(oid) {
     header('Offer', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
-    let o = await must(sb.from('property_offers').select('*').eq('id', oid).single());
+    let o = await must(sb.from('property_offers').select('*').eq('id', oid).single()); if (DOC.isAny(o)) return docAnyGo(o);
     DOCS.mark(o); if (!o.read_at) { try { await must(sb.rpc('agent_offer_read', { p_offer: oid })); } catch (_) { } }
     const p = await must(sb.from('properties').select('id,address,stage').eq('id', o.property_id).single());
     const evs = (await ofSafe(sb.from('offer_events').select('*').eq('offer_id', oid).order('at', { ascending: true }))) || [];
@@ -29569,7 +29846,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // kind 'chattels' (018 agent_offer_chattels), so a list Tim cleared on purpose is never filled again. Unknown (the read failed): treat
     // as saved, so nothing is offered rather than undoing his choice.
     let chSaved = true; try { const { data, error } = await sb.from('offer_events').select('id').eq('property_id', pid).eq('kind', 'chattels').limit(1); chSaved = !!error || !Array.isArray(data) || data.length > 0; } catch (_) { chSaved = true; }
-    return { link: (lk || [])[0] || null, offers: (ofs || []).filter(o => o.source && o.source !== 'manual'), ks: await ofKs(), wording: wd, blanks: await drLoadBlanks(pid), ng, sag: chSaved ? null : sag };
+    return { link: (lk || [])[0] || null, offers: (ofs || []).filter(o => o.source && o.source !== 'manual' && !DOC.isAny(o)), ks: await ofKs(), wording: wd, blanks: await drLoadBlanks(pid), ng, sag: chSaved ? null : sag };
   }
   function ofRowHTML(o, X) {
     const d = o.details || {}, chk = OF.checkDates(d, { asAt: o.as_at, province: o.province, ksDays: X.ks }), L = OF.longDate;
@@ -29686,7 +29963,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (r.sha256 !== sha) throw new Error('The stored file doesn\'t match what this device sent, so it won\'t be used. Try again.');
   }
   async function drLoadBlanks(pid) {
-    const blanks = (await ofSafe(sb.from('offer_blanks').select('*').eq('property_id', pid).order('created_at', { ascending: false }))) || [];
+    const [all, os] = await Promise.all([ofSafe(sb.from('offer_blanks').select('*').eq('property_id', pid).order('created_at', { ascending: false })), ofSafe(sb.from('property_offers').select('id,doc').eq('property_id', pid))]);
+    const theirs = DOC.anyBlanks(os), blanks = (all || []).filter(b => !theirs.has(b.id));   // any other document of his is kept beside the agreement blanks (123), and isn't one
     const maps = blanks.length ? ((await ofSafe(sb.from('offer_blank_maps').select('id,blank_id,version,approved,created_at,chattels,missing').in('blank_id', blanks.map(b => b.id)).order('version', { ascending: false }))) || []) : [];
     blanks.forEach(b => { b.maps = maps.filter(m => m.blank_id === b.id); b.approvedMap = b.maps.find(m => m.approved) || null; });
     return blanks;
@@ -29698,7 +29976,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // an offer still waiting to be dealt with: from the form or entered by Tim (not the old 'manual' rows), not spam, and not
   // withdrawn, lapsed or declined. The Offers tile and "Needs you" both use this, so they agree.
   const DR_DONE_STAGES = ['sold', 'settled', 'withdrawn'];   // no warning for a property that has sold, settled or been withdrawn
-  function drLiveOffer(o) { return !!(o && o.source && o.source !== 'manual' && !o.suspected_spam && !['withdrawn', 'lapsed', 'declined'].includes(o.status)); }
+  function drLiveOffer(o) { return !!(o && o.source && o.source !== 'manual' && !o.suspected_spam && !DOC.isAny(o) &&!['withdrawn', 'lapsed', 'declined'].includes(o.status)); }
   function drBlankState(blanks) { blanks = blanks || []; return !blanks.length ? 'none' : drUsable(blanks) ? 'ok' : blanks.some(b => b.edition_checked) ? 'unapproved' : 'unchecked'; }
   // the warning card, for the offer entry ('entry'), the Offers tile ('tile') and the offer page ('offer'); '' when a blank is ready
   function drBlankWarnHTML(blanks, where, id, to) {   // to: the page that holds the form, for an agreement made in Doc signer
@@ -30184,7 +30462,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = '<div class="loading">Loading...</div>';
     const d = await must(sb.from('offer_drafts').select('*').eq('id', did).single());
     const [o, all, apps, p, libTerms] = await Promise.all([must(sb.from('property_offers').select('*').eq('id', d.offer_id).single()), ofSafe(sb.from('offer_drafts').select('id,number').eq('offer_id', d.offer_id).order('number', { ascending: false })),
-      ofSafe(sb.from('offer_draft_approvals').select('*').eq('draft_id', did)), must(sb.from('properties').select('id,address').eq('id', d.property_id).single()), ofSafe(sb.from('offer_terms').select('*').order('position'))]);
+      ofSafe(sb.from('offer_draft_approvals').select('*').eq('draft_id', did)), must(sb.from('properties').select('id,address').eq('id', d.property_id).single()), ofSafe(sb.from('offer_terms').select('*').order('position'))]); if (DOC.isAny(o)) return docAnyGo(o);
     const ksR = await ofKs(), closedR = await ofClosed(o);
     // held dates that break the rules, checked live on the offer (a draft made before the rule has no blocking item for them): re-drafting
     // and approval wait until Tim corrects the offer
@@ -30552,7 +30830,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = '<div class="loading">Loading...</div>';
     const d = await must(sb.from('offer_drafts').select('*').eq('id', did).single());
     const [o, p, mp, ex] = await Promise.all([must(sb.from('property_offers').select('*').eq('id', d.offer_id).single()), must(sb.from('properties').select('id,address').eq('id', d.property_id).single()),
-      must(sb.from('offer_blank_maps').select('id,places').eq('id', d.map_id).single()), ofSafe(sb.from('offer_signings').select('id,status').eq('draft_id', did))]);
+      must(sb.from('offer_blank_maps').select('id,places').eq('id', d.map_id).single()), ofSafe(sb.from('offer_signings').select('id,status').eq('draft_id', did))]); if (DOC.isAny(o)) return docAnyGo(o);
     const live = (ex || []).find(x => x.status !== 'cancelled'); if (live) return viewSigning(live.id);
     // a draft from before the further terms numbering and the term boxes can't be signed (the database refuses it too, 024)
     const ftOld = (d.placed || []).find(x => x.id === 'further_terms');
@@ -30609,26 +30887,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
      ("[Tim to ...]") must be filled or deleted first. Only the one-time signing code goes by itself. */
   const ML_KIND = { withdraw_party: 'Withdrawal: to the side that directed it (cc their lawyer)', withdraw_lawyer: 'Withdrawal: to the other side\'s lawyer', sign_link: 'Signing link', reopened: 'Please initial again', agreed_purchasers: 'Agreed copy: to the purchasers (cc their lawyer)', agreed_vendors: 'Agreed copy: to the vendors (cc their lawyer)' };
   const mlList = a => (a || []).join(', '), mlSplit = t => String(t || '').split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
-  function mlPanelHTML(drafts, title, id, intro) {
+  function mlPanelHTML(drafts, title, id, intro, any) {   // any: any other document's (123), whose emails each go to one person
+    const KIND = any ? { sign_link: 'Signing link', reopened: 'Please finish again', agreed_purchasers: 'Signed copy', agreed_vendors: 'Signed copy' } : ML_KIND;
     const open = (drafts || []).filter(m => m.status === 'draft'), sent = (drafts || []).filter(m => m.status === 'sent'), going = (drafts || []).filter(m => m.status === 'sending');
     if (!open.length && !sent.length && !going.length) return '';
     return `<section class="card" id="${id}"><h2>${esc(title)}</h2><p class="small">${esc(intro || 'Nothing goes until you press Send. Read each one and change anything you like, then send it, or tick Reviewed on each and use Send all reviewed.')}</p>
-      ${open.length ? `<div class="toolbar"><button class="btn ghost" type="button" data-mlall>Send all reviewed</button></div>` : ''}
+      ${open.length && !any ? `<div class="toolbar"><button class="btn ghost" type="button" data-mlall>Send all reviewed</button></div>` : ''}
       ${open.map(m => { const bl = (String(m.subject) + '\n' + String(m.body)).match(MAIL.BLANK_RE) || [];
-        return `<div class="ml-draft" data-mail="${m.id}" style="border-top:1px solid var(--line,#ddd);padding-top:10px;margin-top:10px"><h3 style="margin:0 0 6px">${esc(ML_KIND[m.kind] || m.kind)}</h3>
+        return `<div class="ml-draft" data-mail="${m.id}" style="border-top:1px solid var(--line,#ddd);padding-top:10px;margin-top:10px"><h3 style="margin:0 0 6px">${esc(KIND[m.kind] || m.kind)}</h3>
         <label class="f" for="mlTo-${m.id}">To</label><input type="text" id="mlTo-${m.id}" value="${esc(mlList(m.to_addr))}" autocomplete="off">
-        ${/^agreed_/.test(m.kind) ? `<label class="f" for="mlCc-${m.id}">Cc</label><input type="text" id="mlCc-${m.id}" value="${esc(mlList(m.cc_addr))}" autocomplete="off">` : ''}
+        ${/^agreed_/.test(m.kind) && !any ? `<label class="f" for="mlCc-${m.id}">Cc</label><input type="text" id="mlCc-${m.id}" value="${esc(mlList(m.cc_addr))}" autocomplete="off">` : ''}
         <label class="f" for="mlSub-${m.id}">Subject</label><input type="text" id="mlSub-${m.id}" value="${esc(m.subject)}" maxlength="300">
-        <label class="f" for="mlBody-${m.id}">Email</label><textarea id="mlBody-${m.id}" rows="${/^agreed_/.test(m.kind) ? 24 : 10}" style="width:100%;font-size:15px">${esc(m.body)}</textarea>
+        <label class="f" for="mlBody-${m.id}">Email</label><textarea id="mlBody-${m.id}" rows="${/^agreed_/.test(m.kind) && !any ? 24 : 10}" style="width:100%;font-size:15px">${esc(m.body)}</textarea>
         ${m.kind === 'sign_link' ? '<p class="small">[the signing link] becomes their own personal link when you send it.</p>' : ''}
-        ${m.attach ? `<p class="small">Attached: ${esc(m.attach.name || 'the agreed copy')} (the locked agreed copy)</p>` : ''}
+        ${m.attach ? `<p class="small">Attached: ${esc(m.attach.name || 'the agreed copy')} (the locked ${any ? 'signed' : 'agreed'} copy)</p>` : ''}
         ${bl.length ? `<p class="small err" data-mlblanks="${m.id}">${bl.length} marked blank${bl.length === 1 ? '' : 's'} to fill in or delete before sending: ${esc([...new Set(bl)].join(' '))}</p>` : ''}
-        <label class="choice cb"><input type="checkbox" data-mlrev="${m.id}" ${m.reviewed_at ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Reviewed</span></span></label>
+        ${any ? '' : `<label class="choice cb"><input type="checkbox" data-mlrev="${m.id}" ${m.reviewed_at ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Reviewed</span></span></label>`}
         <div class="toolbar"><button class="btn primary" type="button" data-mlsend="${m.id}">Send</button><button class="btn ghost" type="button" data-mlsave="${m.id}">Save changes</button><button class="btn ghost" type="button" data-mlvoid="${m.id}">Set aside</button></div>
         <p class="small" data-mlout="${m.id}" role="status" aria-live="polite"></p></div>`; }).join('')}
-      ${going.map(m => `<div class="card note tight" data-mlgoing="${m.id}"><p class="small" style="margin:0"><strong>${esc(ML_KIND[m.kind] || m.kind)} to ${esc(mlList(m.to_addr))}: this may have gone.</strong> The mail server took it, but the send wasn't confirmed. Check before sending again (ask them, or look in your sent mail).</p>
+      ${going.map(m => `<div class="card note tight" data-mlgoing="${m.id}"><p class="small" style="margin:0"><strong>${esc(KIND[m.kind] || m.kind)} to ${esc(mlList(m.to_addr))}: this may have gone.</strong> The mail server took it, but the send wasn't confirmed. Check before sending again (ask them, or look in your sent mail).</p>
         <div class="toolbar"><button class="btn ghost" type="button" data-mlunstick="${m.id}">I've checked: it didn't arrive. Make it a draft again</button></div></div>`).join('')}
-      ${sent.length ? `<details class="tight"><summary class="small">Sent (${sent.length})</summary>${sent.map(m => `<p class="small" style="margin:2px 0">${esc(ML_KIND[m.kind] || m.kind)}: to ${esc(mlList(m.to_addr))}${(m.cc_addr || []).length ? ', cc ' + esc(mlList(m.cc_addr)) : ''}, ${esc(fmtDT(m.sent_at))}</p>`).join('')}</details>` : ''}</section>`;
+      ${sent.length ? `<details class="tight"><summary class="small">Sent (${sent.length})</summary>${sent.map(m => `<p class="small" style="margin:2px 0">${esc(KIND[m.kind] || m.kind)}: to${esc(mlList(m.to_addr))}${(m.cc_addr || []).length ? ', cc ' + esc(mlList(m.cc_addr)) : ''}, ${esc(fmtDT(m.sent_at))}</p>`).join('')}</details>` : ''}</section>`;
   }
   function mlWire(drafts, after) {
     const D_ = drafts || [], byId = id => D_.find(m => m.id === id);
@@ -30668,7 +30947,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // called by their preferred names: a vendor's from the property file; a purchaser's first name as they gave it
     const pp = (await ofSafe(sb.from('property_people').select('legal_name,pref_name,email').eq('property_id', g.property_id))) || [];
     const callOf = s => { const q = pp.find(x => (x.email && s.email && x.email.toLowerCase() === s.email.toLowerCase()) || x.legal_name === s.name); return (g.side === 'vendor' && q && String(q.pref_name || '').trim()) || s.name.split(' ')[0]; };
-    for (const s of S_) { const w = MAIL.signLinkDraft({ first: callOf(s), address: p.address, side: g.side || 'purchaser', round: g.round_no || 1 });
+    for (const s of S_) { const w = MAIL.signLinkDraft(Object.assign({ first: callOf(s), address: p.address, side: g.side || 'purchaser', round: g.round_no || 1 }, g.doc ? { doc: g.doc, changes: !!g.link_changes } : {}));
       await sgRpc('agent_mail_draft_add', { p_offer: g.offer_id, p_kind: 'sign_link', p_signer: s.id, p_to: [s.email], p_cc: [], p_subject: w.subject, p_body: w.body, p_attach: null }); }
     return S_.length;
   }
@@ -30785,7 +31064,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const [o, p, d, signers, taps, marks, reviews, asks, rounds] = await Promise.all([must(sb.from('property_offers').select('*').eq('id', g.offer_id).single()), must(sb.from('properties').select('id,address').eq('id', g.property_id).single()),
       must(sb.from('offer_drafts').select('*').eq('id', g.draft_id).single()), ofSafe(sb.from('offer_signers').select(SG_COLS).eq('signing_id', sid).order('position')), ofSafe(sb.from('offer_sign_taps_live').select('signer_id,place_id,at').eq('signing_id', sid)),
       ofSafe(sb.from('offer_sign_marks_live').select('*').eq('signing_id', sid).order('at')), ofSafe(sb.from('offer_sign_reviews_live').select('*').eq('signing_id', sid).order('at')), ofSafe(sb.from('offer_sign_asks').select('*').eq('signing_id', sid).order('at')),
-      ofSafe(sb.from('offer_rounds').select('*').eq('signing_id', sid))]);
+      ofSafe(sb.from('offer_rounds').select('*').eq('signing_id', sid))]); if (DOC.isAny(o)) return docAnyGo(o);
     // what was undone on this round (Offers fixes 3): kept, and counted here; the timeline says what, by whom and when
     const undone = ((await ofSafe(sb.from('offer_sign_undos').select('id,action,tap_id,mark_id,scope,by_name,at').eq('signing_id', sid))) || []).filter(u => u.action === 'undo');
     const wentBack = ((await ofSafe(sb.from('offer_events').select('kind,detail,at').eq('offer_id', g.offer_id).eq('kind', 'round_reverted'))) || []).find(e => ((e.detail || {}).discarded || []).some(x => x.signing_id === sid));
@@ -30899,20 +31178,28 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const sgWho = ctx => ctx.mode === 'link' ? 'me' : 'sg:' + String(ctx.draftSha || '').slice(0, 12) + ':' + (ctx.side || 'purchaser') + ':' + (ctx.position || 0);
   function signFlow(ctx) {
     const F = { page: null, marking: null, draft: null, pick: null };
-    const req = () => ctx.places, done = () => req().filter(x => ctx.taps.has(x.id)).length;
+    // any other document (123): ctx.doc is its name. No guides, no parties and no words about an offer; its date boxes fill themselves in; and initials are drawn only where there
+    // is a place for them (or once the two are drawn again, when they are kept together)
+    const ANY = ctx.doc || '', dates = ctx.places.filter(x => x.kind === 'date'), places_ = ctx.places.filter(x => x.kind !== 'date'), hasI = places_.some(x => x.kind === 'initial'), padI = !ANY || hasI || (!ctx.sig_png && (ctx.ever_tapped || ctx.redrawn));
+    const req = () => places_, done = () => req().filter(x => ctx.taps.has(x.id)).length;
     // phase 4: from Round 2 on, the side answering sees the working copy and can change it; the vendors read the chattels reminder first
     const R2 = (ctx.round || 1) > 1, VEND = ctx.side === 'vendor';
-    const hasR = g => ctx.receipts.includes(g), guidesDone = () => VEND ? hasR('chattels') : R2 ? true : hasR('sale_purchase') && (!(ctx.cca_pages || []).length || hasR('cca'));
-    const step = ctx.stopped ? 'stopped' : ctx.status === 'held' ? 'held' : !ctx.consent_at ? 'consent' : !guidesDone() ? 'guides' : !ctx.sig_png ? 'draw' : 'places';
+    const hasR = g => ctx.receipts.includes(g), guidesDone = () => ANY ? true : VEND ? hasR('chattels') : R2 ? true : hasR('sale_purchase') && (!(ctx.cca_pages || []).length || hasR('cca'));
+    const step = ctx.stopped ? 'stopped' : ctx.status === 'held' ? 'held' : !ctx.consent_at ? 'consent' : !guidesDone() ? 'guides' : !ctx.sig_png || (ANY && hasI && !ctx.init_png) ? 'draw' : 'places';
     const nextUndone = () => req().filter(x => !ctx.taps.has(x.id)).sort((a, b) => a.page - b.page || b.y - a.y)[0];
     if (!F.page) F.page = (nextUndone() || req()[0] || { page: 1 }).page;
     const err = t => { const e = $('#sgErr'); if (e) e.textContent = t || ''; };
-    const steps = [['consent', 'Agree'], ['guides', 'Read'], ['draw', 'Draw'], ['places', 'Sign']].filter(x => !(R2 && !VEND && x[0] === 'guides'));
+    const steps = [['consent', 'Agree'], ['guides', 'Read'], ['draw', 'Draw'], ['places', 'Sign']].filter(x => !((ANY || (R2 && !VEND)) && x[0] === 'guides'));
     const stepBar = `<ol class="sg-steps" aria-label="Steps">${steps.map(([k, l], i) => `<li class="${k === step ? 'on' : steps.findIndex(x => x[0] === step) > i ? 'done' : ''}">${i + 1}. ${l}</li>`).join('')}</ol>`;
     const g2 = GUIDES.sale_purchase;
     let body = '';
     if (step === 'stopped') body = `<div class="card warnc" id="sgStopped"><p style="margin:0">${esc(ctx.stopped)}</p></div>`;
     else if (step === 'held') body = `<div class="card note" id="sgHeldMsg"><h2 style="margin-top:0">Sent to Tim to check</h2><p class="small" style="margin:0">${ctx.mode === 'person' ? 'A change was marked on the document. Tim checks it and re-approves before signing carries on. Everyone then initials beside it (a signer\'s own initials, name or signature needs nobody else\'s).' : 'Tim is checking a change to the document. Signing carries on once he has. Come back to this link then.'}</p>${ctx.back ? '<div class="toolbar"><button class="btn primary" type="button" id="sgToTim">Back to Tim\'s screen</button></div>' : ''}</div>${ctx.api.undo && ctx.last && ctx.last.what === 'change' ? sgUndoHTML(ctx, false) : ''}`;
+    else if (step === 'consent' && ANY) body = `<section class="card" id="sgConsent"><h2>Signing electronically</h2>
+      <p class="small">You're about to sign ${nt(ANY)} on screen. Your drawn signature, and each place you tap, have the same effect as signing on paper. A record of when and how you signed is kept with the signed copy.</p>
+      <p class="small">You can stop at any time, and you can ask for a paper copy instead.</p>
+      <label class="choice cb"><input type="checkbox" id="sgAgree"><span class="mark"></span><span><span class="ct">I agree to sign this electronically</span></span></label>
+      <div class="toolbar"><button class="btn primary" type="button" id="sgAgreeGo">Continue</button></div></section>`;
     else if (step === 'consent') body = `<section class="card" id="sgConsent"><h2>Signing electronically</h2>
       <p class="small">You're about to sign the agreement for ${nt(ctx.address)} on screen. Your drawn signature and initials, and each place you tap, have the same effect as signing on paper. A record of when and how you signed is kept with the signed copy.</p>
       <p class="small">You can stop at any time, and you can ask for a paper copy instead.</p>
@@ -30925,6 +31212,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h3>Real Estate Authority guide to sale and purchase agreements</h3><p class="small">It explains the agreement you are about to sign.</p>${g2 ? guideViewer(g2) : `<p><a href="${REA_SP}" target="_blank" rel="noopener">Read the guide on the Real Estate Authority website</a></p>`}
       ${hasR('sale_purchase') ? '<p class="small" id="sgSpDone">Received.</p>' : `<label class="choice cb"><input type="checkbox" id="sgSpOk"><span class="mark"></span><span><span class="ct">I've received the Real Estate Authority guide to sale and purchase agreements</span><span class="cd">This is recorded with the time</span></span></label>`}
       <div class="toolbar"><button class="btn primary" type="button" id="sgGuidesGo">Continue</button></div></section>`;
+    else if (step === 'draw' && ANY) body = `<section class="card" id="sgDraw"><h2>${ctx.sig_png ? 'Your initials' : padI ? 'Your signature and initials' : 'Your signature'}</h2><p class="small">${ctx.sig_png ? 'There is a place for your initials now. Draw them once, then put them in each place yourself.' : `Draw ${padI ? 'them' : 'it'} once with your finger or a stylus. You then put ${padI ? 'them' : 'it'} in each place yourself.`}</p>
+      ${ctx.sig_png ? '' : `<div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Signature</h3><button class="btn link" type="button" id="sgClrS">Clear</button></div>
+      <div class="sig-wrap"><canvas id="sgSig" aria-label="Signature pad"></canvas><div class="sig-line"></div><span class="hint">Sign here</span></div>`}
+      ${padI ? `<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:10px"><h3 style="margin:0">Initials</h3><button class="btn link" type="button" id="sgClrI">Clear</button></div>
+      <div class="sig-wrap sg-init"><canvas id="sgInit" aria-label="Initials pad"></canvas><span class="hint">Initials here</span></div>` : ''}
+      <div class="toolbar"><button class="btn primary" type="button" id="sgDrawGo">Continue</button></div></section>`;
     else if (step === 'draw') body = `<section class="card" id="sgDraw"><h2>Your signature and initials</h2><p class="small">${ctx.ever_tapped ? 'You cleared your signature and initials when you started your turn again. Draw them again, then put them in each place yourself.' : 'Draw them once with your finger or a stylus. You then put them in each place yourself, one tap at a time.'}</p>
       <div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Signature</h3><button class="btn link" type="button" id="sgClrS">Clear</button></div>
       <div class="sig-wrap"><canvas id="sgSig" aria-label="Signature pad"></canvas><div class="sig-line"></div><span class="hint">Sign here</span></div>
@@ -30933,12 +31226,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${saveNote('Save my signature and initials')}<div class="toolbar"><button class="btn primary" type="button" id="sgDrawGo">Save my signature and initials</button></div></section>`;
     else {
       const left = req().length - done(), pagesWith = [...new Set(req().map(x => x.page))].sort((a, b) => a - b);
-      body = `<section class="card" id="sgPlaces"><h2>Sign and initial each place</h2>
-        <p class="small">Your places are highlighted on each page. Tap each one yourself to put your ${'initials or signature'} there.</p>
+      // the ways to change any other document, from its second round on: in person always, by link when Tim lets them
+      const toolsAny = !R2 ? '' : ctx.mode === 'link' && !ctx.link_changes ? '<div class="toolbar"><button class="btn ghost" type="button" id="ngDecline">Say no to it as it stands</button></div><p class="small" id="ngDeclineOut" role="status"></p>'
+        : `<div class="sg-marktools" id="sgTools"><p class="small" style="margin:0 0 4px">To agree to it as it stands, just sign each place. To change something:</p> ${sgToolBtns(F, [['strike', 'Line through text'], ['cross', 'Cross out a passage'], ['insert', 'Add text'], ['note', 'Write by hand'], ['reinstate', 'Reinstate']])}</div>`;
+      body = `<section class="card" id="sgPlaces"><h2>${ANY ? 'Sign each place' : 'Sign and initial each place'}</h2>
+        <p class="small">Your places are highlighted on each page. Tap each one yourself to put your ${ANY && !hasI ? 'signature' : 'initials or signature'} there.${dates.length ? ' The date goes in by itself.' : ''}</p>
         <p class="sg-count" id="sgCount" role="status" aria-live="polite"><strong>${done()} of ${req().length}</strong> places done</p>
         <div class="sg-bar"><span style="width:${req().length ? Math.round(done() / req().length * 100) : 0}%"></span></div>
         ${left ? '<div class="toolbar"><button class="btn link" type="button" id="sgGoNext">Go to the next place to do</button></div>' : ''}
-        ${R2 && ctx.mode === 'link' && !ctx.link_changes ? `<div class="card note tight" id="ngNoChanges"><p class="small" style="margin:0">You can accept it as it stands by initialling and signing each place, or decline it. If you would like something changed, ask Tim below.</p>
+        ${ANY ? toolsAny : R2 && ctx.mode === 'link' && !ctx.link_changes ? `<div class="card note tight" id="ngNoChanges"><p class="small" style="margin:0">You can accept it as it stands by initialling and signing each place, or decline it. If you would like something changed, ask Tim below.</p>
           <div class="toolbar"><button class="btn ghost" type="button" id="ngDecline">Decline it as it stands</button></div><p class="small" id="ngDeclineOut" role="status"></p></div>
           <div class="sg-marktools" id="sgTools"><span class="small">Add to the page:</span> ${sgToolBtns(F, SG_ADD.filter(([k]) => k !== 'insert'))}</div>
 ` : R2 ? `<div class="sg-marktools" id="sgTools"><p class="small" style="margin:0 0 4px">To accept it as it stands, just initial and sign each place. To counter, change the document:</p> ${sgToolBtns(F, [['strike', 'Line through text'], ['cross', 'Cross out a passage'], ['note', 'Write by hand'], ['reinstate', 'Reinstate']].concat(SG_ADD))}</div>
@@ -30946,8 +31242,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 `}
         ${docViewer('<div id="sgPage" class="dr-holder sg-holder"></div>', { id: 'sgDv', who: sgWho(ctx), places: true, ids: { prev: 'sgPrev', next: 'sgNext' },
           pick: `<label class="sr" for="sgPgPick">Page</label><select id="sgPgPick">${ctx.pages.map((x, i) => { const n = i + 1, t = req().filter(y => y.page === n).length, l = req().filter(y => y.page === n && !ctx.taps.has(y.id)).length; return `<option value="${n}" ${n === F.page ? 'selected' : ''}>Page ${n}${t ? ` (${l ? l + ' to do' : 'done'})` : ''}</option>`; }).join('')}</select>`, render: true })}
-        <p class="small">${pagesWith.length} page${pagesWith.length === 1 ? '' : 's'} have places for you.</p>
-        ${ctx.mode === 'link' && (!R2 || !ctx.link_changes) ? `<details class="card tight" id="sgAskBox"><summary class="small">Ask Tim for a change</summary><p class="small">${R2 ? 'You can\'t change the document here.' : 'You can mark the page above, or'} ${R2 ? 'Tell' : 'tell'} Tim what you would like changed and he'll be in touch. If the offer changes, everyone signs the new version.</p>
+        <p class="small">${pagesWith.length === 1 && ANY ? '1 page has' : `${pagesWith.length} page${pagesWith.length === 1 ? '' : 's'} have`} places for you.</p>
+        ${ctx.mode === 'link' && (!R2 || !ctx.link_changes) ? `<details class="card tight" id="sgAskBox"><summary class="small">Ask Tim for a change</summary><p class="small">${ANY ? 'Tell Tim what you would like changed and he\'ll be in touch.' : `${R2 ? 'You can\'t change the document here.' : 'You can mark the page above, or'} ${R2 ? 'Tell' : 'tell'} Tim what you would like changed and he'll be in touch. If the offer changes, everyone signs the new version.`}</p>
           <label class="sr" for="sgAskText">What you would like changed</label><textarea id="sgAskText" rows="3" maxlength="1000"></textarea><div class="toolbar"><button class="btn ghost" type="button" id="sgAskGo">Send to Tim</button></div><p class="small" id="sgAskOut" role="status"></p></details>` : ''}
         </section>
         ${ctx.api.undo ? sgUndoHTML(ctx, true) : ''}
@@ -30955,15 +31251,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${ctx.mode === 'person' ? `<div class="sg-idwho" id="sgIdWho"><label class="f" for="sgIdType">Photo ID you checked for ${esc(ctx.name)} <span class="opt">(the type only; no number is kept)</span></label>
               <select id="sgIdType"><option value="">Choose</option>${SG_ID.filter(([k]) => k !== 'known_to_tim').map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
               <label class="choice cb" style="margin-top:8px"><input type="checkbox" id="sgSaw"><span class="mark"></span><span><span class="ct">Tim: I checked ${esc(ctx.name)}'s ID and watched them sign</span></span></label></div>` : ''}
-          <p class="small" id="sgToTimOnly"><strong>When you confirm, this goes straight to Tim McGuire, the agent. He will be in touch with the other party; they are not told until he does.</strong></p>
+          <p class="small" id="sgToTimOnly"><strong>${ANY ? 'When you finish, this goes straight to Tim McGuire.' : 'When you confirm, this goes straight to Tim McGuire, the agent. He will be in touch with the other party; they are not told until he does.'}</strong></p>
           <div class="toolbar"><button class="btn primary" type="button" id="sgFinishGo" ${left ? 'disabled' : ''}>Finish signing</button></div>
           ${ctx.mode === 'person' ? `<div class="toolbar" style="margin-top:4px"><button class="btn link" type="button" id="sgNoIdGo" ${left ? 'disabled' : ''}>Finish without an ID check</button></div>` : ''}</section>`;
     }
-    main().innerHTML = `<div class="view-pad dr-page sg-flow" id="sgFlow"><h1>${ctx.mode === 'person' ? esc(ctx.name) + ' signs' : VEND ? 'An offer on your property' : R2 ? 'The vendors\' reply to your offer' : 'Your offer to sign'}</h1><p class="lede">${nt(ctx.address)}</p>
-      ${R2 ? ngIntroHTML(ctx) : ''}
+    main().innerHTML = `<div class="view-pad dr-page sg-flow" id="sgFlow"><h1>${ctx.mode === 'person' ? esc(ctx.name) + ' signs' : ANY ? nt(ANY) : VEND ? 'An offer on your property' : R2 ? 'The vendors\' reply to your offer' : 'Your offer to sign'}</h1><p class="lede">${ANY && ctx.mode === 'person' ? nt(ANY) + ', ' : ''}${nt(ctx.address)}</p>
+      ${R2 ? ANY ? `<div class="card note tight" id="ngIntro"><p class="small" style="margin:0">${(ngStanding(ctx).changes || []).some(c => c.round < ctx.round) ? 'This has come back with a change.' : 'The other side has signed this.'} It's yours to look over${ctx.mode === 'link' && !ctx.link_changes ? ' and sign' : ', then sign or change'}.</p></div>` : ngIntroHTML(ctx) : ''}
       ${ctx.mode === 'person' ? `<p class="small">${esc(ctx.name)} uses this screen. Only their own places can be done here.</p>` : `<p class="small">Signing as ${nt(ctx.name)}.</p><details class="small" id="sgDocCheck"><summary>Details</summary><p class="small" style="margin:4px 0 0">Document check code: <span translate="no">${esc(drShort(ctx.draftSha))}</span>. It is worked out from the document itself, so anyone can later confirm the copy you signed is exactly this one.</p></details>`}
       ${step === 'stopped' ? '' : stepBar}${body}<p class="err" id="sgErr" role="alert"></p>
-      ${ctx.mode === 'link' && step !== 'stopped' && ctx.api.request ? sgRequestHTML(ctx) : ''}
+      ${ctx.mode === 'link' && step !== 'stopped' && ctx.api.request && !ANY ? sgRequestHTML(ctx) : ''}
       ${ctx.back ? '<div class="toolbar no-print"><button class="btn ghost" type="button" id="sgBackTim">Back to Tim\'s screen</button></div>' : ''}</div>`;
     const on = (sel, f, ev) => { const el = $(sel); if (el) el.addEventListener(ev || 'click', f); };
     const act = async (f, then) => { err(''); try { await f(); } catch (e) { return err(e.message); } return then ? then() : ctx.reload(); };
@@ -30989,7 +31285,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (sp) await ctx.api.receipt(g2 ? { guide: 'sale_purchase', version: g2.version, file: g2.file, sha256: g2.sha256 } : { guide: 'sale_purchase', version: 'REA website', file: REA_SP.split('/').pop(), sha256: null });
       }));
     }
-    if (step === 'draw') {
+    if (step === 'draw' && ANY) {
+      const ps = ctx.sig_png ? null : makePad($('#sgSig')), pi = padI ? makePad($('#sgInit'), 90) : null; on('#sgClrS', () => ps.clear()); on('#sgClrI', () => pi.clear());
+      on('#sgDrawGo', () => act(async () => { if (ps && !ps.drawn()) throw new Error('Please draw your signature.'); if (pi && !pi.drawn()) throw new Error('Please draw your initials.'); await ctx.api.marks(ps ? sgPng($('#sgSig')) : ctx.sig_png, pi ? sgPng($('#sgInit')) : null); }));
+    } else if (step === 'draw') {
       const ps = makePad($('#sgSig')), pi = makePad($('#sgInit'), 90);
       on('#sgClrS', () => ps.clear()); on('#sgClrI', () => pi.clear());
       on('#sgDrawGo', () => act(async () => { if (!ps.drawn()) throw new Error('Please draw your signature.'); if (!pi.drawn()) throw new Error('Please draw your initials.');
@@ -31004,6 +31303,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const mine = req().filter(x => x.page === F.page).map(x => Object.assign({}, x, { cls: 'sg-place ' + (ctx.taps.has(x.id) ? 'sg-done' : 'sg-todo'), label: x.label }));
         let r; try { r = await drRender(tmp, F.page, mine, { bytes: ctx.bytes, key: 'sg-' + ctx.draftSha, button: !F.marking, width: V ? V.pageW() : null }); } catch (_) { holder.innerHTML = `<p class="small err">${drNoLib}</p>`; return; }
         if (my !== F.seq) return; holder.innerHTML = ''; holder.appendChild(r.wrapEl); if (V) V.painted();
+        dates.filter(x => x.page === F.page).forEach(x => { const el = document.createElement('div'); el.className = 'dr-box sg-date'; el.textContent = 'Date'; el.setAttribute('aria-hidden', 'true'); Object.assign(el.style, { left: x.x / r.W * 100 + '%', width: x.w / r.W * 100 + '%', top: (r.H - x.y - x.h) / r.H * 100 + '%', height: x.h / r.H * 100 + '%' }); r.wrapEl.appendChild(el); });
         // what has been done shows as the signer's own initials, signature or name
         $$('.sg-place', r.wrapEl).forEach(b => fillBox(b, req().find(x => x.id === b.dataset.id)));
         const pick = F.marking === 'reinstate' ? m => { F.pick = m; const s = $('#sgMarkSave'); if (s) s.disabled = false; toast(R2 ? 'Tap Save this change to reinstate it' : 'Tap Save this mark to reinstate it'); } : null;
@@ -31035,8 +31335,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       on('#sgGoNext', () => toNext());
       $$('[data-tool]').forEach(b => b.addEventListener('click', () => { F.marking = F.marking === b.dataset.tool ? null : b.dataset.tool; F.draft = null; F.pick = null; signFlowTools(ctx, F, paint); }));
       paint();
-      on('#ngDecline', async () => { if (!confirm('Tell Tim you decline it as it stands?')) return;
-        try { await ctx.api.ask(VEND ? 'We decline the offer as it stands.' : 'We decline the vendors\' counteroffer as it stands.', true); $('#ngDeclineOut').textContent = 'Sent to Tim. He will be in touch, and records it for you.'; $('#ngDecline').disabled = true; } catch (e) { $('#ngDeclineOut').textContent = e.message; } });
+      on('#ngDecline', async () => { if (!confirm(ANY ? 'Tell Tim you say no to it as it stands?' : 'Tell Tim you decline it as it stands?')) return;
+        try { await ctx.api.ask(ANY ? 'I say no to it as it stands.' : VEND ? 'We decline the offer as it stands.' : 'We decline the vendors\' counteroffer as it stands.', true); $('#ngDeclineOut').textContent = 'Sent to Tim. He will be in touch, and records it for you.'; $('#ngDecline').disabled = true; } catch (e) { $('#ngDeclineOut').textContent = e.message; } });
       on('#sgAskGo', async () => { const t = $('#sgAskText').value.trim(); if (t.length < 3) return ($('#sgAskOut').textContent = 'Say what you would like changed.');
         try { await ctx.api.ask(t); $('#sgAskText').value = ''; $('#sgAskOut').textContent = 'Sent to Tim. He\'ll be in touch.'; } catch (e) { $('#sgAskOut').textContent = e.message; } });
       on('#sgFinishGo', () => act(async () => { let o = {};
@@ -31198,19 +31498,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the signer must be in this signing (an address or a stale button could name another)
     if (s.signing_id !== sid) { if (PORTAL) { portalView(''); return viewPortalMissing(); } main().innerHTML = '<div class="view-pad"><p class="err">That signer isn\'t part of this signing.</p></div>'; return; }
     let bytes; try { bytes = await drDraftBytes(d); } catch (e) { main().innerHTML = `<div class="view-pad"><p class="err">${esc(e.message)}</p></div>`; return; }
-    const allD = (await ofSafe(sb.from('offer_drafts').select('id,number').eq('offer_id', g.offer_id))) || [], o = await must(sb.from('property_offers').select('details,status').eq('id', g.offer_id).single());
+    const allD = (await ofSafe(sb.from('offer_drafts').select('id,number').eq('offer_id', g.offer_id))) || [], o = await must(sb.from('property_offers').select('*').eq('id', g.offer_id).single()), dn = DOC.isAny(o) ? o.doc.name : '';   // dn: any other document's name (123)
     const frozen = ((await ofSafe(sb.from('offer_holds').select('kind,lifted_at').eq('offer_id', g.offer_id))) || []).some(h => h.kind === 'withdraw' || !h.lifted_at);
-    const stale = frozen ? 'This offer is frozen or withdrawn, so nobody signs it now. Unfreeze it on the offer page to carry on.' : g.status === 'replaced' || s.void_at ? 'This version has been replaced.' : (d.number !== Math.max(...allD.map(x => x.number)) || JSON.stringify(drCanon(o.details)) !== JSON.stringify(drCanon(d.details))) ? 'The offer has changed since this was released. Re-draft and release it again.' : s.finished_at ? `${s.name} has finished signing.` : ['complete', 'locked'].includes(g.status) ? 'Everyone has signed.' : ['cancelled', 'withdrawn'].includes(g.status) ? 'This round was stopped. Any links sent no longer work.' : null;
+    const stale = dn && frozen ? 'This one has been stopped, so nobody signs it now.' : frozen ? 'This offer is frozen or withdrawn, so nobody signs it now. Unfreeze it on the offer page to carry on.' : g.status === 'replaced' || s.void_at ? 'This version has been replaced.' : (d.number !== Math.max(...allD.map(x => x.number)) || JSON.stringify(drCanon(o.details)) !== JSON.stringify(drCanon(d.details))) ? 'The offer has changed since this was released. Re-draft and release it again.' : s.finished_at ? `${s.name} has finished signing.` : ['complete', 'locked'].includes(g.status) ? 'Everyone has signed.' : ['cancelled', 'withdrawn'].includes(g.status) ? 'This round was stopped. Any links sent no longer work.' : null;
     const ua = navigator.userAgent, P_ = { p_signer: signerId }, RN = g.round_no || 1;
     // from Round 2 on: the earlier rounds of the document (the working copy), the parties as on the agreement, and everyone on this side
     // the parties' own contact details, for the check on typed words on this screen only (never sent to a signer's own screen)
     const ownList = async () => { const pp = (await ofSafe(sb.from('property_people').select('email,phone').eq('property_id', g.property_id))) || [], ags = (await ofSafe(sb.from('agreements').select('id').eq('property_id', g.property_id))) || [];
       const ap = ags.length ? ((await ofSafe(sb.from('agreement_people').select('email,phone').in('agreement_id', ags.map(x => x.id)))) || []) : [], dt = o.details || {};
       return DR.ownContacts([{ who: 'a purchaser', email: dt.email, phone: dt.phone }].concat((dt.purchasers || []).map(q => ({ who: 'a purchaser', email: q.email, phone: q.phone })), pp.concat(ap).map(x => ({ who: 'a vendor', email: x.email, phone: x.phone })))); };
-    const R2x = RN > 1 ? { own: await ownList(), layers: ((await sgRpc('agent_offer_layers', { p_offer: g.offer_id, p_document: g.document_id })).layers || []).filter(L => L.doc_round < RN), parties: g.side === 'vendor' ? ngParties(o.details) : null,
+    const R2x = RN > 1 && dn ? { layers: ((await sgRpc('agent_offer_layers', { p_offer: g.offer_id, p_document: g.document_id })).layers || []).filter(L => L.doc_round < RN), sideSigners: ((await ofSafe(sb.from('offer_signers').select(SG_COLS).eq('signing_id', sid).order('position'))) || []).filter(x => !x.void_at).map(x => ({ position: x.position, name: x.name })), side_places: (g.places || []).concat((rvs || []).flatMap(r => r.places || [])) }
+      : RN > 1 ? { own: await ownList(), layers: ((await sgRpc('agent_offer_layers', { p_offer: g.offer_id, p_document: g.document_id })).layers || []).filter(L => L.doc_round < RN), parties: g.side === 'vendor' ? ngParties(o.details) : null,
       sideSigners: ((await ofSafe(sb.from('offer_signers').select(SG_COLS).eq('signing_id', sid).order('position'))) || []).filter(x => !x.void_at).map(x => ({ position: x.position, name: x.name })),
       side_places: (g.places || []).concat((rvs || []).flatMap(r => r.places || [])), terms: ngTermsOf(d) } : {};
-    signFlow({ mode: 'person', address: p.address, name: s.name, position: s.position, places: (g.places || []).concat((rvs || []).flatMap(r => r.places || [])).filter(x => x.signer === s.position), taps: new Set((taps || []).map(t => t.place_id)),
+    signFlow({ mode: 'person', doc: dn, redrawn: (rds || []).length > 0, address: p.address, name: s.name, position: s.position, places: (g.places || []).concat((rvs || []).flatMap(r => r.places || [])).filter(x => x.signer === s.position), taps: new Set((taps || []).map(t => t.place_id)),
       consent_at: s.consent_at, receipts: (rcs || []).map(r => r.guide), sig_png: ink.sig_png, init_png: ink.init_png, status: g.status, stopped: stale, cca_pages: g.cca_pages || [], pages: g.pages, bytes, draftSha: g.draft_sha256, marks: marks || [], round: RN, side: g.side || 'purchaser', ...R2x,
       last, ever_tapped: (tapsEver || []).length > 0,
       api: { change: c => sgRpc('agent_round_change', Object.assign({ p_id: c.id, p_kind: c.kind, p_page: c.page, p_geometry: c.geometry, p_target: c.target || null, p_places: c.places }, P_)), consent: () => sgRpc('agent_signing_consent', Object.assign({ p_ua: ua }, P_)), receipt: r => sgRpc('agent_signing_receipt', Object.assign({ p_guide: r.guide, p_version: r.version || null, p_file: r.file || null, p_sha256: r.sha256 || null, p_pages: r.pages || null }, P_)),
@@ -31277,7 +31578,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the change tools from Round 2 on (both on Tim's device and by link): each change goes in with everyone's initials beside it
   function ngTools(ctx, F, paint, tools) {
     const hint = { strike: 'Drag along the line of text to strike it through.', cross: 'Drag from one corner of the passage or box to the other.', insert: 'Tap where the words go, then type them below.', note: 'Write or draw on the page with your finger or stylus.', reinstate: 'Tap a line or crossed-out passage to reinstate it.' }[F.marking];
-    tools.insertAdjacentHTML('afterend', `<p class="small" id="sgMarkHint">${hint} Everyone on your side initials each change, and the ${ngSide(ctx.side === 'vendor' ? 'purchaser' : 'vendor')}' initials at that place are lifted from this copy (they stay on the earlier rounds).</p><div class="toolbar">${F.marking === 'insert' ? `<label class="sr" for="ngInsText">Words to add</label><input type="text" id="ngInsText" maxlength="290" placeholder="Words to add, for example $690,000"><label class="chk" style="flex-basis:100%"><input type="checkbox" id="ngInsTerm"> A new further term, numbered ${esc(ngNextTerm(ctx).label)}</label>` : ''}<button class="btn primary" type="button" id="sgMarkSave" disabled>Save this change</button><button class="btn ghost" type="button" id="sgMarkCancel">Cancel</button></div>`);
+    tools.insertAdjacentHTML('afterend', `<p class="small" id="sgMarkHint">${hint} ${ctx.doc ? 'Everyone initials each change.' : `Everyone on your side initials each change, and the ${ngSide(ctx.side === 'vendor' ? 'purchaser' : 'vendor')}' initials at that place are lifted from this copy (they stay on the earlier rounds).`}</p><div class="toolbar">${F.marking === 'insert' ? `<label class="sr" for="ngInsText">Words to add</label><input type="text" id="ngInsText" maxlength="290" placeholder="${ctx.doc ? 'Words to add' : 'Words to add, for example $690,000'}">${ctx.doc ? '' : `<label class="chk" style="flex-basis:100%"><input type="checkbox" id="ngInsTerm"> A new further term, numbered ${esc(ngNextTerm(ctx).label)}</label>`}` : ''}<button class="btn primary" type="button" id="sgMarkSave" disabled>Save this change</button><button class="btn ghost" type="button" id="sgMarkCancel">Cancel</button></div>`);
     $('#sgMarkCancel').addEventListener('click', () => { F.marking = null; F.draft = null; F.pick = null; signFlowTools(ctx, F, paint); });
     const it = $('#ngInsText'); if (it) it.addEventListener('input', () => { $('#sgMarkSave').disabled = !(F.draft && it.value.trim()); if (F.redrawDraft) F.redrawDraft(); });   // the words show on the page as they are typed
     $('#sgMarkSave').addEventListener('click', async () => { const e = $('#sgErr'); e.textContent = '';
@@ -31594,7 +31895,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function viewRoundPresent(oid, opt) {
     header('Present', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
-    const o = await must(sb.from('property_offers').select('*').eq('id', oid).single()), p = await must(sb.from('properties').select('id,address,stage').eq('id', o.property_id).single());
+    const o = await must(sb.from('property_offers').select('*').eq('id', oid).single()), p = await must(sb.from('properties').select('id,address,stage').eq('id', o.property_id).single()); if (DOC.isAny(o)) return docAnyGo(o);
     const ly = await sgRpc('agent_offer_layers', { p_offer: oid, p_document: null }), doc = ly.document, layers = ly.layers || [];
     if (!doc || doc.status !== 'open' || !layers.length) return viewOfferAgent(oid);
     const last = layers[layers.length - 1], side = last.side === 'purchaser' ? 'vendor' : 'purchaser';
@@ -31682,34 +31983,34 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   // by link: the purchaser's own page (no account; the token, then a one-time code by email)
   async function viewSignRemote(token) {
-    header('Sign your offer', '', 0); actions(false); $('#signOut').hidden = true;
-    document.title = 'Sign your offer · McGuire Real Estate';   // after header(), which resets the title (hotfix 1: the tab said "Your agency agreement")
+    const named = t => { header(t, '', 0); document.title = t + ' · McGuire Real Estate'; };   // the title after header(), which resets it (hotfix 1: the tab said "Your agency agreement")
+    named('Signing'); actions(false); $('#signOut').hidden = true;   // until the link says what it is for; one that has stopped never does
     main().innerHTML = '<div class="loading">Loading...</div>';
     const call = async (action, extra) => { const r = await offerCall('offer-sign', Object.assign({ action, token, session: sgSes() }, extra || {})); if (!r || r.ok === false) { const e = new Error((r && r.error) || (r && r.reason === 'network' ? 'We couldn\'t reach the signing page just now. Check your connection and try again.' : 'That didn\'t work. Please try again.')); e.r = r; throw e; } return r; };
     const key = 'sgSes:' + token.slice(0, 12), sgSes = () => { try { return sessionStorage.getItem(key) || ''; } catch (_) { return ''; } }, setSes = v => { try { v ? sessionStorage.setItem(key, v) : sessionStorage.removeItem(key); } catch (_) { } };
     const closed = (t, why) => { main().innerHTML = `<div class="login-card" id="sgClosed"><h1>${esc(t)}</h1><p class="lede">${esc(why)}</p><p>Please call or text Tim on <a href="tel:0275627207">027 562 7207</a>, or email <a href="mailto:${OF_TIM_EMAIL}">${OF_TIM_EMAIL}</a>.</p></div>`; };
     const info = await offerCall('offer-sign', { action: 'open', token });
     if (!info || info.ok !== true) return closed('This link isn\'t working', info && info.reason === 'network' ? 'We couldn\'t reach the signing page just now. Check your connection and try again.' : 'It may have been replaced by a newer link, or it has run out.');
-    const VS = info.side === 'vendor', LR = (info.round || 1) > 1;
-    if (VS) { header('An offer on your property', '', 0); document.title = 'An offer on your property · McGuire Real Estate'; } else if (LR) { header('The vendors\' reply', '', 0); document.title = 'The vendors\' reply · McGuire Real Estate'; }   // header() resets the title, so the title goes after it
-    if (info.finished) return closed('You\'ve signed', VS || LR ? 'Thank you. Tim has your signed copy. Nothing goes back until everyone on your side has signed and Tim has checked it.' : 'Thank you. Tim has your signed offer. Nothing goes to the sellers until everyone has signed and Tim has checked it.');
+    const VS = info.side === 'vendor', LR = (info.round || 1) > 1, dn = info.doc || '';   // dn: any other document's name (123)
+    named(dn || (VS ? 'An offer on your property' : LR ? 'The vendors\' reply' : 'Sign your offer'));
+    if (info.finished) return closed('You\'ve signed', dn ? 'Thank you. Tim has your signed copy.' : VS || LR ? 'Thank you. Tim has your signed copy. Nothing goes back until everyone on your side has signed and Tim has checked it.' : 'Thank you. Tim has your signed offer. Nothing goes to the sellers until everyone has signed and Tim has checked it.');
     if (info.stopped) return closed(info.stopped === SG_ASKED ? 'Your request has gone to Tim' : 'This version isn\'t being signed', info.stopped);
-    if (!Object.keys(GUIDES).length) await Promise.race([loadGuides(), new Promise(r => setTimeout(r, 4000))]);
+    if (!dn && !Object.keys(GUIDES).length) await Promise.race([loadGuides(), new Promise(r => setTimeout(r, 4000))]);
     const start = async () => {
       let st; try { st = await call('state'); } catch (e) { if (/code from your email/.test(e.message)) { setSes(''); return codeStep(); } return closed('Something went wrong', e.message); }
       // the document is given only once they agree to sign electronically
       let bytes = null; if (st.signing.draft_url) { try { bytes = new Uint8Array(await (await fetch(st.signing.draft_url)).arrayBuffer()); if (await REPO.sha256(bytes) !== st.signing.draft_sha256) throw new Error('x'); } catch (_) { return closed('The document didn\'t open', 'Check your connection and open the link again.'); } }
       const S = st.signer, G = st.signing;
-      signFlow({ mode: 'link', address: G.address, name: S.name, position: S.position, places: G.places || [], taps: new Set(st.taps || []), consent_at: S.consent_at, receipts: (S.receipts || []).map(r => r.guide), sig_png: S.sig_png, init_png: S.init_png,
+      signFlow({ mode: 'link', doc: G.doc || dn, address: G.address, name: S.name, position: S.position, places: G.places || [], taps: new Set(st.taps || []), consent_at: S.consent_at, receipts: (S.receipts || []).map(r => r.guide), sig_png: S.sig_png, init_png: S.init_png,
         status: G.status, stopped: G.stopped, cca_pages: G.cca_pages || [], pages: G.pages, bytes, draftSha: G.draft_sha256, marks: G.marks || [],
         round: G.round || 1, side: G.side || 'purchaser', link_changes: !!G.link_changes, layers: G.layers || [], parties: G.parties || null, side_places: G.side_places || [], terms: G.terms || null, sideSigners: Array.from({ length: G.signers || 1 }, (_, i) => ({ position: i + 1, name: '' })),
         last: S.last || null, ever_tapped: !!S.ever_tapped, revert: G.revert || null,
         api: { change: c => call('change', c), consent: () => call('consent'), receipt: r => call('receipt', r), marks: (a, b) => call('marks', { sig: a, init: b }), tap: pl => call('tap', { place: pl }), ask: (t, decline) => call('ask', { text: t, decline: !!decline }), request: r => call('request', r), finish: () => call('finish'),
           mark: m => call('mark', { kind: m.kind, page: m.page, geometry: m.geometry, target: m.target || null }), undo: (scope, clear) => call('undo', { scope, clear: !!clear }) },
-        reload: start, done: r => { setSes(''); main().innerHTML = `<div class="login-card" id="sgThanks"><h1>Thank you, ${esc(S.name.split(' ')[0])}</h1><p class="lede">You've signed every place.${r && r.complete && r.locked ? ' Everyone has now signed, and the signed copy is locked.' : r && r.complete ? ' Everyone has now signed. Tim will lock the signed copy and let you know.' : ' Tim will let you know once everyone has signed.'}</p><p class="small">${VS || LR ? `Nothing goes back to the ${VS ? 'purchasers' : 'vendors'} until Tim has checked it.` : 'Nothing goes to the sellers until Tim has checked it.'} Any questions, call or text Tim on <a href="tel:0275627207">027 562 7207</a>.</p></div>`; top(); } });
+        reload: start, done: r => { setSes(''); main().innerHTML = `<div class="login-card" id="sgThanks"><h1>Thank you, ${esc(S.name.split(' ')[0])}</h1><p class="lede">You've signed every place.${dn && r && r.locked && !r.final ? ' Tim has it now, and will let you know once everyone has signed.' : r && r.complete && r.locked ? ' Everyone has now signed, and the signed copy is locked.' : r && r.complete ? ' Everyone has now signed. Tim will lock the signed copy and let you know.' : ' Tim will let you know once everyone has signed.'}</p><p class="small">${dn ? '' : VS || LR ? `Nothing goes back to the ${VS ? 'purchasers' : 'vendors'} until Tim has checked it.` : 'Nothing goes to the sellers until Tim has checked it.'} Any questions, call or text Tim on <a href="tel:0275627207">027 562 7207</a>.</p></div>`; top(); } });
     };
     const codeStep = (msg) => {
-      main().innerHTML = `<div class="login-card" id="sgCode"><h1>Kia ora ${esc(info.first)}</h1><p class="lede">${VS ? `Tim has an offer on ${nt(info.address)} for you to look at.` : LR ? `The vendors have answered your offer for ${nt(info.address)}.` : `Your offer for ${nt(info.address)} is ready to sign.`}</p>
+      main().innerHTML = `<div class="login-card" id="sgCode"><h1>Kia ora ${esc(info.first)}</h1><p class="lede">${dn ? `${nt(dn)}, for ${nt(info.address)}, is ready ${LR ? 'for you to look over' : 'to sign'}.` : VS ? `Tim has an offer on ${nt(info.address)} for you to look at.` : LR ? `The vendors have answered your offer for ${nt(info.address)}.` : `Your offer for ${nt(info.address)} is ready to sign.`}</p>
         <p class="small">First, a quick check that it's you. We'll email a 6-digit code to <span translate="no">${esc(info.email_hint)}</span>.</p>
         <div class="toolbar"><button class="btn primary" type="button" id="sgSendCode">Email me a code</button></div>
         <label class="f" for="sgCodeIn">The code from your email</label><input type="text" id="sgCodeIn" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
@@ -32871,7 +33172,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!path) return null;
     if ((m = DOCS.way(path))) return m;   // 123: an offer made in Doc signer, and a form being put in from there, go up to where they came from
     if ((m = new RegExp(`^doc-signer/${id}/offer$`).exec(path))) return [`doc-signer/${m[1]}`, 'Home and sellers'];
-    if ((m = new RegExp(`^doc-signer/${id}/${id}$`).exec(path))) return [`properties/${m[1]}/offers/${m[2]}`, 'Offer'];
+    if ((m = new RegExp(`^doc-signer/${id}/${id}$`).exec(path))) return DOCS.other(m[2]) ? ['doc-signer', 'Doc signer'] : [`properties/${m[1]}/offers/${m[2]}`, 'Offer'];
     if (/^doc-signer\/.+/.test(path)) return ['doc-signer', 'Doc signer'];
     if ((m = new RegExp(`^properties/${id}/offers/${id}/signing/${id}/turn/${id}$`).exec(path))) return [`properties/${m[1]}/offers/${m[2]}/signing/${m[3]}`, 'Signing'];
     if ((m = new RegExp(`^properties/${id}/offers/${id}/(draft/${id}|draft/${id}/sign|correct|signing/${id}|present)$`).exec(path))) return [`properties/${m[1]}/offers/${m[2]}`, 'Offer'];
@@ -33608,7 +33909,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 123: Doc signer (doc-ui.js; doc-core.js for the rules): a sale and purchase agreement for any address. The offer, the draft and the signing stay here
   const DOCS = window.DOCUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, atBtn, crFetch, addrPicker, markLeadProps, setAddr, portalOpen, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), portalNav: p => portalNav(p), pickBlock: st => addrPickerBlock(st), clean: () => { JDIRTY = false; }, chrome: () => portalChrome(), keep: () => KEEP,
     propsGone: () => propsGoneQuick(), repTabs: on => repTabs(on), blanks: pid => drLoadBlanks(pid), blankUse: l => drUsable(l), blankSave: (pid, R, say) => drSaveBlank(pid, R, say), blankRead: async f => { const R = await drReadBlank(f, () => { }); R.known = DR.editionOk(R.edition); if (R.known) R.places = DR.buildMap(R.pages).places; return R; },
-    fileLawyer: pid => drFileLawyer(pid), redraft: oid => drDocMake(oid), saveFile: (b, n) => ngSave(b, n, 'application/pdf') });
+    fileLawyer: pid => drFileLawyer(pid), redraft: oid => drDocMake(oid), saveFile: (b, n) => ngSave(b, n, 'application/pdf'),
+    // any other document (doc-any.js): the page drawn, the bytes, the rounds, the emails and the turn are the offers' own
+    any: { max: REPO.MAX_BYTES, pdfOpts: PDF_OPTS, noLib: drNoLib, cols: SG_COLS, mail: MAIL, nego: NG, pdfjs: () => drPdfjs(), pdflib: () => drPdfLib(), readPages: async b => DR.readPages(await drPdfjs(), b, PDF_OPTS), sha: b => REPO.sha256(b), paths: (...a) => REPO.paths(...a), confirm: (p, s) => drConfirm(p, s), render: (h, n, b, o) => drRender(h, n, b, o),
+      blank: b => drBlankBytes(b), file: (p, s) => ngFile(p, s), layers: oid => sgRpc('agent_offer_layers', { p_offer: oid, p_document: null }), layer: (r, st, n, f) => ngLayer(r, st, n, f), offerCall: (f, b) => offerCall(f, b), turn: (g, s) => viewSignTurn(g, s), links: (g, p) => mlPrepareLinks(g, p), mailHTML: (...a) => mlPanelHTML(...a), mailWire: (d, f) => mlWire(d, f), agentLoad: () => mlAgentLoad(), slug: t => ngSlug(t) } });
   // the marketing plan sellers build on page two of their appraisal, Tim's check of it, and the example pictures (plan-ui.js, and plan-core.js for the rules)
   const PLU = window.PLANUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, okId, toast, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, when: t => fmtDT(t), look: o => window.LBX && LBX.open(o), pubUrl: p => sitePublicUrl(p), image: (f, edge) => rqImage(f, edge),
     rand: () => crypto.randomUUID().replace(/-/g, '').slice(0, 20), sentData: id => apSentData(id, true), campTotal: k => Math.round((computeCampaign(k).total + LIM_IN_PACKAGE) * 100) / 100,who: (snap, em) => apWho(snap, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s),
@@ -36569,7 +36873,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="pp-two"><div class="pp-l1">
       ${homePeopleHTML(H)}
       ${goals.length ? `<section class="card tight" id="hmGoals"><h2>${goals.length === 1 ? 'The lead' : 'Leads here'}</h2>${goalsHTML(goals, { open: gid, body: G ? goalBodyHTML(G) : gid ? '<p class="small" role="status">This goal didn\'t load. Check you have signal, then tap it again.</p>' : '' })}</section>` : ''}
-      ${made ? `<section class="card tight" id="hmDoc"><h2>Sale and purchase agreement</h2><div class="toolbar" style="margin:6px 0 0">${plink('doc-signer/' + pid, 'Open Doc signer', 'btn ghost')}</div></section>` : ''}
+      ${made ? `<section class="card tight" id="hmDoc"><h2>${made === 'any' ? 'Documents to sign' : 'Sale and purchase agreement'}</h2><div class="toolbar" style="margin:6px 0 0">${plink('doc-signer/' + pid, 'Open Doc signer', 'btn ghost')}</div></section>` : ''}
       ${CLU.slot('property', pid)}
       ${openG.length ? '' : `<div class="card note tight" id="hmStart"><p class="small" style="margin:0">${goals.length ? 'No lead is open here.' : 'This place is on record, with no lead on it and no property file.'}</p><div class="toolbar" style="margin:6px 0 0"><button class="btn ghost" type="button" id="hmStartGo">Start a lead</button></div></div>`}
       <section class="card tight dy-list" id="hmDiary"><h2>Diary${hvis.length ? ' and appraisal visits' : ''}</h2>${dyTapsHTML()}<div data-dykept="property:${esc(pid)}"></div><div data-dyblock="property:${esc(pid)}"><p class="small" role="status">Loading...</p></div></section>

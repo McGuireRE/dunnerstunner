@@ -4166,5 +4166,17 @@ details.add-src:not([open]), button.add-src:not([aria-expanded="true"]) { displa
 .ds-drop b { font-size: 18px; } .ds-drop:hover, .ds-drop.over { border-color: var(--accent); } .ds-drop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } .ds-drop:disabled { opacity: .6; cursor: default; }
 .qk-row > .ds-k { flex: none; } .ds-v { text-align: right; font-weight: 500; } #dsChangeBox[hidden] { display: none; }
 #dsFacts .btn.link { min-height: 44px; }
+/* any other document (doc-any.js): what each box is for is written in it, and a small box is easy to pick up with a finger */
+.da-mk { border-color: #1F5FBF; background: rgba(31, 95, 191, .10); border-radius: 4px; } .da-mk.dr-sel { background: rgba(31, 95, 191, .18); } .da-mk.da-s1 { border-color: #1E7A45; background: rgba(30, 122, 69, .12); }
+.da-mk::before { content: ''; position: absolute; inset: -9px -5px; } .da-mk .dr-h { border-color: #1F5FBF; } .da-mk.da-s1 .dr-h { border-color: #1E7A45; }
+.dr-mark.da-mk .dr-mk-lbl, .dr-mark.da-mk.dr-sel .dr-mk-lbl, .dr-mark.da-mk.dr-at-t .dr-mk-lbl { inset: 0; display: flex; align-items: center; max-width: none; padding: 0 3px; background: none; border-radius: 0; color: #123E80; font-weight: 600; font-size: 12px; } .dr-mark.da-mk.da-s1 .dr-mk-lbl { color: #14532F; }
+.dr-mark.da-mk.da-i .dr-mk-lbl, .dr-mark.da-mk.da-d .dr-mk-lbl { font-size: 9px; white-space: normal; line-height: 1; }
+/* thin boxes keep their corners only, and the smallest just one, always outside the box: the middle is free to drag by */
+.dr-mark.dr-sel.da-mk :is(.dr-h-n, .dr-h-s, .dr-h-e, .dr-h-w), .dr-mark.dr-sel.da-mk:is(.da-i, .da-d) .dr-h { display: none; }
+.dr-mark.dr-sel.da-mk:is(.da-i, .da-d):not(.dr-at-r):not(.dr-at-b) .dr-h-se, .dr-mark.dr-sel.da-mk:is(.da-i, .da-d).dr-at-r:not(.dr-at-b) .dr-h-sw, .dr-mark.dr-sel.da-mk:is(.da-i, .da-d).dr-at-b:not(.dr-at-r) .dr-h-ne, .dr-mark.dr-sel.da-mk:is(.da-i, .da-d).dr-at-r.dr-at-b .dr-h-nw { display: block; }
+.dr-mark:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.da-tools { margin: 4px 0 10px; } .da-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .da-people { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; } .da-people[hidden] { display: none; } #daSay { margin: 8px 0 0; min-height: 1.4em; } #daSaved:empty { display: none; }
+#daPlaces .btn.link, #daAsk .btn.link, #dsOwners .btn.link, #daLive .btn.link, #daDone .btn.link { min-height: 44px; } #daPlaces .dr-nav { justify-content: space-between; } #daPlaces .dr-nav[data-one] { justify-content: flex-end; }
+.dr-box.sg-date { border-style: dashed; border-color: #6B7A90; background: rgba(107, 122, 144, .10); color: #37455A; font-size: 11px; display: flex; align-items: center; padding: 0 3px; pointer-events: none; cursor: default; }
 .ds-fill { margin: 8px 0 0; } .ds-fill input { flex: 1 1 200px; min-width: 0; }
 </style>

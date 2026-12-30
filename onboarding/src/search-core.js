@@ -52,6 +52,7 @@
     if (k === 'reach') return REACH[a] || 'Contact'; if (k === 'owner') return a === 'contact' ? 'Contact' : 'Owner'; if (k === 'fact') return a || 'About the home'; if (k === 'lead') return LEAD[a] || 'Lead';
     if (k === 'room') return 'Room by room, ' + a; if (k === 'homenote') return a === 'prospects' ? 'Property note, for prospects' : 'Property note, only yours'; if (k === 'visit') return a === 'next' ? 'First visit, what\'s next' : 'First visit notes';
     if (k === 'step') return a === 'done' ? 'Next step, done' : 'Next step'; if (k === 'appraisal') return 'Appraisal' + (a ? ', ' + long(a) : ''); if (k === 'comp') return 'Appraisal, comparable ' + long(a); if (k === 'comppricing') return 'Appraisal, your notes on ' + long(a);
+    if (k === 'offer' && a === 'document') return 'Document';   // 123: any other document in Doc signer
     if (k === 'agreement') return 'Agreement' + (a ? ' ' + a : ''); if (k === 'file' && a && a !== 'Other') return 'File, ' + a; if (k === 'answer:first_visit') return 'First visit' + (a ? ', ' + long(a) : ''); if (k === 'answer:tim') return 'Your answers' + (a ? ', ' + long(a) : '');
     if (k.startsWith('answer:')) return 'Their answers' + (THEIRS[k.slice(7)] ? ', ' + THEIRS[k.slice(7)] : '');
     return PLAIN[k] || 'Found';
