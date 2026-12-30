@@ -368,6 +368,7 @@ SHARE_PICTURE = 1
 SHARE_IMAGE = PERMALINK + 'share.jpg' if not SHARE_PICTURE else sb_url + '/storage/v1/object/public/site-public/share/sales-report.jpg?v=' + str(SHARE_PICTURE)
 SHARE_ALT = 'Dunedin Sales Report: every home sold in Dunedin, suburb by suburb, beside ' + ('an aerial photo of the city and harbour' if not SHARE_PICTURE else 'a photo of Dunedin')
 srp = read('sales-report.html')
+cbar = read('contact-bar.js')   # his contact details along the foot, one file for this page and the area reports
 # The look switch (Tim, 19 Dec 2026): the one switch script (front/look.js) is built in, never copied; the three scenes of the hour (the fun
 # look's header) and the Powered by McGuire mark are taken from the front page, so they stay one.
 front_dir = os.path.join(root, 'front')
@@ -415,9 +416,9 @@ def no_notes(js):
     return '\n'.join(l for l in js.split('\n') if not re.match(r'\s*(?://|/\* ─.*\*/\s*$)', l))   # (090) and the headings of its parts
 for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__SHARE_IMAGE__', SHARE_IMAGE), ('__SHARE_ALT__', SHARE_ALT), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
              ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
-             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt_sr), ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sales-report.js'))]:
+             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt_sr), ('__CBAR__', cbar), ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sales-report.js'))]:
     assert k in srp, 'sales report: no ' + k
-    if k.endswith('JS__') and k != '__FORM_JS__' or k in ('__SCENES__', '__LBX__', '__MKT__'):
+    if k.endswith('JS__') and k != '__FORM_JS__' or k in ('__SCENES__', '__LBX__', '__MKT__', '__CBAR__'):
         v = no_notes(v)
     srp = srp.replace(k, v)
 assert '__' + 'SB_' not in srp
@@ -465,7 +466,7 @@ print('built', os.path.normpath(tout), len(txp), 'bytes')
 arp = read('area-report.html')
 for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
              ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
-             ('__LBX__', no_notes(lbx)), ('__MKT__', no_notes(mkt)), ('__CORE_JS__', no_notes(arc)), ('__PAGE_JS__', no_notes(read('area-report.js')))]:
+             ('__LBX__', no_notes(lbx)), ('__MKT__', no_notes(mkt)), ('__CBAR__', no_notes(cbar)), ('__CORE_JS__', no_notes(arc)), ('__PAGE_JS__', no_notes(read('area-report.js')))]:
     assert k in arp, 'area report: no ' + k
     arp = arp.replace(k, v)
 assert not re.search(r'__[A-Z_]{3,}__', arp), 'area report: a placeholder is left'

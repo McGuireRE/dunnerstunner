@@ -314,8 +314,8 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     tx = { on: true, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }; calls = [];
     ({ ctx, p, perr } = await open({ token: TOK, url: URL0 + '#saint-rbclair' }));
     await p.waitForSelector('#txBox');
-    expect(await p.evaluate(() => { const f = document.querySelector('main .figs'), c = document.querySelector('#txCard'); return f.nextElementSibling.id === 'svCard' && f.nextElementSibling.nextElementSibling === c && c.compareDocumentPosition(document.querySelector('#chart')) & Node.DOCUMENT_POSITION_FOLLOWING; }),
-      '071 card: under the headline figures (after "Save my contact", 112), above the chart');
+    expect(await p.evaluate(() => { const f = document.querySelector('main .figs'), c = document.querySelector('#txCard'); return f.nextElementSibling === c && c.compareDocumentPosition(document.querySelector('#chart')) & Node.DOCUMENT_POSITION_FOLLOWING; }),
+      '071 card: straight under the headline figures (his details are in the bar along the foot, never here), above the chart');
     expect(await p.textContent('#txBox h3') === ASK_T.heading && (await p.textContent('#txBox')).includes(ASK_T.line + ASK_T.note) && await p.textContent('#txGo') === ASK_T.button && await p.textContent('#txBox .fine') === ASK_T.words,
       '071 card: the heading, the line, the small line, the button and the consent words, exactly as the door gives them');
     expect(JSON.stringify(await picked(p)) === '["Saint Rbclair"]' && !(await p.$('#txList')) && /1 chosen/.test(await p.textContent('#txN')), '077 card: the suburb looked at chosen, the list folded away');
