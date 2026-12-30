@@ -42,7 +42,7 @@
     async function list() {
       const seq = H.seq(); loading('Documents'); const L = D.rows(await read()); if (seq !== H.seq()) return;
       H.main().innerHTML = `<div class="view-pad qk" id="dsList"><div class="p-head"><h1>Documents</h1>${H.plink('doc-signer/new', '+ New', 'btn primary')}</div>${H.repTabs('doc-signer')}
-        ${L.length ? `<ul class="qk-ags" id="dsRows">${L.map(li).join('')}</ul>` : '<p class="small" id="dsRows">Nothing here yet. Tap + New to start a sale and purchase agreement.</p>'}</div>`; H.top();
+        ${L.length ? `<ul class="qk-ags" id="dsRows">${L.map(li).join('')}</ul>` : '<p class="small" id="dsRows" style="margin-top:12px">Nothing here yet. Tap + New to start a sale and purchase agreement.</p>'}</div>`; H.top();
     }
 
     /* ── Start ── */
@@ -50,7 +50,7 @@
       const seq = H.seq(), S = { pid: '', file: null, pick: null }; H.header('Doc signer', '', 0); H.actions(false);
       H.main().innerHTML = `<div class="view-pad qk" id="dsStart"><h1>Doc signer</h1>
         <button class="ds-drop" type="button" id="dsPut"><b>Put in a document</b><span class="small">PDF from your phone or computer</span></button><input type="file" id="dsFile" accept="application/pdf,.pdf" hidden><p class="small" id="dsFileSay" role="status"></p>
-        <div class="card tight" id="dsNextUp"><p class="qk-h">What it does next</p><p style="margin:0"><b>Sale and purchase agreement</b> <span class="small">Fills it in with you</span></p></div>
+        <div class="card tight" id="dsNextUp"><p class="qk-h">What it does next</p><p style="margin:0"><b>Sale and purchase agreement</b><br><span class="small">Fills it in with you</span></p></div>
         <div class="card tight"><label class="f" for="dsAddr" style="margin-top:0" id="dsAddrL">Or start with an address</label><input type="text" id="dsAddr" autocomplete="off" maxlength="300"><div id="dsMatch"></div><p class="small" id="dsOn" role="status" hidden>On file.</p></div>
         <div class="toolbar"><button class="btn primary" type="button" id="dsNext">Next</button></div></div>`;
       const page = $('#dsStart'), addr = $('#dsAddr'), btn = $('#dsNext'), inp = $('#dsFile'), put = $('#dsPut'), say = $('#dsFileSay'), here = () => page.isConnected && seq === H.seq();
@@ -143,7 +143,7 @@
     }
 
     /* ── the top of a draft: Ready to check ── */
-    const row = (k, t) => t ? `<div class="qk-row"><span>${esc(k)}</span><span class="ds-v" translate="no">${esc(t)}</span></div>` : '';
+    const row = (k, t) => t ? `<div class="qk-row"><span class="ds-k">${esc(k)}</span><span class="ds-v" translate="no">${esc(t)}</span></div>` : '';
     // X: { o, d, p, facts, price, settle, approved, can, why }
     const checkHTML = X => { const dd = X.o.details || {}, b = dd.entity || D.and((dd.purchasers || []).map(p => tidy(`${p.first || ''} ${p.last || ''}`)).filter(Boolean)), s = D.and(D.sellers(((X.facts || {}).now || {}).sellers).map(x => x.name));
       return `<div class="card qk-rows" id="dsReady"><h2 style="margin-top:0">Agreement for sale and purchase</h2>${row('Home', X.p.address)}${row('Sellers', s)}${row('Buyers', b)}${row('Price', X.price)}${row('Settlement', X.settle)}</div>

@@ -434,6 +434,7 @@ const authUser=async()=>{ if(offline()) return MFA.net(); MFA.log('getUser'); if
 const partyOf=aid=>{ const me=S&&S.user; return !!me&&(DB.agreement_people||[]).some(p=>p.agreement_id===aid&&p.user_id===me.id); };
 const AG_TABLES=['agreement_people','signatures','property_forms','form_signatures','guide_receipts','lawyer_links','cancellation_requests','agreement_variations','variation_signatures','prior_agency_notices'];
 function propParty(pid){ const me=S&&S.user; if(!me) return false; const em=(me.email||'').toLowerCase(), p=PT().find(x=>x.id===pid);
+  if(p&&p.profile_only) return false;   // 123: a home that is only on record is Tim's alone
   return PP().some(x=>x.property_id===pid&&(x.role||'owner')!=='former'&&(x.user_id===me.id||(x.email&&x.email.toLowerCase()===em)))
     ||(DB.agreements||[]).some(a=>a.property_id===pid&&!['ended','cancelled'].includes(a.status)&&partyOf(a.id))
     ||(DB.prelistings||[]).some(l=>l.property_id===pid&&l.status!=='closed'&&(!p||!p.cycle_at||l.created_at>=p.cycle_at)&&(l.user_id===me.id||(l.contact_email||'').toLowerCase()===em)); }
@@ -505,6 +506,9 @@ function q(table){ logCall('from:'+table);
       if(cols[0]!=='*'&&cols.some(c=>!ok_.includes(c))) throw new Error('permission denied for table offer_settings'); OSET(); }   // named columns only ('*' as before: the policy then decides)
     if(table==='offer_terms'&&op==='select') OTERMS();
     if(table==='property_offers'&&op==='insert'&&(Array.isArray(payload)?payload:[payload]).some(x=>x&&((x.source||'manual')!=='manual'||x.submission||x.details))) throw new Error('Offers from the form are only added through the form');
+    // 123 guard_offer: only agent_doc_offer marks an agreement as made in Doc signer, and what kind it is never changes
+    if(table==='property_offers'&&op==='insert'&&(Array.isArray(payload)?payload:[payload]).some(x=>x&&x.doc)) throw new Error('An agreement is started in Doc signer');
+    if(table==='property_offers'&&op==='update'&&'doc' in (payload||{})&&(DB.property_offers||[]).some(r=>filters.every(f=>f(r))&&!same(r.doc,payload.doc))) throw new Error('That cannot be changed');
     if(table==='property_offers'&&op==='update'&&(DB.property_offers||[]).some(r=>filters.every(f=>f(r))&&(r.source||'manual')!=='manual')&&Object.keys(payload||{}).some(k=>!['notes','expires_at'].includes(k))) throw new Error('Offers from the form are changed through the Offers tile, so there is a record');
     if(table==='property_offers'&&op==='update'&&['submission','details','suspected_spam','source'].some(k=>k in (payload||{}))) throw new Error('Offers from the form are only added through the form');
     // 028: nobody writes the shared records directly (the triggers and the agent_profile_* functions do); vendors read their own
@@ -4390,7 +4394,7 @@ function tlSigns(pid){ const p=PT().find(x=>x.id===pid); if(!p) return []; const
   if(tlStageNow(p)&&p.stage==='live') out.push({to:5,sign:'live:'+ep(p.stage_at),words:'On the market since '+tlWord(p.stage_at),at:p.stage_at});
   if(tlStageNow(p)&&p.stage==='sold'&&after(p.stage_at)) out.push({to:8,sign:'sold:'+ep(p.stage_at),words:'Sold (unconditional) '+tlWord(p.stage_at),at:p.stage_at});
   if(tlStageNow(p)&&p.stage==='under_offer'&&after(p.stage_at)) out.push({to:7,sign:'under_offer:'+ep(p.stage_at),words:'Under offer with conditions since '+tlWord(p.stage_at),at:p.stage_at});
-  let x=first((DB.property_offers||[]).filter(o=>o.property_id===pid&&!o.suspected_spam&&after(o.created_at)),'created_at'); if(x) out.push({to:6,sign:'offer:'+x.id,words:'First offer in '+tlWord(x.created_at),at:x.created_at});
+  let x=first((DB.property_offers||[]).filter(o=>o.property_id===pid&&!o.suspected_spam&&(!o.doc||(o.doc.kind==='sale'&&docListed(pid)))&&after(o.created_at)),'created_at'); if(x) out.push({to:6,sign:'offer:'+x.id,words:'First offer in '+tlWord(x.created_at),at:x.created_at});
   x=first((DB.agreements||[]).filter(a=>a.property_id===pid&&a.countersigned_at&&!['ended','cancelled'].includes(a.status)&&inC(a.created_at)),'countersigned_at'); if(x) out.push({to:4,sign:'countersigned:'+x.id,words:'Agency agreement countersigned '+tlWord(x.countersigned_at),at:x.countersigned_at});
   x=first((DB.agreements||[]).filter(a=>a.property_id===pid&&!['ended','cancelled'].includes(a.status)),'created_at'); if(x) out.push({to:3,sign:'agreement:'+x.id,words:'Agency agreement drafted '+tlWord(x.created_at),at:x.created_at});
   x=first((DB.prelistings||[]).filter(l=>l.property_id===pid&&l.status!=='closed'),'created_at'); if(x) out.push({to:3,sign:'prelisting:'+x.id,words:'Questions before we meet started '+tlWord(x.created_at),at:x.created_at});
@@ -4954,6 +4958,7 @@ function rpcInner(name,a){
   if(name==='agent_agreement_keep'){ if(!isAgentMe()) return bad('Agent only'); const g=(DB.agreements||[]).find(x=>x.id===a.p_id); if(!g) return bad('Agreement not found'); if(g.status!=='draft'||(DB.agreement_people||[]).some(x=>x.agreement_id===g.id&&x.signed_at)||(DB.lawyer_links||[]).some(x=>x.agreement_id===g.id)) return bad('Someone else can see this agreement now, so it changes only when you save it');
     if((g.updated_at||null)!==(a.p_seen||null)) return ok({ok:false,moved:true}); g.config=JSON.parse(JSON.stringify(a.p_config)); g.answers=JSON.parse(JSON.stringify(a.p_answers)); g.updated_at=new Date().toISOString(); save(); return ok({ok:true,row:JSON.parse(JSON.stringify(g))}); }
   if(name==='agent_quick_list') return quickRpc(a||{},me);   // 122
+  if(['agent_doc_home','agent_doc_read','agent_doc_save','agent_doc_offer','agent_doc_drop'].includes(name)) return docRpc(name,a||{},me);   // 123
   if(name==='agent_appraisal_create'||name==='agent_appraisal_save'||name==='agent_appraisal_keep'||name==='agent_appraisal_suburb_sales') return appraisalRpc(name,a,me);   // 039: the past year's sales
   if(name==='agent_site_photo') return sitePhotoRpc(a||{});
   if(['site_profile_public','agent_site_profile_save','contact_send','agent_contact_done'].includes(name)) return siteRpc(name,a,me);
@@ -5243,6 +5248,49 @@ function offerRpc(name,a,me){ if(!me||!AGENTS.includes(me.email)) return bad('On
   if(name==='agent_offer_clause'){ if(!['electrical','technical','sale','sdd'].includes(a.p_key)) return bad('Only your own clauses are held here'); const w=String(a.p_wording||'').trim()||null; if(w&&w.length>4000) return bad('That wording is too long (4,000 characters at most)');
     DB.offer_clauses||=[]; const c=DB.offer_clauses.find(x=>x.key===a.p_key); if(c) Object.assign(c,{wording:w,updated_by:me.email,updated_at:now()}); else DB.offer_clauses.push({key:a.p_key,wording:w,updated_by:me.email,updated_at:now()}); return ok(null); }
   return bad('unknown rpc '+name); }
+// ── migration 123: Doc signer. An agreement for any address on the offers engine; the same rules and the same words when it says no ──
+// localStorage mockDocLost = a function's name: it is done, but its answer never arrives, once
+function docListed(pid){ return (DB.agreements||[]).some(x=>x.property_id===pid&&x.status==='countersigned'&&tlInCycle(pid,x.created_at)); }
+function docFacts(pid,oid){ const h=PT().find(x=>x.id===pid); if(!h) return null; const o=oid&&PO().find(x=>x.id===oid&&x.property_id===pid), d=(oid?(o||{}).doc:h.doc_draft)||{};
+  return JSON.parse(JSON.stringify({address:h.address,legal:d.legal??h.legal_description??'',title:d.title??h.title_ref??'',lawyer:d.lawyer||{},holder:d.holder||'',
+    sellers:PP().filter(x=>x.property_id===pid&&(x.role||'owner')==='owner').sort((x,y)=>(x.position-y.position)||uCmp(x.legal_name,y.legal_name)||uCmp(x.id,y.id)).map(x=>({id:x.id,name:x.legal_name||'',email:x.email||''}))})); }
+function docPrint(pid,oid){ const f=docFacts(pid,oid); return shaS(canon([f.address,f.legal,f.title,f.lawyer,f.holder,f.sellers.map(s=>s.name.trim())])).slice(0,32); }
+function docRow(pid,oid){ const h=PT().find(x=>x.id===pid); return {property_id:pid,offer_id:oid||null,profile_only:!!h.profile_only,listed:docListed(pid),readdress:!!h.profile_only&&!(DB.leads||[]).some(l=>l.property_id===pid),
+  sent:!!oid&&(DB.offer_signings||[]).some(s=>s.offer_id===oid&&!['cancelled','withdrawn'].includes(s.status)),agreed:!!oid&&(DB.offer_agreements||[]).some(x=>x.offer_id===oid),now:docFacts(pid,oid),print:docPrint(pid,oid)}; }
+// guard_doc_facts: a draft goes no further once the home or the sellers have changed under it
+const DOC_STALE='The home or the sellers have changed since this draft. Make it again first';
+function docStale(d){ const o=PO().find(x=>x.id===(d||{}).offer_id); return !!o&&(o.doc||{}).kind==='sale'&&(((d.edits||{}).items||{}).doc_print??null)!==docPrint(o.property_id,o.id); }
+async function docRpc(name,a,me){ if(offline()) return bad('Failed to fetch'); if(!me||!AGENTS.includes(me.email)) return bad('Only Tim can do this');
+  const was=JSON.stringify(DB), GONE='That address is a property file in Removed. Put it back first', no=m=>{ throw new Error(m); }, clean=x=>JSON.parse(JSON.stringify(x));
+  const txt=(p,k,cap,what)=>{ const v=(p||{})[k]; if(v!=null&&!['string','number'].includes(typeof v)) no('Please check '+what); const t=String(v??'').replace(/[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,'').trim(); if(t.length>cap) no('Please shorten '+what+': '+cap+' characters at most'); return t; }, mailOk=t=>!t||/^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$/.test(t);
+  const out=v=>{ save(); if(localStorage.getItem('mockDocLost')===name){ localStorage.removeItem('mockDocLost'); return bad('Failed to fetch'); } return ok(v==null?null:clean(v)); };
+  try{
+    if(name==='agent_doc_home'){ let pid=a.p_property||null, made=false; if(!pid){ if(leadAddr(a.p_address).length<5) no('Type the address first'); const f=leadPropertyFor(a.p_address); pid=f.id; made=f.made; }
+      const h=PT().find(x=>x.id===pid); if(!h) no('No such property'); if(propRemoved(h.id)) no(GONE); if(!h.doc_draft) h.doc_draft={v:1,kind:'sale',by:me.email,at:now()}; return out(Object.assign(docRow(pid,null),{made})); }
+    if(name==='agent_doc_read'){ if(a.p_offer?!PO().some(x=>x.id===a.p_offer&&x.property_id===a.p_property&&x.doc):!PT().some(x=>x.id===a.p_property&&x.doc_draft)) return ok(null); return ok(clean(docRow(a.p_property,a.p_offer||null))); }
+    if(name==='agent_doc_drop'){ PT().filter(x=>x.id===a.p_property&&x.doc_draft).forEach(x=>{ x.doc_draft=null; }); return out(null); }
+    if(name==='agent_doc_offer'){ if(!a.p_key) no('Nothing was sent'); const h=PT().find(x=>x.id===a.p_property); if(!h) no('No such property'); const had=PO().find(x=>x.property_id===h.id&&(x.doc||{}).key===a.p_key); if(had) return ok(had.id);
+      if(!h.doc_draft) no('Start this one in Doc signer first'); if(propRemoved(h.id)) no(GONE); const f=docFacts(h.id,null), r=await offerRpc('agent_offer_add',{p_property:h.id,p_offer:a.p_offer},me); if(r.error) no(r.error.message);
+      PO().find(x=>x.id===r.data).doc=Object.assign({},h.doc_draft,{legal:f.legal,title:f.title,key:a.p_key}); h.doc_draft=null; return out(r.data); }
+    if(name!=='agent_doc_save') return bad('unknown rpc '+name);
+    const p=a.p, w=a.p_was; if(!isObj(p)||!Object.keys(p).length||!isObj(w)||JSON.stringify(p).length>20000) no('Nothing to save'); const o=a.p_offer?PO().find(x=>x.id===a.p_offer):null; if(a.p_offer&&(!o||o.property_id!==a.p_property||(o.doc||{}).kind!=='sale')) no('No such agreement');
+    const h=PT().find(x=>x.id===a.p_property); if(!h) no('No such property'); if(propRemoved(h.id)) no(GONE); let d=o?o.doc:h.doc_draft; if(!d) no('No such agreement'); d=clean(d); const cur=docFacts(h.id,o&&o.id), R=o?docRow(h.id,o.id):{};
+    // gone to be signed: nothing but a seller's email, and that only until it is agreed
+    const who=l=>(l||[]).map(s=>[s.id??null,s.name??null]); if(o&&(R.agreed||(R.sent&&!(Object.keys(p).join()==='sellers'&&Array.isArray(p.sellers)&&same(who(p.sellers),who(cur.sellers)))))) no("This has gone to be signed, so the home and the sellers can't change");
+    const st={}; for(const k of Object.keys(p)){ if(!(k in cur)) no('Nothing to save'); if(!same(cur[k],w[k])&&!same(cur[k],p[k])) st[k]=cur[k]; } if(Object.keys(st).length) return ok({ok:false,stale:clean(st)});
+    if('address' in p&&leadAddr(p.address)!==leadAddr(h.address)){ const n=leadAddr(p.address); if(!h.profile_only||(DB.leads||[]).some(l=>l.property_id===h.id)) no('The address of a home on file is changed on its own page'); if(n.length<5||n.length>300) no('Type the address first');
+      if(PT().some(x=>x.id!==h.id&&leadAddr(x.address).toLowerCase()===n.toLowerCase())) no('That address is already on file. Start again and choose it'); h.address=n; }
+    for(const [k,cap,what,key] of [['legal',1000,'the legal description','legal_description'],['title',200,'the title','title_ref']]){ if(!(k in p)) continue; const n=txt(p,k,cap,what); d[k]=n; if(n&&n!==String(h[key]||'').trim()){ if(PROFILE_KEYS.includes(key)){ const r=await sharedRpc('agent_profile_set',{p_property:h.id,p_key:key,p_value:n},me); if(r.error) no(r.error.message); } h[key]=n; } }
+    if('lawyer' in p){ if(!isObj(p.lawyer)) no("Please check the sellers' lawyer"); const l={firm:txt(p.lawyer,'firm',200,'the firm'),person:txt(p.lawyer,'person',200,"the lawyer's name"),email:txt(p.lawyer,'email',254,"the lawyer's email").toLowerCase(),phone:txt(p.lawyer,'phone',40,"the lawyer's phone")}; Object.keys(l).forEach(k=>{ if(!l[k]) delete l[k]; }); if(!mailOk(l.email)) no("Please check the lawyer's email"); if(Object.keys(l).length) d.lawyer=l; else delete d.lawyer; }
+    if('holder' in p){ if(!['','nzret','vendor_lawyer'].includes(p.holder||'')) no('Choose who holds the deposit'); if(p.holder) d.holder=p.holder; else delete d.holder; }
+    if('sellers' in p){ if(!Array.isArray(p.sellers)) no('Please check the sellers'); if(p.sellers.length>12) no('Up to 12 sellers'); const ids=[]; let n=0;
+      for(const s of p.sellers){ if(!isObj(s)||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s.id||'')||ids.includes(s.id)) no('Please check the sellers'); const nm=txt(s,'name',200,"the seller's name").replace(/\s+/g,' '), em=txt(s,'email',254,"the seller's email"), x=PP().find(y=>y.id===s.id);
+        if(x&&x.property_id!==h.id) no('Please check the sellers'); if(!x&&!nm&&!em) continue; if(!nm&&(x||{}).legal_name) no("Type the seller's full legal name, or take them off"); if(!mailOk(em)) no('Please check '+(nm||'the seller')+"'s email");
+        n++; ids.push(s.id); if(!x) PP().push({id:s.id,property_id:h.id,position:n,legal_name:nm,pref_name:'',email:em,phone:'',role:'owner',source:'doc',name_from:'agent',user_id:null,contact_id:null,created_at:now(),updated_at:now()}); else { if(x.legal_name!==nm) x.name_from='agent'; Object.assign(x,{legal_name:nm,email:em,position:n,role:'owner',updated_at:now()}); } }
+      const own=x=>x.property_id===h.id&&(x.role||'owner')==='owner'&&!ids.includes(x.id); DB.property_people=PP().filter(x=>!(own(x)&&x.source==='doc'&&!x.user_id&&!(DB.offer_signers||[]).some(y=>y.person_id===x.id)&&!(DB.first_visit_people||[]).some(y=>y.property_person_id===x.id))); PP().filter(own).forEach(x=>{ x.role='former'; }); }
+    if(!o) h.doc_draft=d; else { o.doc=d; const af=docFacts(h.id,o.id); if(!same(af,cur)) OE().push({id:OE().length+1,property_id:h.id,offer_id:o.id,at:now(),actor:me.email,kind:'doc_changed',detail:{before:cur,after:af}}); }
+    return out(Object.assign({ok:true},docRow(h.id,o&&o.id)));
+  }catch(e){ const z=JSON.parse(was); Object.keys(DB).forEach(k=>{ if(!(k in z)) delete DB[k]; }); Object.assign(DB,z); save(); return bad(e.message); } }
 function councilInvoke(o){ const mode=localStorage.getItem('councilMode');
   if(mode==='offline'||offline()) return Promise.resolve({data:null,error:{name:'FunctionsFetchError',message:'Failed to send a request to the Edge Function'}});
   if(mode==='hang') return new Promise(()=>{});
@@ -5657,6 +5705,7 @@ function draftRpc(name,a,me){ if(!me||!AGENTS.includes(me.email)) return bad('On
     if(ODA().some(x=>x.draft_id===d.id)) return ok({ok:true,existing:true});
     if(d.number!==Math.max(...OD().filter(x=>x.offer_id===d.offer_id).map(x=>x.number))) return bad('There is a newer draft of this offer. Approve that one');
     if(!same((PO().find(x=>x.id===d.offer_id)||{}).details,d.details)) return bad('The offer has changed since this draft. Re-draft it first');
+    if(docStale(d)) return bad(DOC_STALE);   // 123
     const m=OBM().find(x=>x.id===d.map_id), b=OB().find(x=>x.id===d.blank_id);
     if(OBM().some(x=>x.blank_id===b.id&&x.approved&&x.version>m.version)) return bad('The places on the blank have been approved again since this draft. Re-draft it first');
     if(OB().some(x=>x.property_id===b.property_id&&x.edition_checked&&x.created_at>b.created_at)) return bad('A newer agreement blank has been loaded since this draft. Approve its places and re-draft first');
@@ -5996,6 +6045,7 @@ function signRpc(name,a,me){ if(!me||!AGENTS.includes(me.email)) return bad('Onl
     if(a.p_method==='link') ppl.forEach((p,i)=>{ const em=String(p.email||'').trim().toLowerCase(); if(!em||!/^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$/.test(em)) throw new Error(`Purchaser ${i+1} has no email to send a link to. Add it with Correct details, or sign in person`);
       if(ppl.filter(q=>String(q.email||'').trim().toLowerCase()===em).length>1) throw new Error('Two purchasers have the same email. Each needs their own to sign by link'); });
     const g={id:uid(),offer_id:o.id,property_id:o.property_id,draft_id:d.id,draft_sha256:d.sha256,method:a.p_method,pages,places:JSON.parse(JSON.stringify(a.p_places)),places_sha256:shaS(JSON.stringify(a.p_places)),cca_pages:cca,status:'ready',round_no:1,side:'purchaser',document_id:null,base_round_id:null,released_by:me.email,released_at:now(),sent_at:null,held_at:null,completed_at:null,locked_at:null,replaced_at:null,replaced_by:null};
+    if(docStale(d)) throw new Error(DOC_STALE);   // 123: round 1 only, as the counteroffers carry their own draft
     chattelsCheck(g); OSG().push(g); ppl.forEach((p,i)=>OSR().push({id:uid(),signing_id:g.id,position:i+1,name:([p.first,p.last].map(x=>String(x||'').trim()).filter(Boolean).join(' ')||'Purchaser '+(i+1)).slice(0,250),email:String(p.email||'').trim().toLowerCase()||null,
       token_hash:null,link_sent_at:null,link_expires_at:null,code_hash:null,code_expires_at:null,code_tries:0,codes_sent:0,codes_window_at:null,session_hash:null,session_expires_at:null,opened_at:null,verified_at:null,consent_at:null,sig_png:null,init_png:null,marks_at:null,id_sighted:null,witnessed_by:null,finished_at:null,seen_sha256:null,user_agent:null,net_hash:null,void_at:null}));
     OSG().filter(x=>x.offer_id===o.id&&x.id!==g.id&&['ready','signing','held','complete'].includes(x.status)).forEach(x=>{ const c=OSR().filter(s=>s.signing_id===x.id&&s.finished_at).length;

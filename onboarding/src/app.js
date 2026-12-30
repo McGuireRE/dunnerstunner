@@ -4869,7 +4869,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 105: every home once: the property files, and beside them the homes from leads and the ones people own, so each has its page here too.
     // Null when it didn't answer: only the files, as before
     const cards = PORTAL ? await (async () => { try { const { data, error } = await sb.rpc('agent_home_cards'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : null; } catch (_) { return null; } })() : null;
-    const cardOf = new Map((cards || []).map(x => [x.id, x])), onFile = new Set(props.map(p => p.id)), more = (cards || []).filter(x => x.profile_only && !onFile.has(x.id)).map(x => Object.assign({ home: true, lead: LTAG.homeTagged(x.goals) }, x));
+    const cardOf = new Map((cards || []).map(x => [x.id, x])), onFile = new Set(props.map(p => p.id)), more = (cards || []).filter(x => x.profile_only && !onFile.has(x.id)).map(x => Object.assign({ home: true, lead: LTAG.homeTagged(x.goals) }, x)); await markDocs(more, x => x.listed && !x.lead);   // 123
     if (DASH_FILTER === 'lead' && !more.some(x => x.lead)) DASH_FILTER = 'all';
     const grp = k => STAGE_GROUPS.find(g => g[0] === k) || STAGE_GROUPS[0];
     const inGroup = k => props.filter(grp(k)[2]).concat(k === 'all' ? more.filter(x => x.listed) : k === 'lead' ? more.filter(x => x.lead) : []).filter(x => k !== 'lead' || x.home);
@@ -4883,7 +4883,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const placeOf = r => ((r.goals || []).find(g => String(g.place || '').trim()) || {}).place || '';
     const tile = r => { const la = latestAg(r), a = tileAddr(r.address || (r.home ? placeOf(r) : '')), cut = r.address ? a.indexOf(',') : -1, street = (cut > 0 ? a.slice(0, cut) : a) || (r.home ? 'Address not known yet' : '(no address yet)'), rest = cut > 0 ? a.slice(cut + 1).trim() : '';
       const l1 = [esc(rest), r.home ? homeOwners(r) : esc(owners(r)), esc((la && la.ref) || '')].filter(Boolean).map(t => `<span translate="no">${t}</span>`).join(' · ');
-      return `<li class="lt" data-prop="${esc(r.id)}"><div class="lt-pic">${homePicSlot(r.id, street, r.pic)}<span class="lt-kind">${esc(r.home ? (r.lead ? 'Lead' : 'Home on record') : stageName(r.stage))}</span></div>
+      return `<li class="lt" data-prop="${esc(r.id)}"><div class="lt-pic">${homePicSlot(r.id, street, r.pic)}<span class="lt-kind">${esc(r.home ? (r.lead ? 'Lead' : r.on_doc ? DOC.NOT_LISTED : 'Home on record') : stageName(r.stage))}</span></div>
         <div class="lt-t">${plink('properties/' + r.id, `<strong translate="no">${esc(street)}</strong>`, 'lt-go')}${l1 ? `<span class="lt-l">${l1}</span>` : ''}<span class="lt-by">Updated ${esc(shortDay(r.updated_at))}</span></div></li>`; };
     main().innerHTML = `<div class="view-pad"${PORTAL ? ' id="pPropList"' : ''}>
       <span class="agent-flag af-plain">Only you see this</span>
@@ -9163,10 +9163,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${d.problems.filter(p => ['gap', 'cond_past', 'settle_past'].includes(p.kind)).map(p => `<div class="card warnc tight of-prob" data-prob="${p.kind}"><p class="small" style="margin:0">${esc(p.text)}${p.kind === 'gap' ? ' Please change your dates, or tick below and Tim will help.' : ''}</p></div>`).join('')}
       ${gap || F.date_help ? `<label class="choice cb of-help"><input type="checkbox" data-fb="date_help" ${F.date_help ? 'checked' : ''}><span class="mark"></span><span><span class="ct">I need Tim's help with dates</span><span class="cd">You can still send your offer. Tim will go through the dates with you.</span></span></label>` : ''}`;
   }
+  // made in Doc signer (123): who he chose to hold it, not the usual words (what the deposit is, he types himself)
+  const ofDepSay = (ctx, ks) => ctx.holder && ks === false ? `The deposit is held by ${ctx.holder === 'vendor_lawyer' ? 'the sellers\' lawyer' : 'your usual trust account'}.` : OF.depositText(ks);
   function ofDepositHTML(ctx, F) {
     if (F.kiwisaver !== true && F.kiwisaver !== false) return '';
     const d = OF.checkDates(ofPayload(F), ofOpts(ctx));
-    return `<div class="card ${F.kiwisaver ? 'note' : 'okc'} tight of-dep" data-dep="${F.kiwisaver ? 'lawyer' : 'nzret'}"><p class="small" style="margin:0"><strong>Where your deposit goes.</strong> ${esc(OF.depositText(F.kiwisaver))}</p></div>
+    return `<div class="card ${F.kiwisaver ? 'note' : 'okc'} tight of-dep" data-dep="${F.kiwisaver ? 'lawyer' : 'nzret'}"><p class="small" style="margin:0"><strong>Where your deposit goes.</strong> ${esc(ofDepSay(ctx, F.kiwisaver))}</p></div>
       ${d.warnings.map(w => `<div class="card warnc tight of-warn" data-warn="${w.kind}"><p class="small" style="margin:0">${esc(w.text)}</p></div>`).join('')}`;
   }
   function ofPeopleHTML(F) {
@@ -9471,7 +9473,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${row('Settlement', (S.kind === 'date' ? esc(L(S.date)) : esc(`${S.days} working days after the agreement goes unconditional`)) + (chk.settlement && S.kind !== 'date' ? `<br><span class="small">About ${esc(L(chk.settlement))}</span>` : ''))}
       ${row('Help with dates', d.date_help ? 'Asked for Tim\'s help with the dates' : '')}
       ${row('KiwiSaver in the deposit', d.kiwisaver === true ? 'Yes' : d.kiwisaver === false ? 'No' : '')}
-      ${row('Deposit', esc(OF.depositText(d.kiwisaver)))}
+      ${row('Deposit', esc(ofDepSay(ctx, d.kiwisaver)))}
       ${row('Chattels listed', Array.isArray(d.chattels_listed) ? (d.chattels_listed.length ? esc(d.chattels_listed.join(', ')) : 'None held yet: Tim to confirm') : '')}
       ${row('Chattels to add', (d.chattels_add || []).length ? esc(d.chattels_add.join(', ')) : '')}
       ${row('Chattels left out', (d.chattels_exclude || []).length ? esc(d.chattels_exclude.join(', ')) : '')}
@@ -9527,7 +9529,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (doc && !p.doc_draft) { setAddr('doc-signer/' + pid, 'replace'); return portalOpen('doc-signer/' + pid); }   // taken off the list, or an offer already
     const l = ((await ofSafe(sb.from('offer_links').select('province,chattels').eq('property_id', pid))) || [])[0];
     const blanks = await drLoadBlanks(pid), blankWarn = drBlankWarnHTML(blanks, 'entry', 'ofNoBlank', doc ? 'doc-signer/' + pid : ''), bl = doc && drUsable(blanks), dep = bl && ((((await ofSafe(sb.from('offer_blank_maps').select('id,places').eq('id', bl.approvedMap.id))) || [])[0] || {}).places || []).find(x => x.id === 'deposit');   // shown before the form; Tim can still take the details
-    ofOpen({ mode: 'agent', doc: doc ? { deposit: !!dep && !dep.printed } : null, pid, blankWarn, address: p.address, province: (l && l.province) || OF.provinceFor(p.address), ksDays: await ofKs(), wording: await ofWording(), chattels: (l && l.chattels) || [] });
+    ofOpen({ mode: 'agent', doc: doc ? { deposit: !!dep && !dep.printed } : null, holder: doc ? p.doc_draft.holder : '', pid, blankWarn, address: p.address, province: (l && l.province) || OF.provinceFor(p.address), ksDays: await ofKs(), wording: await ofWording(), chattels: (l && l.chattels) || [] });
   }
   // Home's "Draft an offer": choose the property. Properties that can take offers come first; the rest are listed quietly with why.
   async function viewOfferPick() {
@@ -9571,7 +9573,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const p = await must(sb.from('properties').select('id,address').eq('id', o.property_id).single());
     const openSg = await ocOpenSigning(oid);
     DOCS.mark(o);
-    ofOpen({ mode: 'correct', made: !!o.doc, openSigning: openSg, oid, pid: o.property_id, address: p.address, province: o.province || OF.DEFAULT_PROVINCE, ksDays: await ofKs(), wording: await ofWording(), asAt: o.as_at, chattels: (o.details || {}).chattels_listed || [] }, ofShape(o.details));
+    ofOpen({ mode: 'correct', made: !!o.doc, holder: (o.doc || {}).holder, openSigning: openSg, oid, pid: o.property_id, address: p.address, province: o.province || OF.DEFAULT_PROVINCE, ksDays: await ofKs(), wording: await ofWording(), asAt: o.as_at, chattels: (o.details || {}).chattels_listed || [] }, ofShape(o.details));
   }
   const OF_EVENT = { submitted: 'Received', read: 'Opened', corrected: 'Corrected', status: 'Status changed', gap_override: 'Short date gap accepted', gap_override_cleared: 'Gap acceptance cleared',
     party_request: 'A party asked you to stop or withdraw', offer_frozen: 'Frozen', offer_unfrozen: 'Unfrozen', request_carry_on: 'Let them carry on', offer_withdrawn_now: 'Withdrawn now', deposit_holder_chosen: 'Deposit holder chosen',
@@ -9594,7 +9596,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     DOCS.mark(o); if (!o.read_at) { try { await must(sb.rpc('agent_offer_read', { p_offer: oid })); } catch (_) { } }
     const p = await must(sb.from('properties').select('id,address,stage').eq('id', o.property_id).single());
     const evs = (await ofSafe(sb.from('offer_events').select('*').eq('offer_id', oid).order('at', { ascending: true }))) || [];
-    const ctx = { mode: 'view', address: p.address, province: o.province || OF.DEFAULT_PROVINCE, ksDays: await ofKs(), wording: {}, asAt: o.as_at };
+    const ctx = { mode: 'view', holder: (o.doc || {}).holder, address: p.address, province: o.province || OF.DEFAULT_PROVINCE, ksDays: await ofKs(), wording: {}, asAt: o.as_at };
     const d = o.details || {}, chk = OF.checkDates(d, ofOpts(ctx)), L = OF.longDate, gap = chk.problems.find(x => x.kind === 'gap');
     const fixes = evs.filter(e => e.kind === 'corrected'), off = ['withdrawn', 'lapsed'].includes(o.status);
     const nowLocal = (() => { const t = new Date(); t.setMinutes(t.getMinutes() - t.getTimezoneOffset()); return t.toISOString().slice(0, 16); })();
@@ -11755,14 +11757,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <section class="card" id="ngWho"><h2>Who signs</h2>${people.map(x => `<p class="small" style="margin:0 0 4px" data-ngwho="${x.position}"><strong>${nt(x.name || 'No legal name yet')}</strong>: <span class="ng-n">${M.places.filter(q => q.signer === x.position).length}</span> places${R.method === 'link' ? ` <span translate="no">(${esc(x.email || 'no email')})</span>` : ''}</p>`).join('')}
           ${ownersChanged ? `<div class="card warnc tight" id="ngOwners"><p class="small" style="margin:0">The owners on the property have changed since Round ${prevL.doc_round}. Start a fresh copy, so the right people sign.</p></div>` : ''}
           <p class="small">${M.first ? `It's their first round, so each initials the foot of every page and every filled box, and signs.` : `Each initials every change not yet initialled${resignEvery ? ', and signs again' : '. Their signatures from before stand, unless a change lifted one: then they sign again'}.`}${side === 'vendor' ? ' Before signing, the vendors read the reminder that every chattel must be in full working order at settlement, and are told they can talk to their lawyer at any time. They see the purchasers\' names and lawyer, as on the agreement, never their own contact details.' : ''}</p>
-          ${noName.length ? `<div class="card warnc tight"><p class="small" style="margin:0">${side === 'vendor' ? 'Add each vendor\'s legal name on the property first.' : 'Add each purchaser\'s name on the offer first.'}</p></div>` : ''}
+          ${noName.length ? `<div class="card warnc tight"><p class="small" style="margin:0">${side === 'vendor' ? o.doc ? 'Add each seller\'s full legal name on Home and sellers, then make the draft again.' : 'Add each vendor\'s legal name on the property first.' : 'Add each purchaser\'s name on the offer first.'}</p></div>` : ''}
           ${M.blocking.length ? `<div class="card warnc tight" id="ngBlock"><ul class="dr-list">${M.blocking.map(b => `<li class="small" data-block="${esc(b.id)}"><strong>${esc(b.label)}</strong>: ${esc(b.why)}</li>`).join('')}</ul></div>` : ''}</section>
         ${ED.html()}
         <section class="card" id="ngHow"><h2>How they sign</h2><div class="choices">
           <label class="choice"><input type="radio" name="ngMethod" value="in_person" ${R.method === 'in_person' ? 'checked' : ''}><span class="mark"></span><span><span class="ct">In person, on this device</span><span class="cd">One at a time. You record that you saw them sign and the photo ID you sighted (the type only).</span></span></label>
           <label class="choice"><input type="radio" name="ngMethod" value="link" ${R.method === 'link' ? 'checked' : ''}><span class="mark"></span><span><span class="ct">By a personal link to each</span><span class="cd">Each gets their own link and a one-time code by email. Nothing is sent until you tap Send.</span></span></label></div>
           <label class="choice cb" style="margin-top:8px"><input type="checkbox" id="ngLinkChanges" ${R.linkChanges ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Let them make changes from their link</span><span class="cd">Off: their link shows only accept or decline, and Ask Tim for a change. On your device they can always make changes.</span></span></label>
-          ${R.method === 'link' && noEmail.length ? `<div class="card warnc tight" id="ngNoEmail"><p class="small" style="margin:0">${esc(noEmail.map(x => x.name || (side === 'vendor' ? 'A vendor' : 'A purchaser')).join(', '))} ${noEmail.length === 1 ? 'has' : 'have'} no email. Add it on the property, or sign in person.</p></div>` : ''}</section>
+          ${R.method === 'link' && noEmail.length ? `<div class="card warnc tight" id="ngNoEmail"><p class="small" style="margin:0">${esc(noEmail.map(x => x.name || (side === 'vendor' ? 'A vendor' : 'A purchaser')).join(', '))} ${noEmail.length === 1 ? 'has' : 'have'} no email. Add it on ${side === 'vendor' && o.doc ? plink(`doc-signer/${o.property_id}/${o.id}`, 'Home and sellers') : 'the property'}, or sign in person.</p></div>` : ''}</section>
         <div class="toolbar"><button class="btn primary" type="button" id="ngGo" ${M.blocking.length || noName.length || ownersChanged ? 'disabled' : ''}>Present to the ${ngSide(side)}</button></div>
         <div class="err" id="ngErr" role="alert"></div>
         <p class="small">${R.method === 'link' ? 'This authorises it. You send the links on the next screen.' : 'Signing then happens on this device.'}</p></div>`;
@@ -15915,7 +15917,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const D = d && d.property ? d : { property: Object.assign({ found: {}, description: {} }, p0) }, owner = (H.people || []).find(x => okId(x.id) && x.now !== false && (x.how || []).some(k => k === 'owner' || k === 'co_owner')), title = String(p0.address || '').trim() || (goals[0] || {}).place || 'No address yet';
     REPO_VIEW = { pid, docs }; goal = gid;   // the store's list is drawn with REPO_VIEW; goal: the one open, kept as he opens and shuts them
     const held = goalDraw(!!msg);
-    main().innerHTML = `<div class="view-pad ld-page" id="hmPage">${PFU.headHTML({ kind: 'home', id: pid, name: title, sub: `<span class="pill" id="hmTag">${LTAG.homeTagged(goals) ? 'Lead' : 'Home on record'}</span>${openG.length > 1 ? ` <span>${openG.length} goals open</span>` : ''}` })}${dncMiss()}
+    main().innerHTML = `<div class="view-pad ld-page" id="hmPage">${PFU.headHTML({ kind: 'home', id: pid, name: title, sub: `<span class="pill" id="hmTag">${LTAG.homeTagged(goals) ? 'Lead' : made ? DOC.NOT_LISTED : 'Home on record'}</span>${openG.length > 1 ? ` <span>${openG.length} goals open</span>` : ''}` })}${dncMiss()}
       <div class="pp-two"><div class="pp-l1">
       ${homePeopleHTML(H)}
       ${goals.length ? `<section class="card tight" id="hmGoals"><h2>${goals.length === 1 ? 'The lead' : 'Leads here'}</h2>${goalsHTML(goals, { open: gid, body: G ? goalBodyHTML(G) : gid ? '<p class="small" role="status">This goal didn\'t load. Check you have signal, then tap it again.</p>' : '' })}</section>` : ''}
@@ -16355,7 +16357,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function markLeadProps(props) {
     if (!(props || []).some(p => p && p.profile_only)) return props;
     try { const { data, error } = await sb.rpc('agent_leads'); if (error || !Array.isArray(data)) return props; const on = new Set(data.map(l => l.property_id).filter(Boolean)); props.forEach(p => { if (p && p.profile_only) p.on_lead = on.has(p.id); }); } catch (_) { }
-    const off = props.filter(p => p && p.profile_only && p.on_lead === false).map(p => p.id);
+    return markDocs(props, p => p.on_lead === false);
+  }
+  async function markDocs(props, which) {
+    const off = (props || []).filter(p => p && p.profile_only && which(p)).map(p => p.id);
     if (off.length) try { const [a, b] = await Promise.all([sb.from('properties').select('id,doc_draft').in('id', off), sb.from('property_offers').select('property_id,doc').in('property_id', off)]), on = new Set((a.data || []).filter(x => x.doc_draft).map(x => x.id).concat((b.data || []).filter(x => x.doc).map(x => x.property_id))); props.forEach(p => { if (p && on.has(p.id)) p.on_doc = true; }); } catch (_) { }
     return props;
   }
