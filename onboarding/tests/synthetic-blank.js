@@ -5,18 +5,21 @@
 //   ftAppendix (the further terms page is the appendix, with 21.x and 22.0 printed on it, as the portal does), pageNoOffset (printed page numbers),
 //   pageNoFormat (n => the printed page number, e.g. '22 of 22'), laterNumbers (false: no page number after page 3, as the separate documents in a real pack), cca: true,
 //   rotateLim (the inserted LIM page turned sideways), scanPage (an image-only page at the end) })
+// empty: nothing filled in (no names, address, lawyers, deposit or settlement), as a blank straight from the eForms site; it also prints the short labels Estate, Legal Description, Area and
+//   Title that the reader looks for. columns: those three side by side as the heads of columns, with room beneath. holderPlace: a "Deposit held by:" line
 // footnote: printed text beneath the third purchaser signature line (no room for a fourth)
 // cca: a synthetic Client and Customer Acknowledgement page in the pack (page 10, before the inserted page), for signing (phase 3)
 // Only the short label words the anchor finder needs are used; everything else is made-up filler. -> Uint8Array
 const { PDFDocument, StandardFonts, rgb, degrees } = require('/opt/npm-tools/node_modules/pdf-lib');
 async function make(o) {
   o = Object.assign({ edition: 'Eleventh Edition 2022 (4)', clause22: true, filledDeposit: true, filledSettlement: true, vendorLawyer: true, pack: true, generalTerms: 20, pageNoOffset: 0, pageNoFormat: null, laterNumbers: true }, o || {});
-  const doc = await PDFDocument.create(); doc.setProducer('synthetic test blank'); doc.setTitle('Synthetic blank for tests');
+  if (o.empty) o.filledDeposit = o.filledSettlement = o.vendorLawyer = false;
+  const doc = await PDFDocument.create(); doc.setProducer('synthetic test blank'); doc.setTitle('Synthetic blank for tests'); doc.setCreationDate(new Date(0)); doc.setModificationDate(new Date(0));   // the same bytes every time, for the byte test
   const F = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
   const W = 595.32, H = 842.04; let pg, n = 0;
   const page = () => { pg = doc.addPage([W, H]); n++; t(o.edition, 467.4, 790.4, 9); t('\u00a9 Synthetic test form. All rights reserved.', 28.3, 25.2, 9); if (o.laterNumbers || n <= 3) t(o.pageNoFormat ? o.pageNoFormat(n + o.pageNoOffset) : String(n + o.pageNoOffset), 293.2, 25.2, 8); };
   const t = (s, x, y, size, bold) => pg.drawText(s, { x, y, size: size || 9.5, font: bold ? B : F, color: rgb(0, 0, 0) });
-  const fill = (s, x, y) => pg.drawText(s, { x, y, size: 8, font: F, color: rgb(0.1, 0.1, 0.1) });
+  const fill = (s, x, y) => o.empty ? null : pg.drawText(s, { x, y, size: 8, font: F, color: rgb(0.1, 0.1, 0.1) });
   // 1. the front page
   page();
   t('SYNTHETIC TEST AGREEMENT', 41.9, 761.9, 20, true);
@@ -27,6 +30,9 @@ async function make(o) {
   t('Purchase price allocation filler:', 28.3, 555.9); t('Vendor', 498.5, 555.9); t('Yes/No', 535.3, 555.9);
   t('Synthetic filler.', 28.3, 545.2, 9); t('Purchaser/Purchaser\'s Nominee', 388, 545.2); t('Yes/No', 535.3, 545.2);
   t('PROPERTY', 28.3, 524.4, 11, true); t('Address:', 28.3, 512.2); fill('1 Example Road, Testville', 68.4, 512);
+  if (o.empty) { t('Estate:', 28.3, 494);
+    if (o.columns) { t('Legal Description', 28.3, 470); t('Area (filler):', 250, 470); t('Title (filler):', 400, 470); } else { t('Legal Description:', 28.3, 476); t('Area:', 28.3, 458); t('Title:', 300, 458); }
+    if (o.holderPlace) t('Deposit held by:', 28.3, 250); }
   t('PAYMENT OF PURCHASE PRICE', 28.3, 355.4, 11, true);
   t('Purchase price', 28.3, 342.5); t(':', 93.1, 342.5); t('$', 97.8, 342.5); t('Plus GST', 326.1, 342.5); t('(if any) OR', 366.2, 342.5); t('Inclusive of GST', 410, 342.5); t('(if any)', 481.1, 342.5);
   t('Deposit', 28.3, 267.3); t('(refer clause 2.0)', 64.1, 267.3, 9); t(': $', 129.5, 267.3, 10);

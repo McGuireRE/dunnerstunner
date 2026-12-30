@@ -109,6 +109,13 @@
     pl_firm: "Purchaser's lawyers: firm", pl_person: "Purchaser's lawyers: individual acting", pl_email: "Purchaser's lawyers: email", pl_phone: "Purchaser's lawyers: contact details", pl_service: "Purchaser's lawyers: email for notices",
     vl_firm: "Vendor's lawyers: firm", vl_person: "Vendor's lawyers: individual acting", vl_email: "Vendor's lawyers: email", vl_phone: "Vendor's lawyers: contact details", vl_service: "Vendor's lawyers: email for notices",
   };
+  // Doc signer (B1): the home's and the sellers' own places, filled only when the blank came without them. Each is found by a short printed label, on the front page's
+  // part about the property (between its PROPERTY and PAYMENT headings), and only when that label is there once. None is ever "missing": a blank already filled in has no use
+  // for them, and Tim can put one on the page himself
+  const SELLER_PLACES = { vendor: 'Vendor', vendor_back: 'Back page: vendor', prop_address: 'Address of the property', prop_estate: 'Estate', prop_legal: 'Legal description', prop_area: 'Area', prop_title: 'Title', deposit_holder: 'Who holds the deposit' };
+  Object.assign(LABELS, SELLER_PLACES);
+  const PROP_LABELS = [['prop_address', /^\s*Address\b[^:]{0,20}:/i], ['prop_estate', /\bEstate\b[^:]{0,20}:/i], ['prop_legal', /\bLegal Description\b(?:[^:]{0,20}:)?/i], ['prop_area', /\bArea\b[^:]{0,25}:/i],
+    ['prop_title', /\b(?:Record of Title|Certificate of Title|Unique Identifier|Title Reference|Title)\b[^:]{0,30}:/i]];
   FRONT_CONDITIONS.forEach(([k, c]) => { const n = (OF && OF.condInfo(k) || { label: k }).label; LABELS['c_' + k] = `${n} (clause ${c}): Yes/No`; LABELS['d_' + k] = `${n} (clause ${c}): date`; });
   const r1 = n => Math.round(n * 10) / 10;
   const box = (o) => Object.assign(o, { x: r1(o.x), y: r1(o.y), w: r1(Math.max(0, o.w)), h: r1(Math.max(0, o.h)) });
@@ -163,6 +170,23 @@
     return out.filter(c => c.name.length >= 3 && c.name.length <= 80);
   }
 
+  // what is printed on a label's own line, after it
+  const textRight = (line, re) => { const m = matchAll(line, re)[0], t = m ? line.spans.filter(sp => sp.it.x >= m.x1 - 1).map(sp => sp.it.s).join(' ').trim() : ''; return t ? [t] : []; };
+  // the property's places on the front page. A label with room to its right is filled there, up to the next label on its line; labels sitting side by side as the heads of
+  // columns are filled underneath. Words already in either spot are "printed", and the place is left alone
+  function propPlaces(page, L) {
+    const top = findLines(L, /^PROPERTY\b/), end = findLine(L, /^PAYMENT OF PURCHASE PRICE/); if (top.length !== 1 || !end || end.y >= top[0].y) return [];
+    const sec = L.filter(l => l.y < top[0].y && l.y > end.y), hits = [];
+    PROP_LABELS.forEach(([key, re]) => { const ms = sec.flatMap(l => matchAll(l, re).map(m => ({ key, l, m }))); if (ms.length === 1) hits.push(ms[0]); });
+    return hits.map(({ key, l, m }) => {
+      const next = hits.filter(h => h.l === l && h.m.x0 > m.x1).sort((a, b) => a.m.x0 - b.m.x0)[0], stop = next ? next.m.x0 - 4 : page.w - 28, across = hits.filter(h => h.l === l).length, low = sec.filter(x => x.y < l.y - 2)[0];
+      const inCol = x => x.spans.filter(sp => sp.it.x >= m.x0 - 6 && sp.it.x < stop).map(sp => sp.it.s).join(' ').trim(), isLabel = x => hits.some(h => h.l === x) || PROP_LABELS.some(([, re]) => re.test(x.text));
+      const beside = l.spans.filter(sp => sp.it.x >= m.x1 - 1 && sp.it.x < stop).map(sp => sp.it.s).join(' ').trim(), under = low && !isLabel(low) && l.y - low.y < l.h * 2.2 ? inCol(low) : '';
+      const below = !beside && (across >= 3 || stop - m.x1 < 40), y0 = below ? l.y - 13 : l.y, x0 = below ? m.x0 : m.x1 + 4, floor = sec.filter(x => x.y < l.y - 2 && (isLabel(x) || (!below && inCol(x))))[0], b = floor ? floor.y + floor.h + 1 : Math.max(end.y + end.h + 3, y0 - 26);
+      return box({ id: key, key, kind: 'area', page: page.n, x: x0, y: y0, w: Math.max(30, stop - x0), h: Math.max(FONT_SIZE + 2, y0 + FONT_SIZE - b), label: LABELS[key], source: 'anchor', printed: beside || under || undefined });
+    });
+  }
+
   function buildMap(pages) {
     const edition = readEdition(pages), places = [], missing = [], found = new Set();
     const add = p => { if (p && !places.some(x => x.id === p.id)) { places.push(p); found.add(p.key); } };
@@ -182,6 +206,10 @@
         add(box({ id: 'purchaser', key: 'purchaser', kind: 'area', page: page.n, x: pl.x0 + 3, y: pl.y - 12, w: (nom ? nom.x0 : page.w - 28) - pl.x0 - 9, h: pl.y - 12 - bottom + FONT_SIZE, label: LABELS.purchaser, source: 'anchor', printed: printed || undefined }));
         if (nom) add(box({ id: 'nominee', key: 'nominee', kind: 'strike', page: page.n, x: nom.x0, y: pl.y, w: nom.x1 - nom.x0, h: pl.h, label: LABELS.nominee, source: 'anchor' }));
       }
+      const vh = findLines(L, /^VENDOR:/); if (vh.length === 1 && pl && pl.y < vh[0].y - 20) { const v = vh[0], bottom = pl.y + pl.h + 2;
+        add(box({ id: 'vendor', key: 'vendor', kind: 'area', page: page.n, x: v.x0 + 3, y: v.y - 12, w: page.w - 28 - v.x0 - 3, h: v.y - 12 - bottom + FONT_SIZE, label: LABELS.vendor, source: 'anchor', printed: L.filter(l => l.y < v.y - 2 && l.y > bottom).map(l => l.text.trim()).concat(textRight(v, /^VENDOR:/)).join(' ').trim() || undefined })); }
+      propPlaces(page, L).forEach(add);
+      const dh = findLines(L, /^\s*Deposit (?:holder|to be held by|held by)\b[^:]{0,20}:/i); if (dh.length === 1) add(textAfter(L, dh[0], matchAll(dh[0], /^\s*Deposit (?:holder|to be held by|held by)\b[^:]{0,20}:/i)[0], 'deposit_holder', page));
       const g = findLine(L, /registered under the GST Act/); if (g) add(yesNoOn(g, 'gst_vendor'));
       const ppv = findLine(L, /Purchase price allocation/); if (ppv) add(yesNoOn(ppv, 'ppa_vendor'));
       const ppp = findLine(L, /Purchaser\s*\/\s*Purchaser.{0,2}s\s*Nominee/); if (ppp) add(yesNoOn(ppp, 'ppa_purchaser'));
@@ -282,7 +310,7 @@
         if (cd) { const m = matchAll(cd, /^Contact Details:/)[0]; const nx = L.find(l => l.y < cd.y && nextRe.test(l.text));
           add(box({ id: never, key: never, kind: 'never', page: page.n, x: m.x1 + 4, y: cd.y, w: page.w - m.x1 - 32, h: nx ? cd.y - nx.y - 4 : cd.h, label: LABELS[never], source: 'anchor' })); } };
       party(/^PURCHASER:/, 'purchaser_back', 'p_contact', /^PURCHASER.?S LAWYERS:/);
-      party(/^VENDOR:/, null, 'v_contact', /^VENDOR.?S LAWYERS:/); }
+      party(/^VENDOR:/, 'vendor_back', 'v_contact', /^VENDOR.?S LAWYERS:/); }
     // signatures, names and witnesses
     const sg = pageOf(/Signature of Purchaser\(s\):/);
     if (sg) { const { page, L } = sg, mid = page.w / 2, hd = findLine(L, /Signature of Purchaser\(s\):/);
@@ -418,7 +446,8 @@
   // input: { details (the offer as it stands), map (places), terms (the library rows), clauses (Tim's wording: {electrical, ...}),
   //   edits ({items: {id: text}, custom_ok, custom_wording, date_format: 'date'|'date_days', extra_terms: [text]}),
   //   today ('YYYY-MM-DD', the day the draft counts working days from), province, vendorLawyer ({firm, person, email, phone, source}),
-  //   parties ([{ who, email, phone }]: the vendors and anyone else whose own details must never go on) }
+  //   parties ([{ who, email, phone }]: the vendors and anyone else whose own details must never go on),
+  //   property (Doc signer only: { vendors: [names], address, legal, title, area, holder: 'nzret' | 'vendor_lawyer', holder_text }) }
   // returns { items: [{ id, key, place, page, kind: text|area|strike|lines, text, x, y, w, h, label, placeholder }], needs: [{ id, text, blocking }], terms: [...] }
   function planDraft(input) {
     const d = input.details || {}, map = input.map || { places: [] }, E = input.edits || {}, edits = E.items || {}, items = [], needs = [];
@@ -427,6 +456,7 @@
     // a blocking item stops approval; an "ackable" one can be cleared by Tim ticking that he has checked it
     const need = (id, text, blocking, ackable) => { if (!needs.some(n => n.id === id)) needs.push(Object.assign({ id, text, blocking: !!blocking }, ackable ? { ackable: true } : {})); };
     const has = k => Object.prototype.hasOwnProperty.call(edits, k);
+    const fillFor = (id, place) => { const n = needs.find(x => x.id === id); if (n) n.fill = place; };   // Tim can type it beside the line that asks for it (edits.items[place])
     const typedChecks = [];
     const put = (id, place, text, extra) => {
       if (!place) { need('missing_' + id, `There is no place for ${extra && extra.label || id} on this blank. Add it to the places on the blank, or write it in by hand.`, !(extra && extra.optional)); return; }
@@ -444,6 +474,23 @@
       items.push({ id, key: place.key, place: place.id, page: place.page, kind: 'strike', x: part.x, y: place.y, w: part.w, h: place.h, label: `${label}: ${yes ? 'Yes' : 'No'}`, value: yes ? 'Yes' : 'No' }); };
     const already = (place, label) => { if (place && place.printed) need('printed_' + place.id, `${label}: the blank already says "${place.printed.slice(0, 120)}". Check it against the offer.`, false); };
 
+    // Doc signer (B1): what the home and the sellers are, on a blank that came without them. Words already printed are left as they are, as the deposit's are. One that has
+    // nothing to put, or no place found for it, is asked about once and stops the draft until he fills it in or says he has checked it
+    function planHome(H) {
+      const t = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim(), names = (H.vendors || []).map(t).filter(Boolean), who = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0] || '';
+      const none = [], low = v => t(v).toLowerCase(), fits = (id, said, text) => (id === 'vendor' ? names : [text]).every(x => low(said).includes(low(x)));
+      const one = (id, text, ask) => { const p = P(id), label = LABELS[id], said = has(id) ? t(edits[id]) : t(text);
+        if (p && p.printed) { if (id !== 'vendor_back' && t(text) && !fits(id, p.printed, text)) need('printed_' + id, `${label}: the blank already says "${p.printed.slice(0, 120)}". Left as it is. Check it.`, true, true); return; }
+        if (p && said) { put(id, p, said, { label, item: { fit: true } }); return; }
+        if (!ask) return; if (!p) { none.push(label); return; }
+        need('home_' + id, `${label}: empty on the blank. Type it here, or tick if it isn't needed.`, true, true); fillFor('home_' + id, id); };
+      one('vendor', who, true); one('vendor_back', who, false); one('prop_address', H.address, true); one('prop_estate', '', true); one('prop_legal', H.legal, true); one('prop_area', H.area, false); one('prop_title', H.title, true); one('deposit_holder', H.holder_text, false);
+      if (none.length) need('home_places', `No place was found on this blank for: ${none.join(', ')}. Check the page has ${none.length === 1 ? 'it' : 'them'}, or add ${none.length === 1 ? 'its place' : 'their places'}.`, true, true);
+      const slots = byKey('name_vendor'); if (!slots.some(x => x.printed)) names.forEach((n, i) => { if (slots[i]) put('name_vendor_' + (i + 1), slots[i], n, { label: 'Vendor name ' + (i + 1) }); });
+      // 21.2 says the trust holds it, and he chose the sellers' lawyer. With KiwiSaver, 21.3 already says the lawyer
+      if (H.holder === 'vendor_lawyer' && d.kiwisaver !== true && P('clause21_2')) need('holder_clause', "You chose the sellers' lawyer to hold the deposit, and clause 21.2 on this blank is about the NZ Real Estate Trust. Check the page: strike it out if it doesn't apply.", true, true);
+      if (H.holder === 'nzret' && d.kiwisaver === true) need('holder_clause', "Some of the deposit comes from KiwiSaver, so clause 21.3 has the sellers' lawyer hold it. You chose your usual trust account. Check which is right.", true, true);
+    }
     // the date at the top: left blank until fully agreed
     need('date', 'The date at the top is left blank. You add it in full, with the month name, once the agreement is fully agreed.', false);
     // the purchaser: full legal names, or the entity, and "and/or nominee" as chosen
@@ -473,7 +520,8 @@
     need('gst_inclusive', 'Plus GST or inclusive of GST: strike out one if it applies (if neither is struck out, the price includes GST, if any).', false);
     // deposit: the blank's own (printed) unless it has none
     const dp = P('deposit'); if (dp && dp.printed) need('deposit', `Deposit: the blank already says "${dp.printed.slice(0, 120)}". Left as it is.`, false);
-    else if (dp) need('deposit_empty', 'Deposit: the blank has no deposit filled in. Add it.', true);
+    else if (dp && String(edits.deposit || '').trim()) put('deposit', dp, edits.deposit, { label: 'Deposit' });   // Doc signer (B1): his own words for it, typed beside this line on the draft
+    else if (dp) { need('deposit_empty', 'Deposit: the blank has no deposit filled in. Add it.', true); fillFor('deposit_empty', 'deposit'); }
     // dates that break the rules (Tim, 9 December 2026): a chosen date that is not a working day, or a chosen settlement on or before the
     // last condition date. Each blocks approval with Tim's line, and is never drafted.
     // (heldRefusals: every held date that breaks them, whether or not it has passed)
@@ -727,6 +775,7 @@
       put('vl_service', P('vl_service'), V.email, { label: "Vendor's lawyers: email for notices", optional: true });
       need('vendor_lawyer_from', `Vendor's lawyers: taken from ${V.source || 'the property file'}. Check they are acting on this sale.`, false);
     } else if (vlEmpty) need('vendor_lawyer_none', "The vendor's lawyers aren't on the blank or the property file. Add them.", false);
+    if (input.property) planHome(input.property);
     // Areas Tim marked on the drafted pages (edits.marks), in PDF points on the blank's own pages: initials or a signature (signing
     // places for the signing step; nothing is drawn), a strike-out (a line through one line of text, a crossed box over more), his
     // typed text, or a highlight. Marks are only ever added; the REINZ text is never changed.
@@ -803,7 +852,8 @@
         boxes.push({ id: it.id, page: it.page, x: Math.min(...ls.map(l => l.x0)), y: Math.min(...ls.map(l => l.y)), w: Math.max(...ls.map(l => l.x1)) - Math.min(...ls.map(l => l.x0)), h: Math.max(...ls.map(l => l.y + l.h)) - Math.min(...ls.map(l => l.y)), kind: 'strike', label: it.label });
         continue;
       }
-      let size = it.size || FONT_SIZE; const lh = size * 1.25;
+      let size = it.size || FONT_SIZE; if (it.fit && it.kind === 'area') while (size > 6.5 && wrap(font, it.text, size, it.w).length > Math.max(1, Math.floor((it.h - size) / (size * 1.25)) + 1)) size -= 0.25;   // the home's own places are small: the words shrink a little before they are said not to fit
+      const lh = size * 1.25;
       if (it.kind === 'text') {
         let t = it.text; while (size > 6.5 && font.widthOfTextAtSize(t, size) > it.w) size -= 0.25;
         const lines_ = font.widthOfTextAtSize(t, size) > it.w ? wrap(font, t, size, Math.max(it.w, 40)) : [t];
@@ -923,7 +973,7 @@
       .concat((r.added_pages || []).map((ap, i) => ({ id: 'added_page_' + (i + 1), label: `Page added after page ${ap.source_page}${ap.number ? `, numbered ${ap.number.written}` : ' (plain)'}`, kind: 'page', page: ap.page, source_page: ap.source_page, bands: ap.bands, number: ap.number, plain: !!ap.plain, boxes: [] })));
   }
 
-  const DRAFT = { placedFrom, termNo, refNo, EDITIONS, EDITION_RE, editionOk, readPages, lines, xAt, matchAll, readEdition, editionPages, buildMap, parseChattels, numberIn, daysWords, FRONT_CONDITIONS, LABELS,
+  const DRAFT = { placedFrom, termNo, refNo, EDITIONS, EDITION_RE, editionOk, readPages, lines, xAt, matchAll, readEdition, editionPages, buildMap, parseChattels, numberIn, daysWords, FRONT_CONDITIONS, LABELS, SELLER_PLACES,
     packText, packBatches, placeFromProposal, rectOf, nsn, phoneRuns, plainText, ownContacts, holdsOwn, pickVendorLawyer, PROPOSAL_KINDS, planDraft, ruleApplies, fullDate, PLACEHOLDERS, placeholderFor, isPlaceholder, winAnsi, renderDraft, wrap, INK, FONT_SIZE };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = DRAFT; root.DRAFT = DRAFT;

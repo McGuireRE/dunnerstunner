@@ -130,7 +130,7 @@
     const groups = new Map();
     (placed || []).forEach(it => {
       if (!it || !(it.boxes || []).length) return;
-      if (it.id === 'further_terms' || /^name_purchaser_/.test(it.id)) return;   // terms are initialled one by one; names belong to the signature block
+      if (it.id === 'further_terms' || /^name_(purchaser|vendor)_/.test(it.id)) return;   // terms are initialled one by one; names belong to the signature block
       // a box Tim drew for initials or a signature is a signing place for that side (makePlaces, step 4b), never a filled box
       if (it.kind === 'mark' && (it.mark === 'initials' || it.mark === 'signature')) return;
       const g = /^chattel_x_/.test(it.id) ? it.id : (it.place || it.id);
