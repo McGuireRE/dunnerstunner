@@ -23,7 +23,7 @@ const small = (p, s) => p.$$eval(s, l => l.filter(e => e.getClientRects().length
 
   await part('1', async () => {
     const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(full()); await go('');
-    out.menu = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim())); expect(JSON.stringify(out.menu) === JSON.stringify(['Home', 'Properties', 'People', 'Prospecting', 'Reports']), '1: five in the menu: ' + out.menu);
+    out.menu = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim())); expect(JSON.stringify(out.menu) === JSON.stringify(['Home', 'Properties', 'People', 'Prospecting', 'Documents']), '1: five in the menu: ' + out.menu);
     const lit = () => p.$$eval('#pNav a[aria-current="page"]', l => l.map(a => a.textContent.trim()).join());
     expect(await lit() === 'Home', '1: Home is lit');
     expect(await p.getAttribute('#pHome', 'data-tab') === 'feed' && await seen(p, '.ph-feed') && !(await seen(p, '#dyPage')), '1: Home opens on the Feed');

@@ -61,7 +61,7 @@ const STOPPED = B('old-stop', 'Rbold batch', 'letter', [{ address: '9 Madeup Ave
 
   // ── the menu and the two tabs ──
   let X = await mk(390), p = X.p; await signIn(p, TIM, SEED); await open(p, '');
-  expect((await all(p, '#pNav a')).join('|') === 'Home|Properties|People|Prospecting|Reports', 'the menu\'s Leads is Prospecting');
+  expect((await all(p, '#pNav a')).join('|') === 'Home|Properties|People|Prospecting|Documents', 'the menu\'s Leads is Prospecting');
   await p.click('#pNav a:has-text("Prospecting")'); await wait(p, 900);
   expect((await at(p)) === '/leads' && (await p.isVisible('#ldList')) && (await p.getAttribute('#prTab-leads', 'aria-selected')) === 'true', 'the first time it opens on Leads, shown by its own page');
   expect((await p.getAttribute('#pNav a[data-plink="prospecting"]', 'aria-current')) === 'page' && (await txt(p, '#prTop .pr-title')) === 'Prospecting', 'and lights Prospecting');

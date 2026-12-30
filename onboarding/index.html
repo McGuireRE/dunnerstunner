@@ -2951,10 +2951,10 @@ button.ps-row:hover { border-color: var(--accent); }
    the wrapper divs in the markup are plain stacked blocks. */
 @media screen and (min-width: 900px) {
   body.pnav-on main:has(> .pf-page > .pf-two), body.pnav-on main:has(> #hmPage), body.pnav-on main:has(> #ppPage), body.pnav-on main:has(> #pPropList),
-  body.pnav-on main:has(> #pPeople), body.pnav-on main:has(> #prosPage), body.pnav-on main:has(> #apvList), body.pnav-on main:has(> #arList), body.pnav-on main:has(> #slPage),
+  body.pnav-on main:has(> #pPeople), body.pnav-on main:has(> #prosPage), body.pnav-on main:has(> #apvList), body.pnav-on main:has(> #arList), body.pnav-on main:has(> #agPageList), body.pnav-on main:has(> #slPage),
   body.pnav-on main:has(> #apsPage), body.pnav-on main:has(> #absPage), body.pnav-on main:has(> #cmpPage) { max-width: 1180px; }
   body:has(main > .pf-page > .pf-two) :is(.p-up-row, .off-bar), body:has(main > #hmPage) :is(.p-up-row, .off-bar), body:has(main > #ppPage) :is(.p-up-row, .off-bar),
-  body:has(main > #pPropList) :is(.p-up-row, .off-bar), body:has(main > #pPeople) :is(.p-up-row, .off-bar), body:has(main > #prosPage) :is(.p-up-row, .off-bar), body:has(main > #apvList) :is(.p-up-row, .off-bar), body:has(main > #arList) :is(.p-up-row, .off-bar),
+  body:has(main > #pPropList) :is(.p-up-row, .off-bar), body:has(main > #pPeople) :is(.p-up-row, .off-bar), body:has(main > #prosPage) :is(.p-up-row, .off-bar), body:has(main > #apvList) :is(.p-up-row, .off-bar), body:has(main > #arList) :is(.p-up-row, .off-bar), body:has(main > #agPageList) :is(.p-up-row, .off-bar),
   body:has(main > #slPage) :is(.p-up-row, .off-bar), body:has(main > #apsPage) :is(.p-up-row, .off-bar), body:has(main > #absPage) :is(.p-up-row, .off-bar),
   body:has(main > #cmpPage) :is(.p-up-row, .off-bar) { max-width: 1180px; }
   /* a property file: the next step and the work on the left, the property and its owners (open from the start) on the right */
@@ -16808,7 +16808,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       H.header('List a home', '', 0); H.actions(false);
       H.main().innerHTML = `<div class="view-pad qk" id="qlPage"><h1>List a home</h1><div id="qlTop" hidden></div>
         <label class="f" for="qlAddr">Address</label><input type="text" id="qlAddr" autocomplete="off" maxlength="300" value="${esc(had.address || '')}"><div id="qlMatch"></div><p class="small" id="qlOn" role="status" hidden>On file. Check the owners below.</p>
-        <div id="qlPeople"></div>${H.pill('id="qlAdd"', 'Add another owner')}
+        <div id="qlPeople"></div><button class="btn link" type="button" id="qlAdd">+ Add another owner</button>
         <div class="toolbar"><button class="btn primary" type="button" id="qlNext">Next</button></div><div id="qlSays" class="small" role="status"></div></div>`;
       const page = $('#qlPage'), addr = $('#qlAddr'), here = () => page.isConnected && seq === H.seq(), tidy = s => String(s || '').replace(/\s+/g, ' ').trim();
       const pull = () => { $$('[data-qlp]', page).forEach(c => { const p = S.people[+c.dataset.qlp], n = $('[data-k=legal_name]', c).value; if (tidy(n) !== tidy(p.legal_name) && p.on) S.people[+c.dataset.qlp] = { legal_name: n, email: $('[data-k=email]', c).value }; else { p.legal_name = n; p.email = $('[data-k=email]', c).value; } }); return S.people; };

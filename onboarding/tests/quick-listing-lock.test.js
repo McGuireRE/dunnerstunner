@@ -1,0 +1,22 @@
+// The quick listing and the lock (100, 122): At the table and Sign are done with the owners there, so the lock waits, his menu is away, and leaving covers the device first.
+// List a home and the appraisal are his own pages, so they lock as any page does, and what he typed is there after. Invented data only.
+const K = require('./quick-kit.js'), { P } = K;
+require('./portal-security-rig.js')(async (S, step) => {
+  const { expect, wait, mk, PB, pane, pin, pass } = S, at = p => p.evaluate(() => location.pathname.replace(/^\/portal\//, ''));
+  const start = async (ctx, make) => { const p = await ctx.newPage(); await S.signIn(p, { seed: K.seed() }); await p.goto(PB); await wait(p, 900); await S.lockSet(p); if (!make) return p;
+    const r = await p.evaluate(async a => { const q = await window.supabase.createClient('x', 'y').rpc('agent_quick_list', { p_key: crypto.randomUUID(), p_property: null, p_address: a, p_different: false, p_people: [{ legal_name: 'Alex Rbtest Sample', email: 'alex@example.com' }] }); return q.data || q.error; }, P.NEW); expect(r.agreement_id, 'made: ' + JSON.stringify(r)); p.base = `properties/${r.property_id}/quick/${r.agreement_id}/`; return p; };
+
+  await step('his own pages lock', async () => {
+    const ctx = await mk(), p = await start(ctx); await p.goto(PB + 'processes/list'); await S.until(p, () => document.querySelector('#qlAddr')); await wait(p, 500); await p.fill('#qlAddr', P.NEW); await p.fill('#qlN0', 'Alex Rbtest Sample'); await wait(p, 300); await pass(p, 21); expect((await pane(p)) === 'pin', 'List a home: covered'); await pin(p, '482615'); await S.until(p, () => !document.querySelector('#lkCover')); expect((await p.inputValue('#qlAddr')) === P.NEW && (await p.inputValue('#qlN0')) === 'Alex Rbtest Sample', 'and what he typed is there'); await ctx.close();
+    const c2 = await mk(), q = await start(c2, true); await q.goto(PB + q.base + 'appraisal'); await S.until(q, () => document.querySelector('#qaLow')); await wait(q, 900); await q.fill('#qaLow', '600000'); await pass(q, 21); expect((await pane(q)) === 'pin', 'the appraisal: covered'); await pin(q, '482615'); await S.until(q, () => !document.querySelector('#lkCover')); expect((await q.inputValue('#qaLow')).replace(',', '') === '600000', 'and his figure is there'); await c2.close(); });
+
+  await step('at the table and signing wait', async () => {
+    const ctx = await mk(), p = await start(ctx, true); for (const [page, el] of [['table', '[data-an="titleOk"]'], ['sign', '#qsGuide']]) { await p.goto(PB + p.base + page); if ((await pane(p)) === 'pin') { await pin(p, '482615'); } await S.until(p, s => document.querySelector(s), el); await wait(p, 600); await p.mouse.click(5, 300);
+        await pass(p, 25); expect(!(await pane(p)), page + ': 25 minutes on, not covered'); expect(!(await p.evaluate(() => { const n = document.querySelector('#pNav'); return n && n.offsetParent && n.getClientRects().length; })) && !(await p.locator('#pUp').isVisible()), page + ': his menu and the way to his files are away'); await p.mouse.click(5, 300); }
+    // saved and closed, on the same phone the owners had: covered before anything of his is drawn
+    await p.click('#next'); expect(await S.until(p, () => document.querySelector('#lkCover')), 'left: covered: ' + await at(p)); await pin(p, '482615'); expect(await S.until(p, () => !document.querySelector('#lkCover')), 'his again'); expect(/agreement\//.test(await at(p)), 'and it is where he was going: ' + await at(p)); await ctx.close(); });
+
+  await step('leaving with something not saved', async () => {
+    const ctx = await mk(), p = await start(ctx, true); await p.goto(PB + p.base + 'sign'); await S.until(p, () => document.querySelector('canvas[id^="pad_"]')); await wait(p, 600); const c = p.locator('canvas[id^="pad_"]').first(); await c.evaluate(e => e.scrollIntoView({ block: 'center' })); const x = await c.boundingBox(); await p.mouse.move(x.x + 20, x.y + 40); await p.mouse.down(); await p.mouse.move(x.x + 120, x.y + 80, { steps: 5 }); await p.mouse.up(); await wait(p, 300);
+    ctx.answer = false; ctx.asked.length = 0; await p.evaluate(() => history.back()); await wait(p, 900); expect(ctx.asked.length >= 1 && /\/sign$/.test(await at(p)) && await p.locator('canvas[id^="pad_"]').count() === 1, 'a drawn signature: asked before it goes, and he stays: ' + JSON.stringify([ctx.asked, await at(p)])); await ctx.close(); });
+});

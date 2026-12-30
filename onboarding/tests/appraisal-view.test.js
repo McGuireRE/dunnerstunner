@@ -68,10 +68,10 @@ const SAMPLE = {
   await signIn(p, 'agent-test@example.com'); await p.goto(PB); await wait(p);
   out.homeLink = await p.$$eval('#pHome a[data-plink="appraisals/new"]', a => a.length);
   expect(out.homeLink === 1, 'Home has an Appraisal report start link');
-  // the Reports tile (it was Appraisals until 29 December 2026) in the portal menu, beside Home, Properties, People and Leads (059: Leads takes the Processes place), all fitting at 390 px
+  // the Documents tile (Reports until 30 December 2026) in the portal menu, beside Home, Properties, People and Leads (059: Leads takes the Processes place), all fitting at 390 px
   out.tile = await p.evaluate(() => { const n = document.getElementById('pNav'), as = Array.from(n.querySelectorAll('a'));
     return { names: as.map(a => a.textContent).join('|'), fit: as.every(a => a.scrollWidth <= a.clientWidth + 1 && a.getBoundingClientRect().right <= innerWidth + 0.5), shown: !n.hidden }; });
-  expect(out.tile.shown && out.tile.names === 'Home|Properties|People|Prospecting|Reports' && out.tile.fit, 'Reports tile in the menu, all five fit: ' + JSON.stringify(out.tile));
+  expect(out.tile.shown && out.tile.names === 'Home|Properties|People|Prospecting|Documents' && out.tile.fit, 'Documents tile in the menu, all five fit: ' + JSON.stringify(out.tile));
   expect(!(await side(p)), 'Home with five menu tiles: no sideways scroll at 390');
   await p.click('#pNav a[data-plink="appraisals"]'); await wait(p);
   out.tileHere = await p.evaluate(() => [location.pathname, document.querySelector('#pNav a[data-plink="appraisals"]').getAttribute('aria-current')]);
@@ -82,7 +82,7 @@ const SAMPLE = {
   expect(!(await p.$('#pHome a[data-plink="appraisals"]')) && !!(await p.$('#pHome a[data-plink="appraisals/new"]')), 'Home: no Appraisals shortcut, an Appraisal report start link');
   await p.click('#pNav a[data-plink="appraisals"]'); await wait(p);
   out.listPath = await p.evaluate(() => location.pathname); out.listH1 = await p.textContent('h1');
-  expect(out.listPath === '/portal/appraisals' && out.listH1 === 'Reports', 'the list opens: ' + out.listPath + ' ' + out.listH1);
+  expect(out.listPath === '/portal/appraisals' && out.listH1 === 'Documents', 'the list opens: ' + out.listPath + ' ' + out.listH1);
   expect(await p.$('#apvList a[data-plink="appraisals/AV1"]') && await p.$('#apvList a[data-plink="appraisals/AV1/present"]'), 'the list links to the appraisal and its presentation');
 
   // ── 2. The appraisal page draws every section ──

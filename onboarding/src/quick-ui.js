@@ -19,7 +19,7 @@
       H.header('List a home', '', 0); H.actions(false);
       H.main().innerHTML = `<div class="view-pad qk" id="qlPage"><h1>List a home</h1><div id="qlTop" hidden></div>
         <label class="f" for="qlAddr">Address</label><input type="text" id="qlAddr" autocomplete="off" maxlength="300" value="${esc(had.address || '')}"><div id="qlMatch"></div><p class="small" id="qlOn" role="status" hidden>On file. Check the owners below.</p>
-        <div id="qlPeople"></div>${H.pill('id="qlAdd"', 'Add another owner')}
+        <div id="qlPeople"></div><button class="btn link" type="button" id="qlAdd">+ Add another owner</button>
         <div class="toolbar"><button class="btn primary" type="button" id="qlNext">Next</button></div><div id="qlSays" class="small" role="status"></div></div>`;
       const page = $('#qlPage'), addr = $('#qlAddr'), here = () => page.isConnected && seq === H.seq(), tidy = s => String(s || '').replace(/\s+/g, ' ').trim();
       const pull = () => { $$('[data-qlp]', page).forEach(c => { const p = S.people[+c.dataset.qlp], n = $('[data-k=legal_name]', c).value; if (tidy(n) !== tidy(p.legal_name) && p.on) S.people[+c.dataset.qlp] = { legal_name: n, email: $('[data-k=email]', c).value }; else { p.legal_name = n; p.email = $('[data-k=email]', c).value; } }); return S.people; };
