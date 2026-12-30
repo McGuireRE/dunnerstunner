@@ -8832,6 +8832,7 @@ window.JOURNEY_MEDIA_HINTS = {
      sha256Hex(text)          SHA-256 of a string (UTF-8), worked out here so the mock database and the tests need nothing else
      chainHash, verifyChain   the timeline's hash chain: each event carries the fingerprint of the one before it
      executionLines(rec)      the execution record's wording (never on the REINZ pages: it is a page added at the end)
+     docLines(rec, words)    the same for any other document in Doc signer: neutral words, every round
      renderRound(PDFLib, ...) the Round 1 PDF: the approved draft untouched, with signatures, initials and marks added on top, and the
                               execution record appended
 
@@ -9180,7 +9181,40 @@ window.JOURNEY_MEDIA_HINTS = {
   // rec: { address, offer_ref, round, draft: { number, sha256 }, places_sha256, made_at, signers: [{ name, method, verified_at, witnessed_by,
   //   id_sighted, consent_at, receipts: [{ guide, version, sha256, at, pages }], first_tap, last_tap, finished_at, places, ua, net, seen_sha256 }],
   //   marks: [{ kind, page, by, at, reviewed_at }], replaced: [{ number, at }] } -> lines [{ t, bold?, size?, gap? }]
+  // the record of any other document (Doc signer, 123), every round of it: rec.doc is its name. It names nobody a buyer or a seller, and the document isn't a form of
+  // anyone's. rec as executionLines' and NEGO.roundLines', and doc_sides, final. words: what each kind of change is called (NEGO.KIND_WORDS)
+  function docLines(rec, words) {
+    const L = [], add = (t, o) => L.push(Object.assign({ t: ansi(t) }, o || {})), W = words || MARK_NAMES, round = rec.round || 1, two = rec.doc_sides > 1, names = (rec.signers || []).map(s => s.name);
+    const and = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1], what = c => `Page ${c.page}: ${W[c.kind] || c.kind}${c.kind === 'insert' && c.text ? ' "' + c.text + '"' : c.kind === 'strike' && c.text ? ' striking "' + c.text + '"' : ''} by ${c.by}, ${NZ(c.at)}`;
+    add('Signing record', { bold: true, size: 15 });
+    add('This page is added by McGuire Real Estate after the document. Nothing in the document itself has been changed: every signature, date and change is added on top.', { size: 8.5 });
+    add(`Document: ${rec.doc}`, { gap: 6 }); if (rec.address) add(`About: ${rec.address}`); add(`${two ? `Round ${round}. ` : ''}Signed by ${and(names)}.`);
+    add(`The document as it was put in, fingerprint (SHA-256): ${(rec.draft && rec.draft.sha256) || ''}`, { size: 8 });
+    if (round > 1) add(`It answers Round ${(rec.base && rec.base.round) || round - 1}, fingerprint (SHA-256): ${(rec.base && rec.base.sha256) || ''}`, { size: 8 });
+    add(`This copy was made and locked by the server on ${NZ(rec.made_at)}. Its own fingerprint is recorded when it is locked, and it is never changed.`, { size: 8.5 });
+    if (round > 1) { const ch = rec.changes || []; add(ch.length ? `Changes made in this round (${ch.length}), each initialled by ${and(names)}:` : `No changes: Round ${round - 1} was accepted as it stood.`, { bold: true, gap: 8 }); ch.forEach(c => add(what(c) + '.', { size: 8.5 })); }
+    if ((rec.own || []).length) { add('Added by a signer in this round (their own mark, not a change):', { bold: true, gap: 8 }); rec.own.forEach(c => add(what(c) + '.', { size: 8.5 })); }
+    if ((rec.lifted || []).length) { add('Taken off this copy at the place of a change (it still shows on the earlier round):', { bold: true, gap: 8 });
+      rec.lifted.forEach(x => add(`Page ${x.page}: the ${x.kind === 'signature' ? 'signature' : x.kind === 'name' ? 'date' : 'initials'} of ${x.who} from Round ${x.round}.`, { size: 8.5 })); }
+    (rec.signers || []).forEach(s => {
+      add(s.name, { bold: true, gap: 8 });
+      if (s.method === 'in_person' && s.no_id_check_at) add(`Signed in person on Tim McGuire's device, without an identity check: Tim McGuire chose to finish without one, ${NZ(s.no_id_check_at)}.`);
+      else if (s.method === 'in_person') { add(`Signed in person on Tim McGuire's device. ${s.witnessed_by || 'Tim McGuire'} saw them sign.`);
+        if (s.id_checked_at) add(`Tim McGuire checked their photo ID (${ID_TYPES[s.id_sighted] || s.id_sighted}; the type only, no ID number is kept): ${NZ(s.id_checked_at)}.`, { size: 8.5 }); }
+      else { add('Signed by a personal link sent only to them.'); add(`Email verified with a one-time code on ${NZ(s.verified_at)}.`); }
+      add(`Agreed to sign electronically: ${NZ(s.consent_at)}.`);
+      add(`Did ${s.places === 1 ? 'the 1 place' : `all ${s.places} places`} themselves: first ${NZ(s.first_tap)}, last ${NZ(s.last_tap)}. Finished: ${NZ(s.finished_at)}.`, { size: 8.5 });
+      add(`Device: ${String(s.ua || 'not recorded').slice(0, 160)}`, { size: 7.5 });
+      if (s.net) add(`Network (kept only as a fingerprint): ${String(s.net).slice(0, 16)}`, { size: 7.5 });
+      add(`Fingerprint (SHA-256) of what they saw and signed: ${s.seen_sha256 || ''}`, { size: 7.5 });
+    });
+    if (round === 1 && (rec.marks || []).length) { add('Marks made while signing', { bold: true, gap: 8 }); rec.marks.forEach(m => add(what(m) + (m.reviewed_at ? '; checked by Tim McGuire ' + NZ(m.reviewed_at) : '') + '.', { size: 8.5 })); }
+    if (two || rec.final) add(rec.final ? (two ? 'Every side has signed this same version, so it is final.' : 'Everyone has signed, so it is final.') : 'It isn\'t final yet: the other side has still to sign this version.', { bold: true, gap: 8 });
+    add('Contact details are never printed here.', { size: 7.5, gap: 6 });
+    return L;
+  }
   function executionLines(rec) {
+    if (rec.doc) return docLines(rec);
     const L = [], add = (t, o) => L.push(Object.assign({ t: ansi(t) }, o || {}));
     add('Execution record', { bold: true, size: 15 });
     add('This page is added by McGuire Real Estate after the agreement. It is not part of the REINZ form, and nothing on the form has been changed.', { size: 8.5 });
@@ -9259,7 +9293,7 @@ window.JOURNEY_MEDIA_HINTS = {
   const ccaPages = pages => (pages || []).filter(p => (p.items || []).map(i => i.s).join(' ').replace(/\s+/g, ' ').match(/client and customer acknowledg/i)).map(p => p.n);
 
   const SIGN = { sha256Hex, sha256Bytes, ZERO, chainHash, chainBody, verifyChain, canon, makePlaces, placesFor, markPlaces, markRect, markOk, MARK_NAMES, filledGroups, rectOfMap, overlap,
-    executionLines, renderRound, snapStrike, ID_TYPES, NO_ROOM, NEAR, textRects, placeRow, GUIDE_NAMES, ccaPages, NZ, IW, IH,
+    executionLines, docLines, renderRound, snapStrike, ID_TYPES, NO_ROOM, NEAR, textRects, placeRow, GUIDE_NAMES, ccaPages, NZ, IW, IH,
     chattelsArea, chattelsBoxes, insideOf, CHATTELS_MSG, OWN_KINDS, isOwn, drawAdded };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = SIGN; root.SIGN = SIGN;
@@ -9284,6 +9318,7 @@ window.JOURNEY_MEDIA_HINTS = {
    changePlaces(...)          the initials of everyone on the countering side beside one change
    renderWorking(PDFLib, ...) a locked round or the agreed copy: the draft untouched, the standing ink and every change on top, the date
                               Tim typed (the agreed copy only), and a record on pages of its own at the end
+   anyPlaces, anyDue, anyFinal, presentAny   the same for any other document in Doc signer, whose places are the boxes Tim put on it
    roundLines, agreementLines the wording of those records (never on the REINZ pages)
    timelineHtml, zip, crc32   the lawyers' pack: every locked round byte for byte, the agreed copy and the timeline as a readable page
 
@@ -9434,6 +9469,37 @@ window.JOURNEY_MEDIA_HINTS = {
     return { places, blocking, counts, first, standing: st };
   }
 
+  /* ───── any other document (Doc signer, migration 123) ───── */
+  // Where each side signs is where Tim put the boxes: { sides: [[{ id, name }], ...], boxes: [{ id, who, kind, page, x, y, w, h }] }. The side that signs first is
+  // 'purchaser' in the records and the one after is 'vendor'; nobody is shown those words. The same rows as the database's doc_places and doc_due
+  function anyPlaces(doc, side) {
+    const pos = new Map((((doc || {}).sides || [])[side === 'vendor' ? 1 : 0] || []).map((p, i) => [p.id, i + 1]));
+    return ((doc || {}).boxes || []).filter(b => pos.has(b.who)).sort((a, b) => a.page - b.page || b.y - a.y || a.x - b.x || (a.id < b.id ? -1 : 1)).map(b => { const n = pos.get(b.who);
+      return { id: `${b.kind === 'signature' ? 'sig' : b.kind === 'initial' ? 'init' : 'date'}:${b.id}:s${n}`, signer: n, kind: b.kind, why: b.kind === 'initial' ? 'ack' : 'block', ref: b.id, page: b.page, x: b.x, y: b.y, w: b.w, h: b.h,
+        label: b.kind === 'signature' ? 'Sign here' : b.kind === 'initial' ? 'Initial here' : 'The date you sign' }; });
+  }
+  // who on a side has to sign again: a change since they last signed took their signature, or its date, off the working copy
+  function anyDue(layers, side) {
+    const last = {}; (layers || []).filter(L => L.side === side).forEach(L => (L.places || []).forEach(p => { if (p.kind === 'signature' && p.why === 'block') last[p.signer] = Math.max(last[p.signer] || 0, L.doc_round); }));
+    return [...new Set(standing(layers).lifted.filter(x => x.side === side && x.why === 'block' && x.by_round > (last[x.signer] || 0)).map(x => x.signer))].sort((a, b) => a - b);
+  }
+  // final: one side has signed, or two have and the newest round changed nothing with nothing left to sign
+  function anyFinal(layers, sides, twoSided) {
+    if (!twoSided) return true; const L = (layers || []).slice().sort((a, b) => a.doc_round - b.doc_round), n = L[L.length - 1], st = standing(L);
+    return !!n && n.doc_round > 1 && !(n.marks || []).some(m => !SIGN.isOwn(m)) && !outstanding(st, sides).length && !['purchaser', 'vendor'].some(s => anyDue(L, s).length);
+  }
+  // what the side the newest round goes to does: all its own boxes the first time; after that, those who lost their signature sign (and date) again. Everyone initials
+  // each change. change: the initials alone, which is what agent_doc_present is given (it puts the side's own boxes in itself)
+  function presentAny(input) {
+    const side = input.side, layers = input.layers || [], st = standing(layers), first = !layers.some(L => L.side === side), pages = input.pages || [], signers = (((input.doc || {}).sides || [])[side === 'vendor' ? 1 : 0] || []).map((p, i) => ({ position: i + 1, name: p.name }));
+    const due = new Set(anyDue(layers, side)), own = anyPlaces(input.doc, side).filter(p => first || (p.why === 'block' && due.has(p.signer))), change = [], blocking = [], obs = rectsOf(st).concat(own);
+    st.changes.forEach(c => { const need = signers.filter(s => !st.ink.some(k => k.side === side && k.signer === s.position && initialsFor(k, c.id))); if (!need.length) return;
+      const page = pages.find(p => p.n === c.page); if (!page) { blocking.push({ id: 'chg:' + c.id, label: 'A change', why: `Page ${c.page} isn't in the document.` }); return; }
+      initialsBeside(c, need, page, obs).forEach(p => { change.push(p); obs.push(p); }); });
+    const places = own.concat(change), counts = {}; signers.forEach(s => { counts[s.position] = places.filter(p => p.signer === s.position && p.kind !== 'date').length; });
+    return { places, change, blocking, counts, first, standing: st, signers };
+  }
+
   /* ───── words ───── */
   const KIND_WORDS = { note: 'a note', strike: 'a line through text', cross: 'a crossed-out box', reinstate: 'a reinstatement', insert: 'typed words', own_initials: 'their own initials', own_name: 'their own name', own_signature: 'their own signature' };
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -9450,6 +9516,7 @@ window.JOURNEY_MEDIA_HINTS = {
   //   draft: { number, sha256 }, places_sha256, made_at, signers (as SIGN.executionLines), changes: [{ kind, page, by, at, text? }],
   //   lifted: [{ side, who, kind, page, by_round }], outstanding }
   function roundLines(rec) {
+    if (rec.doc) return SIGN.docLines(rec, KIND_WORDS);   // any other document (Doc signer)
     const L = [], add = (t, o) => L.push(Object.assign({ t: ansi(t) }, o || {}));
     add(`Execution record: Round ${rec.round}`, { bold: true, size: 15 });
     add('This page is added by McGuire Real Estate after the agreement. It is not part of the REINZ form, and nothing on the form has been changed: every change is added on top.', { size: 8.5 });
@@ -9570,7 +9637,7 @@ window.JOURNEY_MEDIA_HINTS = {
     sign_cancelled: 'Signing stopped', sign_replaced: 'Replaced by a newer draft', sign_change_asked: 'Asked Tim for a change', round_locked: 'Round locked', round_presented: 'Tim authorised presentation',
     round_change: 'A change was made', document_closed: 'Document closed for a fresh copy', agreement_formed: 'Agreement formed',
     party_request: 'Asked Tim to stop', offer_frozen: 'Tim froze the offer', offer_unfrozen: 'Tim unfroze the offer', request_carry_on: 'Tim let them carry on', offer_withdrawn_now: 'Withdrawn',
-    deposit_holder_chosen: 'Deposit holder chosen',
+    deposit_holder_chosen: 'Deposit holder chosen', doc_changed: 'Home and sellers changed', doc_started: 'Put in to be signed',
     sign_undone: 'Undone (kept on the record)', sign_redrawn: 'Signature and initials drawn again', round_reset: 'Tim started the round again', round_reverted: 'Tim went back to the last sealed round',
     agreement_held: 'Confirmation held while frozen (not locked, sealed or dated)', agreement_hold_discarded: 'Held confirmation discarded' };
   const escH = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -9632,7 +9699,7 @@ window.JOURNEY_MEDIA_HINTS = {
     const all = parts.concat(central, [end]), out = new Uint8Array(all.reduce((a, b) => a + b.length, 0)); let p = 0; all.forEach(b => { out.set(b, p); p += b.length; }); return out;
   }
 
-  const NEGO = { typedItems, textWidth, changeRect, atPlace, ROW_REACH, inkOf, standing, outstanding, formed, presentPlaces, changePlaces, initialsBeside, rectsOf, KIND_WORDS, fullDate, parseFullDate, roundLines, agreementLines,
+  const NEGO = { typedItems, textWidth, changeRect, atPlace, ROW_REACH, inkOf, standing, outstanding, formed, presentPlaces, anyPlaces, anyDue, anyFinal, presentAny, changePlaces, initialsBeside, rectsOf, KIND_WORDS, fullDate, parseFullDate, roundLines, agreementLines,
     renderWorking, redrawRound, nextTermNo, timelineHtml, eventWords, zip, crc32, sideName, other, MONTHS, DRAW_VERSION, textWidth, initialsFor };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = NEGO; root.NEGO = NEGO;
@@ -9700,7 +9767,21 @@ window.JOURNEY_MEDIA_HINTS = {
 
   /* ───── signing emails ───── */
   // i: { first (their preferred name), address, side ('purchaser' | 'vendor'), round }
+  // any other document in Doc signer (123): i.doc is its name. The same emails in neutral words: nobody is called a buyer or a seller, and it is called what Tim called it
+  const DOC = {
+    of: i => s_(i.address) ? ` (${s_(i.address)})` : '',
+    link(i) { const first = s_(i.first) || 'there', back = (+i.round || 1) > 2;
+      return { subject: `${back ? 'A change to look at' : 'For you to sign'}: ${s_(i.doc)}`, body: [`Hello ${first},`, `${s_(i.doc)}${DOC.of(i)} ${back ? 'has come back with a change for you to look at' : 'is ready for you to sign'}. This link is just for you, so please don't forward it:`, LINK,
+        `When you open it, I'll email you a one-time code to check it's you.${i.changes ? ' If something needs changing, you can change it there and initial it.' : ''} The link works for 14 days.`,
+        `When you finish, it comes straight to me. Any questions, just call me on ${TIM_PHONE}.`, 'Tim'].join('\n\n') }; },
+    // the signed copy to one person who signed it. Tim sends it himself. i: { first, doc, address }
+    copy(i) { return { subject: `Signed: ${s_(i.doc)}`, body: [`Hello ${s_(i.first) || 'there'},`, `Everyone has signed ${s_(i.doc)}${DOC.of(i)}. Your copy is attached.`, `Any questions, just call me on ${TIM_PHONE}.`, 'Tim'].join('\n\n') }; },
+    notice(i) { const ch = i.changes || [], who = names(i.signers || []) || 'Everyone on that side', t = `${s_(i.doc)}${DOC.of(i)}`;
+      return { subject: `${i.final ? 'Signed by everyone' : 'Signed'}: ${s_(i.doc)}`, body: [`${who} ${(i.signers || []).length === 1 ? 'has' : 'have'} signed ${t}. It is locked.`,
+        ch.length ? `What changed (${ch.length}):\n` + ch.map((c, k) => `${k + 1}. Page ${c.page}: ${KIND[c.kind] || c.kind}${c.text ? ` "${s_(c.text).slice(0, 200)}"` : ''}${c.by ? `, by ${c.by}` : ''}`).join('\n') : '',
+        i.final ? 'That is everyone, so it is final.' : 'Nothing has gone to the other side. Look at it, then send it on when you are ready.', i.portalUrl ? `Look at it here: ${i.portalUrl}` : ''].filter(Boolean).join('\n\n') }; } };
   function signLinkDraft(i) {
+    if (i.doc) return DOC.link(i);
     const first = s_(i.first) || 'there', addr = s_(i.address) || 'the property', v = i.side === 'vendor', later = (+i.round || 1) > 1;
     const subject = v ? `An offer on ${addr}` : later ? `The vendors' reply to your offer: ${addr}` : `Your offer to sign: ${addr}`;
     const what = v ? `I have an offer on ${addr} for you to look at.` : later ? `I have the vendors' reply to your offer for ${addr} for you to look at.` : `Your offer for ${addr} is ready for you to sign.`;
@@ -9713,24 +9794,25 @@ window.JOURNEY_MEDIA_HINTS = {
       'Tim'].join('\n\n');
     return { subject, body };
   }
-  // i: { first, address, by (who made the change), side ('purchaser' | 'vendor') }
+  // i: { first, address, doc?, by (who made the change), side ('purchaser' | 'vendor') }
   function reopenedDraft(i) {
-    const first = s_(i.first) || 'there', addr = s_(i.address) || 'the property';
-    return { subject: `A change to initial: ${addr}`, body: [`${i.side === 'vendor' ? 'Hello' : 'Dear'} ${first},`,
-      `${s_(i.by) || 'Someone on your side'} has made a change to the document for ${addr} since you finished. Please open the link I sent you earlier, initial the change and finish again. You'll be asked for a new code.`,
+    const first = s_(i.first) || 'there', addr = s_(i.doc) || s_(i.address) || 'the property';
+    return { subject: `A change to initial: ${addr}`, body: [`${i.side === 'vendor' || i.doc ? 'Hello' : 'Dear'} ${first},`,
+      `${s_(i.by) || 'Someone on your side'} has made a change to ${i.doc ? addr : 'the document for ' + addr} since you finished. Please open the link I sent you earlier, initial the change and finish again. You'll be asked for a new code.`,
       `It all comes to me before anything goes anywhere. Any questions, just call me on ${TIM_PHONE}.`, 'Tim'].join('\n\n') };
   }
   // after a change was undone (Offers fixes 3): someone reopened by it, whose "please initial the change" draft was set aside, still has
   // to finish again. A draft Tim reads and sends; the same side only, nothing about the other side.
   function finishAgainDraft(i) {
-    const first = s_(i.first) || 'there', addr = s_(i.address) || 'the property';
-    return { subject: `Please finish signing again: ${addr}`, body: [`${i.side === 'vendor' ? 'Hello' : 'Dear'} ${first},`,
-      `The document for ${addr} changed after you finished signing, and that change has since been taken back. Please open the link I sent you earlier and finish signing again. You'll be asked for a new code.`,
+    const first = s_(i.first) || 'there', addr = s_(i.doc) || s_(i.address) || 'the property';
+    return { subject: `Please finish signing again: ${addr}`, body: [`${i.side === 'vendor' || i.doc ? 'Hello' : 'Dear'} ${first},`,
+      `${i.doc ? addr : 'The document for ' + addr} changed after you finished signing, and that change has since been taken back. Please open the link I sent you earlier and finish signing again. You'll be asked for a new code.`,
       `It all comes to me before anything goes anywhere. Any questions, just call me on ${TIM_PHONE}.`, 'Tim'].join('\n\n') };
   }
   // Tim's own notice, once per submitted round. i: { side, round, docRound, address, signers: [names], changes: [{ kind, page, text, by }], portalUrl }
   const KIND = { strike: 'line through text', cross: 'crossed-out passage', insert: 'words added', note: 'handwritten note', reinstate: 'reinstatement' };
   function roundNotice(i) {
+    if (i.doc) return DOC.notice(i);
     const side = i.side === 'vendor' ? 'vendors' : 'purchasers', ch = i.changes || [], addr = s_(i.address) || 'an offer';
     const subject = `Round ${i.round} submitted by the ${side}: ${addr}`;
     const lines = [`The ${side} (${names(i.signers || []) || 'everyone on that side'}) have signed and submitted Round ${i.round}${i.docRound && i.docRound !== i.round ? ` (Document round ${i.docRound})` : ''} for ${addr}. It is locked.`,
@@ -10113,11 +10195,11 @@ window.JOURNEY_MEDIA_HINTS = {
   // Tim's urgent email when a party asks from their own link (024; Offers fixes 3 adds going back to the last sealed round): the subject,
   // what they ask for, and what has (and hasn't) happened. Only ever to Tim.
   function requestNotice(i) {
-    const v = i.side === 'vendor', who = v ? 'a vendor' : 'a purchaser', back = (+i.round || 1) - 1, addr = s_(i.address) || 'an offer';
+    const v = i.side === 'vendor', who = i.doc ? 'someone signing' : v ? 'a vendor' : 'a purchaser', back = (+i.round || 1) - 1, addr = s_(i.doc) || s_(i.address) || 'an offer';
     const ask = i.kind === 'withdraw' ? 'withdraw' : i.kind === 'revert' ? (back >= 1 ? `go back to Round ${back} as it was signed` : 'start this round again from the beginning') : 'stop signing for now';
     const short = i.kind === 'withdraw' ? 'withdraw' : i.kind === 'revert' ? (back >= 1 ? `go back to Round ${back}` : 'start the round again') : 'stop signing';
-    const after = i.kind === 'revert' ? `Nothing has been set aside yet. Only their own link has stopped, and nobody else has been told. Open the offer to ${back >= 1 ? `go back to Round ${back}` : 'start the round again'}, or let them carry on:`
-      : 'Nothing is frozen yet. Only their own link has stopped, and nobody else has been told. Open the offer to Freeze now or Withdraw now:';
+    const after = i.kind === 'revert' ? `Nothing has been set aside yet. Only their own link has stopped, and nobody else has been told. Open the ${i.doc ? 'document' : 'offer'} to ${back >= 1 ? `go back to Round ${back}` : 'start the round again'}, or let them carry on:`
+      : i.doc ? 'Only their own link has stopped, and nobody else has been told. Open the document to stop it, or let them carry on:' : 'Nothing is frozen yet. Only their own link has stopped, and nobody else has been told. Open the offer to Freeze now or Withdraw now:';
     return { subject: `URGENT: ${who} asks to ${short}: ${addr}`, who, ask, after };
   }
 
@@ -10233,7 +10315,7 @@ window.JOURNEY_MEDIA_HINTS = {
     return { subject: `${first} changed ${n > 1 ? n + ' answers' : 'an answer'}: ${addr}`, body: [`${who} changed ${n > 1 ? 'their answers to these questions' : 'their answer to this question'} on their appraisal for ${addr}:`,
       qs.map(q => `- ${q}`).join('\n'), 'What they say now is on the appraisal, under Your priorities. Your plan may need a small change.', i.portalUrl ? `Open the appraisal: ${s_(i.portalUrl)}` : ''].filter(Boolean).join('\n\n') };
   }
-  const MAIL = { LINK, BLANK_RE, get TIM_PHONE() { return TIM_PHONE; }, setAgent, allChanges, stillNeeded, signLinkDraft, reopenedDraft, finishAgainDraft, roundNotice, agreedDrafts, agreedPrice, agreedDates, agreedNotice, PRICE_BLANK, DEPOSIT_HOLDERS, depositRecommended, withdrawDrafts, requestNotice, firstWorkingDay, parseDate, longDate, toHtml, P_ACTION,
+  const MAIL = { LINK, BLANK_RE, get TIM_PHONE() { return TIM_PHONE; }, setAgent, allChanges, stillNeeded, signLinkDraft, reopenedDraft, finishAgainDraft, docCopyDraft: DOC.copy, roundNotice, agreedDrafts, agreedPrice, agreedDates, agreedNotice, PRICE_BLANK, DEPOSIT_HOLDERS, depositRecommended, withdrawDrafts, requestNotice, firstWorkingDay, parseDate, longDate, toHtml, P_ACTION,
     APPRAISAL_LINK, appraisalDraft, appraisalEventNotice, appraisalDocNotice, appraisalChangesNotice, appraisalShareMail, signupCodeMail };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = MAIL; root.MAIL = MAIL;
@@ -17426,6 +17508,81 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     return { list, start, home, facts, mark, is, leaves, left, after, way, made, checkHTML, checkWire, roundsHTML, roundsWire };
   };
 })();
+
+</script>
+<script>
+// The page Tim puts boxes on: one page of a PDF at a time, with zoom, and boxes he draws, drags, resizes and takes off, by finger, mouse or keyboard. One editor, used by the
+// draft review (app.js, viewDraftReview: marks and moved places) and by any other document in Doc signer (doc-any.js: where each person signs). It knows nothing about
+// what a box is for: the page using it keeps the boxes, in page points from the bottom left, and is asked for them by key.
+//   const S = window.BOXUI(O)      S.paint(n)  S.cur()  S.sel()  S.select(k)  S.layer()  S.draw(on)  S.drawing()  S.label(k, text)
+//   O.holder, O.render (drRender), O.bytes (async), O.key, O.under (boxes drawn under these), O.zoom { out, in, say }, O.free (the page still scrolls with a box chosen)
+//   O.list(n, sel)  what is on page n: [{ k, b, label, cls, text }]      O.get(k)  O.put(k, b)  O.min(k) { w, h }
+//   O.make(n, pt)   a new box begun by drawing: its key, or null         O.keep(k)  a way back for a drag that is cancelled    O.remove(k)  true if it went
+//   O.tap(id, n)    something drawn under was tapped: a key to choose, or null
+//   O.done(kind, k) after a change: 'new' 'move' 'size' 'keys', or 'off' (a new one cancelled) 'back' (put back)     O.sync(sel)  the buttons follow     O.painted(cur, doc)
+(function () {
+  const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'], HOW = 'Arrow keys move it. Shift with an arrow key makes it bigger or smaller. Delete takes it off.';
+  window.BOXUI = function (O) {
+    const holder = O.holder, none = () => { }, call = (f, ...a) => (O[f] || none)(...a);
+    let zoom = 1, cur = null, sel = null, drawOn = false, run = 0;
+    const els = () => cur ? [...cur.wrapEl.querySelectorAll('.dr-mark')] : [], elOf = k => els().find(e => e.dataset.mk === k) || null;
+    // a device that can be touched gets finger-sized handles (some phones don't report a coarse pointer to CSS)
+    if (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) document.documentElement.classList.add('dr-touch');
+    // a box on the page; near an edge of the page its handles turn inwards, so they are never cut off
+    const place = (el, b) => { const { W, H } = cur, m = 26 * W / Math.max(1, cur.wrapEl.clientWidth); el.style.left = (b.x / W * 100) + '%'; el.style.width = (b.w / W * 100) + '%'; el.style.top = ((H - b.y - b.h) / H * 100) + '%'; el.style.height = (b.h / H * 100) + '%';
+      el.classList.toggle('dr-at-l', b.x < m); el.classList.toggle('dr-at-r', b.x + b.w > W - m); el.classList.toggle('dr-at-t', H - b.y - b.h < m); el.classList.toggle('dr-at-b', b.y < m); };
+    const markEl = i => { const el = document.createElement('div'); el.className = 'dr-mark ' + (i.cls || '') + (sel === i.k ? ' dr-sel' : ''); el.dataset.mk = i.k; el.setAttribute('role', 'group'); el.setAttribute('aria-label', i.label); if (!O.fixed) { el.tabIndex = 0; el.setAttribute('aria-describedby', 'drMkHow'); }
+      const t = document.createElement('span'); t.className = 'dr-mk-lbl'; t.textContent = i.text || i.label; el.appendChild(t);
+      HANDLES.forEach(h => { const s = document.createElement('span'); s.className = 'dr-h dr-h-' + h; s.dataset.h = h; el.appendChild(s); }); place(el, i.b); cur.wrapEl.appendChild(el); return el; };
+    const layer = () => { if (!cur) return; const at = document.activeElement, had = at && cur.wrapEl.contains(at) && at.dataset.mk; els().forEach(e => e.remove()); (O.list(cur.n, sel) || []).forEach(markEl); const back = had && elOf(had); if (back) back.focus({ preventScroll: true }); sync(); };
+    // the toolbar and the page follow the choice (touch scrolling is off on the page while drawing, and while a box is being edited unless O.free)
+    const sync = () => { if (cur) { cur.wrapEl.classList.toggle('dr-drawing', drawOn); cur.wrapEl.classList.toggle('dr-editing', !!sel && !O.free); cur.wrapEl.classList.toggle('dr-free', !!O.free); } call('sync', sel); };
+    const mark = el => { els().forEach(x => x.classList.toggle('dr-sel', x === el)); sync(); };
+    const paint = async n => { const me = ++run; try { holder.classList.toggle('dr-zoomed', zoom > 1); const r = await O.render(holder, n, O.under || [], { bytes: await O.bytes(), key: O.key }); if (me !== run) return;
+      if (zoom > 1) { r.wrapEl.style.width = (parseFloat(r.wrapEl.style.width) * zoom) + 'px'; r.wrapEl.style.maxWidth = 'none'; }
+      cur = Object.assign(r, { n }); const how = document.createElement('span'); how.className = 'sr'; how.id = 'drMkHow'; how.textContent = HOW; cur.wrapEl.appendChild(how); layer(); if (!O.fixed) wire(r.wrapEl); call('painted', cur, holder._docs && holder._docs[O.key]);
+    } catch (e) { if (me === run) holder.innerHTML = `<p class="small err">${String(e.message || O.noLib).replace(/</g, '&lt;')}</p>`; } };
+    if (O.zoom) { const zv = () => { O.zoom.say.textContent = Math.round(zoom * 100) + '%'; paint(cur ? cur.n : O.first()); }; O.zoom.in.addEventListener('click', () => { if (zoom < 3) { zoom = Math.min(3, zoom + 0.5); zv(); } }); O.zoom.out.addEventListener('click', () => { if (zoom > 1) { zoom = Math.max(1, zoom - 0.5); zv(); } }); }
+    // page points from a pointer, kept inside the page
+    const pt = e => { const r = cur.wrapEl.getBoundingClientRect(); return { x: Math.max(0, Math.min(cur.W, (e.clientX - r.left) / r.width * cur.W)), y: Math.max(0, Math.min(cur.H, cur.H - (e.clientY - r.top) / r.height * cur.H)) }; };
+    const clamp = (b, m) => { const W = cur.W, H = cur.H; b.w = Math.max(m.w, Math.min(W, b.w)); b.h = Math.max(m.h, Math.min(H, b.h)); b.x = Math.max(0, Math.min(W - b.w, b.x)); b.y = Math.max(0, Math.min(H - b.h, b.y)); ['x', 'y', 'w', 'h'].forEach(k => { b[k] = Math.round(b[k] * 10) / 10; }); return b; };
+    function wire(wrap) {
+      wrap.addEventListener('pointerdown', e => {
+        if (e.button > 0) return; const h = e.target.closest('.dr-h'), mk = e.target.closest('.dr-mark'), bx = e.target.closest('.dr-box'), start = pt(e);
+        // the gesture keeps the element it started on: the layer is never rebuilt until the finger, mouse or pen lifts
+        let kind = null, el = null;
+        if (mk) { sel = mk.dataset.mk; kind = h ? h.dataset.h : 'move'; el = mk; mark(el); }
+        else if (drawOn) { const k = O.make(cur.n, start); if (!k) return; sel = k; kind = 'new'; const i = (O.list(cur.n, sel) || []).find(x => x.k === k); el = markEl(i); mark(el); }
+        else if (bx) { const k = call('tap', bx.dataset.id, cur.n); if (k) { sel = k; layer(); } return; }
+        else { if (sel) { sel = null; layer(); } return; }
+        e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) { }
+        const k = sel, m = O.min(k), b0 = Object.assign({}, O.get(k)), back = O.keep(k);
+        const onMove = ev => { const p = pt(ev), dx = p.x - start.x, dy = p.y - start.y; let b = Object.assign({}, b0);
+          if (kind === 'new') b = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) };
+          else if (kind === 'move') { b.x = b0.x + dx; b.y = b0.y + dy; }
+          else { if (/w/.test(kind)) { b.x = Math.min(b0.x + dx, b0.x + b0.w - m.w); b.w = b0.w - (b.x - b0.x); } if (/e/.test(kind)) b.w = b0.w + dx;
+            if (/s/.test(kind)) { b.y = Math.min(b0.y + dy, b0.y + b0.h - m.h); b.h = b0.h - (b.y - b0.y); } if (/n/.test(kind)) b.h = b0.h + dy; }
+          b = clamp(b, m); O.put(k, b); place(el, b); };
+        const onUp = ev => { el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); el.removeEventListener('pointercancel', onUp);
+          // a gesture the device cancelled (a scroll, a second finger): a new box goes; anything else goes back where it was
+          if (ev && ev.type === 'pointercancel') { if (kind === 'new') { O.remove(k); sel = null; } else back(); layer(); return call('done', kind === 'new' ? 'off' : 'back', k); }
+          if (kind === 'new') drawOn = false; layer(); const now = elOf(k); if (now) now.focus({ preventScroll: true }); call('done', kind === 'new' ? 'new' : kind === 'move' ? 'move' : 'size', k); };
+        el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp); el.addEventListener('pointercancel', onUp);
+      });
+      // the same with keys: Tab goes from box to box
+      wrap.addEventListener('focusin', e => { const mk = e.target.closest('.dr-mark'); if (mk && sel !== mk.dataset.mk) { sel = mk.dataset.mk; mark(mk); } });
+      wrap.addEventListener('keydown', e => { const mk = e.target.closest('.dr-mark'); if (!mk || e.ctrlKey || e.metaKey || e.altKey) return; const k = mk.dataset.mk, d = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, 2], ArrowDown: [0, -2] }[e.key];
+        if (d) { e.preventDefault(); const b = Object.assign({}, O.get(k)); if (e.shiftKey) { b.w += d[0]; b.h -= d[1]; if (d[1]) b.y += d[1]; const m = O.min(k); if (b.h < m.h || b.y < 0) return; } else { b.x += d[0]; b.y += d[1]; } const c = clamp(b, O.min(k)); O.put(k, c); place(mk, c); return call('done', 'keys', k); }
+        if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (call('remove', k)) { sel = null; layer(); const n = els()[0]; if (n) n.focus({ preventScroll: true }); } }
+        else if (e.key === 'Escape') { sel = null; mk.blur(); layer(); } });
+    }
+    return { paint, layer, cur: () => cur, sel: () => sel, select: k => { sel = k; layer(); }, draw: on => { drawOn = !!on; sync(); }, drawing: () => drawOn, label: (k, t) => { const e = elOf(k), l = e && e.querySelector('.dr-mk-lbl'); if (l) l.textContent = t; }, el: elOf };
+  };
+})();
+
+</script>
+<script>
+// Any other document (written next)
 
 </script>
 <script>
@@ -30245,74 +30402,30 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#drDownload').addEventListener('click', async () => { try { const bytes = await drDraftBytes(d); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); a.download = `Draft-${d.number}-${(p.address || 'agreement').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 60)}.pdf`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); } catch (e) { $('#drRvErr').textContent = e.message; } });
     // ── the pages: zoom, marks Tim draws, and filled places he moves or resizes (pointer events: mouse, finger and stylus) ──
     const PM = drPageMaps(d.placed), editable = newest && !ap, MIN_W = 10, MIN_H = 8;
-    let zoom = 1, cur = null, sel = null, drawOn = false;
-    const holder = $('#drRvCanvas'), say = t => { const e = $('#drMkSay'); if (e) e.textContent = t; };
-    const placedBox = id => { const x = d.placed.find(p => p.id === id); return x && (x.boxes || [])[0]; };
-    const markEl = (k, b, label, cls) => { const el = document.createElement('div'); el.className = 'dr-mark ' + (cls || ''); el.dataset.mk = k; el.setAttribute('role', 'group'); el.setAttribute('aria-label', label);
-      el.innerHTML = `<span class="dr-mk-lbl">${esc(label)}</span>` + ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(h => `<span class="dr-h dr-h-${h}" data-h="${h}"></span>`).join(''); place(el, b); cur.wrapEl.appendChild(el); return el; };
-    // a box on the page; near an edge of the page its handles turn inwards, so they are never cut off
-    const place = (el, b) => { const { W, H } = cur, m = 26 * W / Math.max(1, cur.wrapEl.clientWidth); el.style.left = (b.x / W * 100) + '%'; el.style.width = (b.w / W * 100) + '%'; el.style.top = ((H - b.y - b.h) / H * 100) + '%'; el.style.height = (b.h / H * 100) + '%';
-      el.classList.toggle('dr-at-l', b.x < m); el.classList.toggle('dr-at-r', b.x + b.w > W - m); el.classList.toggle('dr-at-t', H - b.y - b.h < m); el.classList.toggle('dr-at-b', b.y < m); };
+    // the page itself, the dragging, the keys and the zoom are box-ui.js: these are this draft's own boxes and what is said about them
+    const holder = $('#drRvCanvas'), pick = $('#drRvPick'), dw = $('#drMkDraw'), say = t => { const e = $('#drMkSay'); if (e) e.textContent = t; };
+    const placedBox = id => { const x = d.placed.find(p => p.id === id); return x && (x.boxes || [])[0]; }, nameOf = id => (d.placed.find(x => x.id === id) || {}).label || id;
+    const isM = k => k.startsWith('m:'), markOf = k => MK.marks.find(x => 'm:' + x.id === k), at4 = b => ({ x: b.x, y: b.y, w: b.w, h: b.h });
     const markLabel = m => (DR_MARK[m.type + (m.who ? ':' + m.who : '')] || DR_MARK[m.type] || m.type) + (m.type === 'text' && m.text ? ': ' + m.text.slice(0, 30) : '');
-    // a device that can be touched gets finger-sized handles (some phones don't report a coarse pointer to CSS)
-    if (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) document.documentElement.classList.add('dr-touch');
-    const drawLayer = () => { if (!cur) return; $$('.dr-mark', cur.wrapEl).forEach(e => e.remove()); const bp = PM.blankOf(cur.n);
-      if (bp != null) MK.marks.filter(m => m.page === bp).forEach(m => markEl('m:' + m.id, m, markLabel(m), sel === 'm:' + m.id ? 'dr-sel' : ''));
-      if (bp != null) Object.entries(MK.moves).forEach(([id, mv]) => { if (+mv.to.page === bp && sel !== 'p:' + id) markEl('p:' + id, mv.to, 'Moved: ' + ((d.placed.find(x => x.id === id) || {}).label || id), 'dr-moved'); });
-      if (sel && sel.startsWith('p:')) { const id = sel.slice(2), b = MK.moves[id] ? MK.moves[id].to : Object.assign({ page: bp }, placedBox(id)); if (b) markEl(sel, b, 'Move or resize: ' + ((d.placed.find(x => x.id === id) || {}).label || id), 'dr-sel dr-moved'); }
-      syncTools(); };
-    // the toolbar and the page follow the selection (touch scrolling is off on the page while drawing or editing a box)
-    const syncTools = () => { const del = $('#drMkDel'), rs = $('#drMkReset'), tw = $('#drMkTextW'), m = sel && sel.startsWith('m:') ? MK.marks.find(x => 'm:' + x.id === sel) : null;
-      if (del) del.disabled = !m; if (rs) rs.hidden = !(sel && sel.startsWith('p:') && MK.moves[sel.slice(2)]); if (tw) { tw.hidden = !(m && m.type === 'text'); if (m && m.type === 'text') $('#drMkText').value = m.text || ''; }
-      if (cur) { cur.wrapEl.classList.toggle('dr-drawing', drawOn); cur.wrapEl.classList.toggle('dr-editing', !!sel); } };
-    const selectEl = el => { $$('.dr-mark.dr-sel', cur.wrapEl).forEach(x => { if (x !== el) x.classList.remove('dr-sel'); }); if (el) el.classList.add('dr-sel'); syncTools(); };
-    const paint = async n => { try { holder.classList.toggle('dr-zoomed', zoom > 1); const r = await drRender(holder, n, boxes, { bytes: await drDraftBytes(d), key: 'draft-' + d.id }); r.wrapEl.dataset.draft = d.id;
-        if (zoom > 1) { r.wrapEl.style.width = (parseFloat(r.wrapEl.style.width) * zoom) + 'px'; r.wrapEl.style.maxWidth = 'none'; }
-        cur = Object.assign(r, { n }); r.wrapEl.classList.toggle('dr-drawing', drawOn); drawLayer(); if (editable) wirePage(r.wrapEl);
-        const doc = holder._docs && holder._docs['draft-' + d.id], pk = $('#drRvPick');
-        if (doc && pk.options.length < doc.numPages) { const cnt = k => boxes.filter(x => x.page === k).length; pk.innerHTML = Array.from({ length: doc.numPages }, (_, i) => i + 1).map(k => `<option value="${k}" ${k === n ? 'selected' : ''}>Page ${k}${cnt(k) ? ` (${cnt(k)})` : ''}${PM.added.includes(k) ? ', added' : ''}</option>`).join(''); }
-      } catch (e) { holder.innerHTML = `<p class="small err">${esc(e.message || drNoLib)}</p>`; } };
-    const pick = $('#drRvPick'); pick.addEventListener('change', () => { sel = null; paint(+pick.value); }); if (pagesWith.length) paint(pagesWith[0]);
-    const zv = () => { $('#drZoomV').textContent = Math.round(zoom * 100) + '%'; paint(cur ? cur.n : +pick.value); };
-    $('#drZoomIn').addEventListener('click', () => { if (zoom < 3) { zoom = Math.min(3, zoom + 0.5); zv(); } }); $('#drZoomOut').addEventListener('click', () => { if (zoom > 1) { zoom = Math.max(1, zoom - 0.5); zv(); } });
-    const dw = $('#drMkDraw'); if (dw) dw.addEventListener('click', () => { drawOn = !drawOn; dw.setAttribute('aria-pressed', String(drawOn)); dw.textContent = drawOn ? 'Drawing: drag on the page' : 'Draw a box'; if (cur) cur.wrapEl.classList.toggle('dr-drawing', drawOn);
-      if (drawOn && cur && PM.blankOf(cur.n) == null) say('This page was added for the further terms. Marks go on the pages of the blank.'); });
-    const dl = $('#drMkDel'); if (dl) dl.addEventListener('click', () => { if (!sel || !sel.startsWith('m:')) return; MK.marks = MK.marks.filter(m => 'm:' + m.id !== sel); sel = null; drawLayer(); say('Box deleted. Re-draft to apply it.'); });
-    const rsb = $('#drMkReset'); if (rsb) rsb.addEventListener('click', () => { if (!sel || !sel.startsWith('p:')) return; delete MK.moves[sel.slice(2)]; sel = null; drawLayer(); say('Put back where it was. Re-draft to apply it.'); });
-    const mt = $('#drMkText'); if (mt) mt.addEventListener('input', () => { const m = sel && MK.marks.find(x => 'm:' + x.id === sel); if (m) { m.text = mt.value.slice(0, 500); const l = $(`.dr-mark[data-mk="${sel}"] .dr-mk-lbl`); if (l) l.textContent = markLabel(m); } });
-    // page points from a pointer, kept inside the page
-    const pt = e => { const r = cur.wrapEl.getBoundingClientRect(); return { x: Math.max(0, Math.min(cur.W, (e.clientX - r.left) / r.width * cur.W)), y: Math.max(0, Math.min(cur.H, cur.H - (e.clientY - r.top) / r.height * cur.H)) }; };
-    const clamp = b => { const W = cur.W, H = cur.H; b.w = Math.max(MIN_W, Math.min(W, b.w)); b.h = Math.max(MIN_H, Math.min(H, b.h)); b.x = Math.max(0, Math.min(W - b.w, b.x)); b.y = Math.max(0, Math.min(H - b.h, b.y)); ['x', 'y', 'w', 'h'].forEach(k => { b[k] = Math.round(b[k] * 10) / 10; }); return b; };
-    function wirePage(wrap) {
-      wrap.addEventListener('pointerdown', e => {
-        if (e.button > 0) return; const bp = PM.blankOf(cur.n), h = e.target.closest('.dr-h'), mk = e.target.closest('.dr-mark'), bx = e.target.closest('.dr-box');
-        let target = null, kind = null, start = pt(e);
-        // the gesture keeps the element it started on: the layer is never rebuilt until the finger, mouse or pen lifts
-        let el = null;
-        if (mk) { sel = mk.dataset.mk; target = sel; kind = h ? h.dataset.h : 'move'; el = mk; selectEl(el); }
-        else if (drawOn && bp != null) { const [ty, who] = $('#drMkType').value.split(':'), m = { id: 'k' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), page: bp, x: start.x, y: start.y, w: MIN_W, h: MIN_H, type: ty }; if (who) m.who = who; if (ty === 'text') m.text = '';
-          MK.marks.push(m); sel = 'm:' + m.id; target = sel; kind = 'new'; el = markEl(sel, m, markLabel(m), 'dr-sel'); selectEl(el); }
-        else if (bx && bp != null) { const it = d.placed.find(x => x.id === bx.dataset.id); if (!it || !DR_MOVABLE.includes(it.kind)) { say('That place can\'t be moved here.'); return; } sel = 'p:' + it.id; drawLayer(); say('Drag it to move it, or its handles to resize it. Re-draft to apply it.'); return; }
-        else { if (sel) { sel = null; drawLayer(); } return; }
-        e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) { }
-        const isMark = target.startsWith('m:'), m = isMark ? MK.marks.find(x => 'm:' + x.id === target) : null, pid = isMark ? null : target.slice(2);
-        const b0 = isMark ? Object.assign({}, m) : Object.assign({ page: bp }, MK.moves[pid] ? MK.moves[pid].to : placedBox(pid)), mv0 = isMark ? null : MK.moves[pid] ? JSON.parse(JSON.stringify(MK.moves[pid])) : null;
-        const onMove = ev => { const p = pt(ev), dx = p.x - start.x, dy = p.y - start.y; let b = Object.assign({}, b0);
-          if (kind === 'new') b = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) };
-          else if (kind === 'move') { b.x = b0.x + dx; b.y = b0.y + dy; }
-          else { if (/w/.test(kind)) { b.x = Math.min(b0.x + dx, b0.x + b0.w - MIN_W); b.w = b0.w - (b.x - b0.x); } if (/e/.test(kind)) b.w = b0.w + dx;
-            if (/s/.test(kind)) { b.y = Math.min(b0.y + dy, b0.y + b0.h - MIN_H); b.h = b0.h - (b.y - b0.y); } if (/n/.test(kind)) b.h = b0.h + dy; }
-          b = clamp(Object.assign({ page: b0.page }, b)); if (isMark) Object.assign(m, { x: b.x, y: b.y, w: b.w, h: b.h }); else MK.moves[pid] = { from: MK.moves[pid] ? MK.moves[pid].from : Object.assign({ page: bp }, placedBox(pid)), to: Object.assign({ page: bp }, b) }; place(el, b); };
-        const onUp = ev => { el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); el.removeEventListener('pointercancel', onUp);
-          // a gesture the device cancelled (a scroll, a second finger): a new box goes; anything else goes back where it was
-          if (ev && ev.type === 'pointercancel') { if (kind === 'new') { MK.marks = MK.marks.filter(x => x !== m); sel = null; } else if (isMark) Object.assign(m, { x: b0.x, y: b0.y, w: b0.w, h: b0.h }); else if (mv0) MK.moves[pid] = mv0; else delete MK.moves[pid];
-            drawLayer(); return say(kind === 'new' ? 'The box was cancelled. Draw it again.' : 'Cancelled.'); }
-          drawLayer();
-          if (kind === 'new') { drawOn = false; if (dw) { dw.setAttribute('aria-pressed', 'false'); dw.textContent = 'Draw a box'; } syncTools(); say(m.type === 'text' ? 'Type the text for the box below, then re-draft.' : 'Box added. Drag it or its handles to adjust it, then re-draft.'); if (m.type === 'text') { const t = $('#drMkText'); if (t) t.focus(); } }
-          else say('Re-draft to apply it.'); };
-        el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp); el.addEventListener('pointercancel', onUp);
-      });
-    }
+    const drawSay = () => { const on = S.drawing(); if (dw) { dw.setAttribute('aria-pressed', String(on)); dw.textContent = on ? 'Drawing: drag on the page' : 'Draw a box'; } };
+    const drop = k => { if (!k) return false; if (isM(k)) MK.marks = MK.marks.filter(m => 'm:' + m.id !== k); else if (MK.moves[k.slice(2)]) delete MK.moves[k.slice(2)]; else return false; say(isM(k) ? 'Box deleted. Re-draft to apply it.' : 'Put back where it was. Re-draft to apply it.'); return true; };
+    const S = window.BOXUI({ holder, render: drRender, bytes: () => drDraftBytes(d), key: 'draft-' + d.id, under: boxes, noLib: drNoLib, fixed: !editable, first: () => +pick.value, zoom: { in: $('#drZoomIn'), out: $('#drZoomOut'), say: $('#drZoomV') },
+      list: (n, sel) => { const bp = PM.blankOf(n); if (bp == null) return []; const l = MK.marks.filter(m => m.page === bp).map(m => ({ k: 'm:' + m.id, b: m, label: markLabel(m) }));
+        Object.entries(MK.moves).forEach(([id, mv]) => { if (+mv.to.page === bp && sel !== 'p:' + id) l.push({ k: 'p:' + id, b: mv.to, label: 'Moved: ' + nameOf(id), cls: 'dr-moved' }); });
+        if (sel && !isM(sel)) { const id = sel.slice(2), b = MK.moves[id] ? MK.moves[id].to : placedBox(id); if (b) l.push({ k: sel, b, label: 'Move or resize: ' + nameOf(id), cls: 'dr-moved' }); } return l; },
+      get: k => isM(k) ? at4(markOf(k)) : at4(MK.moves[k.slice(2)] ? MK.moves[k.slice(2)].to : placedBox(k.slice(2))), min: () => ({ w: MIN_W, h: MIN_H }),
+      put: (k, b) => { if (isM(k)) return void Object.assign(markOf(k), at4(b)); const id = k.slice(2), page = PM.blankOf(S.cur().n), was = MK.moves[id]; MK.moves[id] = { from: was ? was.from : Object.assign({ page }, placedBox(id)), to: Object.assign({ page }, at4(b)) }; },
+      make: (n, start) => { const bp = PM.blankOf(n); if (bp == null) return null; const [ty, who] = $('#drMkType').value.split(':'), m = { id: 'k' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), page: bp, x: start.x, y: start.y, w: MIN_W, h: MIN_H, type: ty }; if (who) m.who = who; if (ty === 'text') m.text = ''; MK.marks.push(m); return 'm:' + m.id; },
+      keep: k => { if (isM(k)) { const b = at4(markOf(k)); return () => Object.assign(markOf(k), b); } const id = k.slice(2), mv = MK.moves[id] ? JSON.parse(JSON.stringify(MK.moves[id])) : null; return () => { if (mv) MK.moves[id] = mv; else delete MK.moves[id]; }; }, remove: drop,
+      tap: (id, n) => { if (PM.blankOf(n) == null) return null; const it = d.placed.find(x => x.id === id); if (!it || !DR_MOVABLE.includes(it.kind)) { say('That place can\'t be moved here.'); return null; } say('Drag it to move it, or its handles to resize it. Re-draft to apply it.'); return 'p:' + it.id; },
+      sync: sel => { const del = $('#drMkDel'), rs = $('#drMkReset'), tw = $('#drMkTextW'), m = sel && isM(sel) ? markOf(sel) : null; if (del) del.disabled = !m; if (rs) rs.hidden = !(sel && !isM(sel) && MK.moves[sel.slice(2)]); if (tw) { tw.hidden = !(m && m.type === 'text'); if (m && m.type === 'text') $('#drMkText').value = m.text || ''; } },
+      done: (kind, k) => { if (kind === 'off' || kind === 'back') return say(kind === 'off' ? 'The box was cancelled. Draw it again.' : 'Cancelled.'); if (kind !== 'new') return say('Re-draft to apply it.');
+        const text = markOf(k).type === 'text'; drawSay(); say(text ? 'Type the text for the box below, then re-draft.' : 'Box added. Drag it or its handles to adjust it, then re-draft.'); if (text) $('#drMkText').focus(); },
+      painted: (cur, doc) => { cur.wrapEl.dataset.draft = d.id; if (doc && pick.options.length < doc.numPages) { const cnt = k => boxes.filter(x => x.page === k).length; pick.innerHTML = Array.from({ length: doc.numPages }, (_, i) => i + 1).map(k => `<option value="${k}" ${k === cur.n ? 'selected' : ''}>Page ${k}${cnt(k) ? ` (${cnt(k)})` : ''}${PM.added.includes(k) ? ', added' : ''}</option>`).join(''); } } });
+    pick.addEventListener('change', () => { S.select(null); S.paint(+pick.value); }); if (pagesWith.length) S.paint(pagesWith[0]);
+    if (dw) dw.addEventListener('click', () => { S.draw(!S.drawing()); drawSay(); if (S.drawing() && S.cur() && PM.blankOf(S.cur().n) == null) say('This page was added for the further terms. Marks go on the pages of the blank.'); });
+    ['#drMkDel', '#drMkReset'].forEach(q => { const b = $(q); if (b) b.addEventListener('click', () => { if (drop(S.sel())) S.select(null); }); });
+    const mt = $('#drMkText'); if (mt) mt.addEventListener('input', () => { const m = S.sel() && isM(S.sel()) && markOf(S.sel()); if (m) { m.text = mt.value.slice(0, 500); S.label(S.sel(), markLabel(m)); } });
     top();
   }
 

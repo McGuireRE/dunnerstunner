@@ -10488,74 +10488,30 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#drDownload').addEventListener('click', async () => { try { const bytes = await drDraftBytes(d); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); a.download = `Draft-${d.number}-${(p.address || 'agreement').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 60)}.pdf`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); } catch (e) { $('#drRvErr').textContent = e.message; } });
     // ── the pages: zoom, marks Tim draws, and filled places he moves or resizes (pointer events: mouse, finger and stylus) ──
     const PM = drPageMaps(d.placed), editable = newest && !ap, MIN_W = 10, MIN_H = 8;
-    let zoom = 1, cur = null, sel = null, drawOn = false;
-    const holder = $('#drRvCanvas'), say = t => { const e = $('#drMkSay'); if (e) e.textContent = t; };
-    const placedBox = id => { const x = d.placed.find(p => p.id === id); return x && (x.boxes || [])[0]; };
-    const markEl = (k, b, label, cls) => { const el = document.createElement('div'); el.className = 'dr-mark ' + (cls || ''); el.dataset.mk = k; el.setAttribute('role', 'group'); el.setAttribute('aria-label', label);
-      el.innerHTML = `<span class="dr-mk-lbl">${esc(label)}</span>` + ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(h => `<span class="dr-h dr-h-${h}" data-h="${h}"></span>`).join(''); place(el, b); cur.wrapEl.appendChild(el); return el; };
-    // a box on the page; near an edge of the page its handles turn inwards, so they are never cut off
-    const place = (el, b) => { const { W, H } = cur, m = 26 * W / Math.max(1, cur.wrapEl.clientWidth); el.style.left = (b.x / W * 100) + '%'; el.style.width = (b.w / W * 100) + '%'; el.style.top = ((H - b.y - b.h) / H * 100) + '%'; el.style.height = (b.h / H * 100) + '%';
-      el.classList.toggle('dr-at-l', b.x < m); el.classList.toggle('dr-at-r', b.x + b.w > W - m); el.classList.toggle('dr-at-t', H - b.y - b.h < m); el.classList.toggle('dr-at-b', b.y < m); };
+    // the page itself, the dragging, the keys and the zoom are box-ui.js: these are this draft's own boxes and what is said about them
+    const holder = $('#drRvCanvas'), pick = $('#drRvPick'), dw = $('#drMkDraw'), say = t => { const e = $('#drMkSay'); if (e) e.textContent = t; };
+    const placedBox = id => { const x = d.placed.find(p => p.id === id); return x && (x.boxes || [])[0]; }, nameOf = id => (d.placed.find(x => x.id === id) || {}).label || id;
+    const isM = k => k.startsWith('m:'), markOf = k => MK.marks.find(x => 'm:' + x.id === k), at4 = b => ({ x: b.x, y: b.y, w: b.w, h: b.h });
     const markLabel = m => (DR_MARK[m.type + (m.who ? ':' + m.who : '')] || DR_MARK[m.type] || m.type) + (m.type === 'text' && m.text ? ': ' + m.text.slice(0, 30) : '');
-    // a device that can be touched gets finger-sized handles (some phones don't report a coarse pointer to CSS)
-    if (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) document.documentElement.classList.add('dr-touch');
-    const drawLayer = () => { if (!cur) return; $$('.dr-mark', cur.wrapEl).forEach(e => e.remove()); const bp = PM.blankOf(cur.n);
-      if (bp != null) MK.marks.filter(m => m.page === bp).forEach(m => markEl('m:' + m.id, m, markLabel(m), sel === 'm:' + m.id ? 'dr-sel' : ''));
-      if (bp != null) Object.entries(MK.moves).forEach(([id, mv]) => { if (+mv.to.page === bp && sel !== 'p:' + id) markEl('p:' + id, mv.to, 'Moved: ' + ((d.placed.find(x => x.id === id) || {}).label || id), 'dr-moved'); });
-      if (sel && sel.startsWith('p:')) { const id = sel.slice(2), b = MK.moves[id] ? MK.moves[id].to : Object.assign({ page: bp }, placedBox(id)); if (b) markEl(sel, b, 'Move or resize: ' + ((d.placed.find(x => x.id === id) || {}).label || id), 'dr-sel dr-moved'); }
-      syncTools(); };
-    // the toolbar and the page follow the selection (touch scrolling is off on the page while drawing or editing a box)
-    const syncTools = () => { const del = $('#drMkDel'), rs = $('#drMkReset'), tw = $('#drMkTextW'), m = sel && sel.startsWith('m:') ? MK.marks.find(x => 'm:' + x.id === sel) : null;
-      if (del) del.disabled = !m; if (rs) rs.hidden = !(sel && sel.startsWith('p:') && MK.moves[sel.slice(2)]); if (tw) { tw.hidden = !(m && m.type === 'text'); if (m && m.type === 'text') $('#drMkText').value = m.text || ''; }
-      if (cur) { cur.wrapEl.classList.toggle('dr-drawing', drawOn); cur.wrapEl.classList.toggle('dr-editing', !!sel); } };
-    const selectEl = el => { $$('.dr-mark.dr-sel', cur.wrapEl).forEach(x => { if (x !== el) x.classList.remove('dr-sel'); }); if (el) el.classList.add('dr-sel'); syncTools(); };
-    const paint = async n => { try { holder.classList.toggle('dr-zoomed', zoom > 1); const r = await drRender(holder, n, boxes, { bytes: await drDraftBytes(d), key: 'draft-' + d.id }); r.wrapEl.dataset.draft = d.id;
-        if (zoom > 1) { r.wrapEl.style.width = (parseFloat(r.wrapEl.style.width) * zoom) + 'px'; r.wrapEl.style.maxWidth = 'none'; }
-        cur = Object.assign(r, { n }); r.wrapEl.classList.toggle('dr-drawing', drawOn); drawLayer(); if (editable) wirePage(r.wrapEl);
-        const doc = holder._docs && holder._docs['draft-' + d.id], pk = $('#drRvPick');
-        if (doc && pk.options.length < doc.numPages) { const cnt = k => boxes.filter(x => x.page === k).length; pk.innerHTML = Array.from({ length: doc.numPages }, (_, i) => i + 1).map(k => `<option value="${k}" ${k === n ? 'selected' : ''}>Page ${k}${cnt(k) ? ` (${cnt(k)})` : ''}${PM.added.includes(k) ? ', added' : ''}</option>`).join(''); }
-      } catch (e) { holder.innerHTML = `<p class="small err">${esc(e.message || drNoLib)}</p>`; } };
-    const pick = $('#drRvPick'); pick.addEventListener('change', () => { sel = null; paint(+pick.value); }); if (pagesWith.length) paint(pagesWith[0]);
-    const zv = () => { $('#drZoomV').textContent = Math.round(zoom * 100) + '%'; paint(cur ? cur.n : +pick.value); };
-    $('#drZoomIn').addEventListener('click', () => { if (zoom < 3) { zoom = Math.min(3, zoom + 0.5); zv(); } }); $('#drZoomOut').addEventListener('click', () => { if (zoom > 1) { zoom = Math.max(1, zoom - 0.5); zv(); } });
-    const dw = $('#drMkDraw'); if (dw) dw.addEventListener('click', () => { drawOn = !drawOn; dw.setAttribute('aria-pressed', String(drawOn)); dw.textContent = drawOn ? 'Drawing: drag on the page' : 'Draw a box'; if (cur) cur.wrapEl.classList.toggle('dr-drawing', drawOn);
-      if (drawOn && cur && PM.blankOf(cur.n) == null) say('This page was added for the further terms. Marks go on the pages of the blank.'); });
-    const dl = $('#drMkDel'); if (dl) dl.addEventListener('click', () => { if (!sel || !sel.startsWith('m:')) return; MK.marks = MK.marks.filter(m => 'm:' + m.id !== sel); sel = null; drawLayer(); say('Box deleted. Re-draft to apply it.'); });
-    const rsb = $('#drMkReset'); if (rsb) rsb.addEventListener('click', () => { if (!sel || !sel.startsWith('p:')) return; delete MK.moves[sel.slice(2)]; sel = null; drawLayer(); say('Put back where it was. Re-draft to apply it.'); });
-    const mt = $('#drMkText'); if (mt) mt.addEventListener('input', () => { const m = sel && MK.marks.find(x => 'm:' + x.id === sel); if (m) { m.text = mt.value.slice(0, 500); const l = $(`.dr-mark[data-mk="${sel}"] .dr-mk-lbl`); if (l) l.textContent = markLabel(m); } });
-    // page points from a pointer, kept inside the page
-    const pt = e => { const r = cur.wrapEl.getBoundingClientRect(); return { x: Math.max(0, Math.min(cur.W, (e.clientX - r.left) / r.width * cur.W)), y: Math.max(0, Math.min(cur.H, cur.H - (e.clientY - r.top) / r.height * cur.H)) }; };
-    const clamp = b => { const W = cur.W, H = cur.H; b.w = Math.max(MIN_W, Math.min(W, b.w)); b.h = Math.max(MIN_H, Math.min(H, b.h)); b.x = Math.max(0, Math.min(W - b.w, b.x)); b.y = Math.max(0, Math.min(H - b.h, b.y)); ['x', 'y', 'w', 'h'].forEach(k => { b[k] = Math.round(b[k] * 10) / 10; }); return b; };
-    function wirePage(wrap) {
-      wrap.addEventListener('pointerdown', e => {
-        if (e.button > 0) return; const bp = PM.blankOf(cur.n), h = e.target.closest('.dr-h'), mk = e.target.closest('.dr-mark'), bx = e.target.closest('.dr-box');
-        let target = null, kind = null, start = pt(e);
-        // the gesture keeps the element it started on: the layer is never rebuilt until the finger, mouse or pen lifts
-        let el = null;
-        if (mk) { sel = mk.dataset.mk; target = sel; kind = h ? h.dataset.h : 'move'; el = mk; selectEl(el); }
-        else if (drawOn && bp != null) { const [ty, who] = $('#drMkType').value.split(':'), m = { id: 'k' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), page: bp, x: start.x, y: start.y, w: MIN_W, h: MIN_H, type: ty }; if (who) m.who = who; if (ty === 'text') m.text = '';
-          MK.marks.push(m); sel = 'm:' + m.id; target = sel; kind = 'new'; el = markEl(sel, m, markLabel(m), 'dr-sel'); selectEl(el); }
-        else if (bx && bp != null) { const it = d.placed.find(x => x.id === bx.dataset.id); if (!it || !DR_MOVABLE.includes(it.kind)) { say('That place can\'t be moved here.'); return; } sel = 'p:' + it.id; drawLayer(); say('Drag it to move it, or its handles to resize it. Re-draft to apply it.'); return; }
-        else { if (sel) { sel = null; drawLayer(); } return; }
-        e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) { }
-        const isMark = target.startsWith('m:'), m = isMark ? MK.marks.find(x => 'm:' + x.id === target) : null, pid = isMark ? null : target.slice(2);
-        const b0 = isMark ? Object.assign({}, m) : Object.assign({ page: bp }, MK.moves[pid] ? MK.moves[pid].to : placedBox(pid)), mv0 = isMark ? null : MK.moves[pid] ? JSON.parse(JSON.stringify(MK.moves[pid])) : null;
-        const onMove = ev => { const p = pt(ev), dx = p.x - start.x, dy = p.y - start.y; let b = Object.assign({}, b0);
-          if (kind === 'new') b = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) };
-          else if (kind === 'move') { b.x = b0.x + dx; b.y = b0.y + dy; }
-          else { if (/w/.test(kind)) { b.x = Math.min(b0.x + dx, b0.x + b0.w - MIN_W); b.w = b0.w - (b.x - b0.x); } if (/e/.test(kind)) b.w = b0.w + dx;
-            if (/s/.test(kind)) { b.y = Math.min(b0.y + dy, b0.y + b0.h - MIN_H); b.h = b0.h - (b.y - b0.y); } if (/n/.test(kind)) b.h = b0.h + dy; }
-          b = clamp(Object.assign({ page: b0.page }, b)); if (isMark) Object.assign(m, { x: b.x, y: b.y, w: b.w, h: b.h }); else MK.moves[pid] = { from: MK.moves[pid] ? MK.moves[pid].from : Object.assign({ page: bp }, placedBox(pid)), to: Object.assign({ page: bp }, b) }; place(el, b); };
-        const onUp = ev => { el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); el.removeEventListener('pointercancel', onUp);
-          // a gesture the device cancelled (a scroll, a second finger): a new box goes; anything else goes back where it was
-          if (ev && ev.type === 'pointercancel') { if (kind === 'new') { MK.marks = MK.marks.filter(x => x !== m); sel = null; } else if (isMark) Object.assign(m, { x: b0.x, y: b0.y, w: b0.w, h: b0.h }); else if (mv0) MK.moves[pid] = mv0; else delete MK.moves[pid];
-            drawLayer(); return say(kind === 'new' ? 'The box was cancelled. Draw it again.' : 'Cancelled.'); }
-          drawLayer();
-          if (kind === 'new') { drawOn = false; if (dw) { dw.setAttribute('aria-pressed', 'false'); dw.textContent = 'Draw a box'; } syncTools(); say(m.type === 'text' ? 'Type the text for the box below, then re-draft.' : 'Box added. Drag it or its handles to adjust it, then re-draft.'); if (m.type === 'text') { const t = $('#drMkText'); if (t) t.focus(); } }
-          else say('Re-draft to apply it.'); };
-        el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp); el.addEventListener('pointercancel', onUp);
-      });
-    }
+    const drawSay = () => { const on = S.drawing(); if (dw) { dw.setAttribute('aria-pressed', String(on)); dw.textContent = on ? 'Drawing: drag on the page' : 'Draw a box'; } };
+    const drop = k => { if (!k) return false; if (isM(k)) MK.marks = MK.marks.filter(m => 'm:' + m.id !== k); else if (MK.moves[k.slice(2)]) delete MK.moves[k.slice(2)]; else return false; say(isM(k) ? 'Box deleted. Re-draft to apply it.' : 'Put back where it was. Re-draft to apply it.'); return true; };
+    const S = window.BOXUI({ holder, render: drRender, bytes: () => drDraftBytes(d), key: 'draft-' + d.id, under: boxes, noLib: drNoLib, fixed: !editable, first: () => +pick.value, zoom: { in: $('#drZoomIn'), out: $('#drZoomOut'), say: $('#drZoomV') },
+      list: (n, sel) => { const bp = PM.blankOf(n); if (bp == null) return []; const l = MK.marks.filter(m => m.page === bp).map(m => ({ k: 'm:' + m.id, b: m, label: markLabel(m) }));
+        Object.entries(MK.moves).forEach(([id, mv]) => { if (+mv.to.page === bp && sel !== 'p:' + id) l.push({ k: 'p:' + id, b: mv.to, label: 'Moved: ' + nameOf(id), cls: 'dr-moved' }); });
+        if (sel && !isM(sel)) { const id = sel.slice(2), b = MK.moves[id] ? MK.moves[id].to : placedBox(id); if (b) l.push({ k: sel, b, label: 'Move or resize: ' + nameOf(id), cls: 'dr-moved' }); } return l; },
+      get: k => isM(k) ? at4(markOf(k)) : at4(MK.moves[k.slice(2)] ? MK.moves[k.slice(2)].to : placedBox(k.slice(2))), min: () => ({ w: MIN_W, h: MIN_H }),
+      put: (k, b) => { if (isM(k)) return void Object.assign(markOf(k), at4(b)); const id = k.slice(2), page = PM.blankOf(S.cur().n), was = MK.moves[id]; MK.moves[id] = { from: was ? was.from : Object.assign({ page }, placedBox(id)), to: Object.assign({ page }, at4(b)) }; },
+      make: (n, start) => { const bp = PM.blankOf(n); if (bp == null) return null; const [ty, who] = $('#drMkType').value.split(':'), m = { id: 'k' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), page: bp, x: start.x, y: start.y, w: MIN_W, h: MIN_H, type: ty }; if (who) m.who = who; if (ty === 'text') m.text = ''; MK.marks.push(m); return 'm:' + m.id; },
+      keep: k => { if (isM(k)) { const b = at4(markOf(k)); return () => Object.assign(markOf(k), b); } const id = k.slice(2), mv = MK.moves[id] ? JSON.parse(JSON.stringify(MK.moves[id])) : null; return () => { if (mv) MK.moves[id] = mv; else delete MK.moves[id]; }; }, remove: drop,
+      tap: (id, n) => { if (PM.blankOf(n) == null) return null; const it = d.placed.find(x => x.id === id); if (!it || !DR_MOVABLE.includes(it.kind)) { say('That place can\'t be moved here.'); return null; } say('Drag it to move it, or its handles to resize it. Re-draft to apply it.'); return 'p:' + it.id; },
+      sync: sel => { const del = $('#drMkDel'), rs = $('#drMkReset'), tw = $('#drMkTextW'), m = sel && isM(sel) ? markOf(sel) : null; if (del) del.disabled = !m; if (rs) rs.hidden = !(sel && !isM(sel) && MK.moves[sel.slice(2)]); if (tw) { tw.hidden = !(m && m.type === 'text'); if (m && m.type === 'text') $('#drMkText').value = m.text || ''; } },
+      done: (kind, k) => { if (kind === 'off' || kind === 'back') return say(kind === 'off' ? 'The box was cancelled. Draw it again.' : 'Cancelled.'); if (kind !== 'new') return say('Re-draft to apply it.');
+        const text = markOf(k).type === 'text'; drawSay(); say(text ? 'Type the text for the box below, then re-draft.' : 'Box added. Drag it or its handles to adjust it, then re-draft.'); if (text) $('#drMkText').focus(); },
+      painted: (cur, doc) => { cur.wrapEl.dataset.draft = d.id; if (doc && pick.options.length < doc.numPages) { const cnt = k => boxes.filter(x => x.page === k).length; pick.innerHTML = Array.from({ length: doc.numPages }, (_, i) => i + 1).map(k => `<option value="${k}" ${k === cur.n ? 'selected' : ''}>Page ${k}${cnt(k) ? ` (${cnt(k)})` : ''}${PM.added.includes(k) ? ', added' : ''}</option>`).join(''); } } });
+    pick.addEventListener('change', () => { S.select(null); S.paint(+pick.value); }); if (pagesWith.length) S.paint(pagesWith[0]);
+    if (dw) dw.addEventListener('click', () => { S.draw(!S.drawing()); drawSay(); if (S.drawing() && S.cur() && PM.blankOf(S.cur().n) == null) say('This page was added for the further terms. Marks go on the pages of the blank.'); });
+    ['#drMkDel', '#drMkReset'].forEach(q => { const b = $(q); if (b) b.addEventListener('click', () => { if (drop(S.sel())) S.select(null); }); });
+    const mt = $('#drMkText'); if (mt) mt.addEventListener('input', () => { const m = S.sel() && isM(S.sel()) && markOf(S.sel()); if (m) { m.text = mt.value.slice(0, 500); S.label(S.sel(), markLabel(m)); } });
     top();
   }
 
