@@ -65,7 +65,7 @@ const GUIDES = { sale_purchase: { file: 'rea-sale-purchase-guide-2022-en.pdf', v
     expect((await mails(p)).length === n0, 'preparing the link emails sends nothing');
     if (all) { for (const c of await p.$$('[data-mlrev]')) { await c.evaluate(e => { if (!e.checked) e.click(); }); await p.waitForTimeout(150); } await p.click('[data-mlall]'); await p.waitForFunction(() => !document.querySelector('[data-mlsend]'), null, { timeout: 20000 }); }
     else for (let i = 0; i < 20; i++) { const bs = await p.$$('[data-mlsend]'); if (!bs.length) break; await bs[0].click(); await p.waitForFunction(n => document.querySelectorAll('[data-mlsend]').length < n, bs.length, { timeout: 20000 }); }
-    await p.waitForSelector('#sgSigners'); };
+    await p.waitForSelector('#sgSigners'); const sent = await p.$$eval('#sgMail details p', l => l.map(e => e.textContent)); expect(sent.length && sent.every(t => /^Signing link[^:]*: to [^\s,]+@/.test(t)), 'the Sent list, with a space before the address: ' + JSON.stringify(sent)); };
   // draw a squiggle on a signature pad
   const draw = async (p, sel, seed_) => { await (await p.$(sel)).scrollIntoViewIfNeeded(); const bx = await (await p.$(sel)).boundingBox(); await p.mouse.move(bx.x + 20, bx.y + bx.height / 2); await p.mouse.down(); for (let i = 1; i <= 12; i++) await p.mouse.move(bx.x + 20 + i * (bx.width - 40) / 12, bx.y + bx.height / 2 + Math.sin(i + (seed_ || 0)) * bx.height / 4); await p.mouse.up(); };
   const tick = (p, sel) => p.$eval(sel, e => { if (!e.checked) e.click(); });

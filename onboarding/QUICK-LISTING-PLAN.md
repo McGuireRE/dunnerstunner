@@ -99,6 +99,8 @@ also offers "Make it the full appraisal" on the new draft.
 - A trigger on `appraisal_views` going to 'sent' with `setup.basic`: refused unless `inspected` is person or video, and there is a shown sold comparable or a reason.
   (`agent_appraisal_send` itself isn't rewritten.)
 - No new table. No change to any signed-record trigger. Every UPDATE and DELETE has a WHERE (safeupdate).
+- After the reviews (30 December 2026): once any owner has signed, `vendor_set_legal` refuses a different legal advice answer (the same one again is fine), both `vendor_send_to_lawyer` refuse, and `vendor_upsert_person` won't add, take over or
+  rename anyone. Only stricter; each is changed in place against the text it was written for, and the undo puts it back. The pages of the next owner show that answer as settled, with nothing to choose. Tim's own functions are as they were.
 - Before writing: check what is live for each function touched (120 is the newest migration; 121 belongs to the Leads chart).
 - 000_schema_reference.md gets a section. Practice file and rollback test as for 120.
 
@@ -157,6 +159,9 @@ purchase agreement for any address, then B2 any PDF. The drawing's Doc signer sc
 - The labels the reader relies on for the new places. They are what the synthetic form prints; the real form's exact words can't be checked here. Front page: `VENDOR:` once; `PROPERTY` and `PAYMENT OF PURCHASE PRICE`
   as the bounds; between them `Address:`, `Estate:`, `Legal Description`, `Area:`, and `Record of Title`, `Certificate of Title`, `Unique Identifier`, `Title Reference` or `Title:`; `Deposit holder`, `Deposit held by` or `Deposit to be held by`. Back
   page: `VENDOR:`. Signatures: `Name:` under the vendors' lines. A label seen twice, or not at all, gives no place: he is told which, and puts it on himself on the places page ("Home, sellers and deposit" in its list).
+- **Owners on file** (after the reviews): the list can never be saved empty, and emptying a row never takes anyone off. Only on a home that is just on record does Remove work on owners on file. Where the home is listed, has an agency agreement
+  sent or signed, an invitation has gone out, or the owner has a sign-in, their name and email are shown and changed on the property file only (an email that was empty can be filled in here). Otherwise a name or email can still be corrected here. `doc_row` says which in `kept`.
+- A draft asks when the home on the form isn't word for word the one here (NZ and the postcode aside), or the form names anyone besides these sellers.
 - What isn't known is asked on the draft with a box beside the line, never guessed: the estate, the area where it has a place, an empty deposit.
 - Off for an unlisted home: the buyers' link can't open (its stage check), no stage, no timeline (`timeline_signs`), no lead, no area report. Approving the places keeps the ticked chattels, as it always has, on a closed `offer_links` row.
 - For B2: `doc.kind = 'any'` is allowed by the column and made by nothing. The list leaves it out until B2 draws it. Start says one plain line for any other PDF (`doc-ui.js`, `take`).
@@ -186,10 +191,18 @@ purchase agreement for any address, then B2 any PDF. The drawing's Doc signer sc
 - One page per document, `doc-signer/<home>/<id>`: its boxes until it goes, then who has signed and what is next. Every older offer address for one goes there. Looking at a sealed round and sending it on are the same screen, so sending is what says he looked.
 - + Signature puts a date beside it, which moves with it until he moves it on its own. Each tap goes to the next person with nowhere to sign, unless he has just picked who.
 - A first version can't be marked by a signer: the page has "Ask Tim for a change". From the second round: line through, cross out, add text, write by hand, reinstate. By link only where he ticks "They can change it from their link", which starts as his setting has it.
-- "Change it" while it is out doesn't stop the signing. Sending it again does, and asks once if somebody has started.
+- **What is out stays as it went out.** "Change it" while a signing is out keeps the names and boxes in `doc.next`; every screen, link and record goes on reading what was sent. Sending it again puts the change in place as it replaces the signing, and asks once
+  if somebody has started. "Leave it as it went out" (`agent_doc_leave`) drops it, and so does the round being signed by everyone. The page says when there is a change that hasn't been sent. If the people who signed a round aren't that side's
+  people in the document, it isn't made final and isn't sent on.
+- The page keeps what he changes on the device until the portal has it (the same engine as Home and sellers, kind `docany`), so nothing is lost on patchy signal, and a box changed on two devices asks which to keep. So there is no "leave?" warning.
 - Nothing is stopped or withdrawn from a signer's own link; "Ask Tim for a change" and "I say no to it as it stands." are there.
-- A turned page with a comment or a stamp stuck on it is refused, for that would be lost in turning it; a form's answers are put on the page first. An upright file is never touched.
-- `doc_forms` is written when he sends (`agent_doc_release`) and looked up on Start. A form with too few words to know it by (a scan) has no print and no tick box. One filled in before it is put in reads differently, so it isn't known.
+- **Forms**: what a form's fields, a stamp or typed-on words show is drawn on the page itself before the fingerprint, and the fields go, so nothing sits over a signature or can be filled in later. One that won't come across, one already signed digitally, and an
+  XFA form are refused plainly. A turned page with a note stuck on it that has no picture of its own is refused too. The file that came is kept beside it, "(as it came)". A sale form put in through Doc signer has the same. A file with none of this, already upright, is
+  kept byte for byte.
+- A page whose corners are written the other way round is stood right too. And before anything is sealed, every place, change and signature line must lie on its real page (`onPage`), for this kind of document only: if one doesn't, it isn't sealed.
+- Boxes are sized to the page. On a small screen initials and dates say who by letters ("SS", "Date SS"); the whole name is what a screen reader says.
+- `doc_forms` is written when he sends (`agent_doc_release`) and looked up on Start, by the printed words, so what was typed in a form's own fields makes no difference. A form with too few words to know it by (a scan) has no print and no tick box.
+- A home in Removed: its document pages say so, with no tools: only Bring it back, as on the property file.
 - A signer is never an owner or a buyer of the home: no `property_people`, no `person_links`, no `details`.
 - Final writes the agreement row itself (`doc_any_final`, on the last round): no date step. Each signer with an email is sent their own copy, once he presses Send.
 - For any link that no longer works, a sale's too, the page is headed "Signing" (it was "Sign your offer"): it can't know what it was for.

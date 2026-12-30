@@ -79,13 +79,18 @@
       draw(); if (changed) box.addEventListener('input', () => changed());
       return { all: () => pull().map(s => s.map(p => ({ id: p.id, name: tidy(p.name), email: tidy(p.email).toLowerCase() }))), fill: names => { pull(); const free = S[0].filter(p => !tidy(p.name)); names.forEach(n => { const p = free.shift(); if (p) Object.assign(p, n); else S[0].push(Object.assign({ id: rid() }, n)); }); draw(); if (changed) changed(); } };
     }
-    // empty rows nobody filled in are left out; a second side with nobody in it isn't a side
-    const cleanSides = s => s.map(l => l.filter(p => p.name || p.email)).filter((l, i) => !i || l.length);
+    // empty rows nobody filled in are left out; a second side with nobody in it isn't a side. on: who is on it already. Emptying one of those isn't taking them off
+    const cleanSides = (s, on) => s.map(l => l.filter(p => p.name || p.email || (on && on.has(p.id)))).filter((l, i) => !i || l.length);
     const askHTML = P => `<div class="card tight" id="daAsk">${nameHTML(P.name)}${P.known ? '<p class="small" id="daKnown">You\'ve used this form before, so its places are ready.</p>' : ''}<div id="daWho" style="margin-top:14px"></div><div id="dsOwners"></div></div>`;
     const askWire = P => { const W = who($('#daWho'), P.sides); return { fill: W.fill, read: () => ({ name: tidy($('#daName').value), sides: cleanSides(W.all()) }), bad: () => { const n = tidy($('#daName').value); if (!n) return ['#daName', 'Add what it\'s called.']; const t = D.whoBad(cleanSides(W.all())); return t ? ['#daWho input', t] : null; } }; };
 
     /* ── its page ── */
-    const NOW = {};   // the page he is on: what is saved, and what isn't yet
+    const NOW = {}, KEEP = () => H.keep();   // the page he is on
+    // what the keeping engine is told about it (app.js). id: home/document/how many rounds were sealed when he began
+    const FLD = ['name', 'sides', 'boxes', 'remember'], keeps = { fields: { name: { label: 'What it\'s called', type: 'fig' }, sides: { label: 'Who signs', type: 'fig', say: v => D.and(D.everyone(v).map(p => p.name || p.email)) }, boxes: { label: 'The boxes', say: v => `${(v || []).length} box${(v || []).length === 1 ? '' : 'es'}` }, remember: { label: 'Remember these places', say: v => v ? 'Yes' : 'No' } },
+      check: (f, v) => f === 'sides' ? D.whoBad(v) : f === 'name' && !tidy(v) ? 'Add what it\'s called.' : '',
+      send: async (id, s) => { const r = await H.call('agent_doc_places', { p_offer: id.split('/')[1], p: s.p, p_was: s.was }); if (r.error || !r.data || !r.data.ok) { if (r.error && NOW.kid === id && NOW.moved && /They have signed this|was stopped/.test(r.error.message || '')) NOW.moved(); return r; }
+        const d = D.asNow(r.data.doc); return { data: { ok: true, doc: r.data.doc, now: FLD.reduce((o, k) => Object.assign(o, { [k]: d[k] }), {}) } }; } };
     async function read(pid, oid) {
       const by = (t, c, o) => H.must(o ? sb.from(t).select(c).eq('offer_id', oid).order(o) : sb.from(t).select(c).eq('offer_id', oid)), [o, ps, signings, rounds, docs, ags, drafts, mails, asks, sets] = await Promise.all([H.must(sb.from('property_offers').select('*').eq('id', oid).single()), H.must(sb.from('properties').select('id,address').eq('id', pid)),
         by('offer_signings', '*', 'released_at'), by('offer_rounds', '*', 'number'), by('offer_documents', '*', 'number'), by('offer_agreements', '*'), by('offer_drafts', '*', 'number'), by('offer_mail_drafts', '*', 'created_at'), by('offer_sign_asks', '*', 'at').catch(() => []), soft(sb.from('offer_settings').select('link_changes_default'), [])]);
@@ -94,14 +99,16 @@
     }
     const sideOf = (doc, s) => (doc.sides || [])[s === 'vendor' ? 1 : 0] || [], call = (l, doc) => D.and(l.map(p => D.callOf(p, doc.sides)));
     async function open(pid, oid, more) {
-      const seq = H.seq(), m = more || {}; if (NOW.stop) NOW.stop(); H.header('Doc signer', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>'; const X = await read(pid, oid); if (seq !== H.seq()) return; if (!X) return H.missing(); H.known(oid);
+      const seq = H.seq(), m = more || {}; NOW.kid = NOW.moved = null; await KEEP().leave(); if (seq !== H.seq()) return; H.header('Doc signer', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>'; const X = await read(pid, oid); if (seq !== H.seq()) return; if (!X) return H.missing(); H.known(oid);
       const done = new Set(X.rounds.map(r => r.signing_id)); X.live = X.signings.filter(g => LIVE.includes(g.status) && !done.has(g.id)).pop() || null; X.doc = X.o.doc; X.last = X.rounds[X.rounds.length - 1] || null; X.two = X.doc.sides.length > 1;
+      // now: the document with what he has changed since it went out. What is out, and what they see, is X.doc. Once a round is sealed, what he hadn't sent goes
+      X.now = D.asNow(X.doc); X.kid = `${pid}/${oid}/${X.rounds.length}`; const over = X.ag || ['withdrawn', 'lapsed', 'declined'].includes(X.o.status); for (let n = 0; n < X.rounds.length + (over ? 1 : 0); n++) KEEP().drop('docany', `${pid}/${oid}/${n}`); X.kept = KEEP().peek('docany', X.kid) || {}; X.unsent = !!X.doc.next || Object.keys(X.kept).length > 0;
       // the last of a side has just signed: the server makes the sealed copy
       if (X.live && X.live.status === 'complete' && !m.tried) { H.main().innerHTML = '<div class="loading" id="sgLocking">Everyone has signed. Sealing it...</div>'; X.lockSay = await G.offerCall('offer-sign', { action: 'lock', signing_id: X.live.id }); if (seq !== H.seq()) return; return open(pid, oid, Object.assign({}, m, { tried: true, lockSay: X.lockSay })); }
       X.here = () => seq === H.seq(); X.again = (o) => open(pid, oid, o); H.header(X.doc.name, '', 0); X.lockSay = m.lockSay;
-      if (X.ag || ['withdrawn', 'lapsed', 'declined'].includes(X.o.status)) return drawDone(X, m); if (X.live && !m.edit) return drawLive(X, m); return drawPlaces(X, m);
+      if (over) return drawDone(X, m); if (X.live && !m.edit) return drawLive(X, m); return drawPlaces(X, m);
     }
-    const head = X => `<h1 translate="no">${esc(X.doc.name)}</h1><p class="small" style="margin-top:0" translate="no">${esc(X.address)}</p>`;
+    const head = (X, name) => `<h1 translate="no">${esc(name || X.doc.name)}</h1><p class="small" style="margin-top:0" translate="no">${esc(X.address)}</p>`;
     // each round, with who has signed
     function cards(X) {
       const card = (g, r) => { const n = (r || g).doc_round || g.round_no || 1, P = X.signers.filter(s => s.signing_id === g.id && !s.void_at), rest = P.filter(s => !s.finished_at), turn = !r && g.method === 'in_person' && ['ready', 'signing'].includes(g.status);
@@ -123,6 +130,7 @@
       const main = open_ && todo.length && g.method === 'in_person' ? `<button class="btn primary" type="button" data-daturn="${todo[0].id}">Start ${nm(D.first(todo[0].name))}'s turn</button>` : open_ && todo.length && !waiting ? `<button class="btn primary" type="button" id="daLinks">${M.some(x => x.status === 'sent') ? `Remind ${nm(names)}` : `Send ${nm(names)} the link`}</button>` : g.status === 'complete' ? '<button class="btn primary" type="button" id="daLock">Seal it</button>' : '';
       H.main().innerHTML = `<div class="view-pad dr-page" id="daLive">${head(X)}${cards(X)}
         ${asks.map(a => `<div class="card note tight" data-daask><p style="margin:0"><b>${nm((S.find(s => s.id === a.signer_id) || {}).name || '')} says</b></p><p style="margin:4px 0 0">${esc(a.text)}</p></div>`).join('')}
+        ${X.unsent && open_ ? '<div class="card note tight" id="daUnsent"><p class="small" style="margin:0">You\'ve changed it since it went out. They have it as it went out until you send it again.</p></div>' : ''}
         ${g.status === 'held' ? '<div class="card note tight"><p class="small" style="margin:0">A mark was made on it, so signing has stopped.</p><div class="toolbar"><button class="btn ghost" type="button" id="daReset">Start this round again</button></div></div>' : ''}
         ${G.mailHTML(M, waiting ? 'Ready to send' : 'Emails', 'sgMail', waiting ? 'Read it, then press Send.' : '', true)}
         <div class="toolbar" id="daBar">${main}${open_ ? '<button class="btn ghost" type="button" id="daEdit">Change it</button>' : ''}${foot(X, true)}</div></div>`;
@@ -148,54 +156,54 @@
 
     /* ── the page with its boxes ── */
     async function drawPlaces(X, m) {
-      const R = X.rounds, signed = SIDES.filter(s => R.some(r => r.side === s)), side = X.last ? other(X.last.side) : 'purchaser', locked = signed.map(s => SIDES.indexOf(s)), fixed = signed.includes(side), doc = copy(X.doc), P = { srv: copy(X.doc), pend: null, busy: null, timer: 0, err: '' };
+      const R = X.rounds, signed = SIDES.filter(s => R.some(r => r.side === s)), side = X.last ? other(X.last.side) : 'purchaser', locked = signed.map(s => SIDES.indexOf(s)), fixed = signed.includes(side), doc = Object.assign(copy(X.now), copy(X.kept)), P = { srv: copy(X.now) };
+      // who signs as he last typed it, and as it last made sense: a box is only for somebody with a name
+      let typed = doc.sides; if (D.whoBad(typed)) doc.sides = copy(X.now.sides);
       const T = { me: null }, people = () => doc.sides.filter((_, i) => !locked.includes(i)).flat(), mine = () => new Set(people().map(p => p.id)), sizes = X.blank.sizes, sd = () => sideOf(doc, side);
       let layers = [], st = null; if (R.length) { layers = (await G.layers(X.oid)).layers || []; if (!X.here()) return; st = G.nego.standing(layers); } const changed = X.last && layers.length ? [...new Set((layers[layers.length - 1].marks || []).map(k => k.page))].sort((a, b) => a - b) : [];
       let page = changed[0] || (doc.boxes.filter(b => mine().has(b.who)).sort((a, b) => a.page - b.page)[0] || { page: 1 }).page;
-      H.main().innerHTML = `<div class="view-pad dr-page" id="daPlaces">${head(X)}${X.last ? `<div class="card note tight" id="daBack"><p style="margin:0"><b>${changed.length ? 'Changed' : 'Signed'} by ${nm(call(sideOf(doc, X.last.side), doc))}.</b> Look it over, then send it to ${nm(call(sd(), doc))}.</p></div>` : ''}
+      H.main().innerHTML = `<div class="view-pad dr-page" id="daPlaces">${head(X, doc.name)}<div id="daTop" hidden></div>${X.last ? `<div class="card note tight" id="daBack"><p style="margin:0"><b>${changed.length ? 'Changed' : 'Signed'} by ${nm(call(sideOf(doc, X.last.side), doc))}.</b> Look it over, then send it to ${nm(call(sd(), doc))}.</p></div>` : ''}
         <div class="dr-nav"${sizes.length < 2 ? ' data-one' : ''}><label class="sr" for="daPage">Page</label><select id="daPage"${sizes.length < 2 ? ' hidden' : ''}></select><span class="dr-zoom"><button class="btn link" type="button" id="daOut" aria-label="Zoom out">&minus;</button><span id="daZoom">100%</span><button class="btn link" type="button" id="daIn" aria-label="Zoom in">+</button></span></div>
         <div id="daCanvas" class="dr-holder"></div>
         ${fixed ? '' : `<div class="da-tools" id="daTools"><div id="daPeople" class="da-people" role="group" aria-label="Who the box is for"></div><div class="da-two"><button class="btn ghost" type="button" id="daSig">+ Signature</button><button class="btn ghost" type="button" id="daInit">+ Initials</button></div><p class="small" id="daSay" role="status" aria-live="polite"></p><button class="btn link" type="button" id="daOff" hidden>Take this box off</button></div>`}
         ${doc.print && !R.length ? `<label class="choice cb" id="daRem"><input type="checkbox" id="daRemember" data-nodirty${doc.remember ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Remember these places for this form</span></span></label>` : ''}
         ${R.length ? `<label class="choice cb"><input type="checkbox" id="daChanges" data-nodirty${X.changes ? ' checked' : ''}><span class="mark"></span><span><span class="ct">They can change it from their link</span></span></label>` : ''}
-        <p class="small err" id="daSaved" role="alert"></p><div class="toolbar" id="daBar"><button class="btn primary" type="button" id="daSend">Send to sign</button><button class="btn ghost" type="button" id="daHere">Sign on this device</button></div>
-        <details class="card tight" id="daNames"><summary>Its name and who signs</summary>${R.length ? '' : nameHTML(doc.name, true)}<div id="daWho" style="margin-top:14px"></div></details>${R.length ? cards(X) : ''}
+        <div class="toolbar" id="daBar"><button class="btn primary" type="button" id="daSend">Send to sign</button><button class="btn ghost" type="button" id="daHere">Sign on this device</button></div>
+        <details class="card tight" id="daNames"><summary>Its name and who signs</summary>${R.length ? '' : nameHTML(doc.name, true)}<div id="daWho" style="margin-top:14px"></div></details><div id="daSlot"></div>${R.length ? cards(X) : ''}
         <div class="toolbar">${X.live ? '<button class="btn ghost" type="button" id="daLeave">Leave it as it went out</button>' : ''}${foot(X, true)}</div></div>`;
-      H.top(); footWire(X); const lv = $('#daLeave'); if (lv) lv.addEventListener('click', () => X.again()); const pageEl = $('#daPlaces'), here = () => pageEl.isConnected && X.here(), say = t => { const e = $('#daSay'); if (e) e.textContent = t; };
+      H.top(); footWire(X); const lv = $('#daLeave'); if (lv) lv.addEventListener('click', async () => { lv.disabled = true; await KEEP().flushAll(); const r = await H.call('agent_doc_leave', { p_offer: X.oid }); if (r.error) { lv.disabled = false; return H.atBtn(lv, H.why(r.error, 'Not put back yet.'), 'err'); } KEEP().drop('docany', X.kid); if (X.here()) X.again(); }); const pageEl = $('#daPlaces'), here = () => pageEl.isConnected && X.here(), say = t => { const e = $('#daSay'); if (e) e.textContent = t; };
 
-      // it saves as he goes: one save at a time, what changed since goes in the next
-      const told = t => { P.err = t || ''; $('#daSaved').textContent = P.err; };
-      const push = () => { clearTimeout(P.timer); if (P.busy) return P.busy; if (!P.pend) return Promise.resolve(); const p = P.pend, was = {}; P.pend = null; Object.keys(p).forEach(k => { was[k] = P.srv[k] === undefined ? null : P.srv[k]; });
-        P.busy = H.call('agent_doc_places', { p_offer: X.oid, p, p_was: was }).then(r => { P.busy = null; const d = r.data; if (!pageEl.isConnected) { if (!r.error && d.ok) { P.srv = d.doc; if (P.pend) push(); } return; }
-          if (r.error) { P.pend = Object.assign({}, p, P.pend || {}); told(H.why(r.error, 'Not saved yet.')); if (H.netErr(r.error)) P.timer = setTimeout(push, 4000); return; }
-          if (!d.ok) { Object.assign(P.srv, d.stale); Object.assign(doc, copy(P.srv)); P.pend = null; told(''); X.doc = copy(P.srv); return X.again(Object.assign({}, m, { note: 'It was changed on another screen. This is how it is now.' })); }
-          P.srv = d.doc; told(''); if (P.pend) return push(); });
-        return P.busy; };
-      const save = p => { P.pend = Object.assign(P.pend || {}, copy(p)); clearTimeout(P.timer); P.timer = setTimeout(push, 500); };
-      const flush = async () => { for (let i = 0; i < 6 && (P.pend || P.busy); i++) { await push(); if (P.err) break; } return P.err; };
-      NOW.stop = () => { NOW.stop = null; if (P.pend) push(); };
+      // it saves as he goes, on the engine Home and sellers uses: kept on this device from the first moment, sent, sent again, and offered back if he was cut off
+      const save = () => pageEl.dispatchEvent(new Event('change')), flush = async () => { await KEEP().flushAll(); return KEEP().peek('docany', X.kid) ? 'Not saved yet. See the top of the page.' : ''; };
 
       const boxes = () => doc.boxes.filter(b => mine().has(b.who)), at = k => doc.boxes.find(b => b.id === k), sideAt = b => doc.sides.findIndex(s => s.some(p => p.id === b.who)), bytes = await G.blank(X.blank).catch(e => { $('#daCanvas').innerHTML = `<p class="small err">${esc(e.message || G.noLib)}</p>`; return null; }); if (!here() || !bytes) return;
       const options = () => { $('#daPage').innerHTML = sizes.map((_, i) => { const n = i + 1, c = boxes().filter(b => b.page === n).length; return `<option value="${n}"${n === page ? ' selected' : ''}>Page ${n}${changed.includes(n) ? ', changed' : c ? ` (${c})` : ''}</option>`; }).join(''); };
-      const off = k => { if (!at(k)) return false; doc.boxes = doc.boxes.filter(b => b.id !== k); save({ boxes: doc.boxes }); options(); say('Taken off.'); return true; };
+      const off = k => { if (!at(k)) return false; doc.boxes = doc.boxes.filter(b => b.id !== k); save(); options(); say('Taken off.'); return true; };
       // a date still beside its signature (as spot() set them down) goes where the signature goes; moved on its own, it stays where he put it
       const beside = s => { const n = (a, b) => Math.abs(a - b) < 0.3, b = s.kind === 'signature' && doc.boxes.find(d => d.kind === 'date' && d.who === s.who && d.page === s.page && (n(d.x, s.x + s.w + 12) && n(d.y, D.r1(s.y + (s.h - d.h) / 2)) || n(d.x, s.x) && n(d.y + d.h + 6, s.y))); return b ? { b, x: b.x - s.x, y: b.y - s.y } : null; };
       const put = (k, b) => { const s = at(k), d = b.w === s.w && b.h === s.h && (T.pair || beside(s)), c = S.cur(); Object.assign(s, { x: b.x, y: b.y, w: b.w, h: b.h }); if (!d || !c) return; d.b.x = D.r1(Math.max(0, Math.min(c.W - d.b.w, b.x + d.x))); d.b.y = D.r1(Math.max(0, Math.min(c.H - d.b.h, b.y + d.y))); S.place(d.b.id); };
       const S = window.BOXUI({ holder: $('#daCanvas'), render: G.render, bytes: async () => bytes, key: 'any-' + X.blank.id, noLib: G.noLib, free: true, fixed: fixed, first: () => page, zoom: { in: $('#daIn'), out: $('#daOut'), say: $('#daZoom') },
         list: n => fixed ? [] : boxes().filter(b => b.page === n).map(b => { return { k: b.id, b, label: D.boxLabel(b, doc.sides), text: D.boxLabel(b, doc.sides, true), cls: `da-mk da-s${sideAt(b)}${b.kind === 'initial' ? ' da-i' : b.kind === 'date' ? ' da-d' : ''}` }; }),
         get: k => { const b = at(k); return { x: b.x, y: b.y, w: b.w, h: b.h }; }, min: k => D.MIN[at(k).kind], put, keep: k => { const b = copy(at(k)), d = beside(b), was = d && copy(d.b); T.pair = d; return () => { Object.assign(at(k), b); if (d) Object.assign(d.b, was); T.pair = null; }; }, make: () => null, remove: off,
-        done: () => { T.pair = null; save({ boxes: doc.boxes }); }, sync: k => { const b = $('#daOff'); if (b) b.hidden = !k; const x = k && at(k); if (x && T.me !== x.who) { T.me = x.who; chips(); } }, painted: cur => { if (st) G.layer(cur, st, cur.n, null); cur.wrapEl.dataset.any = '1'; } });
+        done: () => { T.pair = null; save(); }, sync: k => { const b = $('#daOff'); if (b) b.hidden = !k; const x = k && at(k); if (x && T.me !== x.who) { T.me = x.who; chips(); } }, painted: cur => { if (st) G.layer(cur, st, cur.n, null); cur.wrapEl.dataset.any = '1'; } });
       const go = n => { page = n; S.select(null); options(); return S.paint(n); }; $('#daPage').addEventListener('change', e => go(+e.target.value)); options(); S.paint(page); if (m.note) say(m.note);
       // who the next box is for: asked only where there is more than one person
       const chips = () => { const e = $('#daPeople'), l = people(); if (!e) return; if (!l.some(p => p.id === T.me)) T.me = (D.needBox(l, doc.boxes)[0] || l[0] || {}).id || null; e.hidden = l.length < 2; e.innerHTML = l.length < 2 ? '' : l.map(p => `<button class="btn ${p.id === T.me ? 'primary' : 'ghost'}" type="button" data-dame="${p.id}" aria-pressed="${p.id === T.me}">${nm(D.callOf(p, doc.sides) || 'No name yet')}</button>`).join(''); $$('[data-dame]', e).forEach(b => b.addEventListener('click', () => { T.me = b.dataset.dame; T.picked = true; chips(); const n = $(`[data-dame="${T.me}"]`); if (n) n.focus(); })); }; chips();
-      const add = kind => { const cur = S.cur(); if (!cur) return; if (!T.me) { $('#daNames').open = true; return say('Add who signs first.'); } const r = cur.wrapEl.getBoundingClientRect(), t = Math.max(r.top, 60), b = Math.min(r.bottom, innerHeight - 90), mid = b > t ? cur.H - ((t + b) / 2 - r.top) / r.height * cur.H : null, made = D.spot(kind, { n: cur.n, w: cur.W, h: cur.H }, doc.boxes, mid).map(x => Object.assign({ id: boxId(), who: T.me }, x));
-        doc.boxes = doc.boxes.concat(made); save({ boxes: doc.boxes }); options(); S.select(made[0].id); say('Drag it to where it goes.'); ['#daSend', '#daHere'].forEach(q => H.atBtn($(q), '')); };
+      // the middle of what he can see of the page, clear of the bars at the top and bottom of the screen, in points from the bottom of the page. Null: none of it
+      const seen = (r, cur) => { const on = y => { const e = document.elementFromPoint(r.left + r.width / 2, y); return !!e && cur.wrapEl.contains(e); }; let t = Math.max(r.top, 0), b = Math.min(r.bottom, innerHeight); while (t < b && !on(t + 1)) t += 8; while (b > t && !on(b - 1)) b -= 8; return b - t > 12 ? cur.H - ((t + b) / 2 - r.top) / r.height * cur.H : null; };
+      const add = kind => { const cur = S.cur(); if (!cur) return; if (!T.me) { $('#daNames').open = true; return say('Add who signs first.'); } const r = cur.wrapEl.getBoundingClientRect(), mid = seen(r, cur), made = D.spot(kind, { n: cur.n, w: cur.W, h: cur.H }, doc.boxes, mid).map(x => Object.assign({ id: boxId(), who: T.me }, x));
+        doc.boxes = doc.boxes.concat(made); save(); options(); S.select(made[0].id); { const e = S.el(made[0].id), q = e && e.getBoundingClientRect(), o = q && document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); if (e && !(o && e.contains(o))) e.scrollIntoView({ block: 'center' }); } say('Drag it to where it goes.'); ['#daSend', '#daHere'].forEach(q => H.atBtn($(q), '')); };
       if (!fixed) { // one tap each: whoever still has nowhere to sign is next, unless he has just chosen who
         $('#daSig').addEventListener('click', () => { const need = D.needBox(people(), doc.boxes); if (!T.picked && need.length && !need.some(p => p.id === T.me)) { T.me = need[0].id; chips(); } T.picked = false; add('signature'); }); $('#daInit').addEventListener('click', () => add('initial')); $('#daOff').addEventListener('click', () => { if (off(S.sel())) S.select(null); }); if (!m.note) say(boxes().length ? doc.known && !R.length ? 'These are the places from last time. Drag one to move it.' : 'Drag a box to move it.' : 'Add a box, then drag it to where they sign.'); }
-      const rm = $('#daRemember'); if (rm) rm.addEventListener('change', () => { doc.remember = rm.checked; save({ remember: rm.checked }); });
-      const W = who($('#daWho'), doc.sides, locked, () => names()), nameI = $('#daName'); let NB = '';
-      const names = () => { const s = cleanSides(W.all()); NB = D.whoBad(s) || (nameI && !tidy(nameI.value) ? 'Add what it\'s called.' : ''); if (NB) return; const p = {}; if (!same(s, doc.sides)) { p.sides = s; doc.sides = s; const all = new Set(D.everyone(s).map(q => q.id)); if (doc.boxes.some(b => !all.has(b.who))) { doc.boxes = doc.boxes.filter(b => all.has(b.who)); p.boxes = doc.boxes; } S.layer(); chips(); options(); } if (nameI && tidy(nameI.value) !== doc.name) { doc.name = p.name = tidy(nameI.value); $('h1', pageEl).textContent = doc.name; } if (Object.keys(p).length) save(p); };
+      const rm = $('#daRemember'); if (rm) rm.addEventListener('change', () => { doc.remember = rm.checked; });
+      const W = who($('#daWho'), typed, locked, () => { names(); save(); }), nameI = $('#daName'); let NB = '';
+      const names = () => { const on = new Set(D.everyone(doc.sides).map(q => q.id)), s = typed = cleanSides(W.all(), on); if (nameI && tidy(nameI.value)) { doc.name = tidy(nameI.value); $('h1', pageEl).textContent = doc.name; }
+        NB = D.whoBad(s) || (nameI && !tidy(nameI.value) ? 'Add what it\'s called.' : ''); if (D.whoBad(s) || same(s, doc.sides)) return; doc.sides = s; const all = new Set(D.everyone(s).map(q => q.id)); doc.boxes = doc.boxes.filter(b => all.has(b.who)); S.layer(); chips(); options(); };
       if (nameI) nameI.addEventListener('input', names);
+      const F = ['sides', 'boxes'].concat(nameI ? ['name'] : [], rm ? ['remember'] : []), only = d => F.reduce((o, k) => Object.assign(o, { [k]: d[k] }), {});
+      NOW.kid = X.kid; NOW.moved = m.moved ? null : () => { if (here()) X.again({ moved: true, edit: true }); };
+      KEEP().mount({ kind: 'docany', id: X.kid, name: doc.name, path: `doc-signer/${X.pid}/${X.oid}`, srv: only(X.now), slot: '#daSlot', area: '#daPlaces', top: '#daTop', bare: true, at: Object.assign({ sides: '#daWho' }, nameI ? { name: '#daName' } : {}),
+        read: () => copy(only(Object.assign({}, doc, { sides: typed }, nameI ? { name: tidy(nameI.value) } : {}))), saved: (_, __, ___, d) => { P.srv = D.asNow(d.doc); }, draw: () => { if (here()) X.again(m); } });
 
       let sure = false; const send = async (method, b) => {
         const all = ['#daSend', '#daHere'].map(q => $(q)), stop = (t, q) => { all.forEach(x => { x.disabled = false; }); H.atBtn(b, t, 'err'); if (q) { $('#daNames').open = true; const e = $(q); if (e) e.focus(); } };
@@ -206,10 +214,10 @@
         else { let q; try { q = G.nego.presentAny({ doc: P.srv, side, layers, pages: await G.readPages(bytes) }); } catch (e) { return here() && stop(H.why(e, 'Not ready yet.')); } if (q.blocking.length) return stop(q.blocking[0].why); r = await H.call('agent_doc_present', { p_offer: X.oid, p_method: method, p_places: q.change, p_checked: true, p_changes: !!($('#daChanges') || {}).checked, p_again: sure }); }
         if (!here()) return; if (r.error || !r.data) return stop(H.why(r.error, 'Not ready yet.')); if (!r.data.ok) { sure = true; return stop(`${r.data.started} has started signing it. Tap again to start over with this one.`); }
         const g = (await soft(sb.from('offer_signings').select('*').eq('id', r.data.id), []) || [])[0], ps = (await soft(sb.from('offer_signers').select('id,position').eq('signing_id', r.data.id).order('position'), [])) || []; if (!here()) return;
-        if (method === 'link') { try { if (g) await links(X, g); } catch (_) { } return here() && X.again(); }
-        if (g && ps.length === 1) return turn(X, g, ps[0].id, b); X.again(); };
+        X.doc = P.srv; if (method === 'link') { try { if (g) await links(X, g); } catch (_) { } return here() && X.again(); }
+        if (g && ps.length === 1) { await KEEP().leave(); return here() && turn(X, g, ps[0].id, b); } X.again(); };
       $('#daSend').addEventListener('click', e => send('link', e.currentTarget)); $('#daHere').addEventListener('click', e => send('in_person', e.currentTarget));
     }
-    return { check, prepare, flatSale, asItCame, askHTML, askWire, begin, open };
+    return { check, prepare, flatSale, asItCame, askHTML, askWire, begin, open, keeps };
   };
 })();

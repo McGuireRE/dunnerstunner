@@ -8326,7 +8326,13 @@ window.JOURNEY_MEDIA_HINTS = {
     // nothing to put, or no place found for it, is asked about once and stops the draft until he fills it in or says he has checked it
     function planHome(H) {
       const t = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim(), names = (H.vendors || []).map(t).filter(Boolean), who = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0] || '';
-      const none = [], low = v => t(v).toLowerCase(), fits = (id, said, text) => (id === 'vendor' ? names : [text]).every(x => low(said).includes(low(x)));
+      // is what is printed already this home, or these sellers? Whole words and whole numbers: 6 isn't 16, and 12/345 isn't 12/3456. A word more or less asks him, and so does
+      // anyone printed who isn't one of the sellers. Only who holds the deposit may have more after it (an account, an address)
+      const none = [], words = v => t(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'\u2019]/g, '').match(/[\p{L}\p{N}]+/gu) || [], at = (l, w) => l.findIndex((_, i) => w.length && w.every((x, k) => l[i + k] === x));
+      const fits = (id, said, text) => { let l = words(said); if (id === 'deposit_holder') return at(l, words(text)) >= 0;
+        if (id !== 'vendor') { const plain = x => { const w = words(x).join(' '); return id === 'prop_address' ? w.replace(/ (?:new zealand|nz)$/, '').replace(/ \d{4}$/, '') : w; }; return plain(said) === plain(text); }
+        for (const w of names.map(words).sort((a, b) => b.length - a.length)) { const i = at(l, w); if (i < 0) return false; l.splice(i, w.length, ''); }
+        return l.every(x => !x || ['and', 'mr', 'mrs', 'ms', 'miss', 'dr', 'vendor', 'vendors'].includes(x)); };
       const one = (id, text, ask) => { const p = P(id), label = LABELS[id], said = has(id) ? t(edits[id]) : t(text);
         if (p && p.printed) { if (id !== 'vendor_back' && t(text) && !fits(id, p.printed, text)) need('printed_' + id, `${label}: the blank already says "${p.printed.slice(0, 120)}". Left as it is. Check it.`, true, true); return; }
         if (p && said) { put(id, p, said, { label, item: { fit: true } }); return; }
@@ -8335,6 +8341,7 @@ window.JOURNEY_MEDIA_HINTS = {
       one('vendor', who, true); one('vendor_back', who, false); one('prop_address', H.address, true); one('prop_estate', '', true); one('prop_legal', H.legal, true); one('prop_area', H.area, false); one('prop_title', H.title, true); one('deposit_holder', H.holder_text, false);
       if (none.length) need('home_places', `No place was found on this blank for: ${none.join(', ')}. Check the page has ${none.length === 1 ? 'it' : 'them'}, or add ${none.length === 1 ? 'its place' : 'their places'}.`, true, true);
       const slots = byKey('name_vendor'); if (!slots.some(x => x.printed)) names.forEach((n, i) => { if (slots[i]) put('name_vendor_' + (i + 1), slots[i], n, { label: 'Vendor name ' + (i + 1) }); });
+      if (names.length > slots.length) need('names_more_vendor', `There ${names.length === 1 ? 'is 1 seller' : `are ${names.length} sellers`} and ${slots.length} name place${slots.length === 1 ? '' : 's'} under the signatures. Signing adds places for the others beneath, with their names. Check there is room on that page.`, false);
       // 21.2 says the trust holds it, and he chose the sellers' lawyer. With KiwiSaver, 21.3 already says the lawyer
       if (H.holder === 'vendor_lawyer' && d.kiwisaver !== true && P('clause21_2')) need('holder_clause', "You chose the sellers' lawyer to hold the deposit, and clause 21.2 on this blank is about the NZ Real Estate Trust. Check the page: strike it out if it doesn't apply.", true, true);
       if (H.holder === 'nzret' && d.kiwisaver === true) need('holder_clause', "Some of the deposit comes from KiwiSaver, so clause 21.3 has the sellers' lawyer hold it. You chose your usual trust account. Check which is right.", true, true);
@@ -9270,13 +9277,23 @@ window.JOURNEY_MEDIA_HINTS = {
     const b = pngBytes(k.ink); if (!b) return; const im = await doc.embedPng(b), s = Math.min(g.w / im.width, g.h / im.height), w = im.width * s, h = im.height * s;
     pg.drawImage(im, { x: g.x + (g.w - w) / 2, y: g.y + (g.h - h) / 2, width: w, height: h });
   }
+  // any other document (Doc signer, 123), just before it is sealed: every place and mark lies on the page as a reader shows it, and nothing is left on top that could hide
+  // the ink. The page is one Tim put in, so it is measured here again rather than trusted. A sale's own form isn't asked
+  function onPage(PDFLib, pages, items) {
+    const N = PDFLib.PDFName, all = items.filter(Boolean), stop = n => { throw new Error(`Something signed on page ${n} would fall off the page or be covered, so it wasn't sealed. Tim will look into it.`); };
+    for (const n of new Set(all.map(i => i.page))) { const pg = pages[n - 1]; if (!pg) stop(n); const m = pg.getMediaBox(), c = pg.getCropBox(), u = pg.node.lookup(N.of('UserUnit')), an = pg.node.Annots();
+      if (m.width <= 0 || m.height <= 0 || c.width <= 0 || c.height <= 0 || ((pg.getRotation().angle % 360) + 360) % 360 !== 0 || (u && u.asNumber && Math.abs(u.asNumber() - 1) > 0.001)) stop(n);
+      for (let i = 0; an && i < an.size(); i++) { const a = an.lookup(i); if (a && a.get && String(a.get(N.of('Subtype'))) === '/Widget') stop(n); }
+      const l = Math.max(m.x, c.x), b = Math.max(m.y, c.y), r = Math.min(m.x + m.width, c.x + c.width), t = Math.min(m.y + m.height, c.y + c.height);
+      for (const i of all) { if (i.page !== n) continue; const q = Object.assign({ w: 0, h: 0 }, i.geometry ? markRect(i) : i), half = !!i.geometry && !isOwn(i), x = half ? [q.x + q.w / 2, q.x + q.w / 2] : [q.x, q.x + q.w], y = half ? [q.y + q.h / 2, q.y + q.h / 2] : [q.y, q.y + q.h]; if (!(x[0] >= l - 1 && x[1] <= r + 1 && y[0] >= b - 1 && y[1] <= t + 1)) stop(n); } }
+  }
   // m: { places, taps: [{ place_id, signer }], signers: [{ position, name, sig_png, init_png }], marks: [{ id, kind, page, geometry, by }], record (for executionLines), title }
   async function renderRound(PDFLib, draftBytes, m) {
     const doc = await PDFLib.PDFDocument.load(draftBytes, { updateMetadata: false });
     const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica), bold = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold), ink = PDFLib.rgb(INK[0], INK[1], INK[2]);
     const pages = doc.getPages(), imgs = {};
     for (const s of m.signers || []) { const si = pngBytes(s.sig_png), ii = pngBytes(s.init_png); imgs[s.position] = { sig: si ? await doc.embedPng(si) : null, init: ii ? await doc.embedPng(ii) : null }; }
-    const done = new Set((m.taps || []).map(t => t.place_id));
+    const done = new Set((m.taps || []).map(t => t.place_id)); if ((m.record || {}).doc) onPage(PDFLib, pages, (m.places || []).filter(p => done.has(p.id)).concat(m.marks || []));
     const fit = (pg, img, r) => { if (!img) return; const s = Math.min(r.w / img.width, r.h / img.height); const w = img.width * s, h = img.height * s; pg.drawImage(img, { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, width: w, height: h }); };
     for (const p of m.places || []) {
       if (!done.has(p.id)) continue; const pg = pages[p.page - 1]; if (!pg) continue; const im = imgs[p.signer] || {};
@@ -9304,7 +9321,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // the Client and Customer Acknowledgement in the pack: the pages whose text names it
   const ccaPages = pages => (pages || []).filter(p => (p.items || []).map(i => i.s).join(' ').replace(/\s+/g, ' ').match(/client and customer acknowledg/i)).map(p => p.n);
 
-  const SIGN = { sha256Hex, sha256Bytes, ZERO, chainHash, chainBody, verifyChain, canon, makePlaces, placesFor, markPlaces, markRect, markOk, MARK_NAMES, filledGroups, rectOfMap, overlap,
+  const SIGN = { sha256Hex, sha256Bytes, ZERO, chainHash, chainBody, verifyChain, canon, makePlaces, placesFor, markPlaces, onPage, markRect, markOk, MARK_NAMES, filledGroups, rectOfMap, overlap,
     executionLines, docLines, renderRound, snapStrike, ID_TYPES, NO_ROOM, NEAR, textRects, placeRow, GUIDE_NAMES, ccaPages, NZ, IW, IH,
     chattelsArea, chattelsBoxes, insideOf, CHATTELS_MSG, OWN_KINDS, isOwn, drawAdded };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
@@ -9595,6 +9612,7 @@ window.JOURNEY_MEDIA_HINTS = {
     const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica), bold = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold), ink = PDFLib.rgb(INK[0], INK[1], INK[2]);
     const pages = doc.getPages(), imgs = new Map();
     const img = async png => { if (!png) return null; if (!imgs.has(png)) { const b = pngBytes(png); imgs.set(png, b ? await doc.embedPng(b) : null); } return imgs.get(png); };
+    if (m.any) SIGN.onPage(PDFLib, pages, (m.ink || []).concat(m.changes || [], m.own || []));   // any other document (123)
     for (const k of m.ink || []) {
       const pg = pages[k.page - 1]; if (!pg) continue;
       if (k.kind === 'name') { pg.drawText(ansi(k.name || k.who || ''), { x: k.x, y: k.y + 2, size: 9, font, color: ink }); continue; }
@@ -17261,9 +17279,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 //   DOC.print(places)            what a part filled blank says about the home: { address, names }
 // Any other document: a PDF of his, signed where he puts the boxes, by one side or two (kind 'any'; the pages are doc-any.js, the boxes box-ui.js)
 //   DOC.isAny(o)                 is this row one?     DOC.anyBlanks(offers)  the ids of their PDFs                DOC.docName(file)       its name, from the file's
+//   DOC.asNow(doc)               with what he has changed since it went out over what is out
 //   DOC.prints(pages)            { head, words } its print is made from, or null when it has too few words to know it again (a scan)
 //   DOC.upright(p)               how a turned, cropped or offset page is put on an upright one, or null when it is upright already
-//   DOC.spot(kind, page, boxes, mid)  where a new box goes      DOC.boxLabel(b, sides)  what is written on it
+//   DOC.flatten(L, doc)          a form's answers drawn on the page and its fields gone: 'signed', 'xfa', or whether anything changed
+//   DOC.spot(kind, page, boxes, mid)  where a new box goes, sized to its page      DOC.boxLabel(b, sides, short)  what is written on it (short: a small box's letters)
 //   DOC.whoBad(sides)            why the names can't be used yet, or ''     DOC.needBox(sides, boxes)  those with nowhere to sign
 (function (root) {
   'use strict';
@@ -17332,11 +17352,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   }
   const address = t => { const a = tidy(t).replace(/^[:\s]+|[,;\s]+$/g, ''); return a.length >= 5 && a.length <= 300 && /\d/.test(a) ? a : ''; };
   const print = places => { const at = k => ((places || []).find(p => p.id === k) || {}).printed || ''; return { address: address(at('prop_address')), names: names(at('vendor')).slice(0, 12) }; };
-  // the seller rows as they are kept: no line breaks, no doubled spaces, the empty ones left out
-  const sellers = l => (l || []).map(s => ({ id: s.id, name: tidy(s.name), email: tidy(s.email) })).filter(s => s.name || s.email);
+  // the seller rows as they are kept: no line breaks, no doubled spaces, the empty ones left out. saved: the ids already on file. Emptying one of those isn't taking them off: the row
+  // stays, and asks for the name (bad)
+  const sellers = (l, saved) => (l || []).map(s => ({ id: s.id, name: tidy(s.name), email: tidy(s.email) })).filter(s => s.name || s.email || (saved && saved.has(s.id)));
   function bad(box, v) {
     if (box === 'address') return tidy(v).length < 5 ? 'Type the address.' : '';
-    if (box === 'sellers') { const l = v || []; for (const s of l) { if (!tidy(s.name)) return `Add the full legal name${tidy(s.email) ? ' for ' + tidy(s.email) : ''}, or take that seller off.`; if (tidy(s.email) && !EMAIL.test(tidy(s.email))) return `Check the email for ${tidy(s.name)}.`; }
+    if (box === 'sellers') { const l = v || []; for (const s of l) { if (!tidy(s.name) && !tidy(s.email)) return 'Type the seller\'s full legal name.'; if (!tidy(s.name)) return `Add the full legal name${tidy(s.email) ? ' for ' + tidy(s.email) : ''}, or take that seller off.`; if (tidy(s.email) && !EMAIL.test(tidy(s.email))) return `Check the email for ${tidy(s.name)}.`; }
       const n = l.map(s => low(s.name)), e = l.map(s => low(s.email)).filter(Boolean); if (new Set(n).size < n.length) return 'One seller is there twice.'; if (new Set(e).size < e.length) return 'Two sellers share an email. Leave one of them empty.'; }
     if (box === 'lawyer') { const e = tidy((v || {}).email); if (e && !EMAIL.test(e)) return 'Check the lawyer\'s email.'; }
     return '';
@@ -17356,36 +17377,73 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   const homeFor = (now, holders) => ({ vendors: sellers(now.sellers).map(s => s.name).filter(Boolean), address: now.address || '', legal: now.legal || '', title: now.title || '', holder: now.holder || '', holder_text: now.holder ? tidy((holders || {})[now.holder]) : '' });
 
   /* ───── any other document ───── */
+  // the document as he has it now: what he has changed since it went out, over what went out (the database's doc_as_changed)
+  const asNow = d => { const x = Object.assign({}, d, (d || {}).next); delete x.next; return x; };
   const docName = f => { const t = tidy(String(f || '').replace(/\.pdf$/i, '').replace(/[_+]+/g, ' ').replace(/([A-Za-z])-(?=[A-Za-z])/g, '$1 ').replace(/\s*\(\d+\)$/, '')).slice(0, 120); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
   const r1 = n => Math.round(n * 10) / 10;
   // the page count and sizes, and its words in order, spaces and capitals aside. Only a fingerprint of either is ever kept (doc_forms)
   const prints = pages => { const words = (pages || []).map(p => tidy((p.items || []).map(i => i.s).join(' ')).toLowerCase()).join(' | '); return words.replace(/[^a-z]+/g, ' ').trim().split(' ').length < 12 ? null : { head: JSON.stringify([pages.length, pages.map(p => [r1(p.w), r1(p.h)])]), words }; };
   // p: { media, crop: { x, y, width, height }, turn (degrees clockwise, as the page says), unit }. The new page is w by h; the part that shows is drawn at x, y, turned by `rotate`
   function upright(p) {
-    const m = p.media, c = p.crop || m, u = p.unit || 1, turn = (((p.turn || 0) % 360) + 360) % 360, near = (a, b) => Math.abs(a - b) < 0.01;
+    // corners written the other way round (a width or a height below nothing) are the same page, but ink measured from them goes off it: put in order, and always redrawn
+    const inOrder = q => ({ x: Math.min(q.x, q.x + q.width), y: Math.min(q.y, q.y + q.height), width: Math.abs(q.width), height: Math.abs(q.height) }), back = q => !!q && (q.width < 0 || q.height < 0);
+    const m = inOrder(p.media), c = inOrder(p.crop || p.media), u = p.unit || 1, turn = (((p.turn || 0) % 360) + 360) % 360, near = (a, b) => Math.abs(a - b) < 0.01;
     const l = Math.max(m.x, c.x), b = Math.max(m.y, c.y), r = Math.min(m.x + m.width, c.x + c.width), t = Math.min(m.y + m.height, c.y + c.height), box = r > l && t > b ? { left: l, bottom: b, right: r, top: t } : { left: m.x, bottom: m.y, right: m.x + m.width, top: m.y + m.height };
-    if (!turn && near(u, 1) && near(box.left, 0) && near(box.bottom, 0) && near(m.x, 0) && near(m.y, 0) && near(box.right, m.width) && near(box.top, m.height)) return null;
+    if (!turn && !back(p.media) && !back(p.crop) && near(u, 1) && near(box.left, 0) && near(box.bottom, 0) && near(m.x, 0) && near(m.y, 0) && near(box.right, m.width) && near(box.top, m.height)) return null;
     const w = (box.right - box.left) * u, h = (box.top - box.bottom) * u, side = turn === 90 || turn === 270;
     return { box, w: side ? h : w, h: side ? w : h, dw: w, dh: h, x: turn === 180 ? w : turn === 270 ? h : 0, y: turn === 90 ? w : turn === 180 ? h : 0, rotate: turn ? -turn : 0 };
   }
+  // L: pdf-lib. doc: a PDF it has open. What a form shows (and a stamp, or words typed over the page) is drawn on the page itself and the fields go, so nothing can be filled in
+  // afterwards or sit over a signature. 'signed' or 'xfa': one nobody should sign here. Otherwise whether anything changed. Throws where something wouldn't come across
+  function flatten(L, doc) {
+    const N = s => L.PDFName.of(s), C = doc.context, A = doc.catalog, at = (d, k) => (d && d.get ? C.lookup(d.get(N(k))) : undefined), isD = x => x instanceof L.PDFDict, dict = x => isD(x) ? x : x instanceof L.PDFStream ? x.dict : null, str = x => x && x.asString ? x.asString().replace(/^\//, '') : '', num = x => x && x.asNumber ? x.asNumber() : 0;
+    const form = dict(at(A, 'AcroForm')), perms = dict(at(A, 'Perms')), rights = new Set(perms ? ['UR3', 'UR'].map(k => at(perms, k)).filter(Boolean) : []);   // a form Adobe has let people save isn't one anybody has signed
+    const signs = d => isD(d) && !rights.has(d) && (['Sig', 'DocTimeStamp'].includes(str(at(d, 'Type'))) || (d.has(N('ByteRange')) && d.has(N('Contents'))));
+    for (const [, o] of C.enumerateIndirectObjects()) if (signs(o) || (isD(o) && signs(at(o, 'V')))) return 'signed';
+    if (form && (form.has(N('XFA')) || String(at(A, 'NeedsRendering')) === 'true')) return 'xfa';
+    // what a field says is on the field, or on the one it is part of
+    const up = (d, k) => { for (let i = 0; d && i < 20; i++, d = dict(at(d, 'Parent'))) { const v = at(d, k); if (v !== undefined) return v; } }, OVER = ['Widget', 'FreeText', 'Stamp', 'Ink', 'Line', 'Square', 'Circle', 'Polygon', 'PolyLine', 'Highlight', 'Underline', 'StrikeOut', 'Squiggly', 'Caret'];
+    const look = d => { const ap = dict(at(d, 'AP')); if (!ap) return null; const raw = ap.get(N('N')), n = C.lookup(raw); if (n instanceof L.PDFStream) return { ref: raw, s: n }; if (!isD(n)) return null; const k = N(str(at(d, 'AS')) || 'Off'), one = C.lookup(n.get(k)); return one instanceof L.PDFStream ? { ref: n.get(k), s: one } : null; };
+    const says = d => { const v = up(d, 'V'), t = str(up(d, 'FT')); return t === 'Btn' ? !(num(up(d, 'Ff')) & 65536) && !!v && str(v) !== 'Off' && !(dict(at(d, 'AP')) && at(at(d, 'AP'), 'N')) : ['Tx', 'Ch'].includes(t) && !!v && (v.size ? v.size() > 0 : !!tidy(v.decodeText ? v.decodeText() : str(v))); };
+    const mute = d => { const l = look(d); if (!l) return true; try { return !/\bT[jJ]\b|['"]\s|\bDo\b/.test(new TextDecoder('latin1').decode(L.decodePDFRawStream(l.s).decode())); } catch (_) { return false; } };
+    const pages = doc.getPages().map(p => { const l = p.node.Annots(), all = l ? Array.from({ length: l.size() }, (_, i) => ({ raw: l.get(i), d: dict(C.lookup(l.get(i))) })).filter(x => x.d) : []; return { p, all, over: all.filter(x => { const t = str(at(x.d, 'Subtype')); return t === 'Widget' || (OVER.includes(t) && look(x.d)); }) }; });
+    if (!pages.some(q => q.over.length)) { if (!form || !(at(form, 'Fields') && at(form, 'Fields').size())) return false; A.delete(N('AcroForm')); return true; }
+    const seen = pages.flatMap(q => q.over.map(x => x.d)).filter(d => !(num(at(d, 'F')) & 34)), want = new Set(seen.filter(d => str(at(d, 'Subtype')) === 'Widget' && says(d) && (String(form && at(form, 'NeedAppearances')) === 'true' || mute(d))));
+    if (want.size) { const F = doc.getForm(), font = F.getDefaultFont(); F.getFields().forEach(f => { if (f.acroField.getWidgets().some(w => want.has(w.dict))) f.defaultUpdateAppearances(font); }); if ([...want].some(d => !look(d))) throw new Error('form'); }
+    for (const q of pages) { if (!q.over.length) continue;
+      for (const { d } of q.over) { const l = seen.includes(d) && look(d), R = at(d, 'Rect'), B = l && at(l.s.dict, 'BBox'); if (!l || !R || !B) continue; const nums = a => Array.from({ length: a.size() }, (_, i) => num(a.lookup(i))), [r0, r1_, r2, r3] = nums(R), b = nums(B), m0 = at(l.s.dict, 'Matrix'), m = m0 ? nums(m0) : [1, 0, 0, 1, 0, 0];
+        // as every reader puts one on its page: its own box, turned as it says, stretched to the field's
+        const pt = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]), x0 = Math.min(...pt.map(t => t[0])), y0 = Math.min(...pt.map(t => t[1])), w = Math.max(...pt.map(t => t[0])) - x0, h = Math.max(...pt.map(t => t[1])) - y0; if (!(w > 0 && h > 0)) continue;
+        const sx = Math.abs(r2 - r0) / w, sy = Math.abs(r3 - r1_) / h; l.s.dict.set(N('Type'), N('XObject')); l.s.dict.set(N('Subtype'), N('Form')); if (!l.s.dict.has(N('Resources')) && form && at(form, 'DR')) l.s.dict.set(N('Resources'), form.get(N('DR')));
+        q.p.pushOperators(L.pushGraphicsState(), L.concatTransformationMatrix(sx, 0, 0, sy, Math.min(r0, r2) - x0 * sx, Math.min(r1_, r3) - y0 * sy), L.drawObject(q.p.node.newXObject('Flat', l.ref)), L.popGraphicsState()); }
+      const rest = q.all.filter(x => !q.over.includes(x)).map(x => x.raw); if (rest.length) q.p.node.set(N('Annots'), C.obj(rest)); else q.p.node.delete(N('Annots')); }
+    ['AcroForm', 'Perms'].forEach(k => A.delete(N(k))); return true;
+  }
   const SIZE = { signature: [160, 28], date: [90, 20], initial: [40, 20] }, MIN = { signature: { w: 40, h: 12 }, date: { w: 80, h: 12 }, initial: { w: 14, h: 10 } };
-  // near the middle of what he is looking at, clear of the boxes there: a signature with its date beside it (under it on a narrow page), or initials
+  // near the middle of what he is looking at, clear of the boxes there: a signature with its date beside it (under it on a narrow page), or initials. A bigger page gets bigger
+  // boxes, so they are the same size on his screen; a narrow one gets boxes that fit it, never smaller than the database takes. A page too small for a date has none
   function spot(kind, page, boxes, mid) {
-    const { w: W, h: H } = page, [w, h] = SIZE[kind], [dw, dh] = SIZE.date, wide = kind === 'signature' && w + 12 + dw + 40 <= W, bw = kind !== 'signature' ? w : wide ? w + 12 + dw : Math.max(w, dw), bh = kind !== 'signature' || wide ? h : h + 6 + dh;
-    const here = (boxes || []).filter(b => b.page === page.n), hits = (x, y) => here.some(b => x < b.x + b.w + 4 && b.x < x + bw + 4 && y < b.y + b.h + 4 && b.y < y + bh + 4), x0 = Math.max(0, Math.min(W - bw, 40)), y0 = Math.max(0, Math.min(H - bh, (mid == null ? H / 2 : mid) - bh / 2)); let at = [x0, y0];
-    out: for (let i = 0; i < 60; i++) for (const s of i ? [-1, 1] : [1]) for (const x of [x0, Math.max(0, W - bw - 40), Math.max(0, (W - bw) / 2)]) { const y = y0 + s * i * 16; if (y < 0 || y + bh > H || hits(x, y)) continue; at = [x, y]; break out; }
-    const [x, y] = at.map(r1), one = { kind, page: page.n, x, y: kind === 'signature' && !wide ? r1(y + dh + 6) : y, w, h }; return kind === 'signature' ? [one, { kind: 'date', page: page.n, x: wide ? r1(x + w + 12) : x, y: wide ? r1(y + (h - dh) / 2) : y, w: dw, h: dh }] : [one];
+    const { w: W, h: H } = page, k = Math.max(1, Math.min(W, H) / 595), fit = q => [Math.min(W, Math.max(MIN[q].w, Math.min(SIZE[q][0] * k, W - 20))), Math.min(H, Math.max(MIN[q].h, SIZE[q][1] * k))].map(r1);
+    const [w, h] = fit(kind), [dw, dh] = fit('date'), sig = kind === 'signature', wide = sig && w + 12 + dw + 40 <= W, dated = sig && (wide || (W >= MIN.date.w && h + 6 + dh <= H)), bw = !dated ? w : wide ? w + 12 + dw : Math.max(w, dw), bh = !dated || wide ? h : h + 6 + dh;
+    const here = (boxes || []).filter(b => b.page === page.n), hits = (x, y) => here.some(b => x < b.x + b.w + 4 && b.x < x + bw + 4 && y < b.y + b.h + 4 && b.y < y + bh + 4), x0 = Math.max(0, Math.min((W - bw) / 2, 40)), y0 = Math.max(0, Math.min(H - bh, (mid == null ? H / 2 : mid) - bh / 2)); let at = [x0, y0];
+    out: for (let i = 0; i < 60; i++) for (const s of i ? [-1, 1] : [1]) for (const x of [x0, Math.max(0, W - bw - 40), Math.max(0, (W - bw) / 2)]) { const y = y0 + s * i * 16 * k; if (y < 0 || y + bh > H || hits(x, y)) continue; at = [x, y]; break out; }
+    const [x, y] = at.map(r1), one = { kind, page: page.n, x, y: dated && !wide ? r1(y + dh + 6) : y, w, h }; return dated ? [one, { kind: 'date', page: page.n, x: wide ? r1(x + w + 12) : x, y: wide ? r1(y + (h - dh) / 2) : y, w: dw, h: dh }] : [one];
   }
   const everyone = sides => (sides || []).flat();
   const callOf = (p, sides) => { const f = first(p.name); return everyone(sides).filter(q => first(q.name).toLowerCase() === f.toLowerCase()).length > 1 ? tidy(p.name) : f; };   // two Sams go by their whole names
-  function boxLabel(b, sides) { const all = everyone(sides), p = all.find(q => q.id === b.who), n = p ? callOf(p, sides) : ''; return b.kind === 'signature' ? `${n} signs` : b.kind === 'initial' ? `${n} initials` : all.length > 1 ? `Date, ${n}` : 'Date'; }
+  // the letters a small box has room for: SS, or more of the first name where two people share them, or the whole name where even that is shared
+  const letters = (p, sides) => { const w = q => tidy(q.name).split(' ').filter(Boolean), of = n => q => { const l = w(q); return l.length ? l[0].slice(0, n) + (l.length > 1 ? l[l.length - 1][0].toUpperCase() : '') : ''; }, rest = everyone(sides).filter(q => q.id !== p.id);
+    for (let n = 1; n < 5; n++) { const f = of(n), t = f(p); if (t && !rest.some(q => low(f(q)) === low(t))) return n === 1 ? t.toUpperCase() : t; } return callOf(p, sides); };
+  // short: what is written on the box itself. The whole of it is what a screen reader says
+  function boxLabel(b, sides, short) { const all = everyone(sides), p = all.find(q => q.id === b.who), n = p ? callOf(p, sides) : '', many = all.length > 1;
+    if (short && p && (b.kind === 'initial' || (many && b.kind === 'date'))) return (b.kind === 'initial' ? '' : 'Date ') + letters(p, sides); return b.kind === 'signature' ? `${n} signs` : b.kind === 'initial' ? `${n} initials` : many ? `Date, ${n}` : 'Date'; }
   function whoBad(sides) {
     const seen = new Set(); if (!everyone(sides).length || !(sides[0] || []).length) return 'Add who signs.';
     for (const p of everyone(sides)) { if (!tidy(p.name)) return tidy(p.email) ? `Add the name for ${tidy(p.email)}.` : 'Add who signs.'; if (tidy(p.email) && !EMAIL.test(tidy(p.email))) return `Check the email for ${tidy(p.name)}.`; const k = low(p.name) + '|' + low(p.email); if (seen.has(k)) return `${tidy(p.name)} is there twice.`; seen.add(k); }
     return '';
   }
   const needBox = (people, boxes) => (people || []).filter(p => !(boxes || []).some(b => b.who === p.id && b.kind === 'signature'));
-  const API = { OTHER, isAny, anyBlanks, docName, prints, upright, SIZE, MIN, spot, everyone, callOf, boxLabel, whoBad, needBox, r1, PAPER, NOT_LISTED, HOLDERS, rows, state, listed, names, address, print, sellers, bad, short, lawyers, lawyerFor, homeFor, and, first };
+  const API = { OTHER, isAny, anyBlanks, asNow, docName, prints, upright, flatten, SIZE, MIN, spot, everyone, callOf, boxLabel, whoBad, needBox, r1, PAPER, NOT_LISTED, HOLDERS, rows, state, listed, names, address, print, sellers, bad, short, lawyers, lawyerFor, homeFor, and, first };
   root.DOC = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -17414,6 +17472,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
     // any other document's own pages
     const OTHERS = {}, ANY = window.DOCANY(Object.assign({}, H, { go: (p, i) => go(p, i), call, why, share: (b, f) => share(b, f), known: oid => { if (!OTHERS[oid]) { OTHERS[oid] = true; H.chrome(); } } }));
+    // the agreement form filed, and the file as it came beside it where a form on it was drawn on
+    const saveForm = async (pid, R, btn) => { if (R.original && !R.kept) { await ANY.asItCame(pid, R.original, R.file.name, 'Agreement blank'); R.kept = true; } return H.blankSave(pid, R, t => H.atBtn(btn, t, 'busy')); };
 
     /* ── what was made here ── */
     const mark = o => { if (o && o.id && o.doc && o.doc.kind === 'sale' && MADE[o.id] !== o.property_id) { MADE[o.id] = o.property_id; H.chrome(); } return o; };
@@ -17460,8 +17520,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         box.innerHTML = l.map((p, i) => `<button class="btn link" type="button" data-dsown="${i}">+ ${nm(p.legal_name)}</button>`).join(''); $$('[data-dsown]', box).forEach(b => b.addEventListener('click', () => { const p = l[+b.dataset.dsown]; S.ask.fill([{ name: tidy(p.legal_name), email: tidy(p.email).toLowerCase() }]); b.remove(); })); };
       const any = P => { S.any = P; const box = $('#dsAny'); box.hidden = !P; $('#dsNextUp').hidden = !!P; $('#dsAddrL').textContent = P ? 'Address' : 'Or start with an address'; box.innerHTML = P ? ANY.askHTML(P) : ''; S.ask = P ? ANY.askWire(P) : null; if (P) owners(); };
       const take = async f => { if (!f) return; put.disabled = btn.disabled = true; S.file = null; any(null); say.className = 'small'; say.textContent = 'Reading it...';
-        try { await ANY.check(f); const R = await H.blankRead(f); if (!here()) return;
+        try { await ANY.check(f); let R = await H.blankRead(f); if (!here()) return;
           if (!R.edition) { const P = await ANY.prepare(R); if (!here()) return; say.innerHTML = `<b>${esc(D.OTHER)}</b><br>${nm(f.name)}`; any(P); return; }
+          R = await ANY.flatSale(R); if (!here()) return;
           if (!R.known) { say.textContent = `This is the ${R.edition} edition, which hasn't been checked yet, so it can't be filled in.`; return; }
           S.file = R; const said = D.print(R.places); S.names = said.names; $('#dsNextUp').hidden = true; $('#dsAddrL').textContent = 'Address';
           say.innerHTML = `<b>${esc(D.PAPER)}</b><br>${nm(f.name)}`; if (said.address && !S.pid) { addr.value = said.address; addr.dispatchEvent(new Event('input', { bubbles: true })); } if (!tidy(addr.value)) addr.focus(); }
@@ -17478,24 +17539,28 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         // who the form says is selling, only where nobody is on this home yet. He checks them on the next page
         if (S.file && S.names.length && !(h.now.sellers || []).length) await call('agent_doc_save', { p_property: pid, p_offer: null, p: { sellers: S.names.map(n => ({ id: crypto.randomUUID(), name: n, email: '' })) }, p_was: { sellers: [] } });
         if (!S.file) return here() && go('doc-signer/' + pid, true);
-        try { const b = await H.blankSave(pid, S.file, t => H.atBtn(btn, t, 'busy')); if (!here()) return; leaves(b.id, 'doc-signer/' + pid); return go(`properties/${pid}/offers/blank/${b.id}`, true); } catch (e) { return here() && stop(e.message || 'The form didn\'t save. Tap Next again.'); } });
+        try { const b = await saveForm(pid, S.file, btn); if (!here()) return; leaves(b.id, 'doc-signer/' + pid); return go(`properties/${pid}/offers/blank/${b.id}`, true); } catch (e) { return here() && stop(e.message || 'The form didn\'t save. Tap Next again.'); } });
       H.top();
     }
 
     /* ── a home's own page here ── */
+    // a home in Removed: the file's own notice, with a way to bring it back, and nothing to work on
+    const gone = async pid => { try { return (await H.propsGone()).has(pid) && await H.goneShow(pid); } catch (_) { return false; } };
     async function home(pid) {
-      const seq = H.seq(); loading(); const r = await call('agent_doc_read', { p_property: pid, p_offer: null }); if (seq !== H.seq()) return; if (r.error) throw r.error; if (r.data) return draw(r.data, seq);
+      const seq = H.seq(); loading(); if (await gone(pid) || seq !== H.seq()) return; const r = await call('agent_doc_read', { p_property: pid, p_offer: null }); if (seq !== H.seq()) return; if (r.error) throw r.error; if (r.data) return draw(r.data, seq);
       const X = await read(pid), p = X.props[0]; if (seq !== H.seq()) return; if (!p || X.gone.has(p.id)) return H.missing(); const L = D.rows(X);
       H.main().innerHTML = `<div class="view-pad qk" id="dsHome"><h1 translate="no">${esc(p.address || 'No address yet')}</h1>${D.listed(p, X.ags) ? '' : `<p class="small">${D.NOT_LISTED}.</p>`}${L.length ? `<ul class="qk-ags" id="dsRows">${L.map(li).join('')}</ul>` : '<p class="small" id="dsRows">No agreements here yet.</p>'}
         <div class="toolbar"><button class="btn ${L.length ? 'ghost' : 'primary'}" type="button" id="dsAgain">Start ${L.length ? 'another' : 'one'}</button>${p.profile_only ? '' : H.plink('properties/' + p.id, 'Property file', 'btn ghost')}</div></div>`; H.top();
       $('#dsAgain').addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; const q = await call('agent_doc_home', { p_property: pid, p_address: null }); if (seq !== H.seq()) return; if (q.error || !q.data) { b.disabled = false; return H.atBtn(b, why(q.error, 'Not started yet.'), 'err'); } go('doc-signer/' + pid, true); });
     }
-    async function facts(pid, oid) { const seq = H.seq(); loading(); const o = ((await soft(sb.from('property_offers').select('id,doc').eq('id', oid), [])) || [])[0]; if (seq !== H.seq()) return; if (D.isAny(o)) return ANY.open(pid, oid); const r = await call('agent_doc_read', { p_property: pid, p_offer: oid }); if (seq !== H.seq()) return; if (r.error) throw r.error; if (!r.data) return H.missing(); mark({ id: oid, property_id: pid, doc: { kind: 'sale' } }); return draw(r.data, seq); }
+    async function facts(pid, oid) { const seq = H.seq(); loading(); if (await gone(pid) || seq !== H.seq()) return; const o = ((await soft(sb.from('property_offers').select('id,doc').eq('id', oid), [])) || [])[0]; if (seq !== H.seq()) return; if (D.isAny(o)) return ANY.open(pid, oid); const r = await call('agent_doc_read', { p_property: pid, p_offer: oid }); if (seq !== H.seq()) return; if (r.error) throw r.error; if (!r.data) return H.missing(); mark({ id: oid, property_id: pid, doc: { kind: 'sale' } }); return draw(r.data, seq); }
 
     /* ── Home and sellers: it saves as he goes ── */
     async function draw(X, seq) {
       const pid = X.property_id, oid = X.offer_id || null, kid = oid ? `${pid}/${oid}` : pid, path = 'doc-signer/' + kid, now = X.now, had = X.agreed ? {} : KEEP().peek('docs', kid) || {}, v = k => (!X.sent || k === 'sellers') && k in had && had[k] != null ? had[k] : now[k];
-      const S = { sellers: JSON.parse(JSON.stringify(v('sellers') || [])) }; if (!S.sellers.length) S.sellers = [{ id: crypto.randomUUID(), name: '', email: '' }]; const lw = v('lawyer') || {}, hasL = D.bad('lawyer', lw) || Object.keys(lw).some(k => lw[k]), off = X.sent ? ' disabled' : '', mails = X.sent && !X.agreed, offE = X.sent && !mails ? ' disabled' : '';
+      const S = { sellers: JSON.parse(JSON.stringify(v('sellers') || [])) }; if (!S.sellers.length) S.sellers = [{ id: crypto.randomUUID(), name: '', email: '' }]; const KEPT = X.kept || {}, saved = new Set(now.sellers.map(s => s.id));
+      // an owner on file isn't taken off here, and one with something signed or sent hanging on them has their name and email put right on the property file. What is still empty can be filled in
+      const was = s => now.sellers.find(x => x.id === s.id) || {}, firm = (s, k) => KEPT[s.id] === 'held' && !!tidy(was(s)[k]); now.sellers.filter(s => KEPT[s.id] && !S.sellers.some(x => x.id === s.id)).forEach(s => S.sellers.unshift(Object.assign({}, s))); S.sellers.forEach(s => ['name', 'email'].forEach(k => { if (firm(s, k)) s[k] = was(s)[k]; })); const lw = v('lawyer') || {}, hasL = D.bad('lawyer', lw) || Object.keys(lw).some(k => lw[k]), off = X.sent ? ' disabled' : '', mails = X.sent && !X.agreed, offE = X.sent && !mails ? ' disabled' : '';
       const [blanks, file] = await Promise.all([H.blanks(pid), hasL ? null : H.fileLawyer(pid)]); if (seq !== H.seq()) return; const usable = H.blankUse(blanks), wait = !usable && blanks.find(b => b.edition_checked);
       H.header(now.address, '', 0); H.main().innerHTML = `<div class="view-pad qk" id="dsFacts"><h1>Home and sellers</h1>${X.listed ? '' : `<p class="small" id="dsNot">${D.NOT_LISTED}.</p>`}${X.sent ? '<div class="card note tight" id="dsSent"><p class="small" style="margin:0">This has gone to be signed, so the home and the sellers can\'t change.' + (mails ? ' A seller\'s email still can.' : '') + '</p></div>' : ''}<div id="dsTop" hidden></div>
         <div class="card tight">${X.readdress && !X.sent ? `<label class="f" for="dsAddress" style="margin-top:0">Address</label><input type="text" id="dsAddress" autocomplete="off" maxlength="300" value="${esc(v('address') || '')}">` : `<p class="qk-h">Address</p><p id="dsAddress" translate="no" style="margin:0">${esc(now.address)}</p>`}
@@ -17508,14 +17573,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         <div class="card tight" id="dsBlank"><p class="qk-h">The agreement form</p>${usable ? `<p style="margin:0" id="dsBlankOk">${nm(usable.file_name)}</p>` : `<div class="toolbar" style="margin:0"><button class="btn ghost" type="button" id="dsBlankGo">${wait ? 'Check the places on it' : 'Put in the REINZ form'}</button></div>`}${usable || wait ? '<button class="btn link" type="button" id="dsBlankNew">Put in another</button>' : ''}<input type="file" id="dsFile" accept="application/pdf,.pdf" hidden></div>
         <div id="dsSlot"></div><div class="toolbar"><button class="btn primary" type="button" id="dsGo">${oid ? X.sent ? 'Back to the offer' : 'Make the draft' : 'Next'}</button>${oid ? '' : '<button class="btn link" type="button" id="dsDrop">Take it off the list</button>'}</div></div>`;
       const page = $('#dsFacts'), here = () => page.isConnected && seq === H.seq(), val = q => { const e = $(q); return e && 'value' in e ? e.value : ''; }, btn = $('#dsGo');
-      const pull = () => { $$('[data-dsp]', page).forEach(c => { const s = S.sellers[+c.dataset.dsp]; s.name = $('[data-k=name]', c).value; s.email = $('[data-k=email]', c).value; }); return D.sellers(S.sellers); };
-      const drawS = () => { $('#dsSellers').innerHTML = S.sellers.map((s, i) => `<div class="qk-owner" data-dsp="${i}"><label class="f" for="dsN${i}">${S.sellers.length > 1 ? `Seller ${i + 1}: full legal name` : 'Full legal name'}</label><input type="text" id="dsN${i}" data-k="name" autocomplete="off" maxlength="200" value="${esc(s.name || '')}"${off}><label class="f" for="dsE${i}">Email</label><input type="email" id="dsE${i}" data-k="email" autocomplete="off" maxlength="254" value="${esc(s.email || '')}"${offE}>${S.sellers.length > 1 && !X.sent ? `<button class="btn link" type="button" data-dsrm="${i}">Remove</button>` : ''}</div>`).join('');
+      const pull = () => { $$('[data-dsp]', page).forEach(c => { const s = S.sellers[+c.dataset.dsp]; s.name = $('[data-k=name]', c).value; s.email = $('[data-k=email]', c).value; }); return D.sellers(S.sellers, saved); };
+      const drawS = () => { $('#dsSellers').innerHTML = S.sellers.map((s, i) => `<div class="qk-owner" data-dsp="${i}"><label class="f" for="dsN${i}">${S.sellers.length > 1 ? `Seller ${i + 1}: full legal name` : 'Full legal name'}</label><input type="text" id="dsN${i}" data-k="name" autocomplete="off" maxlength="200" value="${esc(s.name || '')}"${off}${firm(s, 'name') ? ' readonly style="background:var(--bg)"' : ''}><label class="f" for="dsE${i}">Email</label><input type="email" id="dsE${i}" data-k="email" autocomplete="off" maxlength="254" value="${esc(s.email || '')}"${offE}${firm(s, 'email') ? ' readonly style="background:var(--bg)"' : ''}>${KEPT[s.id] ? `<p class="small" data-dskept="${i}" style="margin:6px 0 0">On file as an owner. ${KEPT[s.id] === 'held' ? 'Change or take them off' : 'Take them off'} on ${H.plink('properties/' + pid, 'the property file')}.</p>` : ''}${S.sellers.length > 1 && !X.sent && !KEPT[s.id] ? `<button class="btn link" type="button" data-dsrm="${i}">Remove</button>` : ''}</div>`).join('');
         $$('[data-dsrm]', page).forEach(b => b.addEventListener('click', () => { pull(); S.sellers.splice(+b.dataset.dsrm, 1); drawS(); })); };
       const lawyer = () => { const l = {}; ['firm', 'person', 'email', 'phone'].forEach(k => { const t = tidy(val('#dsL_' + k)); if (t) l[k] = k === 'email' ? t.toLowerCase() : t; }); return l; }, holder = () => ($('[name=dsHolder]:checked', page) || {}).value || '';
       const readIt = () => { if (X.sent) return { sellers: pull() }; const o = { legal: tidy(val('#dsLegal')), title: tidy(val('#dsTitle')), sellers: pull(), lawyer: lawyer(), holder: holder() }; if (X.readdress) o.address = tidy(val('#dsAddress')); return o; };
       drawS(); H.top(); if (X.sent) btn.addEventListener('click', () => go(`properties/${pid}/offers/${oid}`)); if (X.agreed) return;
       const srv = X.sent ? { sellers: now.sellers } : { legal: now.legal, title: now.title, sellers: now.sellers, lawyer: now.lawyer, holder: now.holder }; if (X.readdress && !X.sent) srv.address = now.address;
-      KEEP().mount({ kind: 'docs', id: kid, name: now.address, path, srv, slot: '#dsSlot', area: '#dsFacts', top: '#dsTop', bare: true, at: X.sent ? { sellers: '#dsSellers' } : Object.assign({ legal: '#dsLegal', title: '#dsTitle', sellers: '#dsSellers', lawyer: '#dsLawyer', holder: '#dsHolder' }, X.readdress ? { address: '#dsAddress' } : {}), read: readIt, draw: () => { if (here()) (oid ? facts(pid, oid) : home(pid)); } }); if (X.sent) return;
+      KEEP().mount({ kind: 'docs', id: kid, name: now.address, path, srv, slot: '#dsSlot', area: '#dsFacts', top: '#dsTop', bare: true, at: X.sent ? { sellers: '#dsSellers' } : Object.assign({ legal: '#dsLegal', title: '#dsTitle', sellers: '#dsSellers', lawyer: '#dsLawyer', holder: '#dsHolder' }, X.readdress ? { address: '#dsAddress' } : {}), read: readIt, saved: v => (v.sellers || []).forEach(s => saved.add(s.id)), draw: () => { if (here()) (oid ? facts(pid, oid) : home(pid)); } }); if (X.sent) return;
       $('#dsAdd').addEventListener('click', () => { pull(); S.sellers.push({ id: crypto.randomUUID(), name: '', email: '' }); drawS(); $(`#dsN${S.sellers.length - 1}`).focus(); });
       picker(page); if (!oid) dropWire();
       // what the public record says, only into a box still empty. He checks it
@@ -17527,9 +17592,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const inp = $('#dsFile'), bgo = $('#dsBlankGo'), bnew = $('#dsBlankNew'), to = b => { leaves(b, path); go(`properties/${pid}/offers/blank/${b}`); };
       if (bgo) bgo.addEventListener('click', () => wait ? to(wait.id) : inp.click()); if (bnew) bnew.addEventListener('click', () => inp.click());
       inp.addEventListener('change', async () => { const f = (inp.files || [])[0], b = bgo || bnew; inp.value = ''; if (!f) return; b.disabled = true; H.atBtn(b, 'Reading it...', 'busy');
-        try { const R = await H.blankRead(f); if (!R.known) throw new Error(R.edition ? `This is the ${R.edition} edition, which hasn't been checked yet, so it can't be filled in.` : 'That isn\'t the REINZ sale and purchase agreement.'); const x = await H.blankSave(pid, R, t => H.atBtn(b, t, 'busy')); if (here()) to(x.id); } catch (e) { b.disabled = false; if (here()) H.atBtn(b, e.message || 'That didn\'t load.', 'err'); } });
+        try { const R = await ANY.flatSale(await H.blankRead(f)); if (!R.known) throw new Error(R.edition ? `This is the ${R.edition} edition, which hasn't been checked yet, so it can't be filled in.` : 'That isn\'t the REINZ sale and purchase agreement.'); const x = await saveForm(pid, R, b); if (here()) to(x.id); } catch (e) { b.disabled = false; if (here()) H.atBtn(b, e.message || 'That didn\'t load.', 'err'); } });
       btn.addEventListener('click', async () => {
-        const f = Object.assign({ address: now.address }, readIt()), no = D.short(f), el = no && $({ address: '#dsAddress', sellers: '#dsSellers', lawyer: '#dsLawyer', holder: '#dsHolder' }[no.box]);
+        const f = Object.assign({ address: now.address }, readIt()), hole = D.bad('sellers', f.sellers), no = D.short(f) || (hole ? { box: 'sellers', text: hole } : null), el = no && $({ address: '#dsAddress', sellers: '#dsSellers', lawyer: '#dsLawyer', holder: '#dsHolder' }[no.box]);
         if (no) { H.atBtn(btn, no.text, 'err'); if (no.box === 'lawyer') el.open = true; el.scrollIntoView({ block: 'center' }); const i = el.matches('input') ? el : $('input', el); if (i) i.focus({ preventScroll: true }); return; }
         if (!oid) return go(path + '/offer'); btn.disabled = true; H.atBtn(btn, 'Making the draft...', 'busy'); await KEEP().flushAll(); if (!here()) return;
         if (Object.keys(KEEP().peek('docs', kid) || {}).length) { btn.disabled = false; return H.atBtn(btn, 'Not saved yet. See the top of the page.', 'err'); }
@@ -17577,7 +17642,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
     // is this home here because of an agreement made here (and nothing else)?
     const made = async pid => { const [a, b] = await Promise.all([soft(sb.from('properties').select('id,doc_draft').eq('id', pid), []), soft(sb.from('property_offers').select('id,doc').eq('property_id', pid), [])]); return ((a || [])[0] || {}).doc_draft || (b || []).some(o => o.doc && !D.isAny(o)) ? 'sale' : (b || []).some(D.isAny) ? 'any' : ''; };
-    return { other: oid => !!OTHERS[oid], list, start, home, facts, mark, is, leaves, left, after, way, made, checkHTML, checkWire, roundsHTML, roundsWire };
+    return { other: oid => !!OTHERS[oid], list, start, home, facts, mark, is, leaves, left, after, way, made, checkHTML, checkWire, roundsHTML, roundsWire, anyKeeps: ANY.keeps };
   };
 })();
 
@@ -17659,7 +17724,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 // the page with its boxes until it goes out, then who has signed and what is next. Nothing here sends anything he hasn't read. Rules and words: doc-core.js. The boxes: box-ui.js
 //   const ANY = window.DOCANY(H)      H: what doc-ui.js is given, with its own go, call, why, share and the signing's helpers under H.any
 //     .check(file)                    a PDF nobody could sign is refused, plainly
-//     .prepare(R)                     R: { file, bytes, pages }: turned, cropped and offset pages made upright, and the print it is known by
+//     .prepare(R)                     R: { file, bytes, pages }: a form's answers drawn on, turned, cropped and offset pages made upright, and the print it is known by
+//     .flatSale(R) .asItCame(...)     the same for a form on an agreement, and the file as it came kept beside it
 //     .askHTML(P, C) .askWire()       on Start: its name and who signs     .begin(pid, P, A, say)   filed and started: its id
 //     .open(pid, oid, more)           its page
 (function () {
@@ -17676,21 +17742,33 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       let d; try { d = await lib.getDocument(Object.assign({ data: b, isEvalSupported: false, verbosity: 0 }, G.pdfOpts)).promise; } catch (e) { throw new Error(e && e.name === 'PasswordException' ? 'That PDF is locked with a password. Save a copy without one and put that in.' : HURT); }
       if (!d.numPages) throw new Error('That PDF has no pages.'); if (d.numPages > 400) throw new Error('That PDF has more than 400 pages.');
     }
-    // a page that is turned, cut down or off to one side is drawn upright on a new page, so ink lands where he put the box. The words and lines on it are the same ones
+    const AGAIN = 'Print it to a new PDF and put that in.', SIGNED = 'That PDF has already been signed digitally. ' + AGAIN, LIVE_FORM = 'That PDF is a kind of form that can\'t be signed here. ' + AGAIN, STUCK = 'That PDF has a form on it that wouldn\'t come across. ' + AGAIN;
+    // a form's answers are drawn on its page and its fields go, before anything is signed. Null: nothing on it to do. The one that came is kept beside it (asItCame)
+    async function flat(bytes) {
+      const L = await G.pdflib(), doc = await L.PDFDocument.load(bytes, { updateMetadata: false }); let r; try { r = D.flatten(L, doc); } catch (_) { throw new Error(STUCK); }
+      if (r === 'signed' || r === 'xfa') throw new Error(r === 'signed' ? SIGNED : LIVE_FORM); if (!r) return null; let out;
+      try { out = await doc.save({ updateFieldAppearances: false }); const N = L.PDFName, back = await L.PDFDocument.load(out, { updateMetadata: false }); if (back.catalog.has(N.of('AcroForm')) || back.getPageCount() !== doc.getPageCount() || back.getPages().some(p => on(L, p).includes('/Widget'))) throw 0; } catch (_) { throw new Error(STUCK); } return out;
+    }
+    const on = (L, p) => { const a = p.node.Annots(), N = L.PDFName; return a ? Array.from({ length: a.size() }, (_, k) => { const x = a.lookup(k); return String(x && x.get ? x.get(N.of('Subtype')) : ''); }) : []; };   // what is stuck on top of a page
+    // an agreement that came with a form on it: the same, before it is read and filed. One that can't be opened here is left for the filling in to say so, as before
+    async function flatSale(R) { let L; try { L = await G.pdflib(); await L.PDFDocument.load(R.bytes, { updateMetadata: false }); } catch (_) { return R; } const b = await flat(R.bytes); if (!b) return R; const N = await H.blankRead(new File([b], R.file.name, { type: 'application/pdf' })); return Object.assign(N, { original: R.bytes }); }
+    const asItCame = (pid, bytes, file, name) => put(pid, bytes, file.replace(/(\.pdf)?$/i, ' (as it came).pdf'), name + ', as it came');
+    // a page that is turned, cut down, off to one side or measured the wrong way round is drawn upright on a new page, so ink lands where he put the box. The words and lines on it are the same ones
     async function prepare(R) {
       let L; try { L = await G.pdflib(); } catch (_) { throw new Error(G.noLib); }
-      let doc; try { doc = await L.PDFDocument.load(R.bytes, { updateMetadata: false }); if (doc.getPageCount() !== R.pages.length) throw new Error('pages'); } catch (e) { throw new Error(/encrypt/i.test(String(e && e.message)) ? 'That PDF is locked, so nobody can sign on it. Save an unlocked copy and put that in.' : HURT); }
-      const N = L.PDFName, unit = p => { const u = p.node.lookup(N.of('UserUnit')); return u && u.asNumber ? u.asNumber() : 1; }, pages = doc.getPages(), plan = pages.map(p => D.upright({ media: p.getMediaBox(), crop: p.getCropBox(), turn: p.getRotation().angle, unit: unit(p) }));
-      let bytes = R.bytes, P = R.pages; const lost = 'That PDF has a sideways page with notes or a form on it that wouldn\'t come across. Print it to a new PDF and put that in.';
+      const load = b => L.PDFDocument.load(b, { updateMetadata: false }), N = L.PDFName, unit = p => { const u = p.node.lookup(N.of('UserUnit')); return u && u.asNumber ? u.asNumber() : 1; }, plans = d => d.getPages().map(p => D.upright({ media: p.getMediaBox(), crop: p.getCropBox(), turn: p.getRotation().angle, unit: unit(p) }));
+      let doc; try { doc = await load(R.bytes); if (doc.getPageCount() !== R.pages.length) throw new Error('pages'); } catch (e) { throw new Error(/encrypt/i.test(String(e && e.message)) ? 'That PDF is locked, so nobody can sign on it. Save an unlocked copy and put that in.' : HURT); }
+      const lost = 'That PDF has a sideways page with notes or a form on it that wouldn\'t come across. ' + AGAIN; let bytes = R.bytes, P = R.pages; const f = await flat(bytes); if (f) { bytes = f; doc = await load(bytes); }
+      const plan = plans(doc), pages = doc.getPages();
       if (plan.some(Boolean)) {
-        // what is stuck on top of a page (a comment, a stamp) isn't part of it and would be lost: refused, so nobody signs less than he put in. A form's answers are put on the page first
-        for (const [i, u] of plan.entries()) { const a = u && pages[i].node.Annots(); for (let k = 0; a && k < a.size(); k++) { const x = a.lookup(k), t = x && x.get && x.get(N.of('Subtype')); if (!t || !['/Link', '/Widget', '/Popup'].includes(String(t))) throw new Error(lost); } }
-        try { if (doc.catalog.has(N.of('AcroForm')) && doc.getForm().getFields().length) doc.getForm().flatten();
-          for (const [i, u] of plan.entries()) { if (!u) continue; const p = doc.getPage(i), e = p.node.Contents() ? await doc.embedPage(p, u.box) : null; doc.removePage(i); const q = doc.insertPage(i, [u.w, u.h]); if (e) q.drawPage(e, { x: u.x, y: u.y, width: u.dw, height: u.dh, rotate: L.degrees(u.rotate) }); }
-          bytes = await doc.save(); P = await G.readPages(bytes); } catch (_) { throw new Error(lost); }
+        // a comment on top of a page isn't part of it and would be lost: refused, so nobody signs less than he put in
+        if (plan.some((u, i) => u && on(L, pages[i]).some(t => !['/Link', '/Popup'].includes(t)))) throw new Error(lost);
+        try { for (const [i, u] of plan.entries()) { if (!u) continue; const p = doc.getPage(i), e = p.node.Contents() ? await doc.embedPage(p, u.box) : null; doc.removePage(i); const q = doc.insertPage(i, [u.w, u.h]); q.setCropBox(0, 0, u.w, u.h); q.setRotation(L.degrees(0)); if (e) q.drawPage(e, { x: u.x, y: u.y, width: u.dw, height: u.dh, rotate: L.degrees(u.rotate) }); }
+          bytes = await doc.save({ updateFieldAppearances: false }); if (plans(await load(bytes)).some(Boolean)) throw 0; } catch (_) { throw new Error(lost); }
       }
+      if (bytes !== R.bytes) try { P = await G.readPages(bytes); } catch (_) { throw new Error(lost); }
       if (P.some(p => p.w < 50 || p.h < 50 || p.w > 5000 || p.h > 5000)) throw new Error('One of its pages is too big or too small to sign on.');
-      const t = D.prints(P), enc = s => new TextEncoder().encode(s), print = t ? await G.sha(enc(t.head + '|' + await G.sha(enc(t.words)))) : null;
+      const t = D.prints(P.map((p, i) => ({ w: p.w, h: p.h, items: R.pages[i].items }))), enc = s => new TextEncoder().encode(s), print = t ? await G.sha(enc(t.head + '|' + await G.sha(enc(t.words)))) : null;
       const known = print ? ((await soft(sb.from('doc_forms').select('id,name,pages,boxes').eq('print', print).is('away_at', null), [])) || [])[0] || null : null;
       const rows = known ? [0, 1].map(s => Math.max(0, ...(known.boxes || []).filter(b => +b.side === s).map(b => +b.pos))) : [1, 0];
       return { key: rid(), name: known ? known.name : D.docName(R.file.name), file: R.file.name, bytes, original: bytes === R.bytes ? null : R.bytes, pages: P, print, known, sides: rows.filter((n, i) => !i || n).map(n => Array.from({ length: Math.max(1, n) }, () => ({ id: rid(), name: '', email: '' }))) };
@@ -17703,7 +17781,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     }
     async function begin(pid, P, A, say) {
       say('Saving it...'); if (!P.filed || P.filed.pid !== pid) { const f = await put(pid, P.bytes, P.file, A.name); P.filed = { pid, id: f.doc.id, path: f.path, sha: f.sha }; }
-      if (P.original && !P.kept) { await put(pid, P.original, P.file.replace(/(\.pdf)?$/i, ' (as it came).pdf'), A.name + ', as it came'); P.kept = true; }
+      if (P.original && !P.kept) { await asItCame(pid, P.original, P.file, A.name); P.kept = true; }
       await G.confirm(P.filed.path, P.filed.sha); const r = await H.call('agent_doc_start', { p_property: pid, p_key: P.key, p: { name: A.name, document_id: P.filed.id, sizes: P.pages.map(p => [p.w, p.h]), print: P.print, sides: A.sides } });
       if (r.error || !r.data) throw new Error(H.why(r.error, 'Not started yet.')); return r.data.offer_id;
     }
@@ -17722,13 +17800,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       draw(); if (changed) box.addEventListener('input', () => changed());
       return { all: () => pull().map(s => s.map(p => ({ id: p.id, name: tidy(p.name), email: tidy(p.email).toLowerCase() }))), fill: names => { pull(); const free = S[0].filter(p => !tidy(p.name)); names.forEach(n => { const p = free.shift(); if (p) Object.assign(p, n); else S[0].push(Object.assign({ id: rid() }, n)); }); draw(); if (changed) changed(); } };
     }
-    // empty rows nobody filled in are left out; a second side with nobody in it isn't a side
-    const cleanSides = s => s.map(l => l.filter(p => p.name || p.email)).filter((l, i) => !i || l.length);
+    // empty rows nobody filled in are left out; a second side with nobody in it isn't a side. on: who is on it already. Emptying one of those isn't taking them off
+    const cleanSides = (s, on) => s.map(l => l.filter(p => p.name || p.email || (on && on.has(p.id)))).filter((l, i) => !i || l.length);
     const askHTML = P => `<div class="card tight" id="daAsk">${nameHTML(P.name)}${P.known ? '<p class="small" id="daKnown">You\'ve used this form before, so its places are ready.</p>' : ''}<div id="daWho" style="margin-top:14px"></div><div id="dsOwners"></div></div>`;
     const askWire = P => { const W = who($('#daWho'), P.sides); return { fill: W.fill, read: () => ({ name: tidy($('#daName').value), sides: cleanSides(W.all()) }), bad: () => { const n = tidy($('#daName').value); if (!n) return ['#daName', 'Add what it\'s called.']; const t = D.whoBad(cleanSides(W.all())); return t ? ['#daWho input', t] : null; } }; };
 
     /* ── its page ── */
-    const NOW = {};   // the page he is on: what is saved, and what isn't yet
+    const NOW = {}, KEEP = () => H.keep();   // the page he is on
+    // what the keeping engine is told about it (app.js). id: home/document/how many rounds were sealed when he began
+    const FLD = ['name', 'sides', 'boxes', 'remember'], keeps = { fields: { name: { label: 'What it\'s called', type: 'fig' }, sides: { label: 'Who signs', type: 'fig', say: v => D.and(D.everyone(v).map(p => p.name || p.email)) }, boxes: { label: 'The boxes', say: v => `${(v || []).length} box${(v || []).length === 1 ? '' : 'es'}` }, remember: { label: 'Remember these places', say: v => v ? 'Yes' : 'No' } },
+      check: (f, v) => f === 'sides' ? D.whoBad(v) : f === 'name' && !tidy(v) ? 'Add what it\'s called.' : '',
+      send: async (id, s) => { const r = await H.call('agent_doc_places', { p_offer: id.split('/')[1], p: s.p, p_was: s.was }); if (r.error || !r.data || !r.data.ok) { if (r.error && NOW.kid === id && NOW.moved && /They have signed this|was stopped/.test(r.error.message || '')) NOW.moved(); return r; }
+        const d = D.asNow(r.data.doc); return { data: { ok: true, doc: r.data.doc, now: FLD.reduce((o, k) => Object.assign(o, { [k]: d[k] }), {}) } }; } };
     async function read(pid, oid) {
       const by = (t, c, o) => H.must(o ? sb.from(t).select(c).eq('offer_id', oid).order(o) : sb.from(t).select(c).eq('offer_id', oid)), [o, ps, signings, rounds, docs, ags, drafts, mails, asks, sets] = await Promise.all([H.must(sb.from('property_offers').select('*').eq('id', oid).single()), H.must(sb.from('properties').select('id,address').eq('id', pid)),
         by('offer_signings', '*', 'released_at'), by('offer_rounds', '*', 'number'), by('offer_documents', '*', 'number'), by('offer_agreements', '*'), by('offer_drafts', '*', 'number'), by('offer_mail_drafts', '*', 'created_at'), by('offer_sign_asks', '*', 'at').catch(() => []), soft(sb.from('offer_settings').select('link_changes_default'), [])]);
@@ -17737,18 +17820,20 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     }
     const sideOf = (doc, s) => (doc.sides || [])[s === 'vendor' ? 1 : 0] || [], call = (l, doc) => D.and(l.map(p => D.callOf(p, doc.sides)));
     async function open(pid, oid, more) {
-      const seq = H.seq(), m = more || {}; if (NOW.stop) NOW.stop(); H.header('Doc signer', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>'; const X = await read(pid, oid); if (seq !== H.seq()) return; if (!X) return H.missing(); H.known(oid);
+      const seq = H.seq(), m = more || {}; NOW.kid = NOW.moved = null; await KEEP().leave(); if (seq !== H.seq()) return; H.header('Doc signer', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>'; const X = await read(pid, oid); if (seq !== H.seq()) return; if (!X) return H.missing(); H.known(oid);
       const done = new Set(X.rounds.map(r => r.signing_id)); X.live = X.signings.filter(g => LIVE.includes(g.status) && !done.has(g.id)).pop() || null; X.doc = X.o.doc; X.last = X.rounds[X.rounds.length - 1] || null; X.two = X.doc.sides.length > 1;
+      // now: the document with what he has changed since it went out. What is out, and what they see, is X.doc. Once a round is sealed, what he hadn't sent goes
+      X.now = D.asNow(X.doc); X.kid = `${pid}/${oid}/${X.rounds.length}`; const over = X.ag || ['withdrawn', 'lapsed', 'declined'].includes(X.o.status); for (let n = 0; n < X.rounds.length + (over ? 1 : 0); n++) KEEP().drop('docany', `${pid}/${oid}/${n}`); X.kept = KEEP().peek('docany', X.kid) || {}; X.unsent = !!X.doc.next || Object.keys(X.kept).length > 0;
       // the last of a side has just signed: the server makes the sealed copy
       if (X.live && X.live.status === 'complete' && !m.tried) { H.main().innerHTML = '<div class="loading" id="sgLocking">Everyone has signed. Sealing it...</div>'; X.lockSay = await G.offerCall('offer-sign', { action: 'lock', signing_id: X.live.id }); if (seq !== H.seq()) return; return open(pid, oid, Object.assign({}, m, { tried: true, lockSay: X.lockSay })); }
       X.here = () => seq === H.seq(); X.again = (o) => open(pid, oid, o); H.header(X.doc.name, '', 0); X.lockSay = m.lockSay;
-      if (X.ag || ['withdrawn', 'lapsed', 'declined'].includes(X.o.status)) return drawDone(X, m); if (X.live && !m.edit) return drawLive(X, m); return drawPlaces(X, m);
+      if (over) return drawDone(X, m); if (X.live && !m.edit) return drawLive(X, m); return drawPlaces(X, m);
     }
-    const head = X => `<h1 translate="no">${esc(X.doc.name)}</h1><p class="small" style="margin-top:0" translate="no">${esc(X.address)}</p>`;
+    const head = (X, name) => `<h1 translate="no">${esc(name || X.doc.name)}</h1><p class="small" style="margin-top:0" translate="no">${esc(X.address)}</p>`;
     // each round, with who has signed
     function cards(X) {
       const card = (g, r) => { const n = (r || g).doc_round || g.round_no || 1, P = X.signers.filter(s => s.signing_id === g.id && !s.void_at), rest = P.filter(s => !s.finished_at), turn = !r && g.method === 'in_person' && ['ready', 'signing'].includes(g.status);
-        return `<div class="card qk-rows" data-daround="${n}"><h2 style="margin-top:0">${X.two ? `Round ${n}${n > 1 && r && r.changes ? ', counteroffer' : ''}` : 'Signing'}</h2>${P.map(s => `<div class="qk-row"><span>${nm(s.name)}</span>${turn && !s.finished_at && s !== rest[0] ? `<button class="btn link" type="button" data-daturn="${s.id}">Start ${nm(D.first(s.name))}'s turn</button>` : `<span class="${r || s.finished_at ? 'qk-ok' : 'small'}">${r || s.finished_at ? 'Signed' : s.verified_at || s.consent_at ? 'Has it open' : 'Waiting'}</span>`}</div>`).join('')}${r ? '<p class="small" style="margin:8px 0 0">Sealed. It can\'t change now.</p>' : ''}</div>`; };
+        return `<div class="card qk-rows" data-daround="${n}"><h2 style="margin-top:0">${X.two ? `Round ${n}${n > 1 && r && r.changes ? ', changed' : ''}` : 'Signing'}</h2>${P.map(s => `<div class="qk-row"><span>${nm(s.name)}</span>${turn && !s.finished_at && s !== rest[0] ? `<button class="btn link" type="button" data-daturn="${s.id}">Start ${nm(D.first(s.name))}'s turn</button>` : `<span class="${r || s.finished_at ? 'qk-ok' : 'small'}">${r || s.finished_at ? 'Signed' : s.verified_at || s.consent_at ? 'Has it open' : 'Waiting'}</span>`}</div>`).join('')}${r ? '<p class="small" style="margin:8px 0 0">Sealed. It can\'t change now.</p>' : ''}</div>`; };
       return `<div id="daRounds">${X.rounds.map(r => card(X.signings.find(g => g.id === r.signing_id) || {}, r)).join('')}${X.live ? card(X.live, null) : ''}</div>`;
     }
     const foot = (X, stop) => `<button class="btn ghost" type="button" id="daShare">Save or share the PDF</button>${H.plink('doc-signer', 'Back to Documents', 'btn ghost')}${stop ? '<button class="btn link" type="button" id="daStop">Stop this one</button>' : ''}`;
@@ -17766,6 +17851,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const main = open_ && todo.length && g.method === 'in_person' ? `<button class="btn primary" type="button" data-daturn="${todo[0].id}">Start ${nm(D.first(todo[0].name))}'s turn</button>` : open_ && todo.length && !waiting ? `<button class="btn primary" type="button" id="daLinks">${M.some(x => x.status === 'sent') ? `Remind ${nm(names)}` : `Send ${nm(names)} the link`}</button>` : g.status === 'complete' ? '<button class="btn primary" type="button" id="daLock">Seal it</button>' : '';
       H.main().innerHTML = `<div class="view-pad dr-page" id="daLive">${head(X)}${cards(X)}
         ${asks.map(a => `<div class="card note tight" data-daask><p style="margin:0"><b>${nm((S.find(s => s.id === a.signer_id) || {}).name || '')} says</b></p><p style="margin:4px 0 0">${esc(a.text)}</p></div>`).join('')}
+        ${X.unsent && open_ ? '<div class="card note tight" id="daUnsent"><p class="small" style="margin:0">You\'ve changed it since it went out. They have it as it went out until you send it again.</p></div>' : ''}
         ${g.status === 'held' ? '<div class="card note tight"><p class="small" style="margin:0">A mark was made on it, so signing has stopped.</p><div class="toolbar"><button class="btn ghost" type="button" id="daReset">Start this round again</button></div></div>' : ''}
         ${G.mailHTML(M, waiting ? 'Ready to send' : 'Emails', 'sgMail', waiting ? 'Read it, then press Send.' : '', true)}
         <div class="toolbar" id="daBar">${main}${open_ ? '<button class="btn ghost" type="button" id="daEdit">Change it</button>' : ''}${foot(X, true)}</div></div>`;
@@ -17791,54 +17877,54 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
     /* ── the page with its boxes ── */
     async function drawPlaces(X, m) {
-      const R = X.rounds, signed = SIDES.filter(s => R.some(r => r.side === s)), side = X.last ? other(X.last.side) : 'purchaser', locked = signed.map(s => SIDES.indexOf(s)), fixed = signed.includes(side), doc = copy(X.doc), P = { srv: copy(X.doc), pend: null, busy: null, timer: 0, err: '' };
+      const R = X.rounds, signed = SIDES.filter(s => R.some(r => r.side === s)), side = X.last ? other(X.last.side) : 'purchaser', locked = signed.map(s => SIDES.indexOf(s)), fixed = signed.includes(side), doc = Object.assign(copy(X.now), copy(X.kept)), P = { srv: copy(X.now) };
+      // who signs as he last typed it, and as it last made sense: a box is only for somebody with a name
+      let typed = doc.sides; if (D.whoBad(typed)) doc.sides = copy(X.now.sides);
       const T = { me: null }, people = () => doc.sides.filter((_, i) => !locked.includes(i)).flat(), mine = () => new Set(people().map(p => p.id)), sizes = X.blank.sizes, sd = () => sideOf(doc, side);
       let layers = [], st = null; if (R.length) { layers = (await G.layers(X.oid)).layers || []; if (!X.here()) return; st = G.nego.standing(layers); } const changed = X.last && layers.length ? [...new Set((layers[layers.length - 1].marks || []).map(k => k.page))].sort((a, b) => a - b) : [];
       let page = changed[0] || (doc.boxes.filter(b => mine().has(b.who)).sort((a, b) => a.page - b.page)[0] || { page: 1 }).page;
-      H.main().innerHTML = `<div class="view-pad dr-page" id="daPlaces">${head(X)}${X.last ? `<div class="card note tight" id="daBack"><p style="margin:0"><b>${changed.length ? 'Changed' : 'Signed'} by ${nm(call(sideOf(doc, X.last.side), doc))}.</b> Look it over, then send it to ${nm(call(sd(), doc))}.</p></div>` : ''}
+      H.main().innerHTML = `<div class="view-pad dr-page" id="daPlaces">${head(X, doc.name)}<div id="daTop" hidden></div>${X.last ? `<div class="card note tight" id="daBack"><p style="margin:0"><b>${changed.length ? 'Changed' : 'Signed'} by ${nm(call(sideOf(doc, X.last.side), doc))}.</b> Look it over, then send it to ${nm(call(sd(), doc))}.</p></div>` : ''}
         <div class="dr-nav"${sizes.length < 2 ? ' data-one' : ''}><label class="sr" for="daPage">Page</label><select id="daPage"${sizes.length < 2 ? ' hidden' : ''}></select><span class="dr-zoom"><button class="btn link" type="button" id="daOut" aria-label="Zoom out">&minus;</button><span id="daZoom">100%</span><button class="btn link" type="button" id="daIn" aria-label="Zoom in">+</button></span></div>
         <div id="daCanvas" class="dr-holder"></div>
         ${fixed ? '' : `<div class="da-tools" id="daTools"><div id="daPeople" class="da-people" role="group" aria-label="Who the box is for"></div><div class="da-two"><button class="btn ghost" type="button" id="daSig">+ Signature</button><button class="btn ghost" type="button" id="daInit">+ Initials</button></div><p class="small" id="daSay" role="status" aria-live="polite"></p><button class="btn link" type="button" id="daOff" hidden>Take this box off</button></div>`}
         ${doc.print && !R.length ? `<label class="choice cb" id="daRem"><input type="checkbox" id="daRemember" data-nodirty${doc.remember ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Remember these places for this form</span></span></label>` : ''}
         ${R.length ? `<label class="choice cb"><input type="checkbox" id="daChanges" data-nodirty${X.changes ? ' checked' : ''}><span class="mark"></span><span><span class="ct">They can change it from their link</span></span></label>` : ''}
-        <p class="small err" id="daSaved" role="alert"></p><div class="toolbar" id="daBar"><button class="btn primary" type="button" id="daSend">Send to sign</button><button class="btn ghost" type="button" id="daHere">Sign on this device</button></div>
-        <details class="card tight" id="daNames"><summary>Its name and who signs</summary>${R.length ? '' : nameHTML(doc.name, true)}<div id="daWho" style="margin-top:14px"></div></details>${R.length ? cards(X) : ''}
+        <div class="toolbar" id="daBar"><button class="btn primary" type="button" id="daSend">Send to sign</button><button class="btn ghost" type="button" id="daHere">Sign on this device</button></div>
+        <details class="card tight" id="daNames"><summary>Its name and who signs</summary>${R.length ? '' : nameHTML(doc.name, true)}<div id="daWho" style="margin-top:14px"></div></details><div id="daSlot"></div>${R.length ? cards(X) : ''}
         <div class="toolbar">${X.live ? '<button class="btn ghost" type="button" id="daLeave">Leave it as it went out</button>' : ''}${foot(X, true)}</div></div>`;
-      H.top(); footWire(X); const lv = $('#daLeave'); if (lv) lv.addEventListener('click', () => X.again()); const pageEl = $('#daPlaces'), here = () => pageEl.isConnected && X.here(), say = t => { const e = $('#daSay'); if (e) e.textContent = t; };
+      H.top(); footWire(X); const lv = $('#daLeave'); if (lv) lv.addEventListener('click', async () => { lv.disabled = true; await KEEP().flushAll(); const r = await H.call('agent_doc_leave', { p_offer: X.oid }); if (r.error) { lv.disabled = false; return H.atBtn(lv, H.why(r.error, 'Not put back yet.'), 'err'); } KEEP().drop('docany', X.kid); if (X.here()) X.again(); }); const pageEl = $('#daPlaces'), here = () => pageEl.isConnected && X.here(), say = t => { const e = $('#daSay'); if (e) e.textContent = t; };
 
-      // it saves as he goes: one save at a time, what changed since goes in the next
-      const told = t => { P.err = t || ''; $('#daSaved').textContent = P.err; };
-      const push = () => { clearTimeout(P.timer); if (P.busy) return P.busy; if (!P.pend) return Promise.resolve(); const p = P.pend, was = {}; P.pend = null; Object.keys(p).forEach(k => { was[k] = P.srv[k] === undefined ? null : P.srv[k]; });
-        P.busy = H.call('agent_doc_places', { p_offer: X.oid, p, p_was: was }).then(r => { P.busy = null; const d = r.data; if (!pageEl.isConnected) { if (!r.error && d.ok) { P.srv = d.doc; if (P.pend) push(); } return; }
-          if (r.error) { P.pend = Object.assign({}, p, P.pend || {}); told(H.why(r.error, 'Not saved yet.')); if (H.netErr(r.error)) P.timer = setTimeout(push, 4000); return; }
-          if (!d.ok) { Object.assign(P.srv, d.stale); Object.assign(doc, copy(P.srv)); P.pend = null; told(''); X.doc = copy(P.srv); return X.again(Object.assign({}, m, { note: 'It was changed on another screen. This is how it is now.' })); }
-          P.srv = d.doc; told(''); if (P.pend) return push(); });
-        return P.busy; };
-      const save = p => { P.pend = Object.assign(P.pend || {}, copy(p)); clearTimeout(P.timer); P.timer = setTimeout(push, 500); };
-      const flush = async () => { for (let i = 0; i < 6 && (P.pend || P.busy); i++) { await push(); if (P.err) break; } return P.err; };
-      NOW.stop = () => { NOW.stop = null; if (P.pend) push(); };
+      // it saves as he goes, on the engine Home and sellers uses: kept on this device from the first moment, sent, sent again, and offered back if he was cut off
+      const save = () => pageEl.dispatchEvent(new Event('change')), flush = async () => { await KEEP().flushAll(); return KEEP().peek('docany', X.kid) ? 'Not saved yet. See the top of the page.' : ''; };
 
       const boxes = () => doc.boxes.filter(b => mine().has(b.who)), at = k => doc.boxes.find(b => b.id === k), sideAt = b => doc.sides.findIndex(s => s.some(p => p.id === b.who)), bytes = await G.blank(X.blank).catch(e => { $('#daCanvas').innerHTML = `<p class="small err">${esc(e.message || G.noLib)}</p>`; return null; }); if (!here() || !bytes) return;
       const options = () => { $('#daPage').innerHTML = sizes.map((_, i) => { const n = i + 1, c = boxes().filter(b => b.page === n).length; return `<option value="${n}"${n === page ? ' selected' : ''}>Page ${n}${changed.includes(n) ? ', changed' : c ? ` (${c})` : ''}</option>`; }).join(''); };
-      const off = k => { if (!at(k)) return false; doc.boxes = doc.boxes.filter(b => b.id !== k); save({ boxes: doc.boxes }); options(); say('Taken off.'); return true; };
+      const off = k => { if (!at(k)) return false; doc.boxes = doc.boxes.filter(b => b.id !== k); save(); options(); say('Taken off.'); return true; };
       // a date still beside its signature (as spot() set them down) goes where the signature goes; moved on its own, it stays where he put it
       const beside = s => { const n = (a, b) => Math.abs(a - b) < 0.3, b = s.kind === 'signature' && doc.boxes.find(d => d.kind === 'date' && d.who === s.who && d.page === s.page && (n(d.x, s.x + s.w + 12) && n(d.y, D.r1(s.y + (s.h - d.h) / 2)) || n(d.x, s.x) && n(d.y + d.h + 6, s.y))); return b ? { b, x: b.x - s.x, y: b.y - s.y } : null; };
       const put = (k, b) => { const s = at(k), d = b.w === s.w && b.h === s.h && (T.pair || beside(s)), c = S.cur(); Object.assign(s, { x: b.x, y: b.y, w: b.w, h: b.h }); if (!d || !c) return; d.b.x = D.r1(Math.max(0, Math.min(c.W - d.b.w, b.x + d.x))); d.b.y = D.r1(Math.max(0, Math.min(c.H - d.b.h, b.y + d.y))); S.place(d.b.id); };
       const S = window.BOXUI({ holder: $('#daCanvas'), render: G.render, bytes: async () => bytes, key: 'any-' + X.blank.id, noLib: G.noLib, free: true, fixed: fixed, first: () => page, zoom: { in: $('#daIn'), out: $('#daOut'), say: $('#daZoom') },
-        list: n => fixed ? [] : boxes().filter(b => b.page === n).map(b => { const t = D.boxLabel(b, doc.sides); return { k: b.id, b, label: t, text: t, cls: `da-mk da-s${sideAt(b)}${b.kind === 'initial' ? ' da-i' : b.kind === 'date' ? ' da-d' : ''}` }; }),
+        list: n => fixed ? [] : boxes().filter(b => b.page === n).map(b => { return { k: b.id, b, label: D.boxLabel(b, doc.sides), text: D.boxLabel(b, doc.sides, true), cls: `da-mk da-s${sideAt(b)}${b.kind === 'initial' ? ' da-i' : b.kind === 'date' ? ' da-d' : ''}` }; }),
         get: k => { const b = at(k); return { x: b.x, y: b.y, w: b.w, h: b.h }; }, min: k => D.MIN[at(k).kind], put, keep: k => { const b = copy(at(k)), d = beside(b), was = d && copy(d.b); T.pair = d; return () => { Object.assign(at(k), b); if (d) Object.assign(d.b, was); T.pair = null; }; }, make: () => null, remove: off,
-        done: () => { T.pair = null; save({ boxes: doc.boxes }); }, sync: k => { const b = $('#daOff'); if (b) b.hidden = !k; const x = k && at(k); if (x && T.me !== x.who) { T.me = x.who; chips(); } }, painted: cur => { if (st) G.layer(cur, st, cur.n, null); cur.wrapEl.dataset.any = '1'; } });
+        done: () => { T.pair = null; save(); }, sync: k => { const b = $('#daOff'); if (b) b.hidden = !k; const x = k && at(k); if (x && T.me !== x.who) { T.me = x.who; chips(); } }, painted: cur => { if (st) G.layer(cur, st, cur.n, null); cur.wrapEl.dataset.any = '1'; } });
       const go = n => { page = n; S.select(null); options(); return S.paint(n); }; $('#daPage').addEventListener('change', e => go(+e.target.value)); options(); S.paint(page); if (m.note) say(m.note);
       // who the next box is for: asked only where there is more than one person
       const chips = () => { const e = $('#daPeople'), l = people(); if (!e) return; if (!l.some(p => p.id === T.me)) T.me = (D.needBox(l, doc.boxes)[0] || l[0] || {}).id || null; e.hidden = l.length < 2; e.innerHTML = l.length < 2 ? '' : l.map(p => `<button class="btn ${p.id === T.me ? 'primary' : 'ghost'}" type="button" data-dame="${p.id}" aria-pressed="${p.id === T.me}">${nm(D.callOf(p, doc.sides) || 'No name yet')}</button>`).join(''); $$('[data-dame]', e).forEach(b => b.addEventListener('click', () => { T.me = b.dataset.dame; T.picked = true; chips(); const n = $(`[data-dame="${T.me}"]`); if (n) n.focus(); })); }; chips();
-      const add = kind => { const cur = S.cur(); if (!cur) return; if (!T.me) { $('#daNames').open = true; return say('Add who signs first.'); } const r = cur.wrapEl.getBoundingClientRect(), t = Math.max(r.top, 60), b = Math.min(r.bottom, innerHeight - 90), mid = b > t ? cur.H - ((t + b) / 2 - r.top) / r.height * cur.H : null, made = D.spot(kind, { n: cur.n, w: cur.W, h: cur.H }, doc.boxes, mid).map(x => Object.assign({ id: boxId(), who: T.me }, x));
-        doc.boxes = doc.boxes.concat(made); save({ boxes: doc.boxes }); options(); S.select(made[0].id); say('Drag it to where it goes.'); ['#daSend', '#daHere'].forEach(q => H.atBtn($(q), '')); };
+      // the middle of what he can see of the page, clear of the bars at the top and bottom of the screen, in points from the bottom of the page. Null: none of it
+      const seen = (r, cur) => { const on = y => { const e = document.elementFromPoint(r.left + r.width / 2, y); return !!e && cur.wrapEl.contains(e); }; let t = Math.max(r.top, 0), b = Math.min(r.bottom, innerHeight); while (t < b && !on(t + 1)) t += 8; while (b > t && !on(b - 1)) b -= 8; return b - t > 12 ? cur.H - ((t + b) / 2 - r.top) / r.height * cur.H : null; };
+      const add = kind => { const cur = S.cur(); if (!cur) return; if (!T.me) { $('#daNames').open = true; return say('Add who signs first.'); } const r = cur.wrapEl.getBoundingClientRect(), mid = seen(r, cur), made = D.spot(kind, { n: cur.n, w: cur.W, h: cur.H }, doc.boxes, mid).map(x => Object.assign({ id: boxId(), who: T.me }, x));
+        doc.boxes = doc.boxes.concat(made); save(); options(); S.select(made[0].id); { const e = S.el(made[0].id), q = e && e.getBoundingClientRect(), o = q && document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); if (e && !(o && e.contains(o))) e.scrollIntoView({ block: 'center' }); } say('Drag it to where it goes.'); ['#daSend', '#daHere'].forEach(q => H.atBtn($(q), '')); };
       if (!fixed) { // one tap each: whoever still has nowhere to sign is next, unless he has just chosen who
         $('#daSig').addEventListener('click', () => { const need = D.needBox(people(), doc.boxes); if (!T.picked && need.length && !need.some(p => p.id === T.me)) { T.me = need[0].id; chips(); } T.picked = false; add('signature'); }); $('#daInit').addEventListener('click', () => add('initial')); $('#daOff').addEventListener('click', () => { if (off(S.sel())) S.select(null); }); if (!m.note) say(boxes().length ? doc.known && !R.length ? 'These are the places from last time. Drag one to move it.' : 'Drag a box to move it.' : 'Add a box, then drag it to where they sign.'); }
-      const rm = $('#daRemember'); if (rm) rm.addEventListener('change', () => { doc.remember = rm.checked; save({ remember: rm.checked }); });
-      const W = who($('#daWho'), doc.sides, locked, () => names()), nameI = $('#daName'); let NB = '';
-      const names = () => { const s = cleanSides(W.all()); NB = D.whoBad(s) || (nameI && !tidy(nameI.value) ? 'Add what it\'s called.' : ''); if (NB) return; const p = {}; if (!same(s, doc.sides)) { p.sides = s; doc.sides = s; const all = new Set(D.everyone(s).map(q => q.id)); if (doc.boxes.some(b => !all.has(b.who))) { doc.boxes = doc.boxes.filter(b => all.has(b.who)); p.boxes = doc.boxes; } S.layer(); chips(); options(); } if (nameI && tidy(nameI.value) !== doc.name) { doc.name = p.name = tidy(nameI.value); $('h1', pageEl).textContent = doc.name; } if (Object.keys(p).length) save(p); };
+      const rm = $('#daRemember'); if (rm) rm.addEventListener('change', () => { doc.remember = rm.checked; });
+      const W = who($('#daWho'), typed, locked, () => { names(); save(); }), nameI = $('#daName'); let NB = '';
+      const names = () => { const on = new Set(D.everyone(doc.sides).map(q => q.id)), s = typed = cleanSides(W.all(), on); if (nameI && tidy(nameI.value)) { doc.name = tidy(nameI.value); $('h1', pageEl).textContent = doc.name; }
+        NB = D.whoBad(s) || (nameI && !tidy(nameI.value) ? 'Add what it\'s called.' : ''); if (D.whoBad(s) || same(s, doc.sides)) return; doc.sides = s; const all = new Set(D.everyone(s).map(q => q.id)); doc.boxes = doc.boxes.filter(b => all.has(b.who)); S.layer(); chips(); options(); };
       if (nameI) nameI.addEventListener('input', names);
+      const F = ['sides', 'boxes'].concat(nameI ? ['name'] : [], rm ? ['remember'] : []), only = d => F.reduce((o, k) => Object.assign(o, { [k]: d[k] }), {});
+      NOW.kid = X.kid; NOW.moved = m.moved ? null : () => { if (here()) X.again({ moved: true, edit: true }); };
+      KEEP().mount({ kind: 'docany', id: X.kid, name: doc.name, path: `doc-signer/${X.pid}/${X.oid}`, srv: only(X.now), slot: '#daSlot', area: '#daPlaces', top: '#daTop', bare: true, at: Object.assign({ sides: '#daWho' }, nameI ? { name: '#daName' } : {}),
+        read: () => copy(only(Object.assign({}, doc, { sides: typed }, nameI ? { name: tidy(nameI.value) } : {}))), saved: (_, __, ___, d) => { P.srv = D.asNow(d.doc); }, draw: () => { if (here()) X.again(m); } });
 
       let sure = false; const send = async (method, b) => {
         const all = ['#daSend', '#daHere'].map(q => $(q)), stop = (t, q) => { all.forEach(x => { x.disabled = false; }); H.atBtn(b, t, 'err'); if (q) { $('#daNames').open = true; const e = $(q); if (e) e.focus(); } };
@@ -17849,11 +17935,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         else { let q; try { q = G.nego.presentAny({ doc: P.srv, side, layers, pages: await G.readPages(bytes) }); } catch (e) { return here() && stop(H.why(e, 'Not ready yet.')); } if (q.blocking.length) return stop(q.blocking[0].why); r = await H.call('agent_doc_present', { p_offer: X.oid, p_method: method, p_places: q.change, p_checked: true, p_changes: !!($('#daChanges') || {}).checked, p_again: sure }); }
         if (!here()) return; if (r.error || !r.data) return stop(H.why(r.error, 'Not ready yet.')); if (!r.data.ok) { sure = true; return stop(`${r.data.started} has started signing it. Tap again to start over with this one.`); }
         const g = (await soft(sb.from('offer_signings').select('*').eq('id', r.data.id), []) || [])[0], ps = (await soft(sb.from('offer_signers').select('id,position').eq('signing_id', r.data.id).order('position'), [])) || []; if (!here()) return;
-        if (method === 'link') { try { if (g) await links(X, g); } catch (_) { } return here() && X.again(); }
-        if (g && ps.length === 1) return turn(X, g, ps[0].id, b); X.again(); };
+        X.doc = P.srv; if (method === 'link') { try { if (g) await links(X, g); } catch (_) { } return here() && X.again(); }
+        if (g && ps.length === 1) { await KEEP().leave(); return here() && turn(X, g, ps[0].id, b); } X.again(); };
       $('#daSend').addEventListener('click', e => send('link', e.currentTarget)); $('#daHere').addEventListener('click', e => send('in_person', e.currentTarget));
     }
-    return { check, prepare, askHTML, askWire, begin, open };
+    return { check, prepare, flatSale, asItCame, askHTML, askWire, begin, open, keeps };
   };
 })();
 
@@ -30907,7 +30993,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const KIND = any ? { sign_link: 'Signing link', reopened: 'Please finish again', agreed_purchasers: 'Signed copy', agreed_vendors: 'Signed copy' } : ML_KIND;
     const open = (drafts || []).filter(m => m.status === 'draft'), sent = (drafts || []).filter(m => m.status === 'sent'), going = (drafts || []).filter(m => m.status === 'sending');
     if (!open.length && !sent.length && !going.length) return '';
-    return `<section class="card" id="${id}"><h2>${esc(title)}</h2><p class="small">${esc(intro || 'Nothing goes until you press Send. Read each one and change anything you like, then send it, or tick Reviewed on each and use Send all reviewed.')}</p>
+    return `<section class="card" id="${id}"><h2>${esc(title)}</h2>${any && !intro ? '' : `<p class="small">${esc(intro || 'Nothing goes until you press Send. Read each one and change anything you like, then send it, or tick Reviewed on each and use Send all reviewed.')}</p>`}
       ${open.length && !any ? `<div class="toolbar"><button class="btn ghost" type="button" data-mlall>Send all reviewed</button></div>` : ''}
       ${open.map(m => { const bl = (String(m.subject) + '\n' + String(m.body)).match(MAIL.BLANK_RE) || [];
         return `<div class="ml-draft" data-mail="${m.id}" style="border-top:1px solid var(--line,#ddd);padding-top:10px;margin-top:10px"><h3 style="margin:0 0 6px">${esc(KIND[m.kind] || m.kind)}</h3>
@@ -30923,7 +31009,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <p class="small" data-mlout="${m.id}" role="status" aria-live="polite"></p></div>`; }).join('')}
       ${going.map(m => `<div class="card note tight" data-mlgoing="${m.id}"><p class="small" style="margin:0"><strong>${esc(KIND[m.kind] || m.kind)} to ${esc(mlList(m.to_addr))}: this may have gone.</strong> The mail server took it, but the send wasn't confirmed. Check before sending again (ask them, or look in your sent mail).</p>
         <div class="toolbar"><button class="btn ghost" type="button" data-mlunstick="${m.id}">I've checked: it didn't arrive. Make it a draft again</button></div></div>`).join('')}
-      ${sent.length ? `<details class="tight"><summary class="small">Sent (${sent.length})</summary>${sent.map(m => `<p class="small" style="margin:2px 0">${esc(KIND[m.kind] || m.kind)}: to${esc(mlList(m.to_addr))}${(m.cc_addr || []).length ? ', cc ' + esc(mlList(m.cc_addr)) : ''}, ${esc(fmtDT(m.sent_at))}</p>`).join('')}</details>` : ''}</section>`;
+      ${sent.length ? `<details class="tight"><summary class="small">Sent (${sent.length})</summary>${sent.map(m => `<p class="small" style="margin:2px 0">${esc(KIND[m.kind] || m.kind)}: to ${esc(mlList(m.to_addr))}${(m.cc_addr || []).length ? ', cc ' + esc(mlList(m.cc_addr)) : ''}, ${esc(fmtDT(m.sent_at))}</p>`).join('')}</details>` : ''}</section>`;
   }
   function mlWire(drafts, after) {
     const D_ = drafts || [], byId = id => D_.find(m => m.id === id);
@@ -33924,7 +34010,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     steer: (b, n) => { onBack = b; onNext = n; }, at: p => portalAt(p), inPerson: on => { INPERSON_VIEW = on; } });
   // 123: Doc signer (doc-ui.js; doc-core.js for the rules): a sale and purchase agreement for any address. The offer, the draft and the signing stay here
   const DOCS = window.DOCUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, atBtn, crFetch, addrPicker, markLeadProps, setAddr, portalOpen, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), portalNav: p => portalNav(p), pickBlock: st => addrPickerBlock(st), clean: () => { JDIRTY = false; }, chrome: () => portalChrome(), keep: () => KEEP,
-    propsGone: () => propsGoneQuick(), repTabs: on => repTabs(on), blanks: pid => drLoadBlanks(pid), blankUse: l => drUsable(l), blankSave: (pid, R, say) => drSaveBlank(pid, R, say), blankRead: async f => { const R = await drReadBlank(f, () => { }); R.known = DR.editionOk(R.edition); if (R.known) R.places = DR.buildMap(R.pages).places; return R; },
+    propsGone: () => propsGoneQuick(), goneShow: pid => propGoneShow(pid), repTabs: on => repTabs(on), blanks: pid => drLoadBlanks(pid), blankUse: l => drUsable(l), blankSave: (pid, R, say) => drSaveBlank(pid, R, say), blankRead: async f => { const R = await drReadBlank(f, () => { }); R.known = DR.editionOk(R.edition); if (R.known) R.places = DR.buildMap(R.pages).places; return R; },
     fileLawyer: pid => drFileLawyer(pid), redraft: oid => drDocMake(oid), saveFile: (b, n) => ngSave(b, n, 'application/pdf'),
     // any other document (doc-any.js): the page drawn, the bytes, the rounds, the emails and the turn are the offers' own
     any: { max: REPO.MAX_BYTES, pdfOpts: PDF_OPTS, noLib: drNoLib, cols: SG_COLS, mail: MAIL, nego: NG, pdfjs: () => drPdfjs(), pdflib: () => drPdfLib(), readPages: async b => DR.readPages(await drPdfjs(), b, PDF_OPTS), sha: b => REPO.sha256(b), paths: (...a) => REPO.paths(...a), confirm: (p, s) => drConfirm(p, s), render: (h, n, b, o) => drRender(h, n, b, o),
@@ -33974,6 +34060,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     { const H1 = l => (l || []).map(s => [s.name, s.email].filter(Boolean).join(', ')).join('\n') || 'Nobody', L1 = l => ['person', 'firm', 'email', 'phone'].map(k => (l || {})[k]).filter(Boolean).join(', ') || 'Nobody', fig = { type: 'fig' };
       KEEP.kind('docs', { check: DOC.bad, fields: { address: AF('The address', 0, fig), legal: AF('The legal description', 0, fig), title: AF('The title', 0, fig), sellers: AF('The sellers', H1, fig), lawyer: AF('The sellers\' lawyer', L1, fig), holder: AF('Who holds the deposit', v => (DOC.HOLDERS.find(h => h[0] === v) || [])[1] || 'Not chosen', fig) },
         send: (id, s) => { const [p, o] = id.split('/'); return bgRpc('agent_doc_save', { p_property: p, p_offer: o || null, p: s.p, p_was: s.was }); } }); }
+    KEEP.kind('docany', DOCS.anyKeeps);   // 123: any other document's name, who signs and its boxes
     KEEP.kind('qlist', { local: true, fields: { address: AF('The address'), people: AF('The owners'), pid: AF('The home'), key: AF('Its own number'), sig: AF('Its own number') } });   // 122: List a home, kept on this device until Next
     // the Sales library and the for-sale list feed the public report, the sale texts and his appraisals, so a correction is still his tap
     KEEP.kind('sale', { local: true, field: f => ({ label: { why: 'Why', ad: 'The advert', note: 'A new note' }[f] || SL_LABEL[f] }) });

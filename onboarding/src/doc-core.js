@@ -11,6 +11,7 @@
 //   DOC.print(places)            what a part filled blank says about the home: { address, names }
 // Any other document: a PDF of his, signed where he puts the boxes, by one side or two (kind 'any'; the pages are doc-any.js, the boxes box-ui.js)
 //   DOC.isAny(o)                 is this row one?     DOC.anyBlanks(offers)  the ids of their PDFs                DOC.docName(file)       its name, from the file's
+//   DOC.asNow(doc)               with what he has changed since it went out over what is out
 //   DOC.prints(pages)            { head, words } its print is made from, or null when it has too few words to know it again (a scan)
 //   DOC.upright(p)               how a turned, cropped or offset page is put on an upright one, or null when it is upright already
 //   DOC.flatten(L, doc)          a form's answers drawn on the page and its fields gone: 'signed', 'xfa', or whether anything changed
@@ -83,11 +84,12 @@
   }
   const address = t => { const a = tidy(t).replace(/^[:\s]+|[,;\s]+$/g, ''); return a.length >= 5 && a.length <= 300 && /\d/.test(a) ? a : ''; };
   const print = places => { const at = k => ((places || []).find(p => p.id === k) || {}).printed || ''; return { address: address(at('prop_address')), names: names(at('vendor')).slice(0, 12) }; };
-  // the seller rows as they are kept: no line breaks, no doubled spaces, the empty ones left out
-  const sellers = l => (l || []).map(s => ({ id: s.id, name: tidy(s.name), email: tidy(s.email) })).filter(s => s.name || s.email);
+  // the seller rows as they are kept: no line breaks, no doubled spaces, the empty ones left out. saved: the ids already on file. Emptying one of those isn't taking them off: the row
+  // stays, and asks for the name (bad)
+  const sellers = (l, saved) => (l || []).map(s => ({ id: s.id, name: tidy(s.name), email: tidy(s.email) })).filter(s => s.name || s.email || (saved && saved.has(s.id)));
   function bad(box, v) {
     if (box === 'address') return tidy(v).length < 5 ? 'Type the address.' : '';
-    if (box === 'sellers') { const l = v || []; for (const s of l) { if (!tidy(s.name)) return `Add the full legal name${tidy(s.email) ? ' for ' + tidy(s.email) : ''}, or take that seller off.`; if (tidy(s.email) && !EMAIL.test(tidy(s.email))) return `Check the email for ${tidy(s.name)}.`; }
+    if (box === 'sellers') { const l = v || []; for (const s of l) { if (!tidy(s.name) && !tidy(s.email)) return 'Type the seller\'s full legal name.'; if (!tidy(s.name)) return `Add the full legal name${tidy(s.email) ? ' for ' + tidy(s.email) : ''}, or take that seller off.`; if (tidy(s.email) && !EMAIL.test(tidy(s.email))) return `Check the email for ${tidy(s.name)}.`; }
       const n = l.map(s => low(s.name)), e = l.map(s => low(s.email)).filter(Boolean); if (new Set(n).size < n.length) return 'One seller is there twice.'; if (new Set(e).size < e.length) return 'Two sellers share an email. Leave one of them empty.'; }
     if (box === 'lawyer') { const e = tidy((v || {}).email); if (e && !EMAIL.test(e)) return 'Check the lawyer\'s email.'; }
     return '';
@@ -107,6 +109,8 @@
   const homeFor = (now, holders) => ({ vendors: sellers(now.sellers).map(s => s.name).filter(Boolean), address: now.address || '', legal: now.legal || '', title: now.title || '', holder: now.holder || '', holder_text: now.holder ? tidy((holders || {})[now.holder]) : '' });
 
   /* ───── any other document ───── */
+  // the document as he has it now: what he has changed since it went out, over what went out (the database's doc_as_changed)
+  const asNow = d => { const x = Object.assign({}, d, (d || {}).next); delete x.next; return x; };
   const docName = f => { const t = tidy(String(f || '').replace(/\.pdf$/i, '').replace(/[_+]+/g, ' ').replace(/([A-Za-z])-(?=[A-Za-z])/g, '$1 ').replace(/\s*\(\d+\)$/, '')).slice(0, 120); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
   const r1 = n => Math.round(n * 10) / 10;
   // the page count and sizes, and its words in order, spaces and capitals aside. Only a fingerprint of either is ever kept (doc_forms)
@@ -164,14 +168,14 @@
     for (let n = 1; n < 5; n++) { const f = of(n), t = f(p); if (t && !rest.some(q => low(f(q)) === low(t))) return n === 1 ? t.toUpperCase() : t; } return callOf(p, sides); };
   // short: what is written on the box itself. The whole of it is what a screen reader says
   function boxLabel(b, sides, short) { const all = everyone(sides), p = all.find(q => q.id === b.who), n = p ? callOf(p, sides) : '', many = all.length > 1;
-    if (short && many && p && b.kind !== 'signature') return (b.kind === 'initial' ? '' : 'Date ') + letters(p, sides); return b.kind === 'signature' ? `${n} signs` : b.kind === 'initial' ? `${n} initials` : many ? `Date, ${n}` : 'Date'; }
+    if (short && p && (b.kind === 'initial' || (many && b.kind === 'date'))) return (b.kind === 'initial' ? '' : 'Date ') + letters(p, sides); return b.kind === 'signature' ? `${n} signs` : b.kind === 'initial' ? `${n} initials` : many ? `Date, ${n}` : 'Date'; }
   function whoBad(sides) {
     const seen = new Set(); if (!everyone(sides).length || !(sides[0] || []).length) return 'Add who signs.';
     for (const p of everyone(sides)) { if (!tidy(p.name)) return tidy(p.email) ? `Add the name for ${tidy(p.email)}.` : 'Add who signs.'; if (tidy(p.email) && !EMAIL.test(tidy(p.email))) return `Check the email for ${tidy(p.name)}.`; const k = low(p.name) + '|' + low(p.email); if (seen.has(k)) return `${tidy(p.name)} is there twice.`; seen.add(k); }
     return '';
   }
   const needBox = (people, boxes) => (people || []).filter(p => !(boxes || []).some(b => b.who === p.id && b.kind === 'signature'));
-  const API = { OTHER, isAny, anyBlanks, docName, prints, upright, flatten, SIZE, MIN, spot, everyone, callOf, boxLabel, whoBad, needBox, r1, PAPER, NOT_LISTED, HOLDERS, rows, state, listed, names, address, print, sellers, bad, short, lawyers, lawyerFor, homeFor, and, first };
+  const API = { OTHER, isAny, anyBlanks, asNow, docName, prints, upright, flatten, SIZE, MIN, spot, everyone, callOf, boxLabel, whoBad, needBox, r1, PAPER, NOT_LISTED, HOLDERS, rows, state, listed, names, address, print, sellers, bad, short, lawyers, lawyerFor, homeFor, and, first };
   root.DOC = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
