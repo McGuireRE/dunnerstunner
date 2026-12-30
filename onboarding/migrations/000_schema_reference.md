@@ -2814,3 +2814,11 @@ Undo: `118_seller_plans_undo.sql`, before 117's. Practice run: `tests/seller-pla
 No table, no column, no change to anything there. One read, `agent_lead_tracks()` (Tim only): `{today, leads: {<lead id>: {stage, stage_at, touches: [[day, channel]], connected, target, target_on, words, words_on, warm_on}}}` for every open selling goal, what is not known left out, days New Zealand's. Which diary entries are a goal's follows `agent_home_ties` (108), so the days can differ from `last_touch` on a tile; the file's own comment says how. The four steps (New, Reaching out, In touch, Timing given) are worked out on the page (`src/people-time-core.js`) and never stored. A target date has no change log, so `target_on` is the day its timeline was made.
 
 Undo: `121_people_timelines_undo.sql`. Practice run: `tests/people-time-practice.sql`, which undoes itself. Without 121 the page doesn't offer People and Timeline is as 108 left it.
+
+## 124: Tim's private notes on an agency agreement, kept apart (not applied when written)
+
+`agreement_notes` (agreement_id uuid primary key, notes text, updated_at): what "Private notes (only you see these)" says on an agreement. `is_agent()` only. It was `agreements.config.agent_notes`, which an owner could
+read, because a party may read their agreement's row. Trigger `agreement_notes_apart` on `agreements` moves any `agent_notes` that still arrives in `config` to the table and takes it out, so it can never be there.
+`cancellation_requests.agent_notes` is no longer written: what Tim wrote about the talk is in `agreement_events` (`cancelled` or `cancellation_withdrawn`, `detail.notes`, the same moment as `processed_at`), which only he reads.
+
+Undo: `124_private_notes_undo.sql`, after the old page is back. Practice run: `tests/private-notes-practice.sql`. Local: `node onboarding/tests/private-notes-local.js`.
