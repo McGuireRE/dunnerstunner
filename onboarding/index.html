@@ -16831,7 +16831,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const btn = $('#qlNext'), says = (t, el) => { H.atBtn(btn, t, 'err'); if (el) el.focus(); };
       btn.addEventListener('click', async () => {
         const a = tidy(addr.value); if (a.length < 3) return says('Add the address.', addr); btn.disabled = true; await ready; if (!here()) return; btn.disabled = false;
-        const st = S.pick ? S.pick.state() : {}, block = S.pid ? '' : H.pickBlock(st); if (block) return says(block);
+        const st = S.pick ? S.pick.state() : {}, block = S.pid ? '' : H.pickBlock(st), asked = !!S.key && S.sig === JSON.stringify([S.pid, a, !!st.differ, Q.people(pull()).people]); if (block && !asked) return says(block);   // asked already: the home on file may be the one that tap made
         const w = Q.people(pull()); if (w.bad) return says(w.bad, $(`#ql${/email/i.test(w.bad) ? 'E' : 'N'}${Math.max(0, w.at)}`));
         // the same home and people keep the same key, so a tap whose answer was lost, or a second tap, is answered with what the first one made
         const sig = JSON.stringify([S.pid, a, !!st.differ, w.people]); if (!S.key || S.sig !== sig) { S.key = crypto.randomUUID(); S.sig = sig; } page.dispatchEvent(new Event('change'));
@@ -16908,7 +16908,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         <div class="choices" id="qaSaw">${[['person', 'I\'ve inspected it in person'], ['video', 'I\'ve inspected it via video link']].map(([k, t]) => `<label class="choice"><input type="radio" name="qaSaw" value="${k}"${S.inspected === k ? ' checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span></span></label>`).join('')}</div></div>
         ${up ? '' : otherHTML(P)}
         ${no.length && P.ag ?`<p class="small" data-qagive>${nm(Q.names(no))} ${no.length > 1 ? 'have' : 'has'} no email. Give ${to.length ? 'theirs' : 'it'} another way.</p>` : ''}
-        ${up ? '<label class="f" for="qaChg">What\'s changed</label><textarea id="qaChg" rows="3" maxlength="1500"></textarea>' : ''}
+        ${up ? '<label class="f" for="qaChg">What\'s changed <span class="opt">(optional)</span></label><textarea id="qaChg" rows="3" maxlength="1500"></textarea>' : ''}
         <div class="toolbar">${to.length ? `<button class="btn primary" type="button" id="qaGive" data-qagive>${up ? 'Send the update' : 'Give it'} to ${nm(who)}</button>` : ''}<button class="btn primary" type="button" id="qaOn2" hidden>On to the agreement</button>${up ? '' : laterHTML(P)}</div>
         ${to.length ? `<details class="sg-fold" data-qagive id="qaMail"><summary>The email</summary><label class="f" for="qaSub">Subject</label><input type="text" id="qaSub" maxlength="300"><label class="f" for="qaBody">Email</label><textarea id="qaBody" rows="12"></textarea></details>` : ''}
         ${up ? `<div class="card" id="qaWas"><strong>Sent ${esc(dayOf(last.sent_at))}</strong><p class="small"><span translate="no" id="qaWasR"></span>Kept as it was.</p></div>` : ''}

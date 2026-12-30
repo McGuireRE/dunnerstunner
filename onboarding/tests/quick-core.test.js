@@ -1,0 +1,54 @@
+// The quick listing's rules (src/quick-core.js), and what a basic appraisal says and asks for (appraisal-core.js, mail-core.js). Invented homes, people and figures only.
+const Q = require('../src/quick-core.js'), C = require('./appraisal-clean-cases.js'), A = C.APPR, fs = require('fs'), path = require('path'), vm = require('vm');
+const errs = [], ok = (c, w) => { if (!c) errs.push(w); }, is = (a, b, w) => ok(JSON.stringify(a) === JSON.stringify(b), `${w}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`), NODASH = t => !/[\u2013\u2014]/.test(t);
+const ids = l => l.map(r => r.id).join(), sale = (id, sold_on, o) => Object.assign({ id, sold_on, price: 600000, address: id + ' Rb Street, Rbvale', bedrooms: 3, floor_m2: 110, land_m2: 600, property_type: 'house' }, o || {});
+
+/* which recent sales first: likeness, then newest. Never his range, never the price */
+{ const home = { id: 'P', address: '1 Rb Home Road, Rbvale', bedrooms: '3', floor_m2: '112 m²', land_m2: '610', kind: 'House' };
+  const L = [sale('old', '2026-01-10'), sale('new', '2026-11-10'), sale('unit', '2026-12-20', { property_type: 'unit', bedrooms: 1, floor_m2: 45, land_m2: null }), sale('mid', '2026-06-01'), sale('big', '2026-12-21', { bedrooms: 6, floor_m2: 330, land_m2: 2500 }), sale('four', '2026-12-22', { bedrooms: 4 })];
+  is(ids(Q.suggest(home, L)), 'new,mid,old,four,big,unit', 'most alike, then newest');
+  const dear = L.map((r, i) => Object.assign({}, r, { price: 100000 + i * 900000 })); is(ids(Q.suggest(home, dear)), ids(Q.suggest(home, L)), 'the price makes no difference');
+  is(ids(Q.suggest(Object.assign({ low: 100000, high: 110000, ranges: [{ low: 1, high: 2 }] }, home), dear)), ids(Q.suggest(home, L)), 'nor does his range');
+  is(ids(Q.suggest(home, L.slice().reverse())), ids(Q.suggest(home, L)), 'whatever order they came in');
+  is(ids(Q.suggest(home, [sale('a', '2026-05-05', { bedrooms: null, floor_m2: null, land_m2: null, property_type: '' }), sale('b', '2026-01-05')])), 'b,a', 'one known to be alike comes before one that might be');
+  is(ids(Q.suggest(home, [sale('ok', '2026-05-05'), sale('ok', '2026-05-05'), sale('itself', '2026-05-06', { property_id: 'P' }), sale('written', '2026-05-06', { address: '1 RB HOME ROAD,  Rbvale' }), sale('noprice', '2026-05-06', { price: null }), sale('nodate', null), sale('left', '2026-05-06', { left_out: true }), sale('bare', '2026-05-06', { home: false }), null])), 'ok', 'never the home itself, nor one twice, without a price or date, left out, or not a home');
+  is(ids(Q.suggest(home, [sale('x', '2026-05-05', { address: 'Written another way' })], { same: () => true })), '', 'the page\'s own test of one address');
+  is(ids(Q.suggest({}, L.concat(sale('three', '2026-03-03')))).split(',').slice(0, 3).join(), 'new,mid,three', 'nothing known about the home: the usual home of the suburb first, not the newest whatever it is');
+  is(Q.suggest(null, null), [], 'nothing at all'); is(['Unit', 'Apartment', 'Townhouse', 'Residential dwelling', 'Section', 'Lifestyle block', ''].map(Q.kindOf), ['unit', 'unit', 'townhouse', 'house', 'section', 'lifestyle', ''], 'kinds');
+  is([Q.PICK, Q.SHOW], [3, 8], 'three ticked, eight shown'); }
+is([Q.since('2026-12-30', 12), Q.since('2027-02-28', 12), Q.since('2028-02-29', 24), Q.since('2026-08-31', 6)], ['2025-12-30', '2026-02-28', '2026-02-28', '2026-02-28'], 'a year or two back');
+is([Q.mid(600000, 660000), Q.mid('601,000', '$650,000'), Q.mid('', 5), Q.mid(600500, 601600)], ['630000', '626000', '', '601000'], 'the middle, to the nearest thousand');
+
+/* what he types */
+is(Q.range('600,000', '$660,000'), { low: 600000, high: 660000 }, 'a range'); ok(/below/.test(Q.range(7, 7).bad) && /below/.test(Q.range(9, 7).bad), 'the wrong way round'); ok(Q.range('', '').none && !Q.range('', 5).none && Q.range('', 5).bad, 'none, and half');
+ok(/whole dollars/.test(Q.range('600k', '660k').bad) && /whole dollars/.test(Q.range('600.5', 700).bad) && /whole dollars/.test(Q.range('-5', 9).bad), 'figures only');
+{ const p = Q.people([{ legal_name: '  Alex   Rbtest ', email: ' ALEX@Example.com ' }, {}, { legal_name: 'Sam Rbtest' }]); is([p.bad, p.people.length, p.people[0].legal_name, p.people[0].email, p.people[1].email], ['', 2, 'Alex Rbtest', 'alex@example.com', ''], 'tidied; an empty row is left out; an email isn\'t needed');
+  const bad = l => { const r = Q.people(l); return [r.bad, r.at]; }; is(bad([{}]), ['Add the owner\'s full legal name.', 0], 'nobody'); is(bad([{ legal_name: 'A B' }, { email: 'x@example.com' }]), ['Add the full legal name for x@example.com.', 1], 'an email alone');
+  is(bad([{ legal_name: 'A B', email: 'nope' }]), ['Check the email for A B.', 0], 'not an email'); is(bad([{ legal_name: 'A B' }, { legal_name: 'a  b' }]), ['a b is there twice.', 1], 'twice'); ok(/share an email/.test(bad([{ legal_name: 'A B', email: 'x@example.com' }, { legal_name: 'C D', email: 'X@example.com' }])[0]), 'one email for two'); }
+is([Q.linkBad(''), Q.linkBad('https://example.com/a'), !!Q.linkBad('http://example.com'), !!Q.linkBad('javascript:alert(1)'), !!Q.linkBad('https://x.nz/"onload='), !!Q.linkBad('https://' + 'a'.repeat(1000) + '.nz')], ['', '', true, true, true, true], 'a link, if there is one, is https');
+is(Q.HOW.map(x => x[1]), ['Printed copy', 'Relab', 'REINZ', 'Another service'], 'another way'); is([Q.howName('relab'), Q.howName('x')], ['Relab', ''], 'its name');
+
+/* words */
+is([Q.names([{ legal_name: 'Alex Rb' }]), Q.names([{ legal_name: 'Alexandra Rb', pref_name: 'Alex' }, { legal_name: 'Sam Rb' }]), Q.and(['a', 'b', 'c']), Q.names([])], ['Alex', 'Alex and Sam', 'a, b and c', ''], 'names');
+is(['draft', 'sent', 'parked', 'signed', 'countersigned', 'ended', 'cancelled'].map(status => Q.status({ status })), ['Draft', 'With them to sign', 'With their lawyer', 'Signed: countersign', 'Signed', 'Ended', 'Ended'], 'an agreement\'s state'); is([Q.ended({ status: 'ended' }), Q.ended({ status: 'signed' })], [true, false], 'ended');
+{ const w = (config, answers, ppl, status) => Q.where({ config, answers, status: status || 'draft' }, ppl || []); is([w({ appr: 'pending', quick: {} }, {}), w({ appr: 'done', quick: {} }, {}), w({ appr: 'pending', quick: { later: true } }, {}), w({ quick: {} }, { titleOk: true }), w({ quick: {} }, { meth: 'no' }), w({ appr: 'done' }, { guide: ['0'] }), w({ appr: 'done' }, { acks: ['a'] }), w({}, {}, [{ signed_at: 'x' }]), w({}, {}, [], 'signed')], ['appraisal', 'table', 'table', 'table', 'table', 'sign', 'sign', 'sign', 'sign'], 'where a draft was left'); }
+is(Q.missing('Answer the property questions (page 2)'), 'Answer all four questions.', 'a full page\'s words, on this one'); is(Q.missing('Something else on page 1 (page 2)'), 'Something else', 'no page numbers');
+[...Q.HOW.map(x => x[1]), Q.range('a', 1).bad, Q.linkBad('x'), Q.missing('Confirm ownership (page 2)')].forEach(t => ok(NODASH(t), 'a dash: ' + t));
+
+/* the basic appraisal: what it asks for, and what it says */
+const R1 = [{ key: 'A', option: 'Your home', low: 600000, high: 660000 }], S = { v: 1, basic: true, suburb: 'Rbvale', preparedFor: 'Alex', inspected: 'person' }, ctx = { address: '3 Rb Road, Rbvale', preparedOn: '2026-12-30' };
+is([A.isBasic(S), A.isBasic({ basic: 'true' }), A.isBasic(null)], [true, false, false], 'basic is true, nothing else');
+is(A.checkSetup(S, R1, { sales: 3 }), '', 'ready: no campaign, way of selling or plan asked for'); ok(/inspected/.test(A.checkSetup(Object.assign({}, S, { inspected: null }), R1, { sales: 3 })), 'how he saw it'); ok(/inspected/.test(A.checkSetup(Object.assign({}, S, { inspected: 'photos' }), R1, { sales: 3 })), 'one of the two');
+ok(/no comparable sales/.test(A.checkSetup(S, R1, { sales: 0 })), 'the sales, or why none'); is(A.checkSetup(Object.assign({}, S, { noSales: 'Nothing like it has sold.' }), R1, { sales: 0 }), '', 'why none'); is(A.checkSetup(Object.assign({}, S, { inspected: null }), R1, { draft: true, sales: 0 }), '', 'only being kept: both can still be to come');
+ok(A.checkSetup(S, [], { sales: 3 }) && A.checkSetup(S, [{ key: 'A', option: 'Your home', low: 9, high: 9 }], { sales: 3 }), 'a range always');
+{ const w = A.writeStandard(S, R1, ctx), t = w.sections.map(s => s.type).join(), all = JSON.stringify(w); is(w.sections.filter(s => s.type === 'heading').map(s => s.text).length, 2, 'two headings'); ok(all.includes('"Inspected in person."') && !/video link/.test(all), 'inspected in person');
+  ok(/opinion/.test(t) && /docs/.test(t) && /byline/.test(t), 'byline, opinion and Key documents: ' + t); ok(!/closer|plans|methods|steps|panel|campaign|weeks/.test(t), 'nothing of a campaign: ' + t); ok(!/plan|campaign|auction|deadline|fee|commission/i.test(JSON.stringify(w.sections.filter(s => ['heading', 'para', 'byline'].includes(s.type)))), 'nor in its words'); ok(NODASH(all.replace(/&[mn]dash;/g, '')), 'no dashes');
+  ok(JSON.stringify(A.writeStandard(Object.assign({}, S, { inspected: 'video' }), R1, ctx)).includes('"Inspected by video link."'), 'by video link'); const n = JSON.stringify(A.writeStandard(Object.assign({}, S, { noSales: 'Nothing like it has sold.' }), R1, ctx)); ok(n.includes('Comparable sales') && n.includes('Nothing like it has sold.') && !all.includes('Comparable sales'), 'why there are none, printed');
+  is(w.sections.map(C.clean).filter(Boolean).length, w.sections.length, 'the whitelist keeps every part'); const h = A.render({ title: w.title, setup: S, fields: w.fields, sections: w.sections }, { live: true }); ok(/Inspected in person\./.test(h) && !/Appoint|sign up|four quick questions/i.test(h), 'and it draws without the closing panel'); }
+// everything not basic comes out as it does today: whatever is in the new keys, nothing changes
+for (const c of C.cases()) { const s = c.rec.setup, rs = c.rec.fields.ranges, x = v => { const t = Object.assign({}, s, v); return JSON.stringify([A.writeStandard(t, rs, ctx), A.checkSetup(t, rs), A.checkSetup(t, rs, { sales: 0 })]); }; ok(x({}) === x({ basic: false, inspected: 'video', noSales: 'Rb' }) && x({}) === x({ basic: null }), c.name + ': not basic, so as it was'); }
+
+/* its email */
+{ const W = {}; vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'mail-core.js'), 'utf8'), vm.createContext({ window: W, console })); const m = W.MAIL.appraisalDraft({ first: ['Alex', 'Sam'], address: '3 Rb Road, Rbvale', basic: true }), f = W.MAIL.appraisalDraft({ first: ['Alex', 'Sam'], address: '3 Rb Road, Rbvale' });
+  is(m.subject, f.subject, 'the same subject'); ok(/^Hello Alex and Sam,/.test(m.body) && m.body.includes('\n\nTim') && NODASH(m.body), 'its words'); ok(!/button|page two|marketing/.test(m.body) && /button at the end of page two/.test(f.body), 'no button or marketing in a basic one; the full one as it was'); }
+console.log(JSON.stringify({ errs }, null, 1)); process.exit(errs.length ? 1 : 0);
