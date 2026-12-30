@@ -40,7 +40,7 @@
     async function suburb(sl) {
       const e = await entry(sl); if (!e) return;
       draw(`${KICK}<h1 translate="no">${esc(e.name)}</h1><p class="small">${e.subs.length > 1 ? nm(X.andList(e.subs)) + '. ' : ''}${X.sales(e.n)}, past year</p>
-        <div class="toolbar"><a class="btn ghost" id="rlOpen" href="${esc(X.url('email', e.slug))}" target="_blank" rel="noopener">Open the report</a>${H.plink(to(e.slug, '/new'), 'Start one for someone', 'btn primary')}</div><h2>Links and QR codes</h2>${folds(e, 'print')}`); wire();
+        <div class="rl-two"><a class="btn ghost" id="rlOpen" href="${esc(X.url('email', e.slug))}" target="_blank" rel="noopener">Open the report</a>${H.plink(to(e.slug, '/new'), 'Start one for someone', 'btn primary')}</div><h2>Links and QR codes</h2>${folds(e, 'print')}`); wire();
     }
     async function code(sl, tag) {
       const t = X.print(tag); if (!t) return H.missing(); const e = await entry(sl, true); if (!e) return; const u = X.url(tag, e.slug);
