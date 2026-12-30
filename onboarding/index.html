@@ -23951,6 +23951,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const campStart = c => { const [n] = String(c.pkg || 'Premium|6000').split('|'), low = n.toLowerCase(), key = PACKAGES[low] ? low : 'premium', band = bandFor(c.ask); return { pkg: key, band, items: pkgItems(key, band), extras: [], quoted: {}, override: '' }; };
   // was a campaign from the packages page (T.brought: the address it was put together for) put together for this address?
   const ANY_HOME = 'Any address', campFor = (b, addr) => !b || b === ANY_HOME || addrNorm(b) === addrNorm(addr) || !!APPR.addrMatch(b, addr);
+  const NO_CAT = 'The price list could not be loaded, so your campaign can\'t be used yet. Refresh the page and try again.';   // never put on an agreement unpriced
   async function viewTable(id, preset, page, fromProp, carry) {
     let ag = { address: '', status: 'draft', config: { appr: 'done', ask: '', flat: '', thr: '250000', pct: '', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {} };
     let people = [];
@@ -24017,7 +24018,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // package has none. Anything else kept is an old copy of what the page works out for itself
       const gone = (T.put || []).concat(!id && (T.fromCamp || !(had.brought || campMade(had.campaign))) ? ['campaign', 'brought'] : []).filter(k => k in had);
       gone.forEach(k => { delete had[k]; }); if (gone.length) KEEP.forget('agl', tLocalId(), gone);   // (what is put here in their place is kept as the page is drawn)
-      tPut(had); if (!id && had.campaign && !had.brought) T.brought = T.ag.property_id ? T.ag.address : had.address || 'an earlier home';   // kept before the address was
+      tPut(had); if (!id && had.campaign && !had.brought) T.brought = 'an earlier home';   // kept before whose it was was noted: the address here may be another home's
       // the price for the example sets the Trade Me listing, as it does when it is typed on this page
       if (!id && HAS_CAT && !blankV(T.c.ask)) setBand(T.CAMP, bandFor(T.c.ask)); }
     if (id) { const seq = PORTAL ? NAV_SEQ : 0; await tOffers(); if (PORTAL && seq !== NAV_SEQ) return; }   // a new agreement has nothing on offer: it is drawn at once, with no wait
@@ -24126,7 +24127,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
     if (!T.id && !T.ag.property_id && T.pick) { const blk = addrPickerBlock(T.pick.state()); if (blk) return tErr(blk); }
     // a campaign put together for one home never goes on another's without his yes
-    if (!T.id && HAS_CAT && T.brought && !campFor(T.brought, T.ag.address)) { if (!confirm(`The campaign here was put together for ${T.brought}. Use it for ${T.ag.address} too? Cancel starts this one from the usual package.`)) T.CAMP = campStart(T.c); T.brought = T.ag.address; }
+    if (!T.id && T.brought && !HAS_CAT) return tErr(NO_CAT);
+    if (!T.id && T.brought && !campFor(T.brought, T.ag.address)) { const yes = confirm(`The campaign here was put together for ${T.brought}. Use it for ${T.ag.address} too? Cancel starts this one from the usual package.`); if (!yes) T.CAMP = campStart(T.c); T.brought = yes ? T.ag.address : ANY_HOME; }
     let row = { address: T.ag.address, config: tConfig(), answers: T.an };
     if (!T.id && T.ag.property_id) row.property_id = T.ag.property_id;
     try {
@@ -24546,7 +24548,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // 113: one file at a time, and only while he is still on this page: what he typed is read once the file has come. Words that came back here
       // after a reload count as typed too (they are in the form as drawn, so the baseline alone doesn't show them)
       // tok: this choosing. Typing in the address while the file is read calls it off
-      onPick: async (id2, btn) => { const me = T, was = tLocalId(), tok = {}; if (me.picking) return; me.picking = tok; const wait = pickOpening(tm.closest('.view-pad'), btn, $('#tLeave')); try {
+      onPick: async (id2, btn) => { const me = T, was = tLocalId(), tok = {}; if (me.picking) return; if (me.brought && !HAS_CAT) return atBtn(btn, NO_CAT, 'err'); me.picking = tok; const wait = pickOpening(tm.closest('.view-pad'), btn, $('#tLeave')); try {
         const made = HAS_CAT && (!!me.brought || (PORTAL && campMade((KEEP.peek('agl', was) || {}).campaign)));
         let pf, own; try { pf = await portalPF(id2); own = made ? await campOwn(id2) : null; } catch (_) { if (btn.isConnected) atBtn(btn, 'Not opened: check you have signal, then try again.', 'err'); return; }
         if (T !== me || me.picking !== tok || !btn.isConnected) return;
