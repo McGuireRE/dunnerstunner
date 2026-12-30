@@ -33003,7 +33003,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 069: the sales report's follow-up beside the leads (Tim only): Lives in and looking at for each sales report lead, the sign-ups
     // waiting to open, and, on the Sales report chip, where people look from
     const rsGet = async (fn) => { try { const { data, error } = await sb.rpc(fn); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } };
-    const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView')); if (st.view === 'map' || st.view === 'suburbs') { hushAll(); $('#main .loading').dataset.quiet = ''; }   // 121: and so it stays while the page is read (mapQuiet)
+    const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView')); if (st.view === 'map' || st.view === 'suburbs') { hushAll(); $('#main .loading').dataset.quiet = ''; mapHush(); }   // 121: and so it stays while the page is read (mapQuiet)
     // 108: the timelines are asked for now, but waited for only when what he looks at needs them: Timeline, or Tiles or List arranged by Likely
     // go-live. TX: undefined while they are on their way, null on a database without them, false when they didn't load
     let TX, folkSeen = false; const wantsTime = () => st.view === 'timeline' || st.by === 'golive' && (st.view === 'tiles' || st.view === 'list'), timeP = PT.load();
@@ -33099,7 +33099,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 121: a next step saved on the People chart: the goal has it on every view, and the chart is drawn again where it stands. The homes' own touch points come after
     const stepped = (l, step) => { if (LEADS !== L || !box.isConnected) return; const td = nzDayOf(Date.now()), old = l.step && l.step.id;
       // a home's tile shows the sooner of this and a job of its own
-      all1.filter(x => x === l || x.lead === l.id || x.home && !x.lead && x.home === l.property_id).forEach(x => { const ids = [...new Set((x.task_ids || []).concat(step.id || []))], late = (x.task_late_ids || []).filter(y => y !== step.id).concat(nzDayOf(step.due_at) < td ? step.id : []), own = x !== l && x.step && ![old, step.id].includes(x.step.id) && x.step.due_at && Date.parse(x.step.due_at) < Date.parse(step.due_at);
+      all1.filter(x => x.id === l.id || x.lead === l.id || x.home && !x.lead && x.home === l.property_id).forEach(x => { const ids = [...new Set((x.task_ids || []).concat(step.id || []))], late = (x.task_late_ids || []).filter(y => y !== step.id).concat(nzDayOf(step.due_at) < td ? step.id : []), own = x !== l && x.step && ![old, step.id].includes(x.step.id) && x.step.due_at && Date.parse(x.step.due_at) < Date.parse(step.due_at);
         Object.assign(x, { step: own ? x.step : step, task_ids: ids, tasks_open: ids.length, task_late_ids: late, tasks_overdue: late.length }); }); draw();
       // a home with other jobs open may have one sooner than a step just moved later: which it is, is read
       if (all1.some(x => x.home && x.home === l.property_id && x.tasks_open > 1)) PUI.load().then(X => { const h = X && X.homes.find(k => k.property_id === l.property_id), r = h && all1.find(x => x.home === h.property_id); if (!r || LEADS !== L || !box.isConnected) return; ['step', 'tasks_open', 'tasks_overdue', 'task_ids', 'task_late_ids'].forEach(k => { r[k] = h[k] == null && k === 'step' ? null : h[k]; }); if (!inTime() && !inMap()) draw(); });
