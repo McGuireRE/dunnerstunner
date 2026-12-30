@@ -3627,7 +3627,7 @@ body.acct-on:not(.home-on) .hdr-find:not([hidden]) { display: block; }
 .dy-top .btn.link, .dy-rows .toolbar .btn.link { min-height: 44px; }
 .dy-top .btn.link { text-decoration: none; font-weight: 600; flex: none; display: inline-flex; align-items: center; }
 .dy-pad label.f, .dy-pad legend.f { font-size: 15px; font-weight: 400; color: var(--muted); }
-.dy-pad input[type=search], .dy-pad input[type=time] { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 17px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; }
+.dy-pad input[type=search], .si-page input[type=search], .dy-pad input[type=time] { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 17px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; }
 .dy-pad .toolbar .btn.link { text-decoration: underline; }
 .dy-taps .btn-note { flex: 1 0 100%; margin: 0; }
 .dy-set .chip input[type=radio] { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
@@ -4111,4 +4111,17 @@ details.add-src:not([open]), button.add-src:not([aria-expanded="true"]) { displa
 #prosFoot { margin-top: 22px; }
 @media screen and (min-width: 900px) { body.pnav-on #prosPage :is(.pros-seg, #prosQ, #prosAdd, #prosCheck) { max-width: 620px; } }
 @media (min-width: 900px) { body.pnav-on .pros-said { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); } }
+/* Share to Portal: the page the phone's Share button opens, and the shares in a lead's notes */
+.si-page h2 { font-size: 21px; margin: 14px 0 0; }
+.si-link { margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 15px; overflow-wrap: anywhere; }
+.si-page .choice { min-width: 0; } .si-page .choice > span:last-child { min-width: 0; overflow-wrap: anywhere; } .si-page .cd { display: block; }
+.si-page .choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+#siFind { margin: 2px 0 8px; }
+.si-why { font-weight: 600; }
+.si-again { margin: 0 0 6px; font-weight: 600; } .si-then { margin: 0 0 4px; }
+.si-who { margin: 0 0 8px; overflow-wrap: anywhere; } .si-who .small { display: block; }
+.si-drop { margin-top: 0; } .si-drop .btn { padding-left: 0; }
+.si-pics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 4px 0 8px; } .si-pics img, .si-more { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
+.si-more { display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line); font-weight: 600; font-size: 15px; }
+.si-own, .si-note, .si-note > .small { display: block; } .si-own + .si-note, .si-note + .si-note { margin-top: 8px; } .si-note { white-space: normal; overflow-wrap: anywhere; }
 </style>

@@ -120,6 +120,23 @@ const server = https.createServer({ key: fs.readFileSync(path.join(tmp, 'k.pem')
     await p.goto(Q); await shows(p, 4); out.helperAsk = ((await asked) || { status: () => null }).status(); out.newShellNoFiles = await look(p);
     expect(out.helperAsk === 404 && out.newShellNoFiles.ver === 'PORTAL v4' && !out.newShellNoFiles.ctrl && !out.newShellNoFiles.regs.length, '8: the new shell without the files works, with no worker: ' + JSON.stringify([out.helperAsk, out.newShellNoFiles]));
     await c2.close();
+    // 9. Share to Portal: what the phone's Share button posts is kept on the phone, and the portal opens on its page, with signal and without.
+    // Nothing posted reaches the site; another page's post is left alone. (The manifest names the same address and boxes.)
+    const mf = JSON.parse(fs.readFileSync(path.join(ROOT, 'portal', 'manifest.webmanifest'), 'utf8')).share_target;
+    c2 = await b.newContext(); p = await c2.newPage(); S.copy = 1; await p.goto(Q); await shows(p, 4); await controlled(p);
+    const share = (words, pics, to) => p.evaluate(([m, words, pics, to]) => { const f = document.createElement('form'); f.method = m.method; f.enctype = m.enctype; f.action = to || new URL(m.action, location.origin + '/').href;
+      Object.entries(words).forEach(([k, v]) => { const i = document.createElement('textarea'); i.name = m.params[k]; i.value = v; f.appendChild(i); }); const d = new DataTransfer(); for (let i = 0; i < pics; i++) d.items.add(new File(['picture ' + i], `p${i}.jpg`, { type: 'image/jpeg' })); const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.name = m.params.files[0].name; i.files = d.files; f.appendChild(i); document.body.appendChild(f); f.submit(); }, [mf, words, pics, to]);
+    const held = () => p.evaluate(() => new Promise(ok => { const r = indexedDB.open('mre-share', 1); r.onsuccess = () => { const t = r.result.transaction(['shares', 'files']), a = t.objectStore('shares').getAll(), c = t.objectStore('files').getAll(); t.oncomplete = async () => { const files = []; for (const f of c.result) files.push([f.key, f.share, f.name, f.type, await f.file.text(), f.id]); r.result.close(); ok({ shares: a.result, files }); }; }; }));
+    const opened = () => p.waitForURL(/\/share\/[0-9a-f-]{36}$/, { timeout: 15000 }).then(() => p.url().split('/').pop());
+    S.hits = []; await share({ title: 'A home', text: 'Look https://listings.example/1', url: '' }, 0); let key = await opened(); await shows(p, 4); let H = await held();
+    expect(H.shares.length === 1 && H.shares[0].key === key && H.shares[0].text === 'Look https://listings.example/1' && !H.files.length, '9: a link is kept and its page opens: ' + JSON.stringify(H));
+    S.down = 1; await share({ title: '', text: '', url: '' }, 3); await p.waitForURL(u => !u.href.endsWith(key), { timeout: 15000 }); key = await opened(); await shows(p, 4); H = await held(); out.shared = H.files.length;
+    expect(H.shares.length === 2 && H.files.length === 3 && H.files.every((f, i) => f[0] === `${key}:00${i}` && f[1] === key && f[2] === `p${i}.jpg` && f[3] === 'image/jpeg' && f[4] === 'picture ' + i && /^[0-9a-f-]{36}$/.test(f[5])) && new Set(H.files.map(f => f[5])).size === 3, '9: photos too, with no signal: ' + JSON.stringify(H)); S.down = 0;
+    expect(!S.hits.some(h => /^POST/.test(h)), '9: nothing shared goes to the site'); await p.reload(); await shows(p, 4); expect((await held()).shares.length === 2, '9: opening it again shares nothing twice');
+    // thirty waiting is the most it holds, and it says so rather than letting one go
+    await p.evaluate(() => new Promise(ok => { const r = indexedDB.open('mre-share', 1); r.onsuccess = () => { const t = r.result.transaction('shares', 'readwrite'); for (let i = 0; i < 28; i++) t.objectStore('shares').put({ key: 'k' + i, at: '2026-12-30T00:00:00Z' }); t.oncomplete = () => { r.result.close(); ok(); }; }; }));
+    await share({ title: '', text: 'https://listings.example/31', url: '' }, 1); await p.waitForURL(/\/share\/full$/, { timeout: 15000 }); await shows(p, 4); H = await held(); expect(H.shares.length === 30 && H.files.length === 3, '9: the thirty-first is not kept, and none is lost: ' + H.shares.length);
+    await share({ title: 'x', text: '', url: '' }, 0, Q + 'other'); await until(() => S.hits.some(h => /^POST .*\/other$/.test(h))); expect(S.hits.some(h => /^POST .*\/other$/.test(h)), '9: any other post is left alone'); await c2.close();
   } catch (e) { errs.push('crashed: ' + e.message); }
   await b.close(); server.close(); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { }
   console.log(JSON.stringify({ out, errs }, null, 1));
