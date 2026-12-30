@@ -9098,7 +9098,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   const ofChOk = F => { const n = ofChAll(F).length; return n ? `${n === 1 ? 'This is the one chattel' : `These ${n} are the chattels`} in the sale` : 'No chattels are in the sale'; };
   // the number in its box. One the form prints as a plain name ("Light fittings") is all of them until he says how many
-  const ofChN = (r, x) => { const n = OF.chattelQty(x); return r.many || n > 1 ? n : ''; };
+  const ofChN = (r, x) => { const n = OF.chattelQty(x); return r.many || OF.chattelSays(x) ? n : ''; };
   function ofChPickHTML(ctx, F) {
     return `<p class="small">Tick what stays with the home. This is the list that goes on the agreement.</p><div id="ofTicks">${ctx.rows.map((r, i) => { const x = F.chosen.find(y => OF.sameThing(y, r.name)); return `<div class="of-tick"><label><input type="checkbox" data-pick="${i}" ${x ? 'checked' : ''}><span>${esc(r.name)}</span></label>${x ? `<label class="sr" for="ofQ${i}">How many: ${esc(r.name)}${r.many ? '' : ', or empty for all of them'}</label><input type="number" id="ofQ${i}" data-pickn="${i}" min="1" max="99" inputmode="numeric" placeholder="All" value="${ofChN(r, x)}">` : ''}</div>`; }).join('')}</div>
       <div id="ofOwn">${F.own.map((v, i) => `<div class="of-chrow"><label class="f" for="ofOwn${i}">Something else</label><div class="of-chin"><input type="text" id="ofOwn${i}" maxlength="190" data-own="${i}" value="${esc(v)}"><button class="btn link" type="button" data-ownrm="${i}">Remove</button></div></div>`).join('')}<button class="btn link" type="button" id="ofOwnAdd">Add something else</button></div>
@@ -9433,7 +9433,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (t.dataset.fc) { const [key, k] = t.dataset.fc.split(':'); if ((k === 'days' && v !== '') || (k === 'after' && v)) delete ctx.refused[key]; }
       if (t.dataset.lu === 'days' && v !== '') { delete ctx.refused.lineup; ctx.luApplied = null; }
       if (t.dataset.own) { F.own[+t.dataset.own] = v; return chMoved(); }
-      if (t.dataset.pickn) { const r = ctx.rows[+t.dataset.pickn], i = F.chosen.findIndex(x => OF.sameThing(x, r.name)), n = !r.many && !String(v).trim() ? 1 : Math.floor(+v); if (i < 0 || !(n >= 1 && n <= 99)) return; F.chosen[i] = ofChSay(r.name, n); return chMoved(); }
+      if (t.dataset.pickn) { const r = ctx.rows[+t.dataset.pickn], i = F.chosen.findIndex(x => OF.sameThing(x, r.name)), all = !r.many && !String(v).trim(), n = Math.floor(+v); if (i < 0 || !(all || (n >= 1 && n <= 99))) return; F.chosen[i] = all ? r.name : r.many ? ofChSay(r.name, n) : `${r.name} (${n})`; return chMoved(); }
       if (t.dataset.dep) F.dep[t.dataset.dep] = v;
       else if (t.dataset.f) F[t.dataset.f] = v;
       else if (t.dataset.fl) F.lawyer[t.dataset.fl] = v;
@@ -9678,8 +9678,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the chattels are changed on the offer's page, so when they are all that changed there, everything else he typed on the draft stays
   async function drLastCarry(oid) {
     const l = ((await must(sb.from('offer_drafts').select('id,number,edits,details').eq('offer_id', oid).order('number', { ascending: false }).limit(1))) || [])[0] || {}, E = l.edits || {}, c = drCarry(E); if (!(E.items || {}).doc_print) return c;
-    const o = await must(sb.from('property_offers').select('id,details').eq('id', oid).single()), but = x => { const y = Object.assign({}, x); delete y.chattels_add; delete y.chattels_exclude; return JSON.stringify(drCanon(y)); };
-    if (l.details && but(l.details) === but(o.details)) { c.items = Object.assign({}, c.items); Object.entries(E.items).forEach(([k, v]) => { if (k !== 'doc_print' && k !== 'chattels_add' && !DOC_SELLER.test(k)) c.items[k] = v; }); }
+    const o = await must(sb.from('property_offers').select('id,property_id,details').eq('id', oid).single()), but = x => { const y = Object.assign({}, x); delete y.chattels_add; delete y.chattels_exclude; return JSON.stringify(drCanon(y)); };
+    if (!l.details || but(l.details) !== but(o.details)) return c;
+    // his own words for the home and the sellers stay as well, as long as Home and sellers is as it was
+    const now = await must(sb.rpc('agent_doc_read', { p_property: o.property_id, p_offer: oid })), moved = !now || now.print !== E.items.doc_print;
+    c.items = Object.assign({}, c.items); Object.entries(E.items).forEach(([k, v]) => { if (k !== 'doc_print' && k !== 'chattels_add' && !(moved && DOC_SELLER.test(k))) c.items[k] = v; });
     return c;
   }
   async function drDocMake(oid, edits) {
@@ -10286,13 +10289,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const r = await DR.renderDraft(PDFLib, bytes, plan, { title: 'Draft agreement: ' + (o.buyer_ref || 'offer'), bandImage });
     // the drafts already made: this must load, so a new draft never takes an earlier one's number or place (Tim, 26 November 2026)
     let prev;
-    try { prev = (await must(sb.from('offer_drafts').select('id,number,path,sha256,map_id,details,edits').eq('offer_id', oid).order('number', { ascending: false }))) || []; }
+    try { prev = (await must(sb.from('offer_drafts').select('id,number,path,sha256,map_id,details,edits,needs').eq('offer_id', oid).order('number', { ascending: false }))) || []; }
     catch (_) { throw new Error('The earlier drafts couldn\'t be loaded, so nothing was drafted. Check you have signal, then try again.'); }
     const sha = await REPO.sha256(r.bytes);
     // nothing changed: the same file, on the same approved places, for the offer as it stands, so Tim is taken to that draft
     // instead of a copy of it (a draft on superseded places, or before a correction, is still re-drafted)
     // only the newest draft counts: going back to an older one's wording is a new draft, as only the newest can be approved
-    const same = [prev[0]].find(x => x && x.sha256 === sha && x.map_id === map.id && (!property || ((x.edits || {}).items || {}).doc_print === edits.items.doc_print) && JSON.stringify(drCanon(x.details || {})) === JSON.stringify(drCanon(o.details || {})));
+    // in Doc signer, words that were refused leave the page as it was but change what he is asked, so that is a new draft too
+    const asks = l => (l || []).map(n => n.id + n.text).join('|');
+    const same = [prev[0]].find(x => x && x.sha256 === sha && x.map_id === map.id && (!property || (((x.edits || {}).items || {}).doc_print === edits.items.doc_print && asks(x.needs) === asks(plan.needs))) && JSON.stringify(drCanon(x.details || {})) === JSON.stringify(drCanon(o.details || {})));
     if (same) { DR_CACHE['draft-' + same.id] = { bytes: r.bytes }; const e = new Error(`Nothing changed, so this is the same as Draft ${same.number}.`); e.sameDraft = same.id; throw e; }
     let n = ((prev[0] || {}).number || 0) + 1;
     const used = new Set(prev.map(x => x.path)), at = k => `properties/${o.property_id}/docs/offer-draft-${oid}-${k}-${sha.slice(0, 12)}.pdf`;
@@ -10503,14 +10508,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#drRvBack').addEventListener('click', () => viewOfferAgent(d.offer_id));
     const sr = $('#sgReady'); if (sr) sr.addEventListener('click', () => viewSignRelease(did));
     // a deposit typed in its box says how much, and no more than the price on the page
-    const depBad = b => { const i = $('#drFill_deposit'); if (!i || !i.value.trim()) return false; const pe = $('#drEd_price'), pr = OF.parsePrice(pe ? pe.value : '') || +o.amount, a = OF.depositAmount(i.value), over = a && (a.pct > 100 || a.amt > pr); if (a && !over) return false;
+    const depBad = b => { const i = $('#drFill_deposit'); if (!i || !i.value.trim()) return false; const pe = $('#drEd_price'), pr = OF.moneyIn(pe ? pe.value : '') || +o.amount, a = OF.depositAmount(i.value), over = a && (a.pct > 100 || a.amt > pr); if (a && !over) return false;
       i.focus(); atBtn(b, over ? 'The deposit is more than the price.' : 'Say how much the deposit is, for example 10% or $50,000.', 'err'); return true; };
     $('#drRedraft').addEventListener('click', () => { if (!depBad($('#drRedraft'))) go(collect(), $('#drNote').value.trim() || 'Re-drafted with your changes', $('#drRedraft')); });
     $$('[data-fillgo]').forEach(b => b.addEventListener('click', () => { const i = $('#drFill_' + b.dataset.fillgo); if (!i.value.trim()) return i.focus(); if (b.dataset.fillgo === 'deposit' && depBad(b)) return;
       go(collect(), 'Filled in ' + (DR.LABELS[b.dataset.fillgo] || 'a place'), b); }));
     $$('[data-placesgo]').forEach(pg => pg.addEventListener('click', () => { DOCS.leaves(d.blank_id, `properties/${d.property_id}/offers/${d.offer_id}/draft/${did}`); viewBlankMap(d.blank_id); }));
-    const rm = $('#dsRemake'); if (rm) rm.addEventListener('click', () => go(carry(), 'Re-drafted after a change', rm));
-    const rc = $('#drRedraftChange'); if (rc) rc.addEventListener('click', () => go(carry(), $('#drNote').value.trim() || 'Re-drafted after a change', rc));
+    const again = async (b, note) => { let E1; try { E1 = o.doc ? await drLastCarry(o.id) : carry(); } catch (e) { return atBtn(b, e.message || 'That didn\'t draft.', 'err'); } return go(E1, note, b); };
+    const rm = $('#dsRemake'); if (rm) rm.addEventListener('click', () => again(rm, 'Re-drafted after a change'));
+    const rc = $('#drRedraftChange'); if (rc) rc.addEventListener('click', () => again(rc, $('#drNote').value.trim() || 'Re-drafted after a change'));
     // a date Tim chose from a refusal box: it goes in the field; he presses the button again to save it (never filled in unasked)
     $('#drReview').addEventListener('click', e => { const b = e.target.closest('[data-druse]'); if (!b) return; const [target, iso] = b.dataset.druse.split('|'); if (!OF.isDate(iso)) return;
       const f = $(target === 'lu' ? '#drLuDate' : '#drCmDate'), er = $(target === 'lu' ? '#drLuErr' : '#drCmErr'); if (target === 'lu') { const dd = $('#drLuDays'); if (dd) dd.value = ''; } if (er) er.innerHTML = ''; if (f) { f.value = iso; f.focus(); } });

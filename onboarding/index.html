@@ -7806,15 +7806,20 @@ window.JOURNEY_MEDIA_HINTS = {
   const depositComesTo = (dep, price) => { const P = parsePrice(price), n = depositNumber(dep); return dep && dep.kind === 'pct' && P > 0 && !depositProblem(dep, price) ? `${n}% of ${dollars(P)} is ${dollars(Math.round(P * n) / 100)}.` : ''; };
   // how much a deposit already written somewhere says it is: { pct } or { amt } (or { words } for one written out), or null when it doesn't say ("within 3 working days" is no amount, nor is $0)
   const PCT_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+  // the first amount of money written in some words, or 0: "$1.2 million plus GST", "$1 200 000", "655k". marked: only one with a dollar sign, or the word dollars
+  const MONEY_RE = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?(?!\\d)|\\d{1,3}(?: \\d{3})+(?!\\d)|\\d[\\d,]*(?:\\.\\d+)?)\\s*(?:(k|m|mill?|thousand|million)\\b)?';
+  function moneyIn(t, marked) {
+    t = String(t || ''); const m = new RegExp('\\$\\s*' + MONEY_RE, 'i').exec(t) || new RegExp('(?:^|[^\\d.,])' + MONEY_RE + '\\s*dollars\\b', 'i').exec(t) || (marked ? null : new RegExp('(?:^|[^\\d.,])' + MONEY_RE, 'i').exec(t));
+    return m ? Math.round(+m[1].replace(/[, ]/g, '') * (/^(k|thousand)$/i.test(m[2] || '') ? 1e3 : m[2] ? 1e6 : 1) * 100) / 100 : 0;
+  }
   function depositAmount(t) {
-    t = String(t || ''); let m = /(?<![\d.,])(\d{1,3}(?:\.\d+)?|\.\d+)\s*\)?\s*(?:%|per\s?cent(?:um)?\b)/i.exec(t); if (m && +m[1] > 0) return { pct: +m[1] };
+    t = String(t || ''); let m = /(?:^|[^\d.,])(\d{1,3}(?:\.\d+)?|\.\d+)\s*\)?\s*(?:%|per\s?cent(?:um)?\b)/i.exec(t); if (m && +m[1] > 0) return { pct: +m[1] };
     m = new RegExp('\\b(' + PCT_WORDS.join('|') + ')\\s+per\\s?cent(?:um)?\\b', 'i').exec(t); if (m) return { pct: PCT_WORDS.indexOf(m[1].toLowerCase()) + 1 };
-    const big = '\\s*(?:(k|m|mil|thousand|million)\\b)?'; m = new RegExp('\\$\\s*(\\d[\\d,]*(?:\\.\\d+)?)' + big, 'i').exec(t) || new RegExp('(?<![\\d.,])(\\d[\\d,]*(?:\\.\\d+)?)' + big + '\\s*dollars\\b', 'i').exec(t);
-    const n = m ? +m[1].replace(/,/g, '') * (/^(k|thousand)$/i.test(m[2] || '') ? 1e3 : m[2] ? 1e6 : 1) : 0;
+    const n = moneyIn(t, true);
     return n > 0 ? { amt: n } : /\b(hundred|thousand|million)\s+dollars\b/i.test(t) ? { words: true } : null;
   }
   // chattels: "Heat pump (2)" is two of them. The name alone, how many, and whether two names are the same thing
-  const chattelBase = x => String(x || '').replace(/\s*\(\s*\d+\s*\)\s*$/, '').trim(), chattelQty = x => { const m = /\(\s*(\d+)\s*\)\s*$/.exec(String(x || '')); return m ? +m[1] : 1; };
+  const chattelBase = x => String(x || '').replace(/\s*\(\s*\d+\s*\)\s*$/, '').trim(), chattelSays = x => /\(\s*\d+\s*\)\s*$/.test(String(x || '')), chattelQty = x => { const m = /\(\s*(\d+)\s*\)\s*$/.exec(String(x || '')); return m ? +m[1] : 1; };
   const sameThing = (a, b) => { const k = v => chattelBase(v).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/s\b/g, ''); return !!k(a) && k(a) === k(b); };
   // every chattel an offer takes in: those listed for the home and those added, without any left out (and once each, the added one winning)
   function chattelsIn(d) { const l = k => (Array.isArray((d || {})[k]) ? d[k] : []).map(x => String(x || '').trim()).filter(Boolean), add = l('chattels_add'), out = l('chattels_exclude');
@@ -7824,7 +7829,7 @@ window.JOURNEY_MEDIA_HINTS = {
 
   const OFFERS = { ISO_RE, toN, toIso, addDays, daysBetween, isDate, nzToday, dow, easterSunday, mondayNearest, nthWeekday, MATARIKI, EXTRA_HOLIDAYS, FIRST_YEAR, LAST_YEAR, PROVINCES, DEFAULT_PROVINCE, provinceFor,
     holidays, notWorkingBecause, isWorkingDay, yearKnown, addWorkingDays, countWorkingDays, onOrBefore, nextWorkingDay, notWorkingInfo, condRefusal, settleRefusal, settleBeforeRefusal, lineUpRefusal, heldRefusals, REFUSED, fullDate, whySentence, shortName, CONDITIONS, CUSTOM, condInfo, wordingFor, NO_WORDING, DEPOSIT, depositText,
-    ADVICE, CHATTEL_NOTE, parsePrice, priceWords, GAP_DAYS, KS_DAYS_DEFAULT, SETTLE_DAYS_DEFAULT, conditionDate, checkDates, longDate, LIMITS, EMAIL_RE, PHONE_RE, validate, conditionsLine, depositProblem, depositWords, depositComesTo, depositAmount, chattelBase, chattelQty, sameThing, chattelsIn,
+    ADVICE, CHATTEL_NOTE, parsePrice, priceWords, GAP_DAYS, KS_DAYS_DEFAULT, SETTLE_DAYS_DEFAULT, conditionDate, checkDates, longDate, LIMITS, EMAIL_RE, PHONE_RE, validate, conditionsLine, depositProblem, depositWords, depositComesTo, depositAmount, moneyIn, chattelSays, chattelBase, chattelQty, sameThing, chattelsIn,
     MAX_CHAIN, condMode, NOUNS, nounFor, chainProblem, lineUp, sameTiming, timingPlain };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = OFFERS; root.OFFERS = OFFERS;
@@ -8459,7 +8464,7 @@ window.JOURNEY_MEDIA_HINTS = {
     // price
     if (d.price != null) put('price', P('price'), money(+d.price), { label: 'Purchase price' });
     // the price as it is on the page: one he typed over the offer's is the one the deposit is measured against
-    const pricePut = has('price') ? String(edits.price || '').trim() : '', price = OF && pricePut ? (n => n > 0 ? n : +d.price)(OF.parsePrice(pricePut.replace(/[^\d.,kKmM$].*$/, ''))) : d.price;
+    const pricePut = has('price') ? String(edits.price || '').trim() : '', price = (OF && pricePut && OF.moneyIn(pricePut)) || d.price;
     if (input.property && has('price') && !pricePut) { need('price_empty', 'Purchase price: empty on the agreement. Type it in.', true); fillFor('price_empty', 'price'); }
     need('gst_inclusive', 'Plus GST or inclusive of GST: strike out one if it applies (if neither is struck out, the price includes GST, if any).', false);
     // deposit: the blank's own (printed) unless it has none
@@ -8474,7 +8479,6 @@ window.JOURNEY_MEDIA_HINTS = {
     else if (!dp) need('deposit_place', `No place was found on this blank for the deposit${typedDep ? ` (${typed1})` : ''}. Add its place, or check the page says how much it is.`, true, true);
     else if (typedDep && saysHow(typedDep) && !tooMuch(typedDep)) put('deposit', dp, typedDep, { label: 'Deposit' });   // Doc signer (B1): from the offer's page, or typed beside this line on the draft
     else { need('deposit_empty', !typedDep ? `Deposit: the blank has no deposit filled in. Add it, ${HOW}.` : saysHow(typedDep) ? `Deposit: "${typed1}" is more than the price. Type it again, ${HOW}.` : `Deposit: "${typed1}" doesn't say how much. Add it, ${HOW}.`, true); fillFor('deposit_empty', 'deposit'); }
-    fillFor('font_deposit', 'deposit');
     // dates that break the rules (Tim, 9 December 2026): a chosen date that is not a working day, or a chosen settlement on or before the
     // last condition date. Each blocks approval with Tim's line, and is never drafted.
     // (heldRefusals: every held date that breaks them, whether or not it has passed)
@@ -8662,8 +8666,8 @@ window.JOURNEY_MEDIA_HINTS = {
     // name, stays as printed; one of those he didn't choose is struck out. On a schedule with no numbers in it, the whole list is written beneath, so nothing hangs on the empty brackets
     if (input.property && OF) {
       const all = input.map.chattels || [], at = x => { const i = all.findIndex(c => OF.sameThing(c.name, x)); return i < 0 ? all.length : i; }, inc = OF.chattelsIn(d).sort((x, y) => at(x) - at(y));
-      // each printed one counts for one he chose, with the same number (a plain name is one of them); any other printed one is struck out, a second printing of it too
-      const sched = all.filter(c => c.qty !== '' && c.qty !== 0), numbered = sched.some(c => c.qty > 0), kept = new Set(), there = inc.map(x => { const c = sched.find(c => !kept.has(c) && OF.sameThing(c.name, x) && (c.qty == null ? 1 : c.qty) === OF.chattelQty(x)); if (c) kept.add(c); return !!c; });
+      // each printed one counts for one he chose, with the same number (a plain name is all of them, so for one with no number); any other printed one is struck out, a second printing of it too
+      const sched = all.filter(c => c.qty !== '' && c.qty !== 0), numbered = sched.some(c => c.qty > 0), kept = new Set(), there = inc.map(x => { const c = sched.find(c => !kept.has(c) && OF.sameThing(c.name, x) && (c.qty == null ? !OF.chattelSays(x) : c.qty === OF.chattelQty(x))); if (c) kept.add(c); return !!c; });
       add = numbered ? inc.filter((x, i) => !there[i]) : inc; exc = sched.filter(c => !kept.has(c)); lead = numbered ? lead : 'Included in the sale: ';
       // counted in on the form, and neither ticked nor left out by him: the form was changed after he said the list was right
       const fresh = exc.filter(c => !inc.concat(d.chattels_exclude || []).some(x => OF.sameThing(c.name, x))).map(c => c.name); if (fresh.length) need('chattels_new', `Schedule 2 on this form also lists ${fresh.join(', ')}, which you haven't been asked about. Struck out: tick if that is right, or change the chattels.`, true, true);
@@ -8761,7 +8765,7 @@ window.JOURNEY_MEDIA_HINTS = {
     // place on the blank's map is unchanged (its history keeps every version); only this draft's item moves.
     const MOVABLE = ['text', 'area', 'strike', 'lines', 'caret', 'mark'];
     Object.entries(E.moves && typeof E.moves === 'object' ? E.moves : {}).forEach(([id, mv]) => { const it = items.find(x => x.id === id); if (!mv || !mv.from || !mv.to) return;
-      if (!it || !MOVABLE.includes(it.kind) || it.page !== +mv.to.page || +mv.from.page !== +mv.to.page) { need('move_gone_' + id, `A place you moved (${id}) isn't on this draft in the same place any more, so the move was left out. Move it again if you need to.`, false); return; }
+      if (!it || !MOVABLE.includes(it.kind) || it.page !== +mv.to.page || +mv.from.page !== +mv.to.page) { need('move_gone_' + id, `A place you moved (${/^chattel_x_/.test(id) ? 'a chattel struck out' : id}) isn't on this draft in the same place any more, so the move was left out. Move it again if you need to.`, false); return; }
       const f = mv.from, t = mv.to, dx = t.x - f.x, dw = t.w - f.w, dh = t.h - f.h, dy = it.kind === 'area' ? (t.y + t.h) - (f.y + f.h) : t.y - f.y;
       if (it.kind === 'lines') it.lines = it.lines.map(l => ({ x0: l.x0 + dx, x1: l.x1 + dx + dw, y: l.y + dy, h: l.h }));
       Object.assign(it, { x: it.x + dx, y: it.y + dy, w: Math.max(6, it.w + dw), h: Math.max(4, it.h + dh), moved: true });
@@ -8774,7 +8778,9 @@ window.JOURNEY_MEDIA_HINTS = {
     (input.parties || []).forEach(p => own.push({ who: p.who || 'a vendor', email: p.email, phone: p.phone }));
     const O = ownContacts(own);
     for (let i = items.length - 1; i >= 0; i--) { const hit = holdsOwn(items[i].text, O); if (!hit) continue;
-      need('privacy_' + items[i].id, `${items[i].label}: left off, because it holds ${hit}'s own phone or email. Only the lawyers' details go on the agreement.`, true); if (items[i].id === 'deposit') fillFor('privacy_deposit', 'deposit'); items.splice(i, 1); }
+      need('privacy_' + items[i].id, `${items[i].label}: left off, because it holds ${hit}'s own phone or email. Only the lawyers' details go on the agreement.`, true); items.splice(i, 1); }
+    // words that couldn't go on (letters the font lacks, someone's own phone) are typed again beside the line that says so: with nothing on the page there is no other box for them
+    needs.forEach(n => { const k = (/^(?:font|privacy)_(.+)$/.exec(n.id) || [])[1]; if (n.blocking && k && k !== 'chattels_add' && Object.prototype.hasOwnProperty.call(LABELS, k) && (input.property || k === 'deposit')) n.fill = k; });
     if (!needs.find(n => n.id === 'privacy_check')) need('privacy_check', "Only the lawyers' contact details are on the agreement, never the purchasers' or vendors' own.", false);
     // the highest further term number used or retired: later terms (a re-draft, a counteroffer) carry on from it
     const term_last = Math.max(base, ftn, ...[...retired]);
@@ -29650,7 +29656,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   const ofChOk = F => { const n = ofChAll(F).length; return n ? `${n === 1 ? 'This is the one chattel' : `These ${n} are the chattels`} in the sale` : 'No chattels are in the sale'; };
   // the number in its box. One the form prints as a plain name ("Light fittings") is all of them until he says how many
-  const ofChN = (r, x) => { const n = OF.chattelQty(x); return r.many || n > 1 ? n : ''; };
+  const ofChN = (r, x) => { const n = OF.chattelQty(x); return r.many || OF.chattelSays(x) ? n : ''; };
   function ofChPickHTML(ctx, F) {
     return `<p class="small">Tick what stays with the home. This is the list that goes on the agreement.</p><div id="ofTicks">${ctx.rows.map((r, i) => { const x = F.chosen.find(y => OF.sameThing(y, r.name)); return `<div class="of-tick"><label><input type="checkbox" data-pick="${i}" ${x ? 'checked' : ''}><span>${esc(r.name)}</span></label>${x ? `<label class="sr" for="ofQ${i}">How many: ${esc(r.name)}${r.many ? '' : ', or empty for all of them'}</label><input type="number" id="ofQ${i}" data-pickn="${i}" min="1" max="99" inputmode="numeric" placeholder="All" value="${ofChN(r, x)}">` : ''}</div>`; }).join('')}</div>
       <div id="ofOwn">${F.own.map((v, i) => `<div class="of-chrow"><label class="f" for="ofOwn${i}">Something else</label><div class="of-chin"><input type="text" id="ofOwn${i}" maxlength="190" data-own="${i}" value="${esc(v)}"><button class="btn link" type="button" data-ownrm="${i}">Remove</button></div></div>`).join('')}<button class="btn link" type="button" id="ofOwnAdd">Add something else</button></div>
@@ -29985,7 +29991,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (t.dataset.fc) { const [key, k] = t.dataset.fc.split(':'); if ((k === 'days' && v !== '') || (k === 'after' && v)) delete ctx.refused[key]; }
       if (t.dataset.lu === 'days' && v !== '') { delete ctx.refused.lineup; ctx.luApplied = null; }
       if (t.dataset.own) { F.own[+t.dataset.own] = v; return chMoved(); }
-      if (t.dataset.pickn) { const r = ctx.rows[+t.dataset.pickn], i = F.chosen.findIndex(x => OF.sameThing(x, r.name)), n = !r.many && !String(v).trim() ? 1 : Math.floor(+v); if (i < 0 || !(n >= 1 && n <= 99)) return; F.chosen[i] = ofChSay(r.name, n); return chMoved(); }
+      if (t.dataset.pickn) { const r = ctx.rows[+t.dataset.pickn], i = F.chosen.findIndex(x => OF.sameThing(x, r.name)), all = !r.many && !String(v).trim(), n = Math.floor(+v); if (i < 0 || !(all || (n >= 1 && n <= 99))) return; F.chosen[i] = all ? r.name : r.many ? ofChSay(r.name, n) : `${r.name} (${n})`; return chMoved(); }
       if (t.dataset.dep) F.dep[t.dataset.dep] = v;
       else if (t.dataset.f) F[t.dataset.f] = v;
       else if (t.dataset.fl) F.lawyer[t.dataset.fl] = v;
@@ -30230,8 +30236,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the chattels are changed on the offer's page, so when they are all that changed there, everything else he typed on the draft stays
   async function drLastCarry(oid) {
     const l = ((await must(sb.from('offer_drafts').select('id,number,edits,details').eq('offer_id', oid).order('number', { ascending: false }).limit(1))) || [])[0] || {}, E = l.edits || {}, c = drCarry(E); if (!(E.items || {}).doc_print) return c;
-    const o = await must(sb.from('property_offers').select('id,details').eq('id', oid).single()), but = x => { const y = Object.assign({}, x); delete y.chattels_add; delete y.chattels_exclude; return JSON.stringify(drCanon(y)); };
-    if (l.details && but(l.details) === but(o.details)) { c.items = Object.assign({}, c.items); Object.entries(E.items).forEach(([k, v]) => { if (k !== 'doc_print' && k !== 'chattels_add' && !DOC_SELLER.test(k)) c.items[k] = v; }); }
+    const o = await must(sb.from('property_offers').select('id,property_id,details').eq('id', oid).single()), but = x => { const y = Object.assign({}, x); delete y.chattels_add; delete y.chattels_exclude; return JSON.stringify(drCanon(y)); };
+    if (!l.details || but(l.details) !== but(o.details)) return c;
+    // his own words for the home and the sellers stay as well, as long as Home and sellers is as it was
+    const now = await must(sb.rpc('agent_doc_read', { p_property: o.property_id, p_offer: oid })), moved = !now || now.print !== E.items.doc_print;
+    c.items = Object.assign({}, c.items); Object.entries(E.items).forEach(([k, v]) => { if (k !== 'doc_print' && k !== 'chattels_add' && !(moved && DOC_SELLER.test(k))) c.items[k] = v; });
     return c;
   }
   async function drDocMake(oid, edits) {
@@ -30838,13 +30847,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const r = await DR.renderDraft(PDFLib, bytes, plan, { title: 'Draft agreement: ' + (o.buyer_ref || 'offer'), bandImage });
     // the drafts already made: this must load, so a new draft never takes an earlier one's number or place (Tim, 26 November 2026)
     let prev;
-    try { prev = (await must(sb.from('offer_drafts').select('id,number,path,sha256,map_id,details,edits').eq('offer_id', oid).order('number', { ascending: false }))) || []; }
+    try { prev = (await must(sb.from('offer_drafts').select('id,number,path,sha256,map_id,details,edits,needs').eq('offer_id', oid).order('number', { ascending: false }))) || []; }
     catch (_) { throw new Error('The earlier drafts couldn\'t be loaded, so nothing was drafted. Check you have signal, then try again.'); }
     const sha = await REPO.sha256(r.bytes);
     // nothing changed: the same file, on the same approved places, for the offer as it stands, so Tim is taken to that draft
     // instead of a copy of it (a draft on superseded places, or before a correction, is still re-drafted)
     // only the newest draft counts: going back to an older one's wording is a new draft, as only the newest can be approved
-    const same = [prev[0]].find(x => x && x.sha256 === sha && x.map_id === map.id && (!property || ((x.edits || {}).items || {}).doc_print === edits.items.doc_print) && JSON.stringify(drCanon(x.details || {})) === JSON.stringify(drCanon(o.details || {})));
+    // in Doc signer, words that were refused leave the page as it was but change what he is asked, so that is a new draft too
+    const asks = l => (l || []).map(n => n.id + n.text).join('|');
+    const same = [prev[0]].find(x => x && x.sha256 === sha && x.map_id === map.id && (!property || (((x.edits || {}).items || {}).doc_print === edits.items.doc_print && asks(x.needs) === asks(plan.needs))) && JSON.stringify(drCanon(x.details || {})) === JSON.stringify(drCanon(o.details || {})));
     if (same) { DR_CACHE['draft-' + same.id] = { bytes: r.bytes }; const e = new Error(`Nothing changed, so this is the same as Draft ${same.number}.`); e.sameDraft = same.id; throw e; }
     let n = ((prev[0] || {}).number || 0) + 1;
     const used = new Set(prev.map(x => x.path)), at = k => `properties/${o.property_id}/docs/offer-draft-${oid}-${k}-${sha.slice(0, 12)}.pdf`;
@@ -31055,14 +31066,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#drRvBack').addEventListener('click', () => viewOfferAgent(d.offer_id));
     const sr = $('#sgReady'); if (sr) sr.addEventListener('click', () => viewSignRelease(did));
     // a deposit typed in its box says how much, and no more than the price on the page
-    const depBad = b => { const i = $('#drFill_deposit'); if (!i || !i.value.trim()) return false; const pe = $('#drEd_price'), pr = OF.parsePrice(pe ? pe.value : '') || +o.amount, a = OF.depositAmount(i.value), over = a && (a.pct > 100 || a.amt > pr); if (a && !over) return false;
+    const depBad = b => { const i = $('#drFill_deposit'); if (!i || !i.value.trim()) return false; const pe = $('#drEd_price'), pr = OF.moneyIn(pe ? pe.value : '') || +o.amount, a = OF.depositAmount(i.value), over = a && (a.pct > 100 || a.amt > pr); if (a && !over) return false;
       i.focus(); atBtn(b, over ? 'The deposit is more than the price.' : 'Say how much the deposit is, for example 10% or $50,000.', 'err'); return true; };
     $('#drRedraft').addEventListener('click', () => { if (!depBad($('#drRedraft'))) go(collect(), $('#drNote').value.trim() || 'Re-drafted with your changes', $('#drRedraft')); });
     $$('[data-fillgo]').forEach(b => b.addEventListener('click', () => { const i = $('#drFill_' + b.dataset.fillgo); if (!i.value.trim()) return i.focus(); if (b.dataset.fillgo === 'deposit' && depBad(b)) return;
       go(collect(), 'Filled in ' + (DR.LABELS[b.dataset.fillgo] || 'a place'), b); }));
     $$('[data-placesgo]').forEach(pg => pg.addEventListener('click', () => { DOCS.leaves(d.blank_id, `properties/${d.property_id}/offers/${d.offer_id}/draft/${did}`); viewBlankMap(d.blank_id); }));
-    const rm = $('#dsRemake'); if (rm) rm.addEventListener('click', () => go(carry(), 'Re-drafted after a change', rm));
-    const rc = $('#drRedraftChange'); if (rc) rc.addEventListener('click', () => go(carry(), $('#drNote').value.trim() || 'Re-drafted after a change', rc));
+    const again = async (b, note) => { let E1; try { E1 = o.doc ? await drLastCarry(o.id) : carry(); } catch (e) { return atBtn(b, e.message || 'That didn\'t draft.', 'err'); } return go(E1, note, b); };
+    const rm = $('#dsRemake'); if (rm) rm.addEventListener('click', () => again(rm, 'Re-drafted after a change'));
+    const rc = $('#drRedraftChange'); if (rc) rc.addEventListener('click', () => again(rc, $('#drNote').value.trim() || 'Re-drafted after a change'));
     // a date Tim chose from a refusal box: it goes in the field; he presses the button again to save it (never filled in unasked)
     $('#drReview').addEventListener('click', e => { const b = e.target.closest('[data-druse]'); if (!b) return; const [target, iso] = b.dataset.druse.split('|'); if (!OF.isDate(iso)) return;
       const f = $(target === 'lu' ? '#drLuDate' : '#drCmDate'), er = $(target === 'lu' ? '#drLuErr' : '#drCmErr'); if (target === 'lu') { const dd = $('#drLuDays'); if (dd) dd.value = ''; } if (er) er.innerHTML = ''; if (f) { f.value = iso; f.focus(); } });

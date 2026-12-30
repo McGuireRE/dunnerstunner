@@ -529,7 +529,7 @@
     // price
     if (d.price != null) put('price', P('price'), money(+d.price), { label: 'Purchase price' });
     // the price as it is on the page: one he typed over the offer's is the one the deposit is measured against
-    const pricePut = has('price') ? String(edits.price || '').trim() : '', price = OF && pricePut ? (n => n > 0 ? n : +d.price)(OF.parsePrice(pricePut.replace(/[^\d.,kKmM$].*$/, ''))) : d.price;
+    const pricePut = has('price') ? String(edits.price || '').trim() : '', price = (OF && pricePut && OF.moneyIn(pricePut)) || d.price;
     if (input.property && has('price') && !pricePut) { need('price_empty', 'Purchase price: empty on the agreement. Type it in.', true); fillFor('price_empty', 'price'); }
     need('gst_inclusive', 'Plus GST or inclusive of GST: strike out one if it applies (if neither is struck out, the price includes GST, if any).', false);
     // deposit: the blank's own (printed) unless it has none
@@ -544,7 +544,6 @@
     else if (!dp) need('deposit_place', `No place was found on this blank for the deposit${typedDep ? ` (${typed1})` : ''}. Add its place, or check the page says how much it is.`, true, true);
     else if (typedDep && saysHow(typedDep) && !tooMuch(typedDep)) put('deposit', dp, typedDep, { label: 'Deposit' });   // Doc signer (B1): from the offer's page, or typed beside this line on the draft
     else { need('deposit_empty', !typedDep ? `Deposit: the blank has no deposit filled in. Add it, ${HOW}.` : saysHow(typedDep) ? `Deposit: "${typed1}" is more than the price. Type it again, ${HOW}.` : `Deposit: "${typed1}" doesn't say how much. Add it, ${HOW}.`, true); fillFor('deposit_empty', 'deposit'); }
-    fillFor('font_deposit', 'deposit');
     // dates that break the rules (Tim, 9 December 2026): a chosen date that is not a working day, or a chosen settlement on or before the
     // last condition date. Each blocks approval with Tim's line, and is never drafted.
     // (heldRefusals: every held date that breaks them, whether or not it has passed)
@@ -732,8 +731,8 @@
     // name, stays as printed; one of those he didn't choose is struck out. On a schedule with no numbers in it, the whole list is written beneath, so nothing hangs on the empty brackets
     if (input.property && OF) {
       const all = input.map.chattels || [], at = x => { const i = all.findIndex(c => OF.sameThing(c.name, x)); return i < 0 ? all.length : i; }, inc = OF.chattelsIn(d).sort((x, y) => at(x) - at(y));
-      // each printed one counts for one he chose, with the same number (a plain name is one of them); any other printed one is struck out, a second printing of it too
-      const sched = all.filter(c => c.qty !== '' && c.qty !== 0), numbered = sched.some(c => c.qty > 0), kept = new Set(), there = inc.map(x => { const c = sched.find(c => !kept.has(c) && OF.sameThing(c.name, x) && (c.qty == null ? 1 : c.qty) === OF.chattelQty(x)); if (c) kept.add(c); return !!c; });
+      // each printed one counts for one he chose, with the same number (a plain name is all of them, so for one with no number); any other printed one is struck out, a second printing of it too
+      const sched = all.filter(c => c.qty !== '' && c.qty !== 0), numbered = sched.some(c => c.qty > 0), kept = new Set(), there = inc.map(x => { const c = sched.find(c => !kept.has(c) && OF.sameThing(c.name, x) && (c.qty == null ? !OF.chattelSays(x) : c.qty === OF.chattelQty(x))); if (c) kept.add(c); return !!c; });
       add = numbered ? inc.filter((x, i) => !there[i]) : inc; exc = sched.filter(c => !kept.has(c)); lead = numbered ? lead : 'Included in the sale: ';
       // counted in on the form, and neither ticked nor left out by him: the form was changed after he said the list was right
       const fresh = exc.filter(c => !inc.concat(d.chattels_exclude || []).some(x => OF.sameThing(c.name, x))).map(c => c.name); if (fresh.length) need('chattels_new', `Schedule 2 on this form also lists ${fresh.join(', ')}, which you haven't been asked about. Struck out: tick if that is right, or change the chattels.`, true, true);
@@ -831,7 +830,7 @@
     // place on the blank's map is unchanged (its history keeps every version); only this draft's item moves.
     const MOVABLE = ['text', 'area', 'strike', 'lines', 'caret', 'mark'];
     Object.entries(E.moves && typeof E.moves === 'object' ? E.moves : {}).forEach(([id, mv]) => { const it = items.find(x => x.id === id); if (!mv || !mv.from || !mv.to) return;
-      if (!it || !MOVABLE.includes(it.kind) || it.page !== +mv.to.page || +mv.from.page !== +mv.to.page) { need('move_gone_' + id, `A place you moved (${id}) isn't on this draft in the same place any more, so the move was left out. Move it again if you need to.`, false); return; }
+      if (!it || !MOVABLE.includes(it.kind) || it.page !== +mv.to.page || +mv.from.page !== +mv.to.page) { need('move_gone_' + id, `A place you moved (${/^chattel_x_/.test(id) ? 'a chattel struck out' : id}) isn't on this draft in the same place any more, so the move was left out. Move it again if you need to.`, false); return; }
       const f = mv.from, t = mv.to, dx = t.x - f.x, dw = t.w - f.w, dh = t.h - f.h, dy = it.kind === 'area' ? (t.y + t.h) - (f.y + f.h) : t.y - f.y;
       if (it.kind === 'lines') it.lines = it.lines.map(l => ({ x0: l.x0 + dx, x1: l.x1 + dx + dw, y: l.y + dy, h: l.h }));
       Object.assign(it, { x: it.x + dx, y: it.y + dy, w: Math.max(6, it.w + dw), h: Math.max(4, it.h + dh), moved: true });
@@ -844,7 +843,9 @@
     (input.parties || []).forEach(p => own.push({ who: p.who || 'a vendor', email: p.email, phone: p.phone }));
     const O = ownContacts(own);
     for (let i = items.length - 1; i >= 0; i--) { const hit = holdsOwn(items[i].text, O); if (!hit) continue;
-      need('privacy_' + items[i].id, `${items[i].label}: left off, because it holds ${hit}'s own phone or email. Only the lawyers' details go on the agreement.`, true); if (items[i].id === 'deposit') fillFor('privacy_deposit', 'deposit'); items.splice(i, 1); }
+      need('privacy_' + items[i].id, `${items[i].label}: left off, because it holds ${hit}'s own phone or email. Only the lawyers' details go on the agreement.`, true); items.splice(i, 1); }
+    // words that couldn't go on (letters the font lacks, someone's own phone) are typed again beside the line that says so: with nothing on the page there is no other box for them
+    needs.forEach(n => { const k = (/^(?:font|privacy)_(.+)$/.exec(n.id) || [])[1]; if (n.blocking && k && k !== 'chattels_add' && Object.prototype.hasOwnProperty.call(LABELS, k) && (input.property || k === 'deposit')) n.fill = k; });
     if (!needs.find(n => n.id === 'privacy_check')) need('privacy_check', "Only the lawyers' contact details are on the agreement, never the purchasers' or vendors' own.", false);
     // the highest further term number used or retired: later terms (a re-draft, a counteroffer) carry on from it
     const term_last = Math.max(base, ftn, ...[...retired]);
