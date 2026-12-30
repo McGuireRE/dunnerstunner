@@ -1147,6 +1147,7 @@
     if (read) { $$('input,select,textarea', sec).forEach(x => { x.disabled = true; }); $$('#addPerson,[data-tickall]', sec).forEach(x => { x.hidden = true; });
       sec.insertAdjacentHTML('afterbegin', '<div class="card note tight" id="agSettled"><p class="small" style="margin:0">Someone has already signed this agreement, so this page is here to read. If something is wrong, don\'t sign. Ring Tim on <strong>027 562 7207</strong>.</p></div>'); }
     onNext = async () => {
+      if (!read && i !== 7 && i !== 9 && await signedMeanwhile()) return;   // two going through it at once: the other has just signed ("Before you sign" and signing look for themselves)
       const ok = read || await (NEXT[i] || (async () => { await saveAns(collect()); return true; }))();
       if (ok) showStep(Math.min(LAST, i + 1));
     };
@@ -11418,7 +11419,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const who = ctx.own ? DR.holdsOwn(t, ctx.own) : ''; if (who) return (e.textContent = `Those words hold ${who}'s own phone or email, so they can't go on the agreement. Only the lawyers' details go on it.`);
         // a new further term: numbered on from the newest draft's term_last and any counteroffer term before it, never a retired number
         const asTerm = !!($('#ngInsTerm') || {}).checked, body = t.trim().replace(/\s+/g, ' ');
-        m = Object.assign({}, m, { geometry: Object.assign({}, m.geometry, { text: asTerm ? `${ngNextTerm(ctx).label} ${body}` : body }) }); }
+        m = Object.assign({}, m, { geometry: Object.assign({}, m.geometry, { text: asTerm ? `${ngNextTerm(ctx).label} ${body}` : body }) });
+        // words go on in one line, so on any other document they must end on the page: it isn't sealed with some of them cut off (SG.onPage)
+        if (ctx.doc) { const r = SG.markRect(m); if (r.x + r.w > ctx.pages[F.page - 1][0]) return (e.textContent = 'Too long to fit there. Start further left, or use fewer words.'); } }
       const pw = ctx.pages[F.page - 1]; if (m.kind !== 'insert' && !SG.markOk(Object.assign({}, m, { target: m.target || (m.kind === 'reinstate' ? 'x' : null) }), { w: pw[0], h: pw[1] })) return (e.textContent = 'That change doesn\'t sit on the page. Try again.');
       const btn = $('#sgMarkSave'); btn.disabled = true;
       try { const c = Object.assign({ id: ngUuid() }, m), items = await ngPageItems(ctx);

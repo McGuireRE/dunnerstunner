@@ -284,6 +284,25 @@ create function public.doc_date_taps(p_signing uuid, p_at boolean) returns jsonb
 create function public.doc_out(p_offer uuid) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.offer_signings g where g.offer_id = p_offer and g.status in ('ready', 'signing', 'held', 'complete') and not exists (select 1 from public.offer_rounds r where r.signing_id = g.id)) $$;
 create function public.doc_as_changed(p_doc jsonb) returns jsonb language sql immutable set search_path = public as $$ select (p_doc - 'next') || coalesce(p_doc->'next', '{}'::jsonb) $$;
+create function public.doc_settled(p_doc jsonb, p_offer uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare n jsonb := p_doc->'next'; live jsonb := p_doc - 'next'; c int := jsonb_array_length(p_doc->'sides'); sides jsonb := '[]'; one jsonb; boxes jsonb; mine text[] := '{}'; i int;
+begin
+  if n is null then return p_doc; elsif c = 1 then return live; end if;
+  for i in 0..c - 1 loop
+    if n->'sides'->i is null or exists (select 1 from public.offer_rounds r where r.offer_id = p_offer and r.side = case i when 0 then 'purchaser' else 'vendor' end) then
+      select jsonb_agg(t.x || jsonb_build_object('email', coalesce((select y->>'email' from jsonb_array_elements(n->'sides') s, jsonb_array_elements(s) y where y->>'id' = t.x->>'id'), t.x->>'email')) order by t.k) into one
+        from jsonb_array_elements(live->'sides'->i) with ordinality t(x, k);
+      mine := mine || array(select x->>'id' from jsonb_array_elements(one) x);
+    else one := n->'sides'->i; end if;
+    sides := sides || jsonb_build_array(one);
+  end loop;
+  if (select count(*) <> count(distinct x->>'id') from jsonb_array_elements(sides) s, jsonb_array_elements(s) x) then return live || '{"left":true}'; end if;
+  select coalesce(jsonb_agg(q.b order by q.k), '[]'::jsonb) into boxes from (
+    select t.b, coalesce((select w.k from jsonb_array_elements(n->'boxes') with ordinality w(b, k) where w.b->>'id' = t.b->>'id'), 1000 + t.k) k from jsonb_array_elements(live->'boxes') with ordinality t(b, k) where t.b->>'who' = any (mine)
+    union all select t.b, t.k from jsonb_array_elements(n->'boxes') with ordinality t(b, k) where not t.b->>'who' = any (mine) and exists (select 1 from jsonb_array_elements(sides) s, jsonb_array_elements(s) x where x->>'id' = t.b->>'who')) q;
+  live := live || jsonb_build_object('sides', sides, 'boxes', boxes);
+  return live || case when live->'name' = n->'name' and sides = n->'sides' and boxes = n->'boxes' then '{}'::jsonb else '{"left":true}'::jsonb end;
+end $$;
 create function public.doc_signed_as(p_doc jsonb, p_offer uuid) returns boolean language sql stable security definer set search_path = public as $$
   select not exists (select 1 from public.offer_rounds r where r.offer_id = p_offer and (select jsonb_agg(s.name order by s.position) from public.offer_signers s where s.signing_id = r.signing_id)
     is distinct from (select jsonb_agg(t.x->>'name' order by t.n) from jsonb_array_elements(p_doc->'sides'->case r.side when 'vendor' then 1 else 0 end) with ordinality t(x, n))) $$;
@@ -365,7 +384,7 @@ declare o public.property_offers; h text; t text; nm int; was text := coalesce(c
 begin
   select * into o from public.property_offers where id = new.offer_id;
   if o.doc->>'kind' is distinct from 'any' then return null; end if;
-  if o.doc ? 'next' then perform set_config('offers.fn', 'on', true); update public.property_offers set doc = doc - 'next' where id = o.id; perform set_config('offers.fn', was, true); end if;
+  if o.doc ? 'next' then perform set_config('offers.fn', 'on', true); update public.property_offers set doc = public.doc_settled(doc, id) where id = o.id; perform set_config('offers.fn', was, true); end if;
   if not public.doc_signed_as(o.doc, o.id) then return null; end if;
   if jsonb_array_length(o.doc->'sides') = 2 and not (new.doc_round >= 2 and new.changes = 0 and new.outstanding = '[]'::jsonb and not exists (select 1 from public.doc_due(new.document_id, 'purchaser')) and not exists (select 1 from public.doc_due(new.document_id, 'vendor'))) then return null; end if;
   t := to_char(now() at time zone 'Pacific/Auckland', 'FMDD FMMonth YYYY'); select number into nm from public.offer_documents where id = new.document_id;
@@ -376,6 +395,7 @@ begin
     jsonb_build_object('doc', o.doc->>'name', 'base', jsonb_build_object('round', new.doc_round, 'sha256', new.sha256)), h, 'system', new.sha256, coalesce(new.execution->>'draw_version', 'sign-draw-1'), '{}'::jsonb);
   update public.offer_documents set status = 'agreed', agreed_at = now() where id = new.document_id;
   update public.property_offers set status = 'accepted', status_at = now(), status_by = 'system' where id = o.id;
+  if o.doc ? 'next' then perform set_config('offers.fn', 'on', true); update public.property_offers set doc = doc - 'left' where id = o.id and doc ? 'left'; perform set_config('offers.fn', was, true); end if;
   return null;
 end $$;
 create trigger doc_any_final after insert on public.offer_rounds for each row execute function public.doc_any_final();
@@ -474,6 +494,7 @@ begin
 end $$;
 create function public.doc_keep(p_offer uuid, p_doc jsonb) returns void language plpgsql security definer set search_path = public as $$
 begin
+  p_doc := p_doc - 'left';
   perform set_config('offers.fn', 'on', true);
   update public.property_offers set doc = p_doc, buyer_ref = p_doc->>'name' where id = p_offer and doc->>'kind' = 'any' and (doc is distinct from p_doc or buyer_ref is distinct from p_doc->>'name');
   perform set_config('offers.fn', '', true);
@@ -587,7 +608,7 @@ revoke all on function public.doc_listed(uuid), public.doc_facts_now(uuid, uuid)
   public.agent_doc_home(uuid, text, boolean), public.agent_doc_read(uuid, uuid), public.agent_doc_save(uuid, uuid, jsonb, jsonb), public.agent_doc_offer(uuid, jsonb, uuid), public.agent_doc_drop(uuid) from public, anon, authenticated;
 grant execute on function public.agent_doc_home(uuid, text, boolean), public.agent_doc_read(uuid, uuid), public.agent_doc_save(uuid, uuid, jsonb, jsonb), public.agent_doc_offer(uuid, jsonb, uuid), public.agent_doc_drop(uuid) to authenticated;
 revoke all on function public.offer_sign_doc(text), public.doc_any(uuid), public.doc_any_json(uuid), public.doc_init_needed(uuid, uuid), public.doc_place_initials(uuid, text), public.doc_dated(uuid, jsonb), public.doc_date_taps(uuid, boolean), public.doc_places(jsonb, text), public.doc_due(uuid, text), public.doc_sides_clean(jsonb), public.doc_boxes_clean(jsonb, jsonb, jsonb), public.doc_signing_put(public.property_offers, uuid, text, jsonb, jsonb, int, text, uuid, uuid, boolean, boolean, jsonb), public.doc_any_final(), public.doc_ready(jsonb),
-  public.doc_out(uuid), public.doc_as_changed(jsonb), public.doc_signed_as(jsonb, uuid), public.doc_keep(uuid, jsonb), public.agent_doc_leave(uuid),
+  public.doc_out(uuid), public.doc_as_changed(jsonb), public.doc_settled(jsonb, uuid), public.doc_signed_as(jsonb, uuid), public.doc_keep(uuid, jsonb), public.agent_doc_leave(uuid),
   public.agent_doc_start(uuid, uuid, jsonb), public.agent_doc_places(uuid, jsonb, jsonb), public.agent_doc_release(uuid, text, jsonb, boolean), public.agent_doc_present(uuid, text, jsonb, boolean, boolean, boolean) from public, anon, authenticated;
 grant execute on function public.agent_doc_start(uuid, uuid, jsonb), public.agent_doc_places(uuid, jsonb, jsonb), public.agent_doc_leave(uuid), public.agent_doc_release(uuid, text, jsonb, boolean), public.agent_doc_present(uuid, text, jsonb, boolean, boolean, boolean) to authenticated;
 grant execute on function public.offer_sign_doc(text) to service_role;
@@ -599,9 +620,9 @@ grant execute on function public.offer_sign_doc(text) to service_role;
   if coalesce(( b_ev = (select md5(coalesce(string_agg(to_jsonb(x)::text, '|' order by x.id), '')) from public.offer_events x)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no offer record changed'); end if;
   if coalesce(( b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
     and p.proname not in ('guard_offer', 'is_property_party', 'timeline_signs', 'guard_offer_signing_chattels', 'offer_sign_do_tap', 'offer_sign_do_marks', 'offer_sign_do_change', 'offer_private_hit', 'offer_sign_required', 'offer_sign_open', 'offer_sign_state', 'offer_round_material', 'offer_doc_layers', 'offer_mail_allowed', 'person_link_after', 'timeline_json', 'timeline_seller_view', 'timeline_fell_clean', 'search_rows', 'diary_tags_json', 'property_remove_block',
-      'doc_listed', 'doc_facts_now', 'doc_print', 'doc_row', 'guard_doc_facts', 'agent_doc_home', 'agent_doc_read', 'agent_doc_save', 'agent_doc_offer', 'agent_doc_drop', 'doc_owner_kept', 'doc_out', 'doc_as_changed', 'doc_signed_as', 'doc_keep', 'agent_doc_leave', 'doc_any', 'offer_sign_doc', 'doc_any_json', 'doc_init_needed', 'doc_place_initials', 'doc_dated', 'doc_date_taps', 'doc_places', 'doc_due', 'doc_sides_clean', 'doc_boxes_clean', 'doc_signing_put', 'doc_any_final', 'agent_doc_start', 'agent_doc_places', 'doc_ready', 'agent_doc_release', 'agent_doc_present'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no other function changed'); end if;
+      'doc_listed', 'doc_facts_now', 'doc_print', 'doc_row', 'guard_doc_facts', 'agent_doc_home', 'agent_doc_read', 'agent_doc_save', 'agent_doc_offer', 'agent_doc_drop', 'doc_owner_kept', 'doc_out', 'doc_as_changed', 'doc_settled', 'doc_signed_as', 'doc_keep', 'agent_doc_leave', 'doc_any', 'offer_sign_doc', 'doc_any_json', 'doc_init_needed', 'doc_place_initials', 'doc_dated', 'doc_date_taps', 'doc_places', 'doc_due', 'doc_sides_clean', 'doc_boxes_clean', 'doc_signing_put', 'doc_any_final', 'agent_doc_start', 'agent_doc_places', 'doc_ready', 'agent_doc_release', 'agent_doc_present'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no other function changed'); end if;
   if coalesce(( b_who = (select md5(string_agg(p.oid::text || p.proname || pg_get_function_result(p.oid) || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text, '') || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('doc_listed', 'doc_facts_now', 'doc_print', 'doc_row', 'guard_doc_facts', 'agent_doc_home', 'agent_doc_read', 'agent_doc_save', 'agent_doc_offer', 'agent_doc_drop', 'doc_owner_kept', 'doc_out', 'doc_as_changed', 'doc_signed_as', 'doc_keep', 'agent_doc_leave', 'doc_any', 'offer_sign_doc', 'doc_any_json', 'doc_init_needed', 'doc_place_initials', 'doc_dated', 'doc_date_taps', 'doc_places', 'doc_due', 'doc_sides_clean', 'doc_boxes_clean', 'doc_signing_put', 'doc_any_final', 'agent_doc_start', 'agent_doc_places', 'doc_ready', 'agent_doc_release', 'agent_doc_present'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the changed ones answer the same people, the same way, as before'); end if;
+    and p.proname not in ('doc_listed', 'doc_facts_now', 'doc_print', 'doc_row', 'guard_doc_facts', 'agent_doc_home', 'agent_doc_read', 'agent_doc_save', 'agent_doc_offer', 'agent_doc_drop', 'doc_owner_kept', 'doc_out', 'doc_as_changed', 'doc_settled', 'doc_signed_as', 'doc_keep', 'agent_doc_leave', 'doc_any', 'offer_sign_doc', 'doc_any_json', 'doc_init_needed', 'doc_place_initials', 'doc_dated', 'doc_date_taps', 'doc_places', 'doc_due', 'doc_sides_clean', 'doc_boxes_clean', 'doc_signing_put', 'doc_any_final', 'agent_doc_start', 'agent_doc_places', 'doc_ready', 'agent_doc_release', 'agent_doc_present'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the changed ones answer the same people, the same way, as before'); end if;
   if coalesce(( b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal and tgname not in ('guard_doc_facts', 'doc_any_final'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no other trigger changed, the ones on signed records among them'); end if;
   if coalesce(( b_pol = (select md5(string_agg(to_jsonb(x)::text, '|' order by x.tablename, x.policyname)) from pg_policies x where schemaname = 'public' and x.tablename <> 'doc_forms')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no policy changed'); end if;
   if coalesce(( (select relrowsecurity from pg_class where oid = 'public.doc_forms'::regclass) and (select count(*) = 1 and bool_and(cmd = 'SELECT' and qual = 'is_agent()') from pg_policies where tablename = 'doc_forms') and not has_table_privilege('anon', 'public.doc_forms', 'select') and not has_table_privilege('authenticated', 'public.doc_forms', 'insert') and not has_table_privilege('authenticated', 'public.doc_forms', 'update') and not has_table_privilege('authenticated', 'public.doc_forms', 'delete')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the one new table is read by Tim alone and written by nobody'); end if;

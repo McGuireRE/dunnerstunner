@@ -5320,11 +5320,17 @@ const docDateTaps=(g,at)=>g.places.filter(p=>p.kind==='date'&&docFin(g,p.signer)
 const docPlaces=(doc,side)=>window.NEGO.anyPlaces(doc,side);
 const docDue=(docId,side)=>{ const R=ORN().filter(r=>r.document_id===docId), out=new Set(); R.forEach(r=>(r.lifted||[]).forEach(l=>{ if(l.side!==side||l.why!=='block') return;
   if(!R.some(q=>q.side===side&&q.doc_round>r.doc_round&&OSG().find(g=>g.id===q.signing_id).places.some(p=>p.signer===l.signer&&p.kind==='signature'&&p.why==='block'))) out.add(l.signer); })); return [...out]; };
-function docAnyFinal(r){ const o=PO().find(x=>x.id===r.offer_id); if(!docAny(o.id)) return; const doc=ODC().find(x=>x.id===r.document_id); delete o.doc.next; if(!docSignedAs(o.doc,o.id)) return;
+function docAnyFinal(r){ const o=PO().find(x=>x.id===r.offer_id); if(!docAny(o.id)) return; const doc=ODC().find(x=>x.id===r.document_id); const went=JSON.parse(JSON.stringify(o.doc)); delete went.next; o.doc=docSettled(o.doc,o.id); if(!docSignedAs(went,o.id)) return;
   if(o.doc.sides.length===2&&!(r.doc_round>=2&&!r.changes&&!r.outstanding.length&&!docDue(doc.id,'purchaser').length&&!docDue(doc.id,'vendor').length)) return; const at=now(), t=docDay(at);
   OE().push({id:OE().length+1,property_id:o.property_id,offer_id:o.id,at,actor:'system',kind:'agreement_formed',detail:{doc:o.doc.name,document:doc.number,round:r.doc_round,number:r.number,date:t,accepted_at:at,sha256:r.sha256,path:r.path}});
   OAG().push({id:uid(),offer_id:o.id,property_id:o.property_id,document_id:doc.id,round_id:r.id,path:r.path,sha256:r.sha256,size_bytes:r.size_bytes,agreement_date:nzDate(at),date_text:t,accepted_at:at,record:{doc:o.doc.name,base:{round:r.doc_round,sha256:r.sha256}},chain_last:OE()[OE().length-1].hash,confirmed_by:'system',locked_at:at,round_sha256:r.sha256,draw_version:(r.execution||{}).draw_version||'sign-draw-1',terms:{}});
-  Object.assign(doc,{status:'agreed',agreed_at:at}); Object.assign(o,{status:'accepted',status_at:at,status_by:'system'}); }
+  Object.assign(doc,{status:'agreed',agreed_at:at}); Object.assign(o,{status:'accepted',status_at:at,status_by:'system'}); delete o.doc.left; }
+// doc_settled: as a round is sealed, what he hadn't sent stays for whoever hasn't signed, with every email
+function docSettled(d,oid){ const {next:n,...live}=JSON.parse(JSON.stringify(d)); if(!n||live.sides.length===1) return live; const mine=[], all=n.sides.flat();
+  const sides=live.sides.map((s,i)=>{ if(n.sides[i]&&!ORN().some(r=>r.offer_id===oid&&r.side===['purchaser','vendor'][i])) return n.sides[i]; s.forEach(x=>mine.push(x.id)); return s.map(x=>Object.assign({},x,{email:(all.find(y=>y.id===x.id)||x).email})); }), ids=sides.flat().map(x=>x.id);
+  if(new Set(ids).size<ids.length) return Object.assign(live,{left:true}); const at=(b,i)=>{ const k=n.boxes.findIndex(x=>x.id===b.id); return k<0?1000+i:k; };
+  const boxes=live.boxes.map((b,i)=>[b,at(b,i)]).filter(([b])=>mine.includes(b.who)).concat(n.boxes.map((b,i)=>[b,i]).filter(([b])=>!mine.includes(b.who)&&ids.includes(b.who))).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);
+  Object.assign(live,{sides,boxes}); return same({name:live.name,sides,boxes},{name:n.name,sides:n.sides,boxes:n.boxes})?live:Object.assign(live,{left:true}); }
 function docAnyRpc(name,a,me,no,txt,mailOk,GONE){ const cp=x=>JSON.parse(JSON.stringify(x)), num=(v,lo,hi)=>typeof v==='number'&&v>=lo&&v<=hi, evt=(o,kind,detail)=>OE().push({id:OE().length+1,property_id:o.property_id,offer_id:o.id,at:now(),actor:me.email,kind,detail});
   const sidesClean=p=>{ if(!Array.isArray(p)||p.length<1||p.length>2) no('Say who signs'); const ids=[]; return p.map(s=>{ if(!Array.isArray(s)||s.length<1||s.length>12) no('Say who signs'); return s.map(x=>{ if(!isObj(x)||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x.id||'')||ids.includes(x.id)) no('Please check who signs'); ids.push(x.id);
     const nm=txt(x,'name',200,'the name of each person who signs').replace(/\s+/g,' '); if(!nm) no('Please add the name of each person who signs'); const em=txt(x,'email',254,'their email').toLowerCase(); if(!mailOk(em)) no(`Please check ${nm}'s email`); return {id:x.id,name:nm,email:em}; }); }); };
@@ -5348,7 +5354,7 @@ function docAnyRpc(name,a,me,no,txt,mailOk,GONE){ const cp=x=>JSON.parse(JSON.st
     o.doc=d; o.buyer_ref=d.name; return {ok:true,doc:cp(d)}; }
   if(name==='agent_doc_leave'){ delete o.doc.next; return {ok:true,doc:cp(o.doc)}; }
   if(holdActive(o.id)||off) no('This one was stopped');
-  const E=cp(docNow(o.doc)), keep=r=>{ if(r.ok){ o.doc=E; o.buyer_ref=E.name; } return r; };
+  const E=cp(docNow(o.doc)), keep=r=>{ if(r.ok){ delete E.left; o.doc=E; o.buyer_ref=E.name; } return r; };
   const ready=()=>{ const l=E.sides.flat().filter(x=>!E.boxes.some(b=>b.who===x.id&&b.kind==='signature')).map(x=>x.name); if(l.length) no('Place a signature box for '+l.join(' and ')); };
   const put=(d,places,round,side,docId,base,changes,more)=>{ const ppl=E.sides[side==='vendor'?1:0]; if(!['in_person','link'].includes(a.p_method)) no('Choose in person or by link');
     if(a.p_method==='link'){ ppl.forEach(x=>{ if(!x.email) no(`${x.name} has no email to send a link to. Add it, or sign in person`); }); if(new Set(ppl.map(x=>x.email)).size!==ppl.length) no('Two people have the same email. Each needs their own to sign by link'); }

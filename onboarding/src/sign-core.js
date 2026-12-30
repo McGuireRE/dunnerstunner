@@ -447,7 +447,7 @@
       if (m.width <= 0 || m.height <= 0 || c.width <= 0 || c.height <= 0 || ((pg.getRotation().angle % 360) + 360) % 360 !== 0 || (u && u.asNumber && Math.abs(u.asNumber() - 1) > 0.001)) stop(n);
       for (let i = 0; an && i < an.size(); i++) { const a = an.lookup(i); if (a && a.get && String(a.get(N.of('Subtype'))) === '/Widget') stop(n); }
       const l = Math.max(m.x, c.x), b = Math.max(m.y, c.y), r = Math.min(m.x + m.width, c.x + c.width), t = Math.min(m.y + m.height, c.y + c.height);
-      for (const i of all) { if (i.page !== n) continue; const q = Object.assign({ w: 0, h: 0 }, i.geometry ? markRect(i) : i), half = !!i.geometry && !isOwn(i), x = half ? [q.x + q.w / 2, q.x + q.w / 2] : [q.x, q.x + q.w], y = half ? [q.y + q.h / 2, q.y + q.h / 2] : [q.y, q.y + q.h]; if (!(x[0] >= l - 1 && x[1] <= r + 1 && y[0] >= b - 1 && y[1] <= t + 1)) stop(n); } }
+      for (const i of all) { if (i.page !== n) continue; const q = Object.assign({ w: 0, h: 0 }, i.geometry ? markRect(i) : i), half = !!i.geometry && !isOwn(i), x = half && i.kind !== 'insert' ? [q.x + q.w / 2, q.x + q.w / 2] : [q.x, q.x + q.w], y = half ? [q.y + q.h / 2, q.y + q.h / 2] : [q.y, q.y + q.h]; if (!(x[0] >= l - 1 && x[1] <= r + 1 && y[0] >= b - 1 && y[1] <= t + 1)) stop(n); } }
   }
   // m: { places, taps: [{ place_id, signer }], signers: [{ position, name, sig_png, init_png }], marks: [{ id, kind, page, geometry, by }], record (for executionLines), title }
   async function renderRound(PDFLib, draftBytes, m) {

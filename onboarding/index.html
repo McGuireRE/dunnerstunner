@@ -9285,7 +9285,7 @@ window.JOURNEY_MEDIA_HINTS = {
       if (m.width <= 0 || m.height <= 0 || c.width <= 0 || c.height <= 0 || ((pg.getRotation().angle % 360) + 360) % 360 !== 0 || (u && u.asNumber && Math.abs(u.asNumber() - 1) > 0.001)) stop(n);
       for (let i = 0; an && i < an.size(); i++) { const a = an.lookup(i); if (a && a.get && String(a.get(N.of('Subtype'))) === '/Widget') stop(n); }
       const l = Math.max(m.x, c.x), b = Math.max(m.y, c.y), r = Math.min(m.x + m.width, c.x + c.width), t = Math.min(m.y + m.height, c.y + c.height);
-      for (const i of all) { if (i.page !== n) continue; const q = Object.assign({ w: 0, h: 0 }, i.geometry ? markRect(i) : i), half = !!i.geometry && !isOwn(i), x = half ? [q.x + q.w / 2, q.x + q.w / 2] : [q.x, q.x + q.w], y = half ? [q.y + q.h / 2, q.y + q.h / 2] : [q.y, q.y + q.h]; if (!(x[0] >= l - 1 && x[1] <= r + 1 && y[0] >= b - 1 && y[1] <= t + 1)) stop(n); } }
+      for (const i of all) { if (i.page !== n) continue; const q = Object.assign({ w: 0, h: 0 }, i.geometry ? markRect(i) : i), half = !!i.geometry && !isOwn(i), x = half && i.kind !== 'insert' ? [q.x + q.w / 2, q.x + q.w / 2] : [q.x, q.x + q.w], y = half ? [q.y + q.h / 2, q.y + q.h / 2] : [q.y, q.y + q.h]; if (!(x[0] >= l - 1 && x[1] <= r + 1 && y[0] >= b - 1 && y[1] <= t + 1)) stop(n); } }
   }
   // m: { places, taps: [{ place_id, signer }], signers: [{ position, name, sig_png, init_png }], marks: [{ id, kind, page, geometry, by }], record (for executionLines), title }
   async function renderRound(PDFLib, draftBytes, m) {
@@ -17806,6 +17806,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const askWire = P => { const W = who($('#daWho'), P.sides); return { fill: W.fill, read: () => ({ name: tidy($('#daName').value), sides: cleanSides(W.all()) }), bad: () => { const n = tidy($('#daName').value); if (!n) return ['#daName', 'Add what it\'s called.']; const t = D.whoBad(cleanSides(W.all())); return t ? ['#daWho input', t] : null; } }; };
 
     /* ── its page ── */
+    const LEFT = {};   // by document: the round after which something he hadn't sent, kept only on this device, could no longer be used
     const NOW = {}, KEEP = () => H.keep();   // the page he is on
     // what the keeping engine is told about it (app.js). id: home/document/how many rounds were sealed when he began
     const FLD = ['name', 'sides', 'boxes', 'remember'], keeps = { fields: { name: { label: 'What it\'s called', type: 'fig' }, sides: { label: 'Who signs', type: 'fig', say: v => D.and(D.everyone(v).map(p => p.name || p.email)) }, boxes: { label: 'The boxes', say: v => `${(v || []).length} box${(v || []).length === 1 ? '' : 'es'}` }, remember: { label: 'Remember these places', say: v => v ? 'Yes' : 'No' } },
@@ -17823,7 +17824,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const seq = H.seq(), m = more || {}; NOW.kid = NOW.moved = null; await KEEP().leave(); if (seq !== H.seq()) return; H.header('Doc signer', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>'; const X = await read(pid, oid); if (seq !== H.seq()) return; if (!X) return H.missing(); H.known(oid);
       const done = new Set(X.rounds.map(r => r.signing_id)); X.live = X.signings.filter(g => LIVE.includes(g.status) && !done.has(g.id)).pop() || null; X.doc = X.o.doc; X.last = X.rounds[X.rounds.length - 1] || null; X.two = X.doc.sides.length > 1;
       // now: the document with what he has changed since it went out. What is out, and what they see, is X.doc. Once a round is sealed, what he hadn't sent goes
-      X.now = D.asNow(X.doc); X.kid = `${pid}/${oid}/${X.rounds.length}`; const over = X.ag || ['withdrawn', 'lapsed', 'declined'].includes(X.o.status); for (let n = 0; n < X.rounds.length + (over ? 1 : 0); n++) KEEP().drop('docany', `${pid}/${oid}/${n}`); X.kept = KEEP().peek('docany', X.kid) || {}; X.unsent = !!X.doc.next || Object.keys(X.kept).length > 0;
+      X.now = D.asNow(X.doc); X.kid = `${pid}/${oid}/${X.rounds.length}`; const over = X.ag || ['withdrawn', 'lapsed', 'declined'].includes(X.o.status); for (let n = 0; n < X.rounds.length + (over ? 1 : 0); n++) { if (KEEP().peek('docany', `${pid}/${oid}/${n}`)) LEFT[oid] = X.rounds.length; KEEP().drop('docany', `${pid}/${oid}/${n}`); } X.kept = KEEP().peek('docany', X.kid) || {}; X.unsent = !!X.doc.next || Object.keys(X.kept).length > 0;
       // the last of a side has just signed: the server makes the sealed copy
       if (X.live && X.live.status === 'complete' && !m.tried) { H.main().innerHTML = '<div class="loading" id="sgLocking">Everyone has signed. Sealing it...</div>'; X.lockSay = await G.offerCall('offer-sign', { action: 'lock', signing_id: X.live.id }); if (seq !== H.seq()) return; return open(pid, oid, Object.assign({}, m, { tried: true, lockSay: X.lockSay })); }
       X.here = () => seq === H.seq(); X.again = (o) => open(pid, oid, o); H.header(X.doc.name, '', 0); X.lockSay = m.lockSay;
@@ -17847,12 +17848,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
     /* ── out to be signed ── */
     function drawLive(X, m) {
-      const g = X.live, S = X.signers.filter(s => s.signing_id === g.id && !s.void_at), todo = S.filter(s => !s.finished_at), names = call(todo, X.doc), open_ = ['ready', 'signing'].includes(g.status), M = mailsOf(X), waiting = M.some(x => x.status === 'draft'), asks = X.asks.filter(a => S.some(s => s.id === a.signer_id));
+      const g = X.live, S = X.signers.filter(s => s.signing_id === g.id && !s.void_at), todo = S.filter(s => !s.finished_at), names = call(todo, X.doc), open_ = ['ready', 'signing'].includes(g.status), M = mailsOf(X), waiting = M.some(x => x.status === 'draft'), asks = X.asks.filter(a => S.some(s => s.id === a.signer_id)), unsealed = g.status === 'complete' && X.lockSay && !X.lockSay.ok && /fall off the page/.test(X.lockSay.error || '');
       const main = open_ && todo.length && g.method === 'in_person' ? `<button class="btn primary" type="button" data-daturn="${todo[0].id}">Start ${nm(D.first(todo[0].name))}'s turn</button>` : open_ && todo.length && !waiting ? `<button class="btn primary" type="button" id="daLinks">${M.some(x => x.status === 'sent') ? `Remind ${nm(names)}` : `Send ${nm(names)} the link`}</button>` : g.status === 'complete' ? '<button class="btn primary" type="button" id="daLock">Seal it</button>' : '';
       H.main().innerHTML = `<div class="view-pad dr-page" id="daLive">${head(X)}${cards(X)}
         ${asks.map(a => `<div class="card note tight" data-daask><p style="margin:0"><b>${nm((S.find(s => s.id === a.signer_id) || {}).name || '')} says</b></p><p style="margin:4px 0 0">${esc(a.text)}</p></div>`).join('')}
         ${X.unsent && open_ ? '<div class="card note tight" id="daUnsent"><p class="small" style="margin:0">You\'ve changed it since it went out. They have it as it went out until you send it again.</p></div>' : ''}
         ${g.status === 'held' ? '<div class="card note tight"><p class="small" style="margin:0">A mark was made on it, so signing has stopped.</p><div class="toolbar"><button class="btn ghost" type="button" id="daReset">Start this round again</button></div></div>' : ''}
+        ${unsealed ? '<div class="card note tight" id="daUnsealed"><p class="small" style="margin:0">Something written on it runs off the page, so it can\'t be sealed. They need to sign this round again without it.</p><div class="toolbar"><button class="btn ghost" type="button" id="daReset">Start this round again</button></div></div>' : ''}
         ${G.mailHTML(M, waiting ? 'Ready to send' : 'Emails', 'sgMail', waiting ? 'Read it, then press Send.' : '', true)}
         <div class="toolbar" id="daBar">${main}${open_ ? '<button class="btn ghost" type="button" id="daEdit">Change it</button>' : ''}${foot(X, true)}</div></div>`;
       H.top(); footWire(X); G.mailWire(M, () => X.again()); if (X.lockSay && !X.lockSay.ok && $('#daLock')) H.atBtn($('#daLock'), X.lockSay.error || 'It wasn\'t sealed yet. Tap to try again.', 'err');
@@ -17860,7 +17862,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const on = (q, f) => { const b = $(q); if (b) b.addEventListener('click', () => f(b)); };
       on('#daLinks', async b => { b.disabled = true; try { await links(X, g); if (X.here()) X.again(); } catch (e) { b.disabled = false; H.atBtn(b, H.why(e, 'Not ready yet.'), 'err'); } });
       on('#daEdit', () => X.again({ edit: true })); on('#daLock', () => X.again());
-      on('#daReset', async b => { b.disabled = true; const r = await H.call('agent_signing_revert_round', { p_signing: g.id, p_reason: 'A mark was made on it' }); if (r.error) { b.disabled = false; return H.atBtn(b, H.why(r.error, 'Not done.'), 'err'); } if (X.here()) X.again(); });
+      on('#daReset', async b => { b.disabled = true; const r = await H.call('agent_signing_revert_round', { p_signing: g.id, p_reason: unsealed ? 'It could not be sealed' : 'A mark was made on it' }); if (r.error) { b.disabled = false; return H.atBtn(b, H.why(r.error, 'Not done.'), 'err'); } if (X.here()) X.again(); });
     }
     async function turn(X, g, id, b) { b.disabled = true; const r = g.status === 'ready' ? await H.call('agent_signing_start', { p_signing: g.id }) : {}; if (r.error) { b.disabled = false; return H.atBtn(b, H.why(r.error, 'Not started.'), 'err'); } if (X.here()) G.turn(g.id, id); }
     const links = (X, g) => G.links(Object.assign({}, g, { doc: X.doc.name }), { address: X.address });
@@ -17883,7 +17885,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const T = { me: null }, people = () => doc.sides.filter((_, i) => !locked.includes(i)).flat(), mine = () => new Set(people().map(p => p.id)), sizes = X.blank.sizes, sd = () => sideOf(doc, side);
       let layers = [], st = null; if (R.length) { layers = (await G.layers(X.oid)).layers || []; if (!X.here()) return; st = G.nego.standing(layers); } const changed = X.last && layers.length ? [...new Set((layers[layers.length - 1].marks || []).map(k => k.page))].sort((a, b) => a - b) : [];
       let page = changed[0] || (doc.boxes.filter(b => mine().has(b.who)).sort((a, b) => a.page - b.page)[0] || { page: 1 }).page;
-      H.main().innerHTML = `<div class="view-pad dr-page" id="daPlaces">${head(X, doc.name)}<div id="daTop" hidden></div>${X.last ? `<div class="card note tight" id="daBack"><p style="margin:0"><b>${changed.length ? 'Changed' : 'Signed'} by ${nm(call(sideOf(doc, X.last.side), doc))}.</b> Look it over, then send it to ${nm(call(sd(), doc))}.</p></div>` : ''}
+      H.main().innerHTML = `<div class="view-pad dr-page" id="daPlaces">${head(X, doc.name)}<div id="daTop" hidden></div>${X.last ? `<div class="card note tight" id="daBack"><p style="margin:0"><b>${changed.length ? 'Changed' : 'Signed'} by ${nm(call(sideOf(doc, X.last.side), doc))}.</b> Look it over, then send it to ${nm(call(sd(), doc))}.</p>${!X.live && (X.doc.left || LEFT[X.oid] === R.length) ? '<p class="small" id="daLeft" style="margin:4px 0 0">Some of what you changed while it was out wasn\'t used. Check the names, emails and boxes before you send it.</p>' : ''}</div>` : ''}
         <div class="dr-nav"${sizes.length < 2 ? ' data-one' : ''}><label class="sr" for="daPage">Page</label><select id="daPage"${sizes.length < 2 ? ' hidden' : ''}></select><span class="dr-zoom"><button class="btn link" type="button" id="daOut" aria-label="Zoom out">&minus;</button><span id="daZoom">100%</span><button class="btn link" type="button" id="daIn" aria-label="Zoom in">+</button></span></div>
         <div id="daCanvas" class="dr-holder"></div>
         ${fixed ? '' : `<div class="da-tools" id="daTools"><div id="daPeople" class="da-people" role="group" aria-label="Who the box is for"></div><div class="da-two"><button class="btn ghost" type="button" id="daSig">+ Signature</button><button class="btn ghost" type="button" id="daInit">+ Initials</button></div><p class="small" id="daSay" role="status" aria-live="polite"></p><button class="btn link" type="button" id="daOff" hidden>Take this box off</button></div>`}
@@ -21421,6 +21423,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     if (read) { $$('input,select,textarea', sec).forEach(x => { x.disabled = true; }); $$('#addPerson,[data-tickall]', sec).forEach(x => { x.hidden = true; });
       sec.insertAdjacentHTML('afterbegin', '<div class="card note tight" id="agSettled"><p class="small" style="margin:0">Someone has already signed this agreement, so this page is here to read. If something is wrong, don\'t sign. Ring Tim on <strong>027 562 7207</strong>.</p></div>'); }
     onNext = async () => {
+      if (!read && i !== 7 && i !== 9 && await signedMeanwhile()) return;   // two going through it at once: the other has just signed ("Before you sign" and signing look for themselves)
       const ok = read || await (NEXT[i] || (async () => { await saveAns(collect()); return true; }))();
       if (ok) showStep(Math.min(LAST, i + 1));
     };
@@ -31692,7 +31695,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const who = ctx.own ? DR.holdsOwn(t, ctx.own) : ''; if (who) return (e.textContent = `Those words hold ${who}'s own phone or email, so they can't go on the agreement. Only the lawyers' details go on it.`);
         // a new further term: numbered on from the newest draft's term_last and any counteroffer term before it, never a retired number
         const asTerm = !!($('#ngInsTerm') || {}).checked, body = t.trim().replace(/\s+/g, ' ');
-        m = Object.assign({}, m, { geometry: Object.assign({}, m.geometry, { text: asTerm ? `${ngNextTerm(ctx).label} ${body}` : body }) }); }
+        m = Object.assign({}, m, { geometry: Object.assign({}, m.geometry, { text: asTerm ? `${ngNextTerm(ctx).label} ${body}` : body }) });
+        // words go on in one line, so on any other document they must end on the page: it isn't sealed with some of them cut off (SG.onPage)
+        if (ctx.doc) { const r = SG.markRect(m); if (r.x + r.w > ctx.pages[F.page - 1][0]) return (e.textContent = 'Too long to fit there. Start further left, or use fewer words.'); } }
       const pw = ctx.pages[F.page - 1]; if (m.kind !== 'insert' && !SG.markOk(Object.assign({}, m, { target: m.target || (m.kind === 'reinstate' ? 'x' : null) }), { w: pw[0], h: pw[1] })) return (e.textContent = 'That change doesn\'t sit on the page. Try again.');
       const btn = $('#sgMarkSave'); btn.disabled = true;
       try { const c = Object.assign({ id: ngUuid() }, m), items = await ngPageItems(ctx);
