@@ -19,6 +19,9 @@
 //   ap_share_mail   092: the emails about sharing, updating and withdrawing a sent appraisal (appraisal_share_mail), one person each. body.ids:
 //             up to 30. The person's own token is asked which are theirs to set going (share_mail_mine: Tim any; anyone else only one
 //             they made themselves, once). Each is claimed once (share_mail_take), which also refuses one whose share has stopped.
+//   ap_code   119: a code for the sign-up page, asked for by the owner it is open for, or by Tim with them beside him (signup_code_claim, on the
+//             asker's own token, says who it goes to and refuses the rest). The sign-in service makes the code; it goes in that owner's email and
+//             nowhere else: not in the answer, the subject or a log.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type ApDeps = {
@@ -46,6 +49,9 @@ export type ApDeps = {
   shareMailMine?: (authorization: string, id: string) => Promise<boolean>;
   takeShareMail?: (id: string) => Promise<any | null>;
   finishShareMail?: (id: string, ok: boolean, error: string | null) => Promise<boolean>;
+  // 119: who an open sign-up page's code goes to ({ email, name, address }, or { error } in the database's own words), and a fresh sign-in code for them
+  claimCode?: (authorization: string, openId: string) => Promise<{ email?: string; name?: string; address?: string; error?: string }>;
+  makeCode?: (email: string) => Promise<string>;
   // 052: the cron job's secret (appraisal_cron_secret, service role only); "" if it can't be read
   cronSecret?: () => Promise<string>;
 };
@@ -140,6 +146,18 @@ export function makeAppraisalNotify(d: ApDeps) {
       // the reasons only to Tim: anyone else is told it didn't go, no more
       const tim = failed.length ? await d.isAgent(auth).catch(() => false) : false;
       return d.json(failed.length ? { ok: false, sent, failed: tim ? failed : failed.map((f) => ({ id: f.id })) } : { ok: true, sent });
+    }
+    if (body.type === "ap_code") {
+      const id = String(body.open_id || "");
+      if (!UUID_RE.test(id) || !d.claimCode || !d.makeCode) return d.json({ error: "Bad request" }, 400);
+      const c = await d.claimCode(auth, id).catch(() => ({ error: "" } as any));
+      if (!c || !c.email) return d.json({ ok: false, error: (c && c.error) || "Not allowed" }, 403);
+      try {
+        const code = await d.makeCode(c.email); if (!/^\d{6,10}$/.test(code)) throw new Error("No code");
+        const m = d.MAIL.signupCodeMail({ name: c.name, address: c.address, code });
+        await d.send("signup_code", { to: c.email, subject: m.subject, html: d.MAIL.toHtml(m.body) });
+      } catch (_) { return d.json({ ok: false, error: "The code didn't send. Try again in a moment." }, 500); }
+      return d.json({ ok: true });
     }
     if (body.type === "ap_event") {
       const id = Number(body.event_id);

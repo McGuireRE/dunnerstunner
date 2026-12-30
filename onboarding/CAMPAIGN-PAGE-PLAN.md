@@ -8,7 +8,7 @@ property timeline (073, 075) and buyer development (085, BUYER-DEVELOPMENT-PLAN.
 ## What Tim decided
 - The Your priorities questions are asked along the way inside the appraisal, answered together as they talk: motivation with What I heard
   from you, price with the price, timing with the campaign types. Taps, ticks and a short comment.
-- "Have you met everyone you planned to?" stays at the closing panel.
+- "Have you spoken to all the agents you plan to?" stays at the closing panel.
 - On the seller's own link the boxes show too: "Show, with answers as discussed. If changed, email me so the plan can be adjusted".
 - The closing panel's button says "Let's plan your campaign" and opens Your campaign. This replaces the 11 December "Your timeline" section
   and the 12 December one-set-after-the-appraisal order.

@@ -79,7 +79,8 @@ const CASES = [
     noPhone('the vendor\'s page', await everything());
     if (await p.$('[data-about-open]')) { await p.click('[data-about-open]'); await wait(500); noPhone('the About overlay', await everything()); await p.keyboard.press('Escape'); await wait(300); }
 
-    // ── "I'd like to proceed", refused ──
+    // ── "I'd like to proceed", refused (an appraisal sent before the sign-up page: look 16) ──
+    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.appraisal_snapshots.forEach(s => { s.content.look = 16; }); localStorage.setItem('mockdb', JSON.stringify(d)); });
     await p.evaluate(() => localStorage.setItem('mockRpcError', JSON.stringify({ name: 'vendor_appraisal_proceed', message: 'RB refused' })));
     await p.goto(OB + '?appraisal=' + AV); await wait(1500);
     await p.click('#apvProceed'); await wait(800);
@@ -104,10 +105,10 @@ const CASES = [
     expect(r.card === (C.footer ? C.footer.replace('Questions at any stage?', 'Questions?') : null), C.name + ': the card\'s line: ' + r.card);
     noPhone('the "isn\'t here" card', await everything());
 
-    // ── the 11th plan save: the database's words, from today's switches ──
+    // ── the 11th plan save: the database's words, from today's switches (each list differs: the same one again is one save, 118) ──
     await p.goto(OB + '?appraisal=' + AV); await wait(1200);
     r.plan = await p.evaluate(async sid => { const c = window.supabase.createClient(); let m = '';
-      for (let i = 0; i < 11; i++) { const x = await c.rpc('vendor_appraisal_plan_save', { p_snapshot: sid, p_plan: { sel: { lim: 1 }, total: 1 } }); if (x.error) { m = x.error.message; break; } } return m; }, S.id);
+      for (let i = 0; i < 11; i++) { const x = await c.rpc('vendor_appraisal_plan_save', { p_snapshot: sid, p_plan: { sel: { lim: 1 }, total: i + 1 } }); if (x.error) { m = x.error.message; break; } } return m; }, S.id);
     expect(r.plan === 'Your plan has been saved 10 times, which is as many as can be kept. ' + C.plan, C.name + ': the 11th save: ' + r.plan);
     noPhone('the 11th save\'s words', r.plan);
     await ctx.close();

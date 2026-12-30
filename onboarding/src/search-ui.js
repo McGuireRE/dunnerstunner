@@ -7,7 +7,7 @@
 //     .home(rest)                wires them. rest: what the results stand in place of
 //     .button(host, before)      the magnifier; .sync(on) shows it or not, called whenever the header is
 //     .forget()                  the words and what was found, gone
-// H: { $, $$, ask(name, args) -> { data, error }, off(), at(), nav(path), over(o), kept() -> [], how(channel), day(iso), stage(key), netErr(e), quiet(), link(path, html, cls), openPerson(list, id, name), openSales(q), openLetters(q) }
+// H: { $, $$, ask(name, args) -> { data, error }, off(), at(), nav(path), over(o), kept() -> [], how(channel), day(iso), stage(key), netErr(e), quiet(), link(path, html, cls), openSales(q), openLetters(q) }
 (function () {
   'use strict';
   window.SEARCHUI = function (H) {
@@ -29,7 +29,7 @@
       const who = x.k === 'o' ? '' : H.link(x.to, `<span class="pt">${x.k === 'h' ? hue(x.id) : esc(initials(x.name))}</span><span><b>${S.mark(x.name, q)}</b><small>${S.mark([x.sub, x.k === 'h' ? H.stage(x.stage) : ''].filter(Boolean).join(' · '), q)}</small></span>`, 'who');
       return `<div class="hit" data-srhit="${esc(id)}">${who}${show.map(l => lineHTML(l, q)).join('')}${hid.length && !st.shown ? `<button type="button" class="ln" data-srshow><b>${hid.length} private note${hid.length === 1 ? '' : 's'}</b><small>Tap to show ${hid.length === 1 ? 'it' : 'them'}, when nobody is looking</small></button>` : hid.map(l => lineHTML(l, q)).join('')}${!more ? '' : open ? `<p class="ln small">${more} more ${more === 1 ? 'isn\'t' : 'aren\'t'} shown. Add a word to narrow it.</p>` : `<button type="button" class="ln more" data-srmore="${esc(id)}">and ${more} more</button>`}</div>`;
     }
-    const lawHTML = (x, q) => `<div class="hit">${H.link(x.list === 'agents' ? 'directory/agents' : 'directory', `<span class="pt">${esc(initials(x.name))}</span><span><b>${S.mark(x.name, q)}</b><small>${S.mark([x.list === 'agents' ? 'Agent' : 'Lawyer', x.sub].filter(Boolean).join(' · '), q)}</small></span>`, 'who').replace('<a ', `<a data-srlaw="${esc(x.list + ':' + x.id)}" `)}</div>`;
+    const lawHTML = (x, q) => `<div class="hit">${H.link(`people/professionals/${x.list === 'agents' ? 'agent' : 'lawyer'}/${x.id}`, `<span class="pt">${esc(initials(x.name))}</span><span><b>${S.mark(x.name, q)}</b><small>${S.mark([x.list === 'agents' ? 'Agent' : 'Lawyer', x.sub].filter(Boolean).join(' · '), q)}</small></span>`, 'who').replace('<a ', `<a data-srlaw="${esc(x.list + ':' + x.id)}" `)}</div>`;
     const groupHTML = (g, st) => `<section>${st.res.only ? '' : `<h3>${g.name}<small>${g.n.toLocaleString('en-NZ')}</small></h3>`}${g.rows.map(x => g.k === 'l' ? lawHTML(x, st.of) : cardHTML(x, st)).join('')}${g.n > g.rows.length ? `<p class="small">The first ${g.rows.length} show. Add a word to narrow it.</p>` : ''}</section>`;
     const waitHTML = st => !st.wait.length ? '' : `<section data-srwait><h3>Waiting on this phone<small>${st.wait.length}</small></h3>${st.wait.map(w => `<div class="hit">${H.link(w.to, `<small>${w.k === 'diary' ? 'Diary note' : 'Quick capture'}, not sent yet · ${esc(H.day(w.at))}${w.names.length ? ' · ' + S.mark(w.names.join(', '), st.q) : ''}</small><span>${S.mark(S.snip(w.t, st.q), st.q)}</span>`, 'ln')}</div>`).join('')}</section>`;
     const box = (b, t, more) => `<div class="off"><p><b>${b}</b></p><p>${t}</p>${more || ''}</div>`, again = '<button type="button" class="btn ghost" data-sragain>Try again</button>';
@@ -73,8 +73,8 @@
         const keep = f => { const y = b.getBoundingClientRect().top, at = [...out.querySelectorAll('button, a')].indexOf(b); f(); draw(); const n = out.querySelectorAll('button, a')[at]; if (n) { n.focus({ preventScroll: true }); (o.cover ? host.closest('.bd-over') : window).scrollBy(0, n.getBoundingClientRect().top - y); } };   // what he tapped stays under his finger
         if (d.srchip) return keep(() => { st.chip = d.srchip; }); if (d.srmore) return keep(() => { st.open.add(d.srmore); }); if ('srshow' in d) return keep(() => { st.shown = true; });
         if (d.plink == null || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;   // a new tab opens the address itself
-        e.preventDefault(); st.typed = 0; st.y = window.scrollY; const [list, id] = String(d.srlaw || '').split(':'), law = id && ((st.res.people || {}).rows || []).find(p => p.id === id), q = st.of;
-        o.go(d.plink, () => { if (law) H.openPerson(list, id, law.name); else if (d.sralso === 'sales') H.openSales(q); else if (d.sralso === 'letters') H.openLetters(q); });
+        e.preventDefault(); st.typed = 0; st.y = window.scrollY; const q = st.of;
+        o.go(d.plink, () => { if (d.sralso === 'sales') H.openSales(q); else if (d.sralso === 'letters') H.openLetters(q); });
       };
       bandDraw(); draw(); if (on()) look(true); return { i };
     }

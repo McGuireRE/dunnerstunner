@@ -42,11 +42,13 @@
   const PLAIN = { notes: 'Your notes', claude: 'Your note, filed by Claude', tag: 'Tag', met: 'How you met', want: 'What they want', aka: 'Also known as', title: 'Owners on the title', check: 'Disclosures check, your notes', file: 'File', offer: 'Offer', pricing: 'Appraisal, your pricing notes' };
   const LEAD = { said: 'What tipped you off', notes: 'Lead notes', place: 'Lead, where', told: 'Lead, told by', signs: 'Lead, what you saw', closed: 'Lead, why it closed' };
   const THEIRS = { questionnaire: 'Questions before we meet', appraisal_priorities: 'Your priorities', appointment_confirmation: 'Before you met', seller_profile: 'Seller profile', quiet_list_seller_form: 'The Quiet List', quiet_list_listing: 'The Quiet List' };
+  const PRO = { lawyer: 'Their specialities', agent: 'Agent', trade: 'What they do', phone: 'Phone', email: 'Email', why: 'Why you recommend them', name: 'On the register as', office: 'Office' };   // 115: somebody in Professionals
   const and = L => L.length < 2 ? L.join('') : L.slice(0, -1).join(', ') + ' and ' + L[L.length - 1];
   const long = t => { const x = String(t || '').trim(); return x.length > 90 ? x.slice(0, 88).replace(/\s\S*$/, '') + '...' : x; };
   function label(l, how) {
     const a = String(l.a || '').trim(), k = String(l.k || ''), w = l.w || [];
     if (k === 'diary') { const h = a === 'correction' ? 'a correction' : a.startsWith('=') ? a.slice(1).toLowerCase() : (how ? how(a) : a).toLowerCase(); return `Diary, ${h}${w.length ? ' with ' + and(w) : ''}`; }
+    if (k === 'pro') return PRO[a] || 'Professionals';
     if (k === 'reach') return REACH[a] || 'Contact'; if (k === 'owner') return a === 'contact' ? 'Contact' : 'Owner'; if (k === 'fact') return a || 'About the home'; if (k === 'lead') return LEAD[a] || 'Lead';
     if (k === 'room') return 'Room by room, ' + a; if (k === 'homenote') return a === 'prospects' ? 'Property note, for prospects' : 'Property note, only yours'; if (k === 'visit') return a === 'next' ? 'First visit, what\'s next' : 'First visit notes';
     if (k === 'step') return a === 'done' ? 'Next step, done' : 'Next step'; if (k === 'appraisal') return 'Appraisal' + (a ? ', ' + long(a) : ''); if (k === 'comp') return 'Appraisal, comparable ' + long(a); if (k === 'comppricing') return 'Appraisal, your notes on ' + long(a);

@@ -22,7 +22,7 @@ async function open() {
   const bundle = read('..', 'portal.js'), shell = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8'), html = read('..', 'index.html'), cat = fs.readFileSync(path.join(ROOT, 'catalogue.js'), 'utf8'), mock = read('mock.js');
   const errs = [], b = await chromium.launch(), expect = (c, m) => { if (!c) errs.push(m); };
   const mk = async (w, scheme) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));

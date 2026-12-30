@@ -73,6 +73,15 @@ const path = require('path');
   expect(M.appraisalEventNotice({ kind: 'opened', who: 'Robin', address: 'RB 9', version: 2, visit: 3 }).body === "Robin opened the appraisal you sent for RB 9 (version 2) again. That's their 3rd visit."
     && M.appraisalEventNotice({ kind: 'opened', who: 'Robin', address: 'RB 9', visit: 21 }).body.includes('21st') && M.appraisalEventNotice({ kind: 'opened', who: 'Robin', address: 'RB 9', visit: 112 }).body.includes('112th')
     && M.appraisalEventNotice({ kind: 'proceeded', who: 'Robin', address: 'RB 9', visit: 4 }).subject === 'Robin would like to proceed: RB 9', 'the version note and ordinals; other kinds never read the visit');
+  // 119: a request for a fee discussion, and the code for the sign-up page
+  { const no = M.appraisalEventNotice({ kind: 'fee_asked', who: 'Robin', address: 'RB 9', detail: { everyone: true, choice: true, ready: false, yes: false } }), yes = M.appraisalEventNotice({ kind: 'fee_asked', who: 'Robin', address: 'RB 9', detail: { everyone: true, choice: true, ready: true, yes: true, sample: true } });
+    expect(no.subject === 'Robin asked about your fee: RB 9' && /Not all three are yes yet/.test(no.body) && /Ready to sign that day: no\./.test(no.body) && /All three answers are yes/.test(yes.body) && /sample agreement/.test(yes.body), 'a fee request, in words: ' + no.body);
+    const OPEN = 'dddddddd-4444-4444-8444-000000000004', n0 = sent.length; let made = 0, bad = false;
+    deps.claimCode = async (a, id) => a === 'Bearer tim' || a === 'Bearer owner' ? { email: 'rb-owner@example.com', name: 'Robin', address: 'RB 9' } : { error: 'This page is locked' }; deps.makeCode = async e => { made++; if (bad) throw new Error('no'); return e === 'rb-owner@example.com' ? '482913' : ''; };
+    r = await call({ type: 'ap_code', open_id: 'x' }, 'Bearer owner'); expect(r.status === 400, 'code: bad id');
+    r = await call({ type: 'ap_code', open_id: OPEN }, 'Bearer other'); j = await r.json(); expect(r.status === 403 && j.error === 'This page is locked' && !made && sent.length === n0, 'code: not theirs, none made');
+    r = await call({ type: 'ap_code', open_id: OPEN }, 'Bearer owner'); const text = await r.text(), c = sent[sent.length - 1]; expect(r.status === 200 && !text.includes('482913') && c.to === 'rb-owner@example.com' && !c.bcc && !c.subject.includes('482913') && c.html.includes('482913'), 'code: in that owner\'s email and nowhere else: ' + text);
+    bad = true; r = await call({ type: 'ap_code', open_id: OPEN }, 'Bearer tim'); j = await r.json(); expect(r.status === 500 && /didn't send/.test(j.error) && sent.length === n0 + 1, 'code: a failure says so'); }
   r = await call({ type: 'ap_other' }, 'Bearer tim'); expect(r.status === 400, 'unknown type: 400');
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => console.log(JSON.stringify({ errs: ['crashed: ' + e.stack] })));

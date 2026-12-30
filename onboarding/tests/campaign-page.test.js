@@ -88,7 +88,7 @@ let X;
   await p.keyboard.press('Escape'); await wait(p, 1500); expect(!(await has(p, '#cpOver')) && await has(p, '#cpPkg') && await p.evaluate(() => document.activeElement.id === 'cpShow'), 'Escape comes back to his page, at the part they were on');
   // from the closing panel, presenting; the buyers step waits with no way round it
   await edit(p, 'd.buyer_plans = []; d.buyer_profiles = [];'); await p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('mre-bd')).forEach(k => localStorage.removeItem(k)));
-  await p.goto(PB + 'appraisals/' + AV + '/present'); await wait(p, 2200); await p.click('.apv-cp-btn'); await wait(p, 1500); expect(await has(p, '#cpOver #cpDate') && /Your date/.test(await text(p, '#cpOver')), 'the closing panel opens it over the appraisal');
+  await p.goto(PB + 'appraisals/' + AV + '/present'); await wait(p, 2200); await p.evaluate(() => document.querySelector('.apv-next button').click()); await p.click('[data-plan-open]'); await wait(p, 1500); expect(await has(p, '#cpOver #cpDate') && /Your date/.test(await text(p, '#cpOver')), 'the closing panel opens it over the appraisal');
   await p.click('#cpOver .cp-nav [data-cpstep="buyers"]'); await wait(p, 1200); expect(await has(p, '#cpWait') && !(await has(p, '#cpAnyway')), 'and there is no Do it anyway in front of them: ' + (await text(p, '#cpOver')).slice(0, 300)); await p.click('#cpDone'); await wait(p, 900); expect(await has(p, '.qa-box') && !(await has(p, '#cpOver')), 'Done comes back to the appraisal');
 
   // a signed agreement is never touched

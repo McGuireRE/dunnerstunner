@@ -15,7 +15,7 @@ const WORDS = 'Rang Jo about 12 Example Street.\n\nShe <i>said</i> "maybe" in au
   // ── 1. the list, and a new entry from start to finish ──
   await part('1', async () => {
     const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(); await go('diary');
-    out.menu = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim())); expect(JSON.stringify(out.menu) === JSON.stringify(['Home', 'Properties', 'People', 'Prospecting', 'Appraisals']), '1: the menu: ' + out.menu);
+    out.menu = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim())); expect(JSON.stringify(out.menu) === JSON.stringify(['Home', 'Properties', 'People', 'Prospecting', 'Reports']), '1: the menu: ' + out.menu);
     expect(await p.$eval('#pNav a[aria-current="page"]', a => a.textContent.trim()) === 'Home', '1: the Diary is part of Home, which is lit');
     expect(await p.$$eval('#pNav a', l => l.every(a => { const r = a.getBoundingClientRect(); return r.left >= 0 && r.right <= 390 && r.height >= 44 && a.scrollWidth <= a.clientWidth + 1; })), '1: all five fit at 390 px, big enough for a thumb');
     out.old = await text('#dyList li'); expect(/^Letter to Jo Sample Golden letter sent .*From before the diary$/.test(out.old), '1: a touch from before, marked: ' + out.old);
@@ -30,13 +30,13 @@ const WORDS = 'Rang Jo about 12 Example Street.\n\nShe <i>said</i> "maybe" in au
     expect(m.length === 1 && m[0].summary === WORDS && m[0].channel === 'call' && /^[0-9a-f-]{36}$/.test(m[0].client_key), '1: a double tap makes one entry, his words exactly: ' + JSON.stringify(m.map(x => x.summary)));
     const L = d.crm_communication_links.filter(x => x.communication_id === m[0].id); expect(L.length === 2 && L.some(x => x.contact_id === ID.JO) && L.some(x => x.property_id === ID.P12), '1: tagged with the person and the place');
     expect((await k.kept()).length === 0 && !(d.email_log || []).length, '1: nothing left on the phone, nothing sent to anyone');
-    expect(await k.where() === 'diary/' + m[0].id && /Locked/.test(await text('#dyEntry .p-head')), '1: it opens the entry, locked');
+    expect(await k.where() === 'diary/' + m[0].id && /Not sealed/.test(await text('#dyEntry .p-head')), '1: it opens the entry, open until he seals it');
     const said = await p.$eval('#dyEntry .dy-full', e => [e.textContent, getComputedStyle(e).whiteSpace, e.querySelectorAll('i').length]); expect(said[0] === WORDS && /pre-wrap/.test(said[1]) && said[2] === 0, '1: his words as typed, line breaks kept, HTML shown not run: ' + JSON.stringify(said));
     out.facts = await text('.dy-facts'); expect(/^Happened .*(am|pm) Recorded .*(am|pm)$/.test(out.facts), '1: both times show: ' + out.facts);
-    expect(!(await p.$('#dyEntry textarea:not(#dyPersT)')) && !(await p.$$eval('#dyEntry button', l => l.some(x => /edit|delete|remove/i.test(x.textContent)))), '1: no way to edit or delete it'); await k.shot('entry'); expect(!(await k.side()), '1: no sideways scroll');
+    expect(!(await p.$('#dyEntry textarea:not(#dyPersT)')) && (await p.$$eval('#dyEntry button', l => l.filter(x => /edit|delete|remove/i.test(x.textContent)).map(x => x.textContent))).join() === 'Delete this entry', '1: nothing to type in here, and one Delete, which asks first (diary-delete.test.js)'); await k.shot('entry'); expect(!(await k.side()), '1: no sideways scroll');
 
     // ── 2. a correction, the tags, and the personal note ──
-    const eid = m[0].id; await p.click('text=Add a correction'); await wait(); expect(await k.where() === 'diary/new?corrects=' + eid && /Rang Jo/.test(await text('#dyWas')), '2: his first words show above the correction');
+    const eid = m[0].id; expect(!/Add a correction/.test(await text('#dyEntry')), '2: while it is open he edits it, so no correction is offered'); await p.click('#dySeal'); await p.click('#dySealGo'); await wait(800); await p.click('text=Add a correction'); await wait(); expect(await k.where() === 'diary/new?corrects=' + eid && /Rang Jo/.test(await text('#dyWas')), '2: his first words show above the correction');
     await p.fill('#dyWords', 'It was spring, not autumn.'); await p.click('#dySave'); await wait(1200);
     let e = (await k.rpc('agent_diary_get', { p_id: eid })).data; expect(e.words === WORDS && e.corrections.length === 1 && e.corrections[0].words === 'It was spring, not autumn.', '2: the first words stay, the correction is under them');
     expect(/Correction added .*It was spring, not autumn\./.test(await text('#dyEntry .dy-corr')), '2: and shows, dated');

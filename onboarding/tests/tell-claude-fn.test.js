@@ -53,7 +53,7 @@ const path = require('path'), fs = require('fs'), O = path.join(__dirname, '..')
   const who = [{ kind: 'lead', name: '14 Sample Street' }, { kind: 'person', name: 'Pat Example' }, { kind: 'property', name: '14 Sample Street' }], say = (t, x) => H.tell(t, { ok: x }).text;
   let t = say('add_note', { id: 'F1', kind: 'note', state: 'in', words: 'Roof redone', about: who }); expect(t === 'Filed on Pat Example, 14 Sample Street: Roof redone. Tim can say "undo that". (filing F1)', t);
   t = say('add_step', { id: 'F2', kind: 'ask', state: 'waiting', words: 'Ring', about: who, waiting_because: 'There is one.' }); expect(/^There is one\. Not done yet\. It is waiting for Tim's yes/.test(t), t);
-  t = say('log_entry', { id: 'F3', kind: 'entry', state: 'waiting', words: 'x', about: who }); expect(/Diary draft for Pat Example, 14 Sample Street is waiting.*not in the Diary until he locks it/.test(t), t);
+  t = say('log_entry', { id: 'F3', kind: 'entry', state: 'waiting', words: 'x', about: who }); expect(/Diary draft for Pat Example, 14 Sample Street is waiting.*not in the Diary until he keeps it/.test(t), t);
   t = say('new_lead', { ask: 'Ask Tim.', could_be: [{ ref: 'person:1' }] }); expect(/^Nothing filed yet\. Ask Tim\./.test(t) && /person:1/.test(t), t);
   t = say('add_contact', { id: 'F4', kind: 'contact', state: 'in', words: 'Phone 021 555 0101', about: who, do_not_contact: true }); expect(/Tell Tim: they are marked do not contact/.test(t), t);
   t = say('undo', { id: 'F5', kind: 'note', state: 'undone', words: 'Newer', about: who }); expect(t === 'Undone: Newer, on Pat Example, 14 Sample Street.', t);

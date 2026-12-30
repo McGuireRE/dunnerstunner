@@ -67,7 +67,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
 (async () => {
   const b = await chromium.launch();
   const mk = async (w, scheme, reduced) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme, hasTouch: w < 500, isMobile: w < 500, reducedMotion: reduced ? 'reduce' : 'no-preference' }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme, hasTouch: w < 500, isMobile: w < 500, reducedMotion: reduced ? 'reduce' : 'no-preference' }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
     ctx.on('request', r => { if (/fonts\.(googleapis|gstatic)\.com/.test(r.url())) GREQ.push(r.url()); if (/\/onboarding\/assets\/fonts\//.test(r.url())) FREQ.push(r.url()); });
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     if (!process.env.LOOK_FONTS) await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
@@ -110,7 +110,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   // ── Tim's live appraisal on a phone ──
   const X = await mk(390, 'light'); const p = X.p;
   await signIn(X.p); await p.goto(PB + 'appraisals/AVL'); await wait(p, 1800);
-  const drawnNow = () => p.evaluate(() => document.querySelector('#apvDoc').innerHTML.replace(/<span class="apv-car-at"[^>]*>[^<]*<\/span>/g, ''));   // the carousels' counts follow the photo in view
+  const drawnNow = () => p.evaluate(() => document.querySelector('#apvDoc').innerHTML.replace(/<span class="apv-car-at"[^>]*>[^<]*<\/span>/g, '').replace(/ style=""/g, ''));   // the carousels' counts follow the photo in view; a screenshot leaves an empty style on each radio button
   const before = await drawnNow();
   const c2 = await srcs(p, '.apv-comp[data-n="2"]'); out.c2 = c2.length;
   expect(c2.length === 3, 'comparable 2 has three photos to open: ' + c2.length);

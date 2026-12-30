@@ -244,11 +244,13 @@
     if (!items.length) return '';   // no plan, no strip, no note (Tim, 28 November 2026)
     const cards = items.map(p => '<div class="apv-plan' + (p.rec ? ' apv-rec' : '') + '" data-plan="' + esc(p.key) + '" role="listitem">' + (p.rec ? '<span class="apv-tag">Recommended for your home</span>' : '<span class="apv-pill">Also available</span>')
       + '<h3>' + esc(p.name) + '</h3>' + (p.price ? '<p class="apv-plan-price">' + esc(dollars(p.price)) + '</p><p class="apv-plan-gst">Including GST.' + (p.tagline ? ' ' + inline(p.tagline) : '') + '</p>' : (p.tagline ? '<p class="apv-plan-gst">' + inline(p.tagline) + '</p>' : ''))
-      + ((p.items || []).length ? '<ul class="apv-tick">' + p.items.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>').join('');
+      + ((p.items || []).length ? '<ul class="apv-tick">' + p.items.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '')
+      + (OLD_LOOK >= 16 ? '<p class="apv-plan-act no-print"><button type="button" class="apv-plan-btn" data-apv-nav data-plan-build="' + esc(p.key) + '">' + (p.key === 'custom' ? 'Build your own here' : 'See or change what\'s in it') + '</button></p>' : '') + '</div>').join('');
     const nav = items.length > 1 ? '<div class="apv-pnav no-print"><button type="button" class="apv-pbtn" data-apv-nav data-apv-plan="-1" aria-label="Previous plan">‹</button>'
       + items.map((p, i) => '<button type="button" class="apv-pdot' + (i ? '' : ' on') + '" data-apv-nav data-apv-plan-i="' + i + '" aria-label="' + esc(p.name + ' plan') + '"' + (i ? '' : ' aria-current="true"') + '></button>').join('')
       + '<button type="button" class="apv-pbtn" data-apv-nav data-apv-plan="1" aria-label="Next plan">›</button></div>' : '';
-    return '<div class="apv-plans-wrap"><div class="apv-plans" role="list" tabindex="0" aria-label="Marketing plans">' + cards + '</div>' + nav + '</div>' + (sec.included ? '<p class="apv-note">' + inline(sec.included) + '</p>' : '');
+    return '<div class="apv-plans-wrap"><div class="apv-plans" role="list" tabindex="0" aria-label="Marketing plans">' + cards + '</div>' + nav + '</div>' + (sec.included ? '<p class="apv-note">' + inline(sec.included) + '</p>' : '')
+      + (OLD_LOOK >= 16 ? '<div data-plan-box></div>' : '');   // plan-ui.js: the list they build, and what Tim settled
   }
 
   /* ───────── LW3 phase A: writing the standard sections from Tim's set-up ───────── */
@@ -260,6 +262,31 @@
     { key: 'eoi', name: 'Expressions of interest', mark: 'Expressions of interest close', how: 'Buyers register their interest, and what they would offer, by a closing date. We then work with the best of them on the terms.', suits: 'Properties with a narrow pool of buyers, or where buyers may see different uses for it.', know: 'It keeps the conversation open: we can go back to one or more buyers to firm up the price and terms.' },
     { key: 'negotiation', name: 'Negotiation, with or without an asking price', short: 'Negotiation', mark: '', how: 'The home is marketed, with or without an asking price, and buyers make offers whenever they are ready.', suits: 'Homes in a steady market, and sellers happy to take their time.', know: 'With no set date there is less urgency, so offers can be slower to come. An asking price can also set a ceiling on what buyers offer.' },
   ];
+  // the ways to sell a seller picks from (look 18; Tim, 29 December 2026: "make pricing the property ... a separate category", "remove the recommended
+  // highlight, make the marketing method selectable, and allow me to default select/prefill one"). fig: a figure can go beside its name
+  const WAYS_HEADING = 'How would you like to sell?', WAYS = [
+    { name: 'By a set date', items: [
+      { key: 'deadline', name: 'Deadline sale', what: 'Offers are due by a set day.', more: 'You can accept one sooner if it suits you.' },
+      { key: 'auction', name: 'Auction', what: 'Buyers bid in the open on the day.', more: 'You set the reserve. A sale is unconditional.' },
+      { key: 'tender', name: 'Tender', what: 'Sealed offers by a closing date.', more: 'No buyer sees another\'s offer.' },
+      { key: 'eoi', name: 'Expressions of interest', what: 'Buyers say what they\'d offer by a closing date.', more: 'We then work with the best of them.' }] },
+    { name: 'By price or negotiation', items: [
+      { key: 'over', name: 'Enquiries over', fig: true, what: 'The figure buyers start from.', more: 'It invites offers above it.' },
+      { key: 'from', name: 'Negotiable from', fig: true, what: 'A starting figure, open to offers.', more: 'Buyers know there\'s room to talk.' },
+      { key: 'ask', name: 'Asking price', fig: true, what: 'One clear figure.', more: 'It can also set a ceiling on offers.' },
+      { key: 'negotiation', name: 'By negotiation', what: 'No figure shown. Buyers offer when they\'re ready.', more: 'With no set day, offers can take longer.' }] }];
+  const WAY_LIST = WAYS.flatMap(g => g.items), wayOf = k => WAY_LIST.find(w => w.key === k) || null, OPEN = 'open';   // OPEN: none picked for them
+  const wayFigure = (s, k) => { const t = String((s || {}).methodFigure || '').replace(/[$,\s]/g, ''), n = /^\d+$/.test(t) ? +t : 0; return (wayOf(k) || {}).fig && n >= 10000 && n <= 1e8 ? n : 0; };   // "620.000" or "620" is a slip, never $620
+  const wayItems = s => WAY_LIST.map(w => { const n = s && s.method === w.key ? wayFigure(s, w.key) : 0; return { key: w.key, name: w.name + (n ? ' ' + dollars(n) : ''), how: w.what, suits: '', know: w.more }; });
+  // the card itself. A draft written before look 18 holds the old five: it takes these words, and its own method as the one picked. Drawn shut
+  // (disabled): sell-ui.js opens it for the sellers, and for Tim when he presents
+  function waysCard(sec, head, line) {
+    const own = (sec.items || []).some(m => m && m.key === 'over') ? sec.items : wayItems(null), at = k => own.find(m => m && m.key === k), on = wayOf(sec.rec) ? sec.rec : '';
+    return '<div class="apv-card apv-mcard apv-ways" data-ways data-way-set="' + esc(on) + '"><h3 class="apv-h3">' + esc(head || WAYS_HEADING) + '</h3>' + (line ? '<p class="apv-note">' + inline(line) + '</p>' : '')
+      + '<div role="radiogroup" aria-label="' + esc(head || WAYS_HEADING) + '">' + WAYS.map(g => { const L = g.items.map(w => at(w.key)).filter(Boolean); return L.length ? '<p class="apv-way-g">' + esc(g.name) + '</p>' + L.map(m =>
+        '<label class="apv-way' + (m.key === on ? ' on' : '') + '" data-way="' + esc(m.key) + '"><input type="radio" name="apvWay" value="' + esc(m.key) + '" data-nodirty data-apv-nav disabled' + (m.key === on ? ' checked' : '') + '><span><strong>' + esc(m.name) + '</strong><span class="apv-way-s">' + esc(m.how) + '<span class="apv-way-m"> ' + esc(m.know) + '</span></span></span></label>').join('') : ''; }).join('')
+      + '</div><p class="apv-way-n no-print" data-way-note role="status"></p></div>';
+  }
   const methodOf = k => METHODS.find(m => m.key === k) || METHODS[0];
   // campaign lengths: the buyer-visit curve for each (about 80% of buyers in the first wave)
   const CAMPAIGNS = {
@@ -291,22 +318,24 @@
   const closeWords = cp => cp.kind === 'standard' ? 'after the ' + ORD[cp.mark - 1] + ' open home' : 'in ' + cp.unit.toLowerCase() + ' ' + cp.mark;
   // the buyer-visit chart for a campaign and method: the marker and its label follow the method (negotiation has no closing day)
   function waveFor(c, methodKey) {
-    const cp = campaignOf(c), m = methodOf(methodKey), mk = m.mark ? cp.mark : 0;
+    const cp = campaignOf(c), m = methodKey ? methodOf(methodKey) : { mark: '' }, mk = m.mark ? cp.mark : 0;   // no method (look 18): the visits alone
     return { type: 'campaign', title: 'Most buyers come early', subtitle: mk ? '{{early}}% of interested buyers visit by ' + cp.unit.toLowerCase() + ' ' + mk : 'About 80% of interested buyers visit in the first ' + (cp.bars.length === 1 ? cp.unit.toLowerCase() : cp.bars.length + ' ' + cp.unit.toLowerCase() + 's'),
       bars: cp.bars.map((p, i) => ({ label: cp.unit + ' ' + (i + 1), pct: p })), marker: mk, markerLabel: mk ? m.mark + ' ' + closeWords(cp) : '',
       trickle: 'then a trickle', tail: cp.unit + ' ' + (cp.bars.length + 1) + ' on', caption: cp.caption };
   }
-  // the steps of the campaign, ending the way the method ends
+  // the weeks ahead (look 16): no dates, each line starting with when it happens; "Week 1" is the first week on the market, as on the chart above it
+  const WEEKS_HEADING = 'The weeks ahead', WEEKS_NOTE = 'Tim will add dates once you\'ve talked them through.';
+  const capital = t => t.charAt(0).toUpperCase() + t.slice(1);
   function stepsFor(c, methodKey) {
-    const cp = campaignOf(c), m = methodOf(methodKey), when = closeWords(cp);
-    const first = ['Your home goes to market with its photos, advertising and signs ready on day one', 'Open homes through the first ' + (cp.unit === 'Month' ? 'months' : 'weeks') + ', when most buyers come'];
+    const cp = campaignOf(c), m = methodKey ? methodOf(methodKey) : { mark: '' }, when = closeWords(cp), u = cp.unit, last = Math.max(1, m.mark ? cp.mark : cp.bars.length), at = capital(when);
+    const first = ['Before it goes live: prepare the home, then photos', u + ' 1: your listing goes live, then the first open home'].concat(last > 1 ? [(last === 2 ? u + ' 2' : u + 's 2 to ' + last) + ': open homes, and offers welcomed'] : []);
     const end = {
-      deadline: ['Offers due ' + when, 'You choose the offer that suits you best, or none'],
-      tender: ['Tenders close ' + when, 'You choose the tender that suits you best, or none'],
-      auction: ['Buyers arrange their finance and reports before the day', 'Auction day ' + when + ': once bidding passes your reserve, the highest bid buys'],
-      eoi: ['Expressions of interest close ' + when, 'We firm up the price and terms with the buyer, or buyers, who suit you best'],
-      negotiation: ['Offers any time: every one is brought to you', 'You accept, counter or decline each offer'],
-    }[m.key];
+      deadline: [at + ': offers are due, and you choose the one that suits you best, or none'],
+      tender: [at + ': tenders close, and you choose the one that suits you best, or none'],
+      auction: ['Before auction day: buyers arrange their finance and reports', at + ': auction day. Once bidding passes your reserve, the highest bid buys'],
+      eoi: [at + ': expressions of interest close, then we firm up the price and terms with the buyers who suit you best'],
+      negotiation: ['Any time: every offer is brought to you, and you accept, counter or decline it'],
+    }[m.key] || [];
     return { type: 'list', ordered: true, items: first.concat(end) };
   }
   function methodSentence(c, methodKey) {
@@ -319,6 +348,11 @@
       negotiation: 'Selling by negotiation is recommended, so buyers can make offers as soon as they are ready.',
     }[methodOf(methodKey).key];
   }
+  // a draft written before look 18, drawn (and sealed) at 18: its chart without the method's marker, its weeks without the method's own step, and
+  // no sentence but one Tim wrote himself
+  const plainWave = s => { const L = s.bars || [], u = String((L[0] || {}).label || 'Week 1').replace(/ \d+$/, '').toLowerCase(); return +s.marker ? Object.assign({}, s, { marker: 0, markerLabel: '', subtitle: 'About 80% of interested buyers visit in the first ' + (L.length === 1 ? u : L.length + ' ' + u + 's') }) : s; };
+  const METHOD_STEP = /^(before auction day: buyers arrange|any time: every offer is brought)|: (offers are due, and you choose|tenders close, and you choose|auction day\. once bidding|expressions of interest close, then)/i;
+  const AUTO_METHOD = /^(a deadline sale is recommended, with offers due .+, once the first wave of buyers has been through|a tender is recommended, closing .+, once the first wave of buyers has been through|an auction is recommended .+, while the first wave of buyers is at its strongest|expressions of interest are recommended, closing .+, so we can work with the best of the buyers on the terms|selling by negotiation is recommended, so buyers can make offers as soon as they are ready)\.$/i;
   // where Tim lives is mentioned only on Pine Hill, Liberton and Dalmore appraisals (Tim, 24 November 2026)
   const HILL = ['pine hill', 'liberton', 'dalmore'];
   const isHill = s => HILL.includes(String(s || '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim());
@@ -357,10 +391,14 @@
   // keeps a numbered dot within 37 days of its true date
   // 14 (098, Your campaign, December 2026): the closing panel's standard button is "Let's plan your campaign", and the page puts the
   // questions beside the part each is about. A copy sealed at 13 or below keeps its button, which opens the questions one at a time
-  const LOOK = 14;
+  // 15 (117, tenure, December 2026): the comparison table's last row says how each home is owned, each a tap for one line about it, with "Yours is
+  // freehold" where theirs is and this one isn't. A copy sealed at 14 or below has no such row
+  // 18 (120, the way of selling, December 2026): the sellers pick how they'd like to sell from WAYS, and nothing is marked recommended. The buyer-visit
+  // chart and the weeks ahead read the same whichever they pick. A copy sealed at 17 or below keeps its recommended method and its five folds
+  const LOOK = 18;
   let OLD_LOOK = LOOK;
-  const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
-  const RENAMED = { 'how i would sell it': SELL_HEADING };
+  const SELL_HEADING = 'Your campaign', SELL_HEADING_OLD = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
+  const RENAMED = { 'how i would sell it': SELL_HEADING, 'recommended marketing method': SELL_HEADING };
   // "Before you sell" (047, Tim, 1 December 2026): recommendations to improve or present the home, drawn directly above the price. Each
   // has what to do, why it matters to buyers, a rough cost and who can do it (both optional), and a tag: "Your plan" (the seller raised
   // it) or "Recommended" (Tim's advice). About the seller and the recommendation: never "I" or "my".
@@ -447,14 +485,20 @@
      writes them into one "closer" section, last. A copy sealed before (look 7 or earlier) keeps its closing line. */
   const CLOSER = {
     heading: 'When you\'re ready, so is Tim',
-    feeBlurb: 'Until you\'ve decided who you\'d like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you\'re ready to list, we\'ll sit down together and talk it through properly. It\'s an important decision, so it\'s made with all owners present and confirmed in writing.',
-    button: 'Let\'s plan your campaign',
+    feeBlurb: 'You\'re welcome to ask about my fee. Once you\'re ready to choose an agent, we\'ll sit down with everyone who\'s deciding, go through it properly and settle it that day, in writing. You\'re welcome to get legal advice first.',
+    button: 'Let\'s talk about next steps',
     signoff: 'Looking forward to working with you',
   };
   // 053 (Tim, 2 December 2026): the softer standard blurb above is look 10. A copy sealed at look 8 or 9 draws the earlier standard blurb
   // where it holds none, and keeps whatever words it holds. A live set-up holding the earlier standard blurb word for word draws (and
   // seals, 053 appraisal_snapshot_build) the new one; Tim's own words are always kept. The database's ap_blurb_old/ap_blurb_new match.
   const CLOSER_BLURB_OLD = 'Until you\'ve decided who you want representing you, the fee can wait. The right agent is the one you feel confident will get you the best result, and that matters far more than who quotes the lowest number. The way an agent negotiates their own fee says a lot about how they\'ll negotiate your price. When you\'ve made your choice, we\'ll sit down together and agree on a fee that suits your situation. Because this is an important decision, it\'s made with all owners present and confirmed in writing.';
+  // look 17 (119): page two now ends with a request for a fee discussion, so the standard blurb says how that works. The one from look 10 to look 16;
+  // the database's ap_blurb_new and ap_blurb_17 match. The standard button is stored as it was, and drawn as FEE_BUTTON: no fee word is sealed but in the blurb
+  const CLOSER_BLURB_10 = 'Until you\'ve decided who you\'d like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you\'re ready to list, we\'ll sit down together and talk it through properly. It\'s an important decision, so it\'s made with all owners present and confirmed in writing.', FEE_BUTTON = 'Request a fee discussion';
+  // look 16: "Let's plan your campaign" is now the button from page one to page two, so the closing panel's own standard button says what it opens.
+  // The database's ap_closer_button_new and ap_closer_button_16 match
+  const CLOSER_BUTTON_14 = 'Let\'s plan your campaign';
   const CLOSER_BUTTON_OLD = 'You\'re my preferred agent, let\'s talk';   // 098: the standard button to look 13 (the database's ap_closer_button_old)
   const oneSp = t => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
   const CLOSER_LEN = { heading: 120, feeBlurb: 1500, button: 60, signoff: 120 };
@@ -465,10 +509,13 @@
     // 053: the standard blurb as it was at the look being drawn: a sealed look 8 or 9 copy keeps the earlier one; anything newer takes the
     // softer one in place of the earlier standard words
     if (OLD_LOOK < 10) { if (!(typeof c.feeBlurb === 'string' && c.feeBlurb.trim() && c.feeBlurb.trim().length <= CLOSER_LEN.feeBlurb)) o.feeBlurb = CLOSER_BLURB_OLD; }
-    else if (oneSp(o.feeBlurb) === CLOSER_BLURB_OLD) o.feeBlurb = CLOSER.feeBlurb;
-    // 098: the same for the button
+    else if (OLD_LOOK < 17) { const b = oneSp(typeof c.feeBlurb === 'string' ? c.feeBlurb : ''); if (!b || String(c.feeBlurb).trim().length > CLOSER_LEN.feeBlurb || b === CLOSER_BLURB_OLD) o.feeBlurb = CLOSER_BLURB_10; }
+    else if ([CLOSER_BLURB_OLD, CLOSER_BLURB_10].includes(oneSp(o.feeBlurb))) o.feeBlurb = CLOSER.feeBlurb;
+    // 098 and look 16: the same for the button
+    const t0 = oneSp(typeof c.button === 'string' ? c.button : '');
     if (OLD_LOOK < 14) { const t = oneSp(typeof c.button === 'string' ? c.button : ''); if (!t || t.length > CLOSER_LEN.button) o.button = CLOSER_BUTTON_OLD; }
-    else if (o.button === CLOSER_BUTTON_OLD) o.button = CLOSER.button;
+    else if (OLD_LOOK < 16) { if (!t0 || t0.length > CLOSER_LEN.button || o.button === CLOSER_BUTTON_OLD) o.button = CLOSER_BUTTON_14; }
+    else if (o.button === CLOSER_BUTTON_OLD || o.button === CLOSER_BUTTON_14) o.button = CLOSER.button;
     return o;
   }
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -497,14 +544,14 @@
     const w = closerOf({ closer: sec });
     const rs = ((f && f.ranges) || []).filter(r => r && r.low > 0 && r.high > 0);
     const range = rs.length ? '<div class="apv-cp-range">' + rs.map(r => '<p class="apv-cp-r">' + (rs.length > 1 ? '<span class="apv-cp-rn">' + esc(r.option || '') + '</span>' : '<span class="apv-cp-rn">The appraisal range</span>') + '<strong translate="no">' + esc(fmtRange(r)) + '</strong></p>').join('') + '</div>' : '';
-    const m = (f && f.method && f.method.name) ? String(f.method.name) : '';
+    const m = OLD_LOOK < 18 && f && f.method && f.method.name ? String(f.method.name) : '';   // look 18: theirs to pick, above
     const pl = (all || []).filter(x => x && x.type === 'plans').map(x => (x.items || []).find(i => i && i.rec)).find(Boolean);
     const tiles = [m ? ['Sale method', m, ''] : null, sec.start && ISO_DAY.test(sec.start) && dayWords(sec.start) ? ['Proposed start', dayWords(sec.start), ''] : null,
       pl && +pl.price > 0 ? ['Marketing expenses', dollars(pl.price), (pl.name ? pl.name + ', ' : '') + 'incl. GST'] : null].filter(Boolean);
     const blurb = String(w.feeBlurb || '').split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
     return '<section class="apv-cp"><h2>' + esc(w.heading) + '</h2>' + blurb.map(x => '<p class="apv-cp-blurb">' + esc(x) + '</p>').join('') + range
       + (tiles.length ? '<ul class="apv-cp-tiles">' + tiles.map(t => '<li class="apv-cp-tile"><span class="apv-cp-tl">' + esc(t[0]) + '</span><strong>' + esc(t[1]) + '</strong>' + (t[2] ? '<span class="apv-cp-ts">' + esc(t[2]) + '</span>' : '') + '</li>').join('') + '</ul>' : '')
-      + '<p class="apv-cp-act no-print"><button type="button" class="apv-cp-btn" data-apv-nav data-pri-open>' + esc(w.button) + '</button></p>'
+      + '<p class="apv-cp-act no-print"><button type="button" class="apv-cp-btn" data-apv-nav data-pri-open' + (OLD_LOOK >= 17 ? ' data-fee-ask' : '') + '>' + esc(OLD_LOOK >= 17 && w.button === CLOSER.button ? FEE_BUTTON : w.button) + '</button></p>'
       + '<p class="apv-cp-sign">' + esc(w.signoff) + '</p></section>';
   }
   // the wording about the seller and the recommendation, not about Tim (Tim, 1 December 2026: "1-11 suggestions are good. 12, keep
@@ -566,7 +613,8 @@
     const c = s.campaign || {};
     if (!['standard', 'larger', 'land', 'weeks'].includes(c.kind)) return 'Choose how long the campaign should be.';
     if (c.kind === 'weeks' && !(Math.round(+c.weeks) >= 1 && Math.round(+c.weeks) <= MAX_WEEKS)) return 'Choose a number of weeks from 1 to ' + MAX_WEEKS + '. For longer, choose sections and bare land.';
-    if (!METHODS.some(m => m.key === s.method)) return 'Choose the sale method you recommend.';
+    if (!wayOf(s.method) && s.method !== OPEN) return 'Choose a way of selling, or leave it open.';
+    if (String(s.methodFigure || '').trim() && (wayOf(s.method) || {}).fig && !wayFigure(s, s.method)) return 'The figure beside the way of selling needs to be one amount, such as 620,000.';
     if (s.basis && s.basis !== 'comparables') return 'Only comparables can be used for now.';
     if (!s.plan) return 'Choose the marketing plan you recommend.';
     // {{reach}} goes in paragraphs (the note, method text, price wording), never in a name or heading, where dropping it would leave
@@ -602,11 +650,11 @@
   // the blocks of an appraisal, in the order they are written today (the byline, the video address and the header are always first)
   const TPL_ORDER = ['letter', 'intro', 'heard', 'home', 'buyers', 'prep', 'price', 'sell', 'methods', 'plans', 'panel', 'reviews', 'closing', 'docs'];
   const TPL_BLOCKS = { letter: 'Your note to them', intro: 'Your video introduction', heard: 'What I heard from you', home: 'Their home as a mockup listing', buyers: 'The ideal buyers',
-    prep: 'Before you sell', price: 'The price opinion', sell: 'Recommended marketing method', methods: 'Every way to sell, explained', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Extra paragraph before the closing panel (optional)', docs: 'Key documents' };
+    prep: 'Before you sell', price: 'The price opinion', sell: 'Your campaign', methods: 'How they\'d like to sell', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Extra paragraph before the closing panel (optional)', docs: 'Key documents' };
   // the blocks a template can switch off (the price is always there; the rest show only when they have something in them)
   const TPL_OFFABLE = ['sell', 'methods', 'plans', 'panel'];
   // the standard wording, as written before templates (each one Tim can change in a template or an appraisal's set-up)
-  const METHODS_HEADING = 'Every way to sell, explained', METHODS_BLURB = 'Whichever way you choose, you should know how each one works. The recommended method is marked.';
+  const METHODS_HEADING = WAYS_HEADING, METHODS_HEADING_OLD = 'Every way to sell, explained', METHODS_BLURB = '', METHODS_BLURB_OLD = 'Whichever way you choose, you should know how each one works. The recommended method is marked.';
   const PLANS_HEADING = 'Marketing plans', PANEL_TITLE = 'Tim is not like other agents';
   const DEFAULT_WORDS = () => ({ price: PRICE_HEADING, sell: SELL_HEADING, methods: METHODS_HEADING, methodsBlurb: METHODS_BLURB, plans: PLANS_HEADING, panelTitle: PANEL_TITLE, panel: [HEAD_AND_SHOULDERS], closing: '' });
   const WORD_LEN = { price: 120, sell: 120, methods: 120, methodsBlurb: 600, plans: 120, panelTitle: 120, panelLine: 600, closing: 1500 };
@@ -615,8 +663,11 @@
   function wordsOf(s) {
     const w = (s && s.words && typeof s.words === 'object' && !Array.isArray(s.words)) ? s.words : {}, d = DEFAULT_WORDS(), o = {};
     ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { o[k] = oneStr(w[k], '') || d[k]; });
+    // the standard words from before look 18 read as today's: nothing is recommended any more
+    if (o.sell === SELL_HEADING_OLD) o.sell = d.sell;
+    if (o.methods === METHODS_HEADING_OLD) o.methods = d.methods;
     // the blurb and the closing may be cleared on purpose (then none is written); the panel's lines likewise
-    o.methodsBlurb = typeof w.methodsBlurb === 'string' ? oneStr(w.methodsBlurb) : d.methodsBlurb;
+    o.methodsBlurb = typeof w.methodsBlurb === 'string' && oneStr(w.methodsBlurb) !== METHODS_BLURB_OLD ? oneStr(w.methodsBlurb) : d.methodsBlurb;
     o.closing = typeof w.closing === 'string' ? String(w.closing).trim() : d.closing;
     o.panel = Array.isArray(w.panel) ? w.panel.map(x => oneStr(x, '')).filter(Boolean) : d.panel;
     return o;
@@ -731,9 +782,9 @@
   // 048: the order, the blocks switched off and the wording come from the set-up (a copy of its template's); with none of them set,
   // exactly the sections written before templates.
   function writeStandard(s, ranges, ctx) {
-    const c = ctx || {}, m = methodOf(s.method), who = String(s.preparedFor || '').trim(), W = wordsOf(s), off = offOf(s);
+    const c = ctx || {}, m = wayOf(s.method) || { key: '', name: '' }, who = String(s.preparedFor || '').trim(), W = wordsOf(s), off = offOf(s);
     const fields = { ranges: (ranges || []).map((r, i) => ({ key: r.key || String.fromCharCode(65 + i), option: String(r.option || '').trim(), involves: '', low: Math.round(+r.low), high: Math.round(+r.high) })),
-      method: { name: m.short || m.name, key: m.key, text: String(s.methodText || '').trim() || methodSentence(s.campaign, m.key) } };
+      method: { name: m.name, key: m.key, text: String(s.methodText || '').trim() } };
     const priceWording = String(s.priceWording == null ? PRICE_WORDING : s.priceWording).trim().slice(0, 1500);
     const note = String(s.note == null ? DEFAULT_NOTE : s.note).split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
     const panel = W.panel.slice();
@@ -748,8 +799,8 @@
       // 047: "Before you sell", directly above the price, only when Tim has written at least one recommendation
       prep: pi.length ? [{ type: 'prep', items: pi }] : [],
       price: [{ type: 'heading', text: W.price }, Object.assign({ type: 'opinion' }, priceWording ? { wording: priceWording } : {})],
-      sell: [{ type: 'heading', text: W.sell }, { type: 'method' }, waveFor(s.campaign, m.key), stepsFor(s.campaign, m.key)],
-      methods: [{ type: 'heading', text: W.methods }].concat(W.methodsBlurb ? [{ type: 'para', text: W.methodsBlurb }] : [], [{ type: 'methodcards', rec: m.key, items: METHODS.map(x => ({ key: x.key, name: x.name, how: x.how, suits: x.suits, know: x.know })) }]),
+      sell: [{ type: 'heading', text: W.sell }, { type: 'method' }, waveFor(s.campaign, ''), stepsFor(s.campaign, '')],
+      methods: [{ type: 'heading', text: W.methods }].concat(W.methodsBlurb ? [{ type: 'para', text: W.methodsBlurb }] : [], [{ type: 'methodcards', rec: m.key, items: wayItems(s) }]),
       plans: [{ type: 'heading', text: W.plans }, { type: 'plans', items: plansFor(s.plan, c.cat, s.plansOff), included: inc }],
       panel: [{ type: 'panel', title: W.panelTitle, items: panel }],
       reviews: b.reviews ? [b.reviews] : [],
@@ -1153,10 +1204,45 @@
   // the chips' short names for the headings the appraisal writes; any other heading keeps its own words
   const NAV = [[/^what i heard/i, 'What I heard'], [/^a short video from (me|tim)$/i, 'Video'], [/^your home, as buyers would see it$/i, 'Your home'], [/^(the buyers i have in mind|which buyers would be attracted to your property)$/i, 'Your buyers'],
     [/^the price evidence at a glance$/i, 'Price evidence'], [/^sales and current listings$/i, 'Sales and listings'], [/^the (.+) market$/i, m => m[1] + ' market'],
-    [/^(my opinion of price|the price opinion)$/i, () => OLD_LOOK < 5 ? 'My opinion' : 'Price opinion'], [/^(how i would sell it|recommended marketing method)$/i, 'Campaign'], [/^what (my )?clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
+    [/^(my opinion of price|the price opinion)$/i, () => OLD_LOOK < 5 ? 'My opinion' : 'Price opinion'], [/^(how i would sell it|recommended marketing method)$/i, 'Campaign'], [/^your campaign$/i, m => OLD_LOOK < 18 ? m[0] : 'Campaign'], [/^what (my )?clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
     [/^every home sold in .+ in the past year$/i, 'The past year\'s sales'], [/^before you sell$/i, 'Before you sell'], [/^key documents$/i, 'Documents'], [/^when you're ready, so is tim$/i, 'Next step']];
   const navLabel = t => { for (const [re, l] of NAV) { const m = re.exec(t); if (m) return typeof l === 'function' ? l(m) : l; } return t; };
   const NOTE_HEADING = 'A note from Tim';
+  /* ───────── look 16 (Tim, 28 December 2026): the sellers' pages. "each next page should logically be attractive to them" ───────── */
+  const PAGE_NAMES = ['Where it sits in the market', 'What it takes to get it seen', 'The finer details'];
+  // page three (look 17, 119): the sign-up page. Locked here, always: signup-ui.js fills it when Tim presents, or has opened it for the seller reading it
+  const LOCKED_PAGE = '<div class="apv-page no-print" data-page="3"><h2 class="apv-page-h">' + PAGE_NAMES[2] + '</h2><div data-signup-box><div class="apv-card"><h3 class="apv-h3">Tim will open this with you</h3><p>This page is for when you\'re talking it through together, in person or on a call.</p></div></div></div>';
+  const PAGE_OF = { byline: 1, intro: 1, pvideo: 1, heard: 1, prep: 1, opinion: 1, ranges: 1, home: 2, buyers: 2, method: 2, wave: 2, campaign: 2, methods: 2, methodcards: 2, plans: 2, panel: 2, reviews: 2, closer: 2, docs: 0 };
+  // the page a section goes on: its own; a heading's (and any line under it) is that of the part it introduces; the note is page one, and words
+  // with nothing after them follow what came before, or close page two
+  function pageOf(secs, i, before) {
+    const t = secs[i].type; if (PAGE_OF[t] != null) return PAGE_OF[t];
+    if (t === 'heading' || (t === 'para' && i && secs[i - 1].type === 'heading')) {
+      if (String((t === 'heading' ? secs[i] : secs[i - 1]).text || '').trim() === NOTE_HEADING) return 1;
+      for (let j = i + 1; j < secs.length && secs[j].type !== 'heading'; j++) if (PAGE_OF[secs[j].type] != null) return PAGE_OF[secs[j].type];
+    }
+    if (t === 'para' && before === 1 && !secs.slice(0, i).some(x => PAGE_OF[x.type] === 2 || x.type === 'opinion')) return 1;
+    return t === 'para' ? 2 : before || 2;
+  }
+  const NEXT_PAGE = '<section class="apv-next no-print"><h3>See your home the way buyers would</h3><p>Your listing, who\'s likely to buy, and the weeks ahead.</p><button type="button" class="apv-cp-btn" data-apv-nav data-apv-page="2">' + 'Let\'s plan your campaign' + '</button></section>';
+  // paying for the marketing: what List Now's own site says (listnow.co.nz, read 28 December 2026), and never how Tim's agreement is worded
+  const LIST_NOW_URL = 'https://www.listnow.co.nz/faq';
+  const WAYS_TO_PAY = '<section class="apv-pay"><h3 class="apv-h3">Ways to pay</h3><p>Marketing, and any work to get your home ready, can go on one invoice through List Now. You don\'t need to decide how to pay now. You choose when the invoice arrives.</p>'
+    + '<div class="apv-pay-two"><div class="apv-card"><h4>Pay the invoice</h4><p>At no extra cost, on standard invoice terms.</p><p class="apv-note">Paying by card can add a card fee.</p></div>'
+    + '<div class="apv-card"><h4>Or take a loan</h4><p>Usually repaid from your sale.</p><p class="apv-note">This is a loan from List Now, not from Tim. You pay interest and fees, it\'s secured against your home, and it can fall due before you sell. List Now decides if you qualify.</p></div></div>'
+    + '<p class="no-print"><a href="' + LIST_NOW_URL + '" target="_blank" rel="noopener">Read List Now\'s rates and terms</a></p><p>Property Credit, another lender, is available too. It has its own rates and terms. Ask Tim if you\'d like to know more.</p>'
+    + '<p class="apv-pay-none">Tim takes no commission or payment from List Now, Property Credit or anyone else he recommends to you. He recommends them on merit.</p></section>';
+  // the weeks: "When: what", the when in bold; a line written before look 16 has no when
+  const weeks = s => '<section class="apv-weeks"><h3 class="apv-h3">' + esc(WEEKS_HEADING) + '</h3><ol>' + (s.items || []).map(x => { const m = /^((?:Before|Week|Month|After|In|Any)[^:]{0,40}): ([\s\S]+)$/.exec(String(x)); return '<li>' + (m ? '<strong>' + esc(m[1]) + '</strong><span>' + esc(capital(m[2])) + '</span>' : '<span>' + esc(x) + '</span>') + '</li>'; }).join('') + '</ol><p class="apv-note">' + esc(WEEKS_NOTE) + '</p></section>';
+  // which page is open, on whatever drew it (the sellers' link, presenting, his own look). Opens at its top
+  function openPage(doc, n, go) {
+    if (!doc || !doc.dataset.on) return; doc.dataset.on = String(n);
+    doc.querySelectorAll('.apv-pagetab').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.apvPage === String(n))));
+    if (!go) return; const t = doc.querySelector('.apv-pages'); if (t) { t.scrollIntoView({ block: 'start' }); const b = t.querySelector('[data-apv-page="' + n + '"]'); if (b) b.focus({ preventScroll: true }); }
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('click', e => {
+    const b = e.target && e.target.closest ? e.target.closest('[data-apv-page]') : null; if (b) return openPage(b.closest('.apv-doc'), b.dataset.apvPage, true);
+  });
   const METHODS_NOTE = 'A general summary. The Real Estate Authority\'s guides at settled.govt.nz explain each method in full.';
   function render(rec, ev) {
     const was = OLD_LOOK; OLD_LOOK = rec && rec.look >= 1 && rec.look < LOOK ? Math.floor(rec.look) : LOOK;
@@ -1174,6 +1260,12 @@
     if (written && live && OLD_LOOK >= 7 && !secs.some(s => s.type === 'docs')) secs.push({ type: 'docs', items: docsDefault() });
     // 050: likewise the closing panel with the standard words, as Send seals it
     if (written && live && OLD_LOOK >= 8 && !secs.some(s => s.type === 'closer')) secs.push({ type: 'closer' });
+    // look 18: the ways to sell sit between the chart and the weeks ahead, wherever their block was
+    const ways = OLD_LOOK >= 18 && written;
+    if (ways) {
+      const m = secs.findIndex(s => s.type === 'methodcards'), ty = j => (secs[j] || {}).type, a = ty(m - 1) === 'heading' ? m - 1 : ty(m - 1) === 'para' && ty(m - 2) === 'heading' ? m - 2 : m;
+      if (m >= 0 && secs.some(s => s.type === 'campaign')) { const cut = secs.splice(a, m - a + 1); secs.splice(secs.findIndex(s => s.type === 'campaign') + 1, 0, ...cut); }
+    }
     DRAW_LIVE = live; DRAW_SECS = secs;
     // the kicker and the title: an appraisal written from its set-up is headed by its address, as in the sample
     const title = written && String(rec.address || '').trim() ? rec.address : (rec && rec.title) || 'Market appraisal';
@@ -1185,9 +1277,12 @@
     // the letter's signature, as in the sample: name, phone and email (the email when the page has given it)
     const S = site(), CF = contactFor(S), sigLine = [S.name, CF.phone, CF.email].filter(x => String(x || '').trim());
     const sig = sigLine.length ? '<p class="apv-sig">' + esc(sigLine.join(' · ')) + '</p>' : '';
+    const paged = written && OLD_LOOK >= 16, on2 = []; let pg = 1;   // look 16: which page each part belongs to
     for (let i = 0; i < secs.length; i++) {
+      while (on2.length < parts.length) on2.push(pg);
+      if (paged) pg = pageOf(secs, i, pg);
       const s0 = secs[i], nx = secs[i + 1] || {}, nx2 = secs[i + 2] || {};
-      const s = written && live && OLD_LOOK >= 2 && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
+      const s = written && (live || (ways && String(s0.text || '').trim() === SELL_HEADING_OLD)) && OLD_LOOK >= 2 && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
       if (s.type === 'header') continue;
       // the note reads as the sample's letter: no heading over it, and the signature line after its last paragraph
       if (s.type === 'heading' && String(s.text || '').trim() === NOTE_HEADING) { letter = written; continue; }
@@ -1200,11 +1295,21 @@
       // no method to explain or no plan to show: no heading, no line, no strip (Tim, 28 November 2026: nothing there, nothing shown)
       if (s.type === 'heading' && mAt && !((mAt === 2 ? nx2 : nx).items || []).length) { i += mAt; continue; }
       if (s.type === 'heading' && nx.type === 'plans' && !(nx.items || []).length) { i++; continue; }
+      if (ways && (s.type === 'methodcards' || (s.type === 'heading' && mAt))) {
+        const h = mAt ? String(s.text || '').trim() : '', b = mAt === 2 ? String(nx.text || '').trim() : '';
+        parts.push(waysCard(mAt === 2 ? nx2 : mAt ? nx : s, h === METHODS_HEADING_OLD ? '' : h, b === METHODS_BLURB_OLD ? '' : b)); i += mAt; continue;
+      }
+      if (ways && s.type === 'method') { const t = String((f.method || {}).text || '').trim(); if (!t || AUTO_METHOD.test(t)) continue; }
+      if (ways && s.type === 'campaign') { parts.push(section(plainWave(s), f, ev)); continue; }
       if (s.type === 'heading' && mAt) { parts.push('<div class="apv-card apv-mcard"><h3 class="apv-h3">' + inline(s.text, f) + '</h3>' + (mAt === 2 ? '<p class="apv-note">' + inline(nx.text, f) + '</p>' : '') + section(mAt === 2 ? nx2 : nx, f, ev) + '<p class="apv-note">' + esc(METHODS_NOTE) + '</p></div>'); i += mAt; continue; }
       // the marketing plans sit inside the campaign under a smaller heading, as in the sample's "Choose your marketing"
-      if (s.type === 'heading' && nx.type === 'plans') { parts.push('<h3 class="apv-h3 apv-plans-h">' + inline(s.text, f) + '</h3><p class="apv-note no-print"><span class="apv-narrow">Swipe to compare the plans.</span><span class="apv-wide">Use the arrows to compare the plans.</span> ' + (OLD_LOOK < 5 ? 'The one I recommend for your home is shown first.' : 'The recommended plan is shown first.') + '</p>' + section(nx, f, ev)); i++; continue; }
+      if (s.type === 'heading' && nx.type === 'plans') { parts.push('<h3 class="apv-h3 apv-plans-h">' + inline(s.text, f) + '</h3><p class="apv-note no-print"><span class="apv-narrow">Swipe to compare the plans.</span><span class="apv-wide">Use the arrows to compare the plans.</span> ' + (OLD_LOOK < 5 ? 'The one I recommend for your home is shown first.' : 'The recommended plan is shown first.') + '</p>' + section(nx, f, ev) + (paged ? WAYS_TO_PAY : '')); i++; continue; }
+      // look 16: the steps of the campaign are "The weeks ahead", with no dates
+      if (paged && s.type === 'list' && ((secs[i - 1] || {}).type === 'campaign' || (ways && (secs[i - 1] || {}).type === 'methodcards'))) { parts.push(weeks(ways ? Object.assign({}, s, { items: (s.items || []).filter(x => !METHOD_STEP.test(String(x))) }) : s)); continue; }
       parts.push(section(s, f, ev));
+      if (paged && s.type === 'plans') parts.push(WAYS_TO_PAY);
     }
+    while (on2.length < parts.length) on2.push(pg);
     const extra = written && ev ? evidence(ev, f, rec) : '';
     if (extra) {
       // the evidence goes in before the opinion of price: find where that heading landed among the parts
@@ -1213,33 +1318,38 @@
       if (at > 0 && /^<section class="apv-prep">/.test(parts[at - 1])) at--;
       // 048: a price heading a template renamed: the heading just above the opinion (the evidence goes above it, as above the standard one)
       if (at < 0) { const o = parts.findIndex(p => p.indexOf('class="apv-opinion"') >= 0); at = o > 0 && /^<h2>[\s\S]*<\/h2>$/.test(parts[o - 1]) ? o - 1 : o; if (at > 0 && /^<section class="apv-prep">/.test(parts[at - 1])) at--; }
-      if (at < 0) at = parts.findIndex(p => p.indexOf('class="apv-opinion"') >= 0); if (at < 0) at = parts.length; parts.splice(at, 0, extra);
+      if (at < 0) at = parts.findIndex(p => p.indexOf('class="apv-opinion"') >= 0); if (at < 0) at = paged ? on2.filter(p => p === 1).length : parts.length; parts.splice(at, 0, extra); on2.splice(at, 0, 1);
     }
     // the closing line, on an appraisal written from its set-up (the sample's "When you're ready, I'm ready"; from look 5, "so is Tim")
     if (written && CF.phone && OLD_LOOK < 8) parts.push('<section class="apv-close"><h2 class="apv-close-h">' + (OLD_LOOK < 5 ? 'When you\'re ready, I\'m ready' : 'When you\'re ready, so is Tim') + '</h2><p>Questions at any stage? ' + esc(reachVerb(CF)) + ' ' + esc(String(S.name || '').split(' ')[0] || 'me') + ' on <strong>' + esc(CF.phone) + '</strong>.</p></section>');
     // a heading with nothing under it is not drawn, so it gets no chip either (Tim, 28 November 2026: no empty headings)
     // (a section that draws its own heading, such as Key documents, leaves the heading before it with nothing under it too)
     const bare = p => /^<h2>[\s\S]*<\/h2>$/.test(p) || /^<section class="apv-(close|docs|cp)">/.test(p);
-    const kept = parts.filter(p => p).filter((p, j, a) => !(/^<h2>[\s\S]*<\/h2>$/.test(p) && (j === a.length - 1 || bare(a[j + 1]))));
+    const keep = list => list.filter(p => p).filter((p, j, a) => !(/^<h2>[\s\S]*<\/h2>$/.test(p) && (j === a.length - 1 || bare(a[j + 1]))));
     // each section heading gets an anchor, and a chip in the jump bar
     const nav = []; let k = 0;
-    const body = (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + kept.join('');
-    const anchored = body.replace(/<h2>([\s\S]*?)<\/h2>/g, (m, inner) => { const id = 'apv-s' + (++k), label = navLabel(inner.replace(/<[^>]+>/g, '').trim()); nav.push([id, label]); return '<h2 id="' + id + '">' + inner + '</h2>'; });
+    // look 16: page one is where the home sits in the market and ends at the price; page two is what it takes to get it seen. Both are in the
+    // one document (print has both), and the key documents sit under whichever is open
+    const pick = n => keep(parts.filter((p, j) => on2[j] === n)).join(''), two = paged ? pick(2) : '';
+    const inside = !two ? keep(parts).join('') : '<div class="apv-page" data-page="1">' + pick(1) + NEXT_PAGE + '</div><div class="apv-page" data-page="2"><h2 class="apv-page-h">' + esc(PAGE_NAMES[1]) + '</h2>' + two + '</div>' + (OLD_LOOK >= 17 ? LOCKED_PAGE : '') + pick(0);
+    const body = (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + inside, cut2 = two ? body.indexOf('data-page="2"') : -1, cut0 = two ? body.length - pick(0).length : -1;
+    const anchored = body.replace(/<h2>([\s\S]*?)<\/h2>/g, (m, inner, off) => { const id = 'apv-s' + (++k), label = navLabel(inner.replace(/<[^>]+>/g, '').trim()); nav.push([id, label, !two || off >= cut0 ? 0 : off > cut2 ? 2 : 1]); return '<h2 id="' + id + '">' + inner + '</h2>'; });
     const logo = brand.light ? '<span class="apv-logo"><img class="logo-light" src="' + esc(brand.light) + '" alt="McGuire Real Estate">' + (brand.dark ? '<img class="logo-dark" src="' + esc(brand.dark) + '" alt="McGuire Real Estate">' : '') + '</span>' : '';
-    const jump = nav.length > 1 ? '<nav class="apv-jump no-print" aria-label="Sections">' + nav.map(([id, l]) => '<a class="apv-chip" href="#' + id + '" data-apv-go="' + id + '">' + l + '</a>').join('') + '</nav>' : '';
+    const jump = nav.length > 1 ? '<nav class="apv-jump no-print" aria-label="Sections">' + nav.map(([id, l, n]) => '<a class="apv-chip" href="#' + id + '" data-apv-go="' + id + '"' + (n ? ' data-page="' + n + '"' : '') + '>' + l + '</a>').join('') + '</nav>' : '';
     // the profile picture in a circle, opposite the logo (it opens the About overlay); no picture, no circle
     const av = /^(https:\/\/|blob:|data:image\/)/.test(String(S.photo_url || '')) ? '<button type="button" class="apv-avatar" data-apv-nav data-about-open aria-label="' + esc('About and contact' + (S.name ? ': ' + S.name : '')) + '"><img src="' + esc(S.photo_url) + '" alt=""></button>' : '';
     const top = logo || jump || av ? '<div class="apv-top"><div class="apv-top-in">' + (logo || av ? '<div class="apv-top-row">' + logo + av + '</div>' : '') + jump + '</div></div>' : '';
     // the last word on {{reach}}: anywhere it was not drawn as words above (a heading, a label, a caption), it becomes how to reach Tim
     // as the switches allow, or nothing; it never shows as typed, and the phone never shows with Call and Text off
-    return ('<article class="apv-doc">' + top + heroHtml + anchored + '</article>').replace(/\{\{reach\}\}/g, () => esc(reachText()));
+    const tabs = two ? '<div class="apv-pages no-print" role="group" aria-label="Pages">' + PAGE_NAMES.slice(0, OLD_LOOK >= 17 ? 3 : 2).map((t, n) => '<button type="button" class="apv-pagetab" data-apv-nav data-apv-page="' + (n + 1) + '" aria-pressed="' + (n ? 'false' : 'true') + '">' + esc(t) + '</button>').join('') + '</div>' : '';
+    return ('<article class="apv-doc"' + (two ? ' data-on="1"' : '') + '>' + top + heroHtml + tabs + anchored + '</article>').replace(/\{\{reach\}\}/g, () => esc(reachText()));
   }
 
   /* ───────── LW3 phase C (034): comparables, the price dots and the Dunedin market report ───────── */
   // the fields of a comparable a vendor may see. Tim's private note, the source link and anything not listed here never reach the page.
   // 065: days_on_market (Tim's typed figure on a live row; the fixed figure in a sealed copy) and days_at (the date it was counted to,
   // sealed with it)
-  const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'days_on_market', 'days_at', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m', 'compare_step'];
+  const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'days_on_market', 'days_at', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'tenure', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m', 'compare_step'];
   // 066: compare_step (where Tim set their home against this one) goes only with a comparison that is shown, as the sealing does; the
   // reason chips he tapped (compare_lifted, compare_held) are his alone and are never in this list
   const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); if (!cmpShown(o)) delete o.compare_step; if (adHidden(c)) delete o.ad_text; return o; };
@@ -1338,6 +1448,35 @@
   // home's alone. CMP_ROWS: [label, key]; the same key on both sides.
   const CMP_ROWS = [['Bedrooms', 'bedrooms'], ['Bathrooms', 'bathrooms'], ['Living areas', 'living_areas'], ['Floor area', 'floor_m2'], ['Land', 'land_m2'], ['Rating valuation', 'cv']];
   const NOT_KNOWN = '-';
+  // 117 (Tim, 28 December 2026: "important property features for comparing in appraisals: property tenure"; look 15): how each home is owned, the
+  // table's last row. The sellers' own shows whatever it is. The one line each kind opens when tapped is Tim's approved wording, word for word;
+  // none says one kind is better. Company share has no approved line, so it is shown and not tapped.
+  const TENURES = ['Freehold', 'Cross-lease', 'Unit title', 'Leasehold', 'Company share'];
+  const TENURE_WORDS = {
+    'Freehold': 'The owner has the land and the home on it. It is the most common kind of ownership in New Zealand.',
+    'Cross-lease': 'The owner has a share of the land with the other owners, and leases their own home, usually for 999 years. Changes to a home often need the other owners to agree, which can protect everyone.',
+    'Unit title': 'The owner has their own unit and shares the common areas with the other owners. A body corporate usually looks after shared costs, insurance and upkeep.',
+    'Leasehold': 'Someone else owns the land, and the owner of the home pays them rent for it.' };
+  // one of ours from a value on file: his own pick, or the land records' word for it ("Cross Lease", "Unit"). '' for anything else, never a guess.
+  // fn/prefill_shared.ts tenureName, case for case
+  const tenureName = v => ({ 'freehold': 'Freehold', 'crosslease': 'Cross-lease', 'unit': 'Unit title', 'unittitle': 'Unit title', 'leasehold': 'Leasehold', 'companyshare': 'Company share' })[String(v == null ? '' : v).toLowerCase().replace(/[^a-z]/g, '')] || '';
+  // it favours the sellers: theirs is freehold and this one is known not to be
+  const tenureUp = (c, Y) => tenureName(Y && Y.tenure) === 'Freehold' && !!tenureName(c && c.tenure) && tenureName(c.tenure) !== 'Freehold';
+  // wording that mentions freehold when that no longer favours the sellers (either home's tenure changed since): one for Tim to read again
+  const tenureStale = (c, Y) => /\bfreehold\b/i.test(String((c && c.compare_text) || '')) && !!tenureName(c.tenure) && !tenureUp(c, Y);
+  // Tim's private note beside a comparable (never on a seller's page): the difference, then a line for each kind that needs a look
+  const TENURE_NOTES = {
+    'Cross-lease': 'Some buyers see it as lesser, but it can protect owners too. Check the flats plan matches what is there today.',
+    'Unit title': 'Can go either way. Ask if there is a working body corporate, then about its insurance, budget, maintenance plan, and any big work coming that every owner would pay for. If none has been set up, treat that as a risk.',
+    'Leasehold': 'Ask about the ground rent, the next rent review and how long the lease has left.' };
+  function tenureNote(theirs, yours) {
+    const o = tenureName(theirs), y = tenureName(yours), low = t => t.toLowerCase();
+    const say = !o && !y ? 'Tenure isn\'t known for either home, so the row is left off.' : !o ? 'Pick the tenure for this home. Until then the sellers see a dash.'
+      : !y ? 'Tenure isn\'t on the sellers\' property file yet. Add it there and it fills every card.' : o === y ? 'Both homes are ' + low(y) + '. Nothing to weigh up.'
+        : y === 'Freehold' ? 'This home is ' + low(o) + ' and theirs is freehold. Weigh that when you set the scale.'
+          : 'This home is ' + low(o) + ' and theirs is ' + low(y) + '. The wording leaves this out. You may want to raise it in person.';
+    return { say, lines: Array.from(new Set([o, y])).filter(t => TENURE_NOTES[t]).map(t => t + ': ' + TENURE_NOTES[t]) };
+  }
   // o (look 11 on): { at: the appraisal's date, sealed: a sealed copy }; a for-sale home then shows its method and days on the market
   function compCard(c, i, photos, subject, o) {
     const st = STATUS_WORDS[c.status] ? c.status : 'sold', fs = OLD_LOOK >= 11 && st === 'listed';
@@ -1350,7 +1489,10 @@
     const val = (o, k) => { const v = o && o[k]; if (v == null || v === '' || typeof v === 'boolean' || !isFinite(+v) || +v < 0) return ''; return COUNTS.includes(k) || +v > 0 ? fmt[k](v) : ''; };
     const all = CMP_ROWS.map(([label, k]) => [label, val(c, k), Y ? val(Y, k) : '', k]);
     const rows = (Y ? all.filter(x => x[1] || x[2]) : all.filter(x => x[1])).map(x => [x[0], x[1] || NOT_KNOWN, x[2] || NOT_KNOWN, x[3], !x[1], !x[2]]);
-    const tags = Y ? diffTags(c, Y) : [];
+    const ten = OLD_LOOK >= 15 ? [tenureName(c.tenure), Y ? tenureName(Y.tenure) : ''] : ['', ''];
+    if (ten[0] || ten[1]) rows.push(['Tenure', ten[0] || NOT_KNOWN, ten[1] || NOT_KNOWN, 'tenure', !ten[0], !ten[1]]);
+    const cell = (r, i) => r[3] === 'tenure' && TENURE_WORDS[r[i]] ? '<button type="button" class="apv-ten-b" data-ten="' + esc(r[i]) + '" aria-expanded="false">' + esc(r[i]) + '</button>' : esc(r[i]);
+    const tags = (Y ? diffTags(c, Y) : []).concat(OLD_LOOK >= 15 && tenureUp(c, Y) ? [['Yours is freehold', true]] : []);
     const near = [ringWords(c.ring), c.distance_m != null ? km(c.distance_m) + ' away' : ''].filter(Boolean).join(', ');
     const car = carousel((photos || []).filter(p => p && p.url).map((p, k, a) => ({ url: p.url, alt: 'Photo ' + (k + 1) + ' of ' + a.length + ', ' + c.address })), 'Photos of ' + c.address);
     const body = '<div class="apv-comp-body"><header class="apv-comp-h">'
@@ -1360,8 +1502,8 @@
       + '<h3>' + esc(c.address) + '</h3></header>'
       + (price ? '<p class="apv-comp-price">' + esc(price) + '</p>' : '') + (how.length ? '<p class="apv-comp-how">' + esc(how.join(', ')) + '</p>' : '')
       + (rows.length ? '<table class="apv-cmp-tbl' + (Y ? ' yours' : '') + '"><thead><tr><th scope="col"><span class="apv-sr">Figure</span></th><th scope="col">This home</th>' + (Y ? '<th scope="col">Yours</th>' : '') + '</tr></thead><tbody>'
-        + rows.map(r => '<tr data-row="' + esc(r[3]) + '"><td>' + esc(r[0]) + '</td><td' + (Y ? (r[4] ? ' class="na"' : '') : ' class="d"') + '>' + (r[4] ? '<span aria-hidden="true">' + NOT_KNOWN + '</span><span class="apv-sr">Not known</span>' : esc(r[1])) + '</td>'
-          + (Y ? '<td class="d' + (r[5] ? ' na' : '') + '">' + (r[5] ? '<span aria-hidden="true">' + NOT_KNOWN + '</span><span class="apv-sr">Not known</span>' : esc(r[2])) + '</td>' : '') + '</tr>').join('') + '</tbody></table>' : '')
+        + rows.map(r => '<tr data-row="' + esc(r[3]) + '"><td>' + esc(r[0]) + '</td><td' + (Y ? (r[4] ? ' class="na"' : '') : ' class="d"') + '>' + (r[4] ? '<span aria-hidden="true">' + NOT_KNOWN + '</span><span class="apv-sr">Not known</span>' : cell(r, 1)) + '</td>'
+          + (Y ? '<td class="d' + (r[5] ? ' na' : '') + '">' + (r[5] ? '<span aria-hidden="true">' + NOT_KNOWN + '</span><span class="apv-sr">Not known</span>' : cell(r, 2)) + '</td>' : '') + '</tr>').join('') + '</tbody></table>' : '') + (ten.some(t => TENURE_WORDS[t]) ? '<p class="apv-ten-x no-print" role="status" hidden></p>' : '')
       + (tags.length ? '<p class="apv-dtags">' + tags.map(t => '<span class="apv-dtag' + (t[1] ? ' up' : '') + '">' + esc(t[0]) + '</span>').join('') + '</p>' : '')
       + '</div>';
     return '<article class="apv-comp' + (st === 'context' ? ' ctx' : '') + '" data-comp="' + esc(c.id) + '" data-n="' + (i + 1) + '" data-st="' + (st === 'listed' ? 'listed' : 'sold') + '">'
@@ -1384,7 +1526,7 @@
   // 042 (Tim, 30 November 2026): living areas from the property profile's living_dining count ("Living and dining areas", the one fact
   // on the property record), and bedrooms, when Tim hasn't called the rooms, from the profile's chosen pBed (028: only ever his own
   // entry is chosen; never Relab's), so the subject's facts are read from the one property record, as bathrooms are.
-  const YOURS_KEYS = { pBath: 'bathrooms', living_dining: 'living_areas', pFloor: 'floor_m2', pLand: 'land_m2', pYear: 'year_built', garaging: 'garaging', parking_spaces: 'parking', capital_value: 'cv' };
+  const YOURS_KEYS = { pBath: 'bathrooms', living_dining: 'living_areas', pFloor: 'floor_m2', pLand: 'land_m2', pYear: 'year_built', garaging: 'garaging', parking_spaces: 'parking', capital_value: 'cv', title_type: 'tenure' };
   const COUNTS = ['bedrooms', 'bathrooms', 'living_areas'];
   const YOURS_NUM = ['bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'year_built', 'parking'];
   const cleanV = (s, max) => String(s == null ? '' : s).replace(/\s*[\u2014\u2013]\s*/g, ', ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -1399,6 +1541,7 @@
       if (k === 'capital_value' && !showCv) return;
       const f = (facts || []).find(x => x && x.key === k && x.value_id && x.source !== 'relab'); if (!f) return;
       const v = cleanV(f.display || (Array.isArray(f.value) ? f.value.join(', ') : f.value), 120); if (!v || /^(unknown|n\/?a|none|-)$/i.test(v)) return;
+      if (name === 'tenure') { if (tenureName(v)) out.tenure = tenureName(v); return; }
       const num = Number(String(v).replace(/[$,\s]|m²|m2/g, ''));
       out[name] = YOURS_NUM.includes(name) && isFinite(num) && (num > 0 || (COUNTS.includes(name) && num === 0)) ? num : v;
     });
@@ -1704,10 +1847,10 @@
   }
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
-  window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  window.APPR = { openPage, WAYS_TO_PAY, LIST_NOW_URL, PAGE_NAMES, sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, TENURES, TENURE_WORDS, tenureName, tenureUp, tenureStale, tenureNote, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     oneSuburb, vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence, evidenceFull, adHidden, adFlag,
-    METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
-    CLOSER, CLOSER_BLURB_OLD, CLOSER_BUTTON_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
+    METHODS, WAYS, WAYS_HEADING, OPEN, wayOf, wayFigure, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
+    CLOSER, CLOSER_BLURB_OLD, CLOSER_BLURB_10, FEE_BUTTON, CLOSER_BUTTON_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt, contactProblem, planPreview: c => planBuyers(Object.assign({ stage: STAGES.buyers, people: [] }, c)),
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,

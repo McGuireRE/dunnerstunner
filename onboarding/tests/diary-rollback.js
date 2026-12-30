@@ -32,5 +32,6 @@ function expand(text) {
   while ((m = re.exec(text))) { const a = args(text, re.lastIndex); out += text.slice(i, m.index) + m[1] + forms[m[2]](a.out); i = re.lastIndex = a.end; }
   return out + text.slice(i);
 }
-const sql = fs.readFileSync(path.join(__dirname, 'diary-rollback.sql'), 'utf8'), at = sql.indexOf('do $t$');
-process.stdout.write(sql.slice(0, at) + expand(sql.slice(at)).replace('__MIGRATION__', () => mig));
+module.exports = { expand };   // tests/seal-rollback.js writes its checks in the same shorthand
+if (require.main === module) { const sql = fs.readFileSync(path.join(__dirname, 'diary-rollback.sql'), 'utf8'), at = sql.indexOf('do $t$');
+  process.stdout.write(sql.slice(0, at) + expand(sql.slice(at)).replace('__MIGRATION__', () => mig)); }

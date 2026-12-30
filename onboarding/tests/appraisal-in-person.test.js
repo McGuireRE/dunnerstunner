@@ -52,7 +52,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
 (async () => {
   const b = await chromium.launch();
   const mk = async (w, scheme) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
@@ -84,8 +84,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   // ── A. the page's two standard blurbs are the database's, word for word ──
   const lit = re => { const m = re.exec(A0.core); return m ? m[1].replace(/\\'/g, "'") : ''; };
   const OLD = lit(/const CLOSER_BLURB_OLD = '((?:[^'\\]|\\.)*)';/), NEW = lit(/\n    feeBlurb: '((?:[^'\\]|\\.)*)',\n/);
-  expect(NEW === "Until you've decided who you'd like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you're ready to list, we'll sit down together and talk it through properly. It's an important decision, so it's made with all owners present and confirmed in writing.", 'the new standard blurb, exactly as Tim wrote it');
-  expect(/^Until you've decided who you want representing you/.test(OLD) && mig.includes("select '" + OLD.replace(/'/g, "''") + "'::text") && mig.includes("select '" + NEW.replace(/'/g, "''") + "'::text"), 'the database holds the same two blurbs');
+  expect(NEW === "You're welcome to ask about my fee. Once you're ready to choose an agent, we'll sit down with everyone who's deciding, go through it properly and settle it that day, in writing. You're welcome to get legal advice first.", 'the standard blurb since 119, as drawn for Tim');
+  expect(/^Until you've decided who you want representing you/.test(OLD) && mig.includes("select '" + OLD.replace(/'/g, "''") + "'::text") && fs.readFileSync(path.join(__dirname, '..', 'migrations', '119_sign_up_page.sql'), 'utf8').includes("select '" + NEW.replace(/'/g, "''") + "'::text"), 'the database holds the same two blurbs');
   expect(!/—/.test(NEW) && !/[0-9$%]/.test(NEW), 'no em dash and no figure in the new blurb');
 
   const X = await mk(390); const p = X.p;
@@ -97,7 +97,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
       old9: bl(9, { type: 'closer', feeBlurb: A.CLOSER_BLURB_OLD }), oldLive: bl(0, { type: 'closer', feeBlurb: A.CLOSER_BLURB_OLD + '\n' }, true), setupOld: A.closerOf({ closer: { feeBlurb: A.CLOSER_BLURB_OLD } }).feeBlurb, setupOwn: A.closerOf({ closer: { feeBlurb: 'RB mine' } }).feeBlurb }; });
   const L = out.looks;
   expect(L.l8 === OLD && L.l9 === OLD, 'a copy sealed at look 8 or 9 with no words draws the earlier standard blurb, word for word');
-  expect(L.l10 === NEW && L.live === NEW, 'look 10 and the live page draw the softer blurb');
+  expect(/the fee can wait/.test(L.l10) && L.l10 !== OLD && L.live === NEW, 'look 10 keeps the softer blurb, and the live page draws the one since 119');
   expect(L.own9 === 'RB my own words.' && L.own10 === 'RB my own words.' && L.old9 === OLD, 'words a copy holds are drawn as sealed');
   expect(L.oldLive === NEW && L.setupOld === NEW && L.setupOwn === 'RB mine', 'a live set-up holding the earlier standard words takes the new; Tim\'s own are kept');
 
@@ -191,7 +191,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   await type(p, 'pri_prompt', 'RB moving north for work');
   await shot(p, '[data-qa-box="close"]', 'question_390_light');
   // finished from the closing panel: Your campaign opens over the page, and Done comes back to it
-  await click(p, '#apvDoc [data-pri-open]'); await wait(p, 1500);
+  await click(p, '#apvDoc [data-plan-open]'); await wait(p, 1500);
   expect(await p.evaluate(() => !!document.querySelector('#cpOver #cpPage')), 'the button opens Your campaign over the page');
   await p.click('#cpDone'); await wait(p, 900); expect(await p.evaluate(() => !document.querySelector('#cpOver') && !!document.querySelector('.qa-box')), 'and Done comes back to the appraisal');
   await p.click('[data-qa-box="close"] [data-qb-turn]'); await wait(p, 400); out.who2 = await chips(p, 'close');
@@ -257,7 +257,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await click(p, '#apSendBtn'); await wait(p, 2500);
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
-  expect(S && S.content.look === 14 && S.content.sections.find(s => s.type === 'closer').feeBlurb === NEW, 'sealed at the current look (14 since 098) with the softer blurb');
+  expect(S && S.content.look === 18 && S.content.sections.find(s => s.type === 'closer').feeBlurb === NEW, 'sealed at the current look (18 since 120) with the softer blurb');
   const V = await mk(390); await signIn(V.p, CO, await db(p));
   await V.p.goto(OB + '?appraisal=' + AV); await wait(V.p, 2500);
   out.vendor = await V.p.evaluate(async ([aid, sid]) => { const sb = window.supabase.createClient('x', 'y');

@@ -1,6 +1,6 @@
 // The closing panel and "Your priorities" (Tim, 1 December 2026, with his changes of 4:22pm; migration 050, look 8), against the mock
 // database with invented data only.
-// A. The panel: heading, blurb, both ranges named, three tiles (sale method, proposed start, marketing), the button, the sign-off; Tim's
+// A. The panel: heading, blurb, both ranges named, two tiles (proposed start, marketing), the button, the sign-off; Tim's
 //    words from the set-up and from a template; no fee, rate or commission figure anywhere.
 // B. The editor (appraisal and template): title, opening line, thank-you; each question's wording, answer type, choices, tick, helper,
 //    counts toward and on or off; add, remove, reorder, reset; "Preview as the seller" saves nothing; a template's set copied to a new
@@ -49,7 +49,11 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
 (async () => {
   // ── the shared rules: the drawing's standard set is the one the database seeds and cleans to ──
   const W = {}; new Function('window', fs.readFileSync(path.join(__dirname, '..', 'src', 'qa-core.js'), 'utf8'))(W); const Q = W.QA;
-  const stdSql = JSON.parse(/std constant jsonb := '(.*?)'::jsonb;/.exec(mig)[1].replace(/''/g, "'"));
+  // 119 words one of the nine again: the function there, with that change made to it
+  const m119 = fs.readFileSync(path.join(__dirname, '..', 'migrations', '119_sign_up_page.sql'), 'utf8'), re = /execute replace\(replace\(d, '(.*?)', '(.*?)'\), '(.*?)', '(.*?)'\);/.exec(m119);
+  const stdSql = JSON.parse(/std constant jsonb := '(.*?)'::jsonb;/.exec(mig)[1].replace(/''/g, "'").replace(re[1], re[2]).replace(re[3], re[4]));
+  { const old = Q.priSet({ qs: Q.STANDARD().map(q => q.key === 'pri_met_all' ? Object.assign({}, q, { text: re[1], choices: ['Yes', re[3]] }) : q) }), own = Q.priSet({ qs: old.qs.map(q => q.key === 'pri_met_all' ? Object.assign({}, q, { text: 'RB his own words' }) : q) });
+    expect(JSON.stringify(Q.newer(old)) === JSON.stringify(Q.priSet({ qs: Q.STANDARD() })) && Q.newer(own).qs.some(q => q.text === 'RB his own words'), 'a draft holding the old question takes the new one; his own words stay'); }
   expect(JSON.stringify(stdSql) === JSON.stringify(Q.STANDARD()), 'the database\'s standard nine are qa-core\'s, word for word');
   expect(mig.includes(Q.DEFAULT_PREAMBLE.replace(/'/g, "''")) && mig.includes(Q.DEFAULT_THANKS) && !/commission precisely/.test(mig + fs.readFileSync(path.join(__dirname, '..', 'src', 'qa-core.js'), 'utf8')), 'the opening line and thank-you are the same; "work out the commission precisely" is gone everywhere');
   expect(!/commission/i.test(Q.DEFAULT_PREAMBLE) && !/fee/i.test(Q.DEFAULT_THANKS) && /well looked after/.test(Q.DEFAULT_PREAMBLE), 'the opening line promises nothing about commission; the thank-you nothing about fees: ' + Q.DEFAULT_PREAMBLE);
@@ -63,7 +67,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
 
   const b = await chromium.launch();
   const mk = async (w, scheme) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
@@ -81,7 +85,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   const edit = (p, fn) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, fn);
   const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-' + em.length, email: em } })); }, [seed || null, email, TIM]); };
-  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild, .apv-doc-opened').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
+  // 118: on a sent copy Tim only reads what is in a plan, so those buttons say so and "Build your own" is away (checked in appraisal-before-you-sell.test.js)
+  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild, .apv-doc-opened').forEach(x => x.remove()); d.querySelectorAll('[data-ways] input').forEach(x => { x.disabled = false; if (!x.getAttribute('style')) x.removeAttribute('style'); }); d.querySelectorAll('[data-plan-build]').forEach(x => { x.hidden = false; if (x.dataset.planBuild !== 'custom') x.textContent = 'PLAN'; }); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
   const click = (p, sel) => p.evaluate(s => document.querySelector(s).click(), sel);
   const panel = p => p.evaluate(() => { const c = document.querySelector('#apvDoc .apv-cp'); if (!c) return null;
@@ -101,7 +106,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
     blurb: document.querySelector('#apsCloseBlurb').value, title: document.querySelector('#apsPriTitle').value, pre: document.querySelector('#apsPriPre').value, thanks: document.querySelector('#apsPriThanks').value,
     qs: [...document.querySelectorAll('#apsPriList .aps-pri')].map(x => x.dataset.priKey) }));
   const S0 = out.setupDefaults;
-  expect(S0.heading === 'When you\'re ready, so is Tim' && S0.button === 'Let\'s plan your campaign' && S0.sign === 'Looking forward to working with you' && S0.blurb === "Until you've decided who you'd like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you're ready to list, we'll sit down together and talk it through properly. It's an important decision, so it's made with all owners present and confirmed in writing.",
+  expect(S0.heading === 'When you\'re ready, so is Tim' && S0.button === 'Let\'s talk about next steps' && S0.sign === 'Looking forward to working with you' && S0.blurb === "You're welcome to ask about my fee. Once you're ready to choose an agent, we'll sit down with everyone who's deciding, go through it properly and settle it that day, in writing. You're welcome to get legal advice first.",
     'the panel\'s standard words: ' + JSON.stringify([S0.heading, S0.button, S0.sign]));
   expect(S0.title === 'Your priorities' && S0.pre === Q.DEFAULT_PREAMBLE && S0.thanks === Q.DEFAULT_THANKS && S0.qs.length === 9, 'the standard set in the editor');
   expect(await p.evaluate(() => document.querySelector('#apsPriT8').disabled && /never offer names of agents/.test(document.querySelector('[data-pri-i="8"]').textContent)), 'the preferred-agent question is locked to open text, with the reason');
@@ -154,21 +159,23 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   out.panel = await panel(p);
   const P = out.panel;
   expect(P && P.order.join(',') === 'h2.,p.apv-cp-blurb,div.apv-cp-range,ul.apv-cp-tiles,p.apv-cp-act no-print,p.apv-cp-sign', 'the order: heading, blurb, range, tiles, button, sign-off: ' + JSON.stringify(P && P.order));
-  expect(P && P.heading === 'When you\'re ready, so is Tim' && P.button === 'Let\'s plan your campaign' && P.sign === 'RB Looking forward to working with you' && P.blurb === S0.blurb, 'Tim\'s words, the standard ones where he left them');
+  expect(P && P.heading === 'When you\'re ready, so is Tim' && P.button === 'Request a fee discussion' && P.sign === 'RB Looking forward to working with you' && P.blurb === S0.blurb, 'Tim\'s words, the standard ones where he left them');
   expect(P && P.ranges.join('|') === 'As it is$520,000 to $560,000|With the work done$565,000 to $610,000', 'both ranges, named: ' + JSON.stringify(P && P.ranges));
-  expect(P && P.tiles.length === 3 && /^Sale method/.test(P.tiles[0]) && P.tiles[1] === 'Proposed start15 February 2027' && /^Marketing expenses\$[\d,]+.*incl\. GST$/.test(P.tiles[2]), 'three tiles from the records: ' + JSON.stringify(P && P.tiles));
+  expect(P && P.tiles.length === 2 && P.tiles[0] === 'Proposed start15 February 2027' && /^Marketing expenses\$[\d,]+.*incl\. GST$/.test(P.tiles[1]), 'two tiles (120: the way of selling is theirs to pick, so its tile is gone) from the records: ' + JSON.stringify(P && P.tiles));
   expect(P && P.last, 'the panel ends the appraisal');
   // every sentence on the page that names a fee, a rate or commission holds no figure (the buyer-visit graph's percentages are not fees)
-  out.feeFig = await p.evaluate(() => { const D = document.querySelector('#apvDoc'), t = D.innerText; const sents = [...D.querySelectorAll('p, li, h2, h3, td, th, dd, figcaption')].map(x => x.textContent.replace(/\s+/g, ' ')).filter(x => /\b(fees?|commissions?|rates? of)\b/i.test(x));
+  out.feeFig = await p.evaluate(() => { const D = document.querySelector('#apvDoc'), t = D.innerText.replace(/Ways to pay[\s\S]*?recommends them on merit\./, '');   // 118: what paying through List Now costs isn't Tim's fee
+    const sents = [...D.querySelectorAll('p, li, h2, h3, td, th, dd, figcaption')].map(x => x.closest('.apv-pay') ? '' : x.textContent.replace(/\s+/g, ' ')).filter(x => /\b(fees?|commissions?|rates? of)\b/i.test(x));
     return { sents: sents.length, figure: sents.filter(x => /[0-9$%]|per ?cent/i.test(x)), commission: /commission/i.test(t) }; });
   expect(out.feeFig.sents >= 1 && !out.feeFig.figure.length && !out.feeFig.commission, 'no fee, rate or commission figure anywhere on the page: ' + JSON.stringify(out.feeFig));
   out.chips = await p.evaluate(() => [...document.querySelectorAll('.apv-jump .apv-chip')].map(x => x.textContent));
-  expect(out.chips[out.chips.length - 1] === 'Next step', 'a jump chip: ' + out.chips.join('|'));
+  expect(out.chips.slice(-2).join() === 'Next step,Documents', 'a jump chip: ' + out.chips.join('|'));
   expect(!(await side(p)), '390 light: no sideways scroll');
   await p.locator('#apvDoc .apv-cp').screenshot({ path: path.join(__dirname, 'out', 'appraisal_pri_panel_390_light.png') });
   // 098: on Tim's own page the button opens Your campaign for the property (the set-up keeps the preview of the questions)
-  await click(p, '#apvDoc [data-pri-open]'); await wait(p, 1500);
-  expect(new URL(p.url()).pathname.endsWith('properties/' + P1 + '/campaign') && await p.evaluate(() => !!document.querySelector('#cpPage')), 'on Tim\'s page the button opens Your campaign: ' + p.url());
+  await click(p, '#apvDoc [data-pri-open]'); await wait(p, 300); expect(/four quick questions/.test(await p.evaluate(() => document.querySelector('#apvPage').textContent)), 'since 119 the button there says what sellers get');
+  await click(p, '#apOwnPlan'); await wait(p, 1500);
+  expect(new URL(p.url()).pathname.endsWith('properties/' + P1 + '/campaign') && await p.evaluate(() => !!document.querySelector('#cpPage')), 'on Tim\'s page the button under it opens Your campaign: ' + p.url());
 
   // ── B. a template: Tim's words and questions, copied to a new appraisal; later edits never reach it ──
   await p.goto(PB + 'appraisals/templates'); await wait(p, 1500);

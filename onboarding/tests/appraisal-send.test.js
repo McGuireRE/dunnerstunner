@@ -115,7 +115,7 @@ const dialogs = []; let dlgNo = false;
   out.to = await p.$$eval('#apTo .choice', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim() + (x.querySelector('input').checked ? ' [x]' : '')));
   expect(out.to.length === 2 && /rb-owner@example\.com.*Owner.*\[x\]/.test(out.to[0]) && /rb-contact@example\.com.*Contact/.test(out.to[1]) && !/\[x\]/.test(out.to[1]), 'the owner (ticked) and the contact (not ticked); never another property\'s people: ' + out.to.join(' | '));
   const sub = await p.inputValue('#apSub'), body = await p.inputValue('#apBody'); out.email = { sub, body };
-  expect(sub === 'Your appraisal: RB 9 Send Street, Rbvale' && /^Hello Robin,/.test(body) && body.includes('[the appraisal link]') && /I'd like to proceed/.test(body) && !/fee|commission|—/i.test(body), 'the draft in Tim\'s voice: ' + sub);
+  expect(sub === 'Your appraisal: RB 9 Send Street, Rbvale' && /^Hello Robin,/.test(body) && body.includes('[the appraisal link]') && /press the button at the end of page two and answer four quick questions/.test(body) && !/fee|commission|—/i.test(body), 'the draft in Tim\'s voice: ' + sub);
   await p.click('#apSendBtn'); await wait(p, 400);
   expect(/Tick that you've read/.test(await note(p, 'apSendBtn') || ''), 'nothing goes until Tim ticks that he has read it');
   await p.fill('#apBody', body + '\n\nMy fee is the lowest.'); await tickRead(p); await p.click('#apSendBtn'); await wait(p, 400);
@@ -166,7 +166,8 @@ const dialogs = []; let dlgNo = false;
   // a photo outside the copy is refused, asked as the vendor
   out.refused = await p.evaluate(async ([s, m]) => { const c = window.supabase.createClient(); const r = await c.functions.invoke('repo-link', { body: { snapshot: s, bucket: 'appraisal-media', path: m } }); return r.error ? r.error.status : 200; }, [snap.id, M3]);
   expect(out.refused === 403, 'a photo outside the copy: refused (' + out.refused + ')');
-  // the Build your own card links to the packages page builder, starting from Tim's pick
+  // 118: Build your own is on the page itself now (appraisal-plan.test.js); a copy sent before still links to the packages page builder
+  expect(!(await p.$('#apvBuild')) && !!(await p.$('[data-plan-build="custom"]')), 'built on the page'); await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.appraisal_snapshots[0].content.look = 15; localStorage.setItem('mockdb', JSON.stringify(d)); }); await p.reload(); await wait(p, 2000);
   const build = await p.getAttribute('#apvBuild', 'href'); out.build = build;
   expect(build === PK + '/?ap=' + AV + '&from=premium#custom', 'Build your own: the packages page builder, with the way back');
 
@@ -192,9 +193,9 @@ const dialogs = []; let dlgNo = false;
   // built again: still one current plan, and Tim isn't emailed again
   await p.goto(await p.getAttribute('#apvBuild', 'href')); await wait(p, 900); await p.click('#ap-save'); await wait(p, 1800);
   d = await db(p);
-  expect(d.appraisal_vendor_plans.length === 2 && d.appraisal_vendor_plans.filter(x => !x.superseded_at).length === 1 && ((await ls(p, 'apMail')) || []).filter(m => m.kind === 'appraisal_plan_built').length === 1, 'built again: one current plan, Tim told once');
+  expect(d.appraisal_vendor_plans.length === 1 && d.appraisal_vendor_plans.filter(x => !x.superseded_at).length === 1 && ((await ls(p, 'apMail')) || []).filter(m => m.kind === 'appraisal_plan_built').length === 1, 'built again, just the same: the one plan, Tim told once');
   // a refusal (here: the most saves kept) is said under the button too
-  await p.evaluate(() => { const db_ = JSON.parse(localStorage.getItem('mockdb')); const p0 = db_.appraisal_vendor_plans[0]; for (let i = 0; i < 8; i++) db_.appraisal_vendor_plans.push(Object.assign({}, p0, { id: 'extra-' + i, superseded_at: new Date().toISOString() })); localStorage.setItem('mockdb', JSON.stringify(db_)); });
+  await p.evaluate(() => { const db_ = JSON.parse(localStorage.getItem('mockdb')); const p0 = db_.appraisal_vendor_plans[0]; p0.plan.total += 1; for (let i = 0; i < 9; i++) db_.appraisal_vendor_plans.push(Object.assign({}, p0, { id: 'extra-' + i, superseded_at: new Date().toISOString() })); localStorage.setItem('mockdb', JSON.stringify(db_)); });
   await p.goto(await p.getAttribute('#apvBuild', 'href')); await wait(p, 900); await p.click('#ap-save'); await wait(p, 1800);
   expect(/didn't save: Your plan has been saved 10 times/.test(await p.textContent('#bn-apvBuild').catch(() => '')) && !(await p.$('#apvPlanRetry')), 'a refused plan: said under the button, plainly, no retry');
 

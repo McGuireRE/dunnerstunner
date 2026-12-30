@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, PDFFont, PDFPage, setCharacterSpacing, setWordSpacing, setCharacterSqueeze, setTextRise } from "npm:pdf-lib@1.17.1";
 import fontkit from "npm:@pdf-lib/fontkit@1.1.1";
+import "../onboarding/src/fee-core.js";
 
 // Builds the full agency agreement: Tim's v3.15 template with page 1 filled in and boxes ticked,
 // all standard terms, then schedules and an execution record with signatures.
@@ -10,6 +11,8 @@ const money = (n: number) => "$" + Number(n || 0).toLocaleString("en-NZ", { mini
 const nzDate = (d: string | Date) => new Date(d).toLocaleDateString("en-NZ", { day: "numeric", month: "short", year: "numeric", timeZone: "Pacific/Auckland" });
 // the appraisal link the database accepts on an agreement (037 agreements_appr_link; the same as fn/shared.ts APPR_LINK_RE)
 export const APPR_LINK_RE = /^https:\/\/packages\.dunnerstunner\.co\.nz\/onboarding\/\?appraisal=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}&v=[1-9][0-9]{0,3}$/;
+// 119: agreed on the appraisal's last page, by tapping: the database seals how, and there is no drawn signature
+const tapped = (s: any) => !s.image_path && !!s.snapshot?.tap && s.snapshot?.signing_method === "Agreed by tapping";
 const nzDT = (d: string | Date) => new Date(d).toLocaleString("en-NZ", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Pacific/Auckland" });
 
 export interface PdfInput {
@@ -134,23 +137,36 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
   txt(p1, ag.address, 52, 241, 9.5, F, INK, 480);
   const pending = c.appr === "pending";
   txt(p1, pending ? "On receipt of written appraisal" : c.start ? nzDate(c.start) : (ag.signed_at ? nzDate(ag.signed_at) : "Date of signing"), 434, 287, 8.5, F, INK, 95);
-  const thr = num(c.thr) || 250000;
-  if (thr !== 250000) {
-    white(p1, 225.5, 361, 272, 373); txt(p1, money(thr), 226, 370.5, 9.5, B, INK);
-    white(p1, 313, 374, 359.5, 386); txt(p1, money(thr), 313.7, 383.5, 9.5, B, INK);
-  }
-  txt(p1, Number(num(c.flat)).toLocaleString("en-NZ"), 330, 370, 9.5, F, INK, 70);
   const aboveT = c.aboveType || "pct";
-  if (aboveT === "pct") txt(p1, String(c.pct ?? ""), 412, 383, 9.5, F, INK, 48);
+  const thr = aboveT === "whole" ? 250000 : num(c.thr) || 250000;
+  if (thr !== 250000) {
+    const ts = thr >= 1e8 ? 6.5 : thr >= 1e7 ? 7.2 : thr >= 1e6 ? 8 : 9.5;   // a price of a million or more still fits its space
+    white(p1, 225.5, 361, 272, 373); txt(p1, money(thr), 226, 370.5, ts, B, INK);
+    white(p1, 313, 374, 359.5, 386); txt(p1, money(thr), 313.7, 383.5, ts, B, INK);
+  }
+  // a rate on the whole price: the first line says it, and the second doesn't apply. The kicker is the form's own two lines, with a rate in each
+  if (aboveT === "whole") {
+    white(p1, 198, 361, 403, 373); txt(p1, `the fee is ${num(c.pct)}% of the whole Sale Price`, 199, 370.5, 9.5, B, INK, 200);
+    strike(p1, 119, 470, 380.5); txt(p1, "Not applicable", 476, 383, 8, B, RED);
+  } else if (aboveT === "split") { white(p1, 318, 361, 403, 373); txt(p1, `${num(c.pct)}% of the first ${money(thr)}`, 320, 370.5, 9.5, B, INK, 200); }
+  else txt(p1, Number(num(c.flat)).toLocaleString("en-NZ"), 330, 370, 9.5, F, INK, 70);
+  if (aboveT === "whole") { /* said above */ }
+  else if (aboveT === "split") txt(p1, String(num(c.pct2)), 412, 383, 9.5, F, INK, 48);
+  else if (aboveT === "pct") txt(p1, String(c.pct ?? ""), 412, 383, 9.5, F, INK, 48);
   else {
     white(p1, 406, 374, 474, 387);
     txt(p1, aboveT === "amount" ? `$${Number(num(c.aboveAmt)).toLocaleString("en-NZ")} (fixed sum)` : "nil (flat fee at any price)", 409, 383, 9.5, F, INK, 140);
     p1.drawLine({ start: { x: 407, y: H - 385.5 }, end: { x: 552, y: H - 385.5 }, thickness: 0.5, color: INK });
   }
+  // 119: a second rate and a minimum have no place on the form, so they print beside "plus GST". Without them nothing new prints
+  {
+    const two = aboveT === "pct" && num(c.thr2) > 0 && num(c.pct2) > 0, least = num(c.min) > 0;
+    const more = [two ? `The ${num(c.pct)}% applies up to ${money(num(c.thr2))}, then ${num(c.pct2)}% on any portion above that.` : "", least ? `The fee is never less than ${money(num(c.min))}.` : ""].filter(Boolean).join(" ");
+    if (more) txt(p1, more, 160, 396.5, 8.5, B, INK, 385);
+  }
   if (!pending && num(c.ask)) {
     tick(p1, 113.5, c.askBasis === "median" ? 449.7 : 430.7);
-    const ask = num(c.ask), flat = num(c.flat), pct = num(c.pct);
-    const est = aboveT === "none" || ask <= thr ? flat : aboveT === "amount" ? flat + num(c.aboveAmt) : flat + (ask - thr) * pct / 100;
+    const ask = num(c.ask), est = (globalThis as any).FEE.at(Object.assign({}, c, { thr }), ask);
     txt(p1, Number(ask).toLocaleString("en-NZ"), 188, 476.5, 8.5, F, INK, 44);
     txt(p1, Number(Math.round(est * 100) / 100).toLocaleString("en-NZ", { minimumFractionDigits: 2 }), 394, 476.5, 8.5, F, INK, 54);
   } else if (pending) txt(p1, "Example to follow with the written appraisal", 300, 440, 7.5, F, GREY);
@@ -185,6 +201,7 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
     if (s) {
       const bytes = inp.sigImages[s.id];
       if (bytes) { const im = await doc.embedPng(bytes); const h = 30, w = Math.min(300, im.width * (h / im.height)); p1.drawImage(im, { x: 118, y: H - L.img - 13, width: w, height: h }); }
+      else if (tapped(s)) txt(p1, `Agreed by tapping, ${nzDT(s.signed_at)}. See the Execution Record.`, 140, L.img + 4, 8, F, INK, 340);
       txt(p1, nzDate(s.signed_at), 503, L.name, 7.5, F, INK, 52);
     }
   }
@@ -295,7 +312,9 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
     S.heading2(`${s.signer_name}${s.signer_role === "agent" ? " (Licensee, REA#20117983, for McGuire Real Estate Limited)" : " (Client)"}`);
     const bytes = inp.sigImages[s.id];
     if (bytes) { const im = await doc.embedPng(bytes); const h = 40, w = Math.min(260, im.width * (h / im.height)); S.image(im, w, h); }
-    S.small(`Signed ${nzDT(s.signed_at)}${p?.email ? " · signed in as " + p.email : ""}`);
+    const tap = tapped(s) ? s.snapshot.tap : null;
+    S.small(`${tap ? "Agreed by tapping" : "Signed"} ${nzDT(s.signed_at)}${p?.email ? " · signed in as " + p.email : ""}`);
+    if (tap) S.small(`Tapped: "${String(tap.button || "").slice(0, 200)}". ${tap.where || ""}${tap.code_used_at ? `, after a code sent to that email address and used ${nzDT(tap.code_used_at)}` : ""}.`);
     S.small(`Document fingerprint (SHA-256): ${s.snapshot_sha256}`);
     if (s.user_agent) S.small(`Device: ${String(s.user_agent).slice(0, 120)}`);
     const ok = inp.appendix?.reaGuide;
@@ -309,7 +328,7 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
   const unsigned = signers.filter((p) => !clientSigs.some((s) => s.person_id === p.id));
   if (unsigned.length) S.para(`Not yet signed: ${unsigned.map((p) => p.legal_name).join(", ")}.`, 9, RED);
   if (!agentSig) S.para("Not yet countersigned by the Licensee.", 9, GREY);
-  S.para("Each client signed electronically after signing in with their own email address. The fingerprint identifies the exact content each person signed. Electronic signatures under Part 4 of the Contract and Commercial Law Act 2017.", 8, GREY);
+  S.para((clientSigs.some(tapped) ? "Each client signed or agreed" : "Each client signed") + " electronically after signing in with their own email address. The fingerprint identifies the exact content each person signed. Electronic signatures under Part 4 of the Contract and Commercial Law Act 2017.", 8, GREY);
 
   const vars = (inp.variations || []).filter((v) => v.status === "signed").sort((x, y) => x.number - y.number);
   if (vars.length) {
@@ -343,11 +362,13 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
   // footer
   const n = doc.getPageCount(), gen = nzDT(new Date());
   const isDraft = !["signed", "countersigned", "ended"].includes(ag.status);
+  // some have signed and others are still to: neither a draft nor finished, and it says so
+  const off = ag.status === "cancelled", part = isDraft && !off && clientSigs.length > 0 && unsigned.length > 0, early = ag.status === "ended" && unsigned.length > 0, mark = off ? "CANCELLED AGREEMENT" : part ? "PART SIGNED: OTHERS STILL TO SIGN" : early ? "ENDED: NOT SIGNED BY EVERYONE" : "DRAFT FOR REVIEW: NOT SIGNED";
   const STAMP = rgb(0.75, 0.2, 0.1);
   doc.getPages().forEach((p, i) => {
     if (untouched.has(i)) return;
-    p.drawText(`${isDraft ? "DRAFT FOR REVIEW, NOT SIGNED · " : "SIGNED COPY · "}${ag.ref} · ${ag.address} · copy generated ${gen} · page ${i + 1} of ${n}`, { x: 48, y: 10, size: 6.5, font: isDraft ? B : F, color: isDraft ? STAMP : GREY });
-    if (isDraft) { const t = "DRAFT FOR REVIEW: NOT SIGNED", w = B.widthOfTextAtSize(t, 10); p.drawRectangle({ x: 42, y: H - 30, width: w + 12, height: 18, borderColor: STAMP, borderWidth: 1.2, color: rgb(1, 1, 1) }); p.drawText(t, { x: 48, y: H - 25, size: 10, font: B, color: STAMP }); }
+    p.drawText(`${off ? "CANCELLED AGREEMENT · " : part ? "PART SIGNED, OTHERS STILL TO SIGN · " : early ? "ENDED, NOT SIGNED BY EVERYONE · " : isDraft ? "DRAFT FOR REVIEW, NOT SIGNED · " : "SIGNED COPY · "}${ag.ref} · ${ag.address} · copy generated ${gen} · page ${i + 1} of ${n}`, { x: 48, y: 10, size: 6.5, font: isDraft || early ? B : F, color: isDraft || early ? STAMP : GREY });
+    if (isDraft || early) { const t = mark, w = B.widthOfTextAtSize(t, 10); p.drawRectangle({ x: 42, y: H - 30, width: w + 12, height: 18, borderColor: STAMP, borderWidth: 1.2, color: rgb(1, 1, 1) }); p.drawText(t, { x: 48, y: H - 25, size: 10, font: B, color: STAMP }); }
   });
   return await doc.save();
 }
@@ -575,7 +596,11 @@ export async function buildNoticePdf(inp: PdfInput, n: any): Promise<Uint8Array>
 
 // The Vendor Guide and the Complaints procedure, appended to agreements on the phase 2 format.
 // The Vendor Guide states the administration fee: the agreement's own figure (default $575 including GST)
+// and, for the shapes of fee with no set amount and a percentage above it (119), says how this one works instead of the tiered one's line
+const TIERED = /It's tiered: below a set sale price.*?plus a percentage of the amount above it\./;
 function guideFee(t: string, c: any) {
+  const how = ({ whole: "It's a percentage of the sale price.", none: "It's one set amount, whatever the sale price.", split: "It's one percentage up to a set sale price, and another percentage on any part of the price above it." } as Record<string, string>)[c.aboveType];
+  if (how) t = t.replace(TIERED, how + (num(c.min) ? " It's never less than the minimum fee, whatever the sale price." : ""));
   const adm = c.adminOn === false ? 0 : (c.admin === undefined || c.admin === "" ? 575 : num(c.admin));
   if (adm) return t.replace("a $575 administration fee", `a ${money(adm)} administration fee`);
   return t.replace(" and a $575 administration fee (including GST); the administration fee covers our AML/CFT identity checks and other onboarding work, is payable on signing, and applies whether or not the property sells.", "; no administration fee applies to your agreement.");

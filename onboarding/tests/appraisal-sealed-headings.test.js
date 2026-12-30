@@ -1,5 +1,5 @@
 // A sent copy looks exactly as it did when it was sealed, wording included (the review of 64b8c24, 30 November 2026), against the mock
-// database, with invented data only. An appraisal whose set-up wrote "How I would sell it" draws "Recommended marketing method" while it
+// database, with invented data only. An appraisal whose set-up wrote "How I would sell it" draws "Your campaign" while it
 // is live and unsent, and "Which buyers would be attracted to your property" over the ideal buyers; Send seals those words (look 2), so
 // the sealed copy draws exactly as the live page did. A copy sealed before (no look 2) draws "How I would sell it" and "The buyers I have
 // in mind", exactly as it was sealed, on Tim's look at what was sent and on the vendor's page. Screenshots: tests/out/appraisal_sealed_headings_*.
@@ -48,7 +48,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
 (async () => {
   const b = await chromium.launch();
   const mk = async (w, scheme) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
@@ -67,7 +67,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   const edit = (p, fn) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, fn);
   const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-1', email: em } })); }, [seed || null, email, TIM]); };
-  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
+  // 118: on a sent copy Tim only reads what is in a plan, so those buttons say so and "Build your own" is away (checked in appraisal-before-you-sell.test.js)
+  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, [data-fee-line], #apvBuild, #bn-apvBuild').forEach(x => x.remove()); d.querySelectorAll('[data-ways] input').forEach(x => { x.disabled = false; if (!x.getAttribute('style')) x.removeAttribute('style'); }); d.querySelectorAll('[data-plan-build]').forEach(x => { x.hidden = false; if (x.dataset.planBuild !== 'custom') x.textContent = 'PLAN'; }); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
   // what the page draws from the comparables, read off the page
   const read = p => p.evaluate(() => { const D = document.querySelector('#apvDoc');
     return { cards: [...D.querySelectorAll('.apv-comp')].map(c => c.dataset.n + ':' + c.querySelector('h3').textContent), nums: [...D.querySelectorAll('.apv-comp .apv-comp-n')].map(x => x.textContent),
@@ -77,14 +78,14 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
       lede: (D.querySelector('.apv-evidence .apv-lede') || {}).textContent || '' }; });
 
   const heads = p => p.evaluate(() => [...document.querySelectorAll('#apvDoc h2')].map(x => x.textContent));
-  const OLD = ['How I would sell it', 'The buyers I have in mind'], NEW = ['Recommended marketing method', 'Which buyers would be attracted to your property'];
+  const OLD = ['How I would sell it', 'The buyers I have in mind'], NEW = ['Your campaign', 'Which buyers would be attracted to your property'];
   const X = await mk(390); const p = X.p;
   await signIn(p, TIM, SEED());
   await p.goto(PB + 'appraisals'); await wait(p, 600);
   // written by the set-up before the rename: its sections say "How I would sell it"
   await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')), r = d.appraisal_views[0];
     const w = window.APPR.writeStandard(r.setup, [{ key: 'A', option: 'Your home', low: 555000, high: 595000 }], { address: r.address, preparedOn: r.prepared_on, cat: { PACKAGES, ITEMS, CATALOGUE } });
-    w.sections = w.sections.map(s => s.type === 'heading' && s.text === 'Recommended marketing method' ? { type: 'heading', text: 'How I would sell it' } : s);
+    w.sections = w.sections.map(s => s.type === 'heading' && s.text === 'Your campaign' ? { type: 'heading', text: 'How I would sell it' } : s);
     Object.assign(r, { sections: w.sections, fields: w.fields, title: w.title }); localStorage.setItem('mockdb', JSON.stringify(d)); });
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 1800); await shot(p, 'live');
   const live = await drawn(p); out.live = await heads(p);
@@ -94,7 +95,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await p.click('#apSendBtn'); await wait(p, 2500);
   let d = await db(p); const S = (d.appraisal_snapshots || [])[0];
-  expect(S && S.content.look >= 2 && S.content.sections.some(s => s.type === 'heading' && s.text === 'Recommended marketing method') && !S.content.sections.some(s => s.text === 'How I would sell it'), 'sealed: look 2, with the new heading');
+  expect(S && S.content.look >= 2 && S.content.sections.some(s => s.type === 'heading' && s.text === 'Recommended marketing method') && !S.content.sections.some(s => s.text === 'How I would sell it'), 'sealed: look 2, with the words the database writes at Send (043); from look 18 they are drawn as "Your campaign"');
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1800);
   out.same = (await drawn(p)) === live;
   expect(out.same, 'the copy sealed now draws exactly as the live page did');
@@ -110,9 +111,9 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   await Y.ctx.close();
   // and a live, unsent updated version draws the new words again
   out.core = await p.evaluate(() => { const r = { address: 'RB', setup: { v: 1 }, fields: {}, sections: [{ type: 'heading', text: 'How I would sell it' }, { type: 'para', text: 'RB.' }, { type: 'buyers', stage: 2, text: 'RB buyers.', tags: [] }] };
-    const h = x => [...window.APPR.render(x, {}).matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(m => m[1]);
+    const h = x => [...window.APPR.render(x, {}).matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(m => m[1]).filter(t => t !== 'What it takes to get it seen');   // 118: page two's own heading
     return { live: h(r), old: h(Object.assign({}, r, { look: 1 })) }; });
-  expect(out.core.live.slice(0, 2).join('|') === NEW.join('|') && out.core.old.slice(0, 2).join('|') === OLD.join('|'), 'the shared drawing: new words live, old words for a copy sealed before: ' + JSON.stringify(out.core));
+  expect(NEW.every(h => out.core.live.includes(h)) && out.core.old.slice(0, 2).join('|') === OLD.join('|'), 'the shared drawing: new words live, old words for a copy sealed before: ' + JSON.stringify(out.core));
   // the price dots' key and its text alternative (the review of 64b8c24): the old words for a copy sealed at look 1, the new ones live
   // and from look 2 on. The appraisal itself never gives the dots a range, so the key is checked with one as well as with none.
   out.key = await p.evaluate(() => { const M = window.MKT, A = window.APPR, real = M.dots, seen = [];

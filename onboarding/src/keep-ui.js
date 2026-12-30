@@ -95,7 +95,8 @@
         L.forEach(f => { K.edit(x, f, now[f], M.typedAt); delete x.soft[f]; }); write(x); paint(key); if (!M.typing || typeOf(x, M.typing) === 'words') soon(key, ev === 'input' ? 1500 : 250); };
       // (after the page's own answer to a tap: taking a part away makes the box in it report a change half way through)
       M.root = $(o.area); if (!KINDS[o.kind].local) M.root.setAttribute('data-nodirty', '');
-      M.root.addEventListener('input', () => scan('input')); M.root.addEventListener('change', () => setTimeout(() => scan('change'), 0)); M.root.addEventListener('click', () => setTimeout(() => scan('click'), 0)); M.scan = scan;
+      M.root.addEventListener('input', e => scan(/^(radio|checkbox)$/.test(e.target.type) ? 'change' : 'input'));   // a tick is not typing: there is no box to leave
+      M.root.addEventListener('change', () => setTimeout(() => scan('change'), 0)); M.root.addEventListener('click', () => setTimeout(() => scan('click'), 0)); M.scan = scan;
       M.root.addEventListener('focusout', () => { const x = read(key); M.typing = null; if (x && K.pending(x)) soon(key, 250); });
       frame(M); banner(key); clashDraw(key); cutTo(key, o); paint(key); if (K.pending(r)) soon(key, 200);
       if (again && again.last && (o.carry === undefined ? KINDS[o.kind].local : o.carry)) { M.last = again.last; scan('draw'); }   // drawn again by its own page, with what he has just added or taken away
@@ -311,7 +312,9 @@
     const hand = (a, b, id) => { const x = read(`${a}:${id}`); if (!x || !K.pending(x)) return; const y = read(`${b}:${id}`) || K.recNew(`${b}:${id}`, {}); Object.assign(y, { kind: b, id, name: y.name || x.name, path: y.path || x.path, at: x.at }); Object.keys(x.v).forEach(f => { if (f in y.v) return; y.v[f] = x.v[f]; y.base[f] = x.base[f]; }); y.cut = y.cut || x.cut || { at: x.at || Date.now(), f: '' }; write(y); ON.delete(x.key); clearTimeout(T[x.key]); gone(x.key); };
     // some of a local record's boxes are done with: saved by the page's own button, or cancelled
     const forget = (k, id, fs) => { const key = `${k}:${id}`, r = read(key), M = ON.get(key); if (!r) return; fs.forEach(f => ['v', 'base', 'open', 'other', 'bad', 'tried'].forEach(p => { delete r[p][f]; })); if (!K.pending(r)) { r.cut = null; if (M) M.typedAt = 0; } write(r); banner(key); paint(key); };
-    return { wordsOpen, wordsGo,
+    // the boxes of a record still waiting to be saved, with what they are called and why one can't be used; and the box he was cut off in
+    const left = (k, id) => { const r = read(`${k}:${id}`); return r ? K.waiting(r).map(f => ({ f, label: labelOf(r, f), why: r.bad[f] || '', two: f in r.other })) : []; }, cutAt = (k, id) => ((read(`${k}:${id}`) || {}).cut || {}).f || '';
+    return { left, cutAt, wordsOpen, wordsGo,
       // for the browser's own question as the page closes
       wordsKept: () => wordsKeep(), wordsTurn, wordsSaved, whoSays, wordsLeft: () => W ? W.left.length : 0, wordsLeave: () => wordsLeave(), hand, put: saved, forget, jump: k => { const r = JUMP && read(JUMP); return r && r.kind === k ? r : null; }, held: (k, id) => { const r = read(`${k}:${id}`); return r ? Object.assign({}, r.srv, r.v) : {}; }, peek: (k, id) => { const r = read(`${k}:${id}`); return r && K.pending(r) ? r.v : null; }, clash: (k, id) => { const r = read(`${k}:${id}`); return r ? K.clashes(r).length : 0; }, kind: (k, d) => { KINDS[k] = d; }, mount, leave, home, start, sync, flushAll: () => { ON.forEach(M => { if (M.page) M.scan('click'); }); return Promise.all([...ON.keys()].map(flush)); }, drop: (k, id) => { const key = `${k}:${id}`; ON.delete(key); clearTimeout(T[key]); gone(key); paint(key); }, waiting: () => all().filter(K.pending).length, has: (k, id) => ON.has(`${k}:${id}`), count: () => all().filter(r => r.cut || K.pending(r)).length };
   };

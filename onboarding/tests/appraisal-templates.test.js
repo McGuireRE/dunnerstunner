@@ -70,7 +70,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   await go(p, 'appraisals/templates');
   out.core = await p.evaluate(sql => { const A = window.APPR;
     const same = (a, b) => JSON.stringify(a, Object.keys(a).sort()) === JSON.stringify(b, Object.keys(b).sort()) && JSON.stringify(a) === JSON.stringify(b);
-    const seedsMatch = sql.length === 3 && sql.every((s, i) => { const t = A.TEMPLATE_SEEDS[i]; return t && s.name === t.name && JSON.stringify(s.suburbs) === JSON.stringify(t.suburbs) && s.is_default === t.is_default && JSON.stringify(s.setup) === JSON.stringify(t.setup); });
+    const seedsMatch = sql.length === 3 && sql.every((s, i) => { const t = A.TEMPLATE_SEEDS[i]; return t && s.name === t.name && JSON.stringify(s.suburbs) === JSON.stringify(t.suburbs) && s.is_default === t.is_default && JSON.stringify(Object.assign({}, s.setup, { words: null })) === JSON.stringify(Object.assign({}, t.setup, { words: null })) && JSON.stringify(A.wordsOf(s.setup)) === JSON.stringify(A.wordsOf(t.setup)); });   // 120: the standard heading's new words (wordsOf turns the stored old one into it)
     // the set-up-only rule, the same as 048's appraisal_template_clean (the rollback test checks the database gives exactly this)
     const junk = { v: 1, note: 'RB note', suburb: 'Rbvale', preparedFor: 'RB owner', ranges: [1], fields: { x: 1 }, tabs: { reinz: true }, pvideo: { id: '1' }, heard: { lines: [{ text: 'RB' }] }, buyers: { text: 'RB' }, header: 'own', headerOpt: { asset: 'RB-ASSET', clip: 'c1', zoom: 2, url: 'https://x' }, home: { on: true, photos: ['p'], ad: { title: 'RB' } }, reviews: { on: true, ids: [1] }, words: { price: 'RB price' }, order: ['price'], off: { panel: true }, campaign: { kind: 'land' }, methodText: 'RB mine' };
     const clean = A.templateClean(junk), want = { v: 1, note: 'RB note', header: 'claude', headerOpt: { clip: 'c1', zoom: 2 }, home: { on: true }, reviews: { on: true }, words: { price: 'RB price' }, order: ['price'], off: { panel: true } };
@@ -226,7 +226,8 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   d = await db(p); const nA = d.appraisal_views.find(v => v.address === 'RB 7 Coast Road, Dalmore, Dunedin');
   out.newA = nA && nA.setup;
   expect(nA && nA.setup.template && nA.setup.template.id === besp.id && canon(Object.assign({}, nA.setup, { template: undefined })) === canon(Object.assign({}, besp.setup, { template: undefined })), 'a new appraisal starts as a copy of the template: ' + JSON.stringify(out.newA));
-  expect(/appraisals\/[^/]+\/setup$/.test(p.url()), 'and opens its set-up');
+  expect(/appraisals\/[^/]+\/step\/1$/.test(p.url()), 'and opens step 1 of its set-up');
+  await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500); // everything on one page, as the rest of this test uses it
   // ── switching just after creating: one tap on the set-up screen ──
   out.sw0 = await p.evaluate(() => ({ card: !!document.querySelector('#apsTplCard'), on: (document.querySelector('input[name="apsTplSw"]:checked') || {}).value, text: (document.querySelector('#apsTplCard p') || {}).textContent }));
   expect(out.sw0.card && out.sw0.on === besp.id && /Started from Bespoke/.test(out.sw0.text), 'the set-up says which template it began from: ' + JSON.stringify(out.sw0));
@@ -293,6 +294,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   await go(p, 'appraisals/new/' + P1, 1500);
   expect((await picker()).on === rest0.id, 'from a property on file: suggested from its suburb (none suits Rbvale: the fallback)');
   await click(p, '#apsStartProp'); await wait(p, 1800);
+  await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500);
   d = await db(p); const nD = d.appraisal_views.filter(v => v.property_id === P1 && v.id !== AV)[0];
   expect(nD && nD.setup.note === 'RB-LATER a later letter.' && nD.setup.template.id === rest0.id, 'a new appraisal takes the template as it is now');
   // written in Rbvale (the rest of Dunedin): no mention of where Tim lives
@@ -304,6 +306,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   await go(p, 'appraisals/new/' + P2, 1500);
   expect((await picker()).on === hill0.id, 'from the property record\'s suburb: Pine Hill suburbs suggested for a Liberton home whose address has no suburb');
   await click(p, '#apsStartProp'); await wait(p, 1800);
+  await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500);
   expect(await p.evaluate(() => document.querySelector('#apsSuburb').value) === 'Liberton', 'and the new set-up takes the property\'s suburb');
   // a Dalmore address typed with no commas: Pine Hill suburbs suggested; started from the fallback anyway, it still gets the line
   await go(p, 'appraisals/new', 1200);
@@ -311,6 +314,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   expect((await picker()).on === hill0.id, 'no commas: Dalmore still suggests Pine Hill suburbs');
   await p.evaluate(id => document.querySelector(`input[name="apsTpl"][value="${id}"]`).click(), rest0.id);
   await click(p, '#apsNewAddr'); await wait(p, 1800);
+  await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500);
   expect(await p.evaluate(() => document.querySelector('#apsSuburb').value) === 'Dalmore', 'the set-up reads Dalmore from the address');
   await p.fill('#apsLo0', '700000'); await p.fill('#apsHi0', '760000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"]').click(); });
   await click(p, '#apsSave'); await wait(p, 1200);

@@ -24,7 +24,7 @@ let X;
   expect(await has(o, '#cvMissing') && /There's no campaign here for cm-owner@example\.com/.test(await text(o, '#cvMissing')) && (await rpc(o, 'vendor_campaign_read', { p_property: P1 })).error === 'Not found', 'until he shares it, there is nothing there');
   expect((await rpc(o, 'agent_campaign_show', { p_property: P1 })).error === 'Agent only' && (await rpc(o, 'agent_campaign_share', { p_timeline: 'x', p_on: true })).error === 'Agent only', 'and his functions are his');
   await o.goto(OB); await wait(o, 1800); expect(!(await has(o, '[data-opencp]')) && await has(o, '.apv-cp-btn'), 'their own page opens the appraisal, as it always has');
-  await o.click('.apv-cp-btn'); await wait(o, 1500); expect(!(await has(o, '#cvPage')) && /Thank you/i.test(await text(o, '#main') + await text(o, 'body')), 'the closing button finishes and says thank you while there is no campaign to open');
+  await o.evaluate(() => document.querySelector('.apv-next button').click()); await o.click('.apv-cp-btn:not([data-apv-page])'); await wait(o, 1500); expect(!(await has(o, '#cvPage')) && /Thank you/i.test(await text(o, '#main') + await text(o, 'body')), 'the closing button finishes and says thank you while there is no campaign to open');
 
   // ── B. shared ──
   await p.goto(PB + 'properties/' + P1 + '/campaign/programme'); await wait(p, 1800); await p.evaluate(s => localStorage.setItem('mockdb', s), JSON.stringify(await db(o))); await p.reload(); await wait(p, 1800); await p.click('#cpShareGo'); await wait(p, 900);
@@ -39,7 +39,7 @@ let X;
 
   // ── from their own list, and from the appraisal ──
   await o.goto(OB); await wait(o, 1800); out.home = await text(o, '#main'); expect(await has(o, '[data-opencp]') && await has(o, '[data-openap]'), 'their page lists the campaign with the appraisal: ' + out.home); await o.click('[data-opencp]'); await wait(o, 1200); expect(await has(o, '#cvPage'), 'and it opens');
-  await o.goto(OB); await wait(o, 1800); await o.click('[data-openap]'); await wait(o, 1800); await o.click('.apv-cp-btn'); await wait(o, 1800); expect(await has(o, '#cvPage'), 'the closing button opens it now');
+  await o.goto(OB); await wait(o, 1800); await o.click('[data-openap]'); await wait(o, 1800); await o.evaluate(() => document.querySelector('.apv-next button').click()); await o.click('.apv-doc [data-plan-open]'); await wait(o, 1800); expect(await has(o, '#cvPage'), '"Let\'s plan your campaign" opens it now, under the fee discussion button');
 
   // ── D. comments ──
   await o.goto(LINK); await wait(o, 1800); await o.click('#cvPage [data-cpsay][data-title="First open home"]'); const id = await o.evaluate(() => document.querySelector('.cp-form textarea').id);

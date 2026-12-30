@@ -130,8 +130,8 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   // ── 1. The phase A appraisal with no comparables draws exactly as before; Tim's tools add Comparables ──
   let X = await mk(390, 'light'), p = X.p;
   await signIn(p, 'agent-test@example.com'); await p.goto(PB + 'appraisals/AVA'); await wait(p, 900);
-  out.phaseA = await p.evaluate(h => { const t = document.createElement('div'); t.innerHTML = window.APPR.render(h); const a = document.querySelector('#apvDoc').innerHTML.replace(/ tabindex="-1"/g, '').replace(/<span translate="no">([^<]*)<\/span>/g, '$1').replace(/ apv-cher failed"/g, ' apv-cher"'); return { same: a === t.innerHTML, ev: !!document.querySelector('.apv-evidence'), link: !!document.querySelector('#apvTools a[data-plink="appraisals/AVA/comps"]') }; }, PHASEA);
-  expect(out.phaseA.same && !out.phaseA.ev && out.phaseA.link, 'phase A appraisal with no comparables: unchanged, with a Comparables link: ' + JSON.stringify(out.phaseA));
+  out.phaseA = await p.evaluate(h => { const t = document.createElement('div'); t.innerHTML = window.APPR.render(h); const a = document.querySelector('#apvDoc').innerHTML.replace(/ tabindex="-1"/g, '').replace(/<span translate="no">([^<]*)<\/span>/g, '$1').replace(/ apv-cher failed"/g, ' apv-cher"'); return { same: a === t.innerHTML, ev: !!document.querySelector('.apv-evidence'), link: !!document.querySelector('#apvTools a[data-plink="appraisals/AVA/steps"]') }; }, PHASEA);
+  expect(out.phaseA.same && !out.phaseA.ev && out.phaseA.link, 'phase A appraisal with no comparables: unchanged, with the way in to its steps: ' + JSON.stringify(out.phaseA));
 
   // ── 2. The comparables screen: empty, then Tim adds one ──
   await p.goto(page('AVA')); await wait(p, 900);
@@ -306,7 +306,7 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
     charts: Array.from(d.querySelectorAll('[data-chart]')).map(x => x.dataset.chart), bandOn: Array.from(d.querySelectorAll('.mk-band.on .mk-band-lab')).map(x => x.textContent),
     script: !!d.querySelector('script') }; });
   let s = await docInfo(); out.doc = { h2: s.h2, dots: s.dots, range: s.range, cards: s.cards, charts: s.charts, bandOn: s.bandOn };
-  expect(s.h2.join('|') === 'The price evidence at a glance|Recent sales|For sale now|The Dunedin market|The price opinion|Recommended marketing method|Key documents|When you\'re ready, so is Tim', 'the evidence in the agreed place, before the opinion: ' + s.h2.join('|'));
+  expect(s.h2.join('|') === 'The price evidence at a glance|Recent sales|For sale now|The Dunedin market|The price opinion|What it takes to get it seen|Your campaign|When you\'re ready, so is Tim|The finer details|Key documents', 'the evidence in the agreed place, before the opinion: ' + s.h2.join('|'));
   expect(s.dots.length === 6 && s.dots.map(x => x[0]).sort().join() === '1,2,3,4,5,6' && s.dots.find(x => x[0] === '4')[1] === 'context' && s.dots.find(x => x[0] === '6')[1] === 'listed' && s.dots.find(x => x[0] === '2')[2] === 545000, 'a numbered dot for every shown comparable: ' + JSON.stringify(s.dots));
   // the price evidence (Tim, 30 November 2026, superseding the 28th): a scatter with the range shaded across it, "The range", never
   // "my range"; the range is also the opinion's pyramid. The market charts still never show it (below).
@@ -416,7 +416,7 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   // Tim says it is a different property: a new file and its appraisal, the choice recorded
   await p.fill('#apsAddr', '12 Sample Rd, Liberton 9010'); await wait(p, 200); await p.click('#apsDiffer'); await wait(p, 900);
   dd = await db(p); const np = dd.properties.find(x => x.address === '12 Sample Rd, Liberton 9010'), ev = (dd.property_events || []).find(e => e.kind === 'filed_as_different');
-  expect(np && dd.appraisal_views.some(v => v.property_id === np.id) && ev && ev.property_id === np.id && ev.detail.like[0].id === 'P1' && ev.actor === 'agent-test@example.com' && /\/setup$/.test(await p.evaluate(() => location.pathname)), 'It\'s a different property: a new file and its set-up, recorded: ' + JSON.stringify(ev));
+  expect(np && dd.appraisal_views.some(v => v.property_id === np.id) && ev && ev.property_id === np.id && ev.detail.like[0].id === 'P1' && ev.actor === 'agent-test@example.com' && /\/step\/1$/.test(await p.evaluate(() => location.pathname)), 'It\'s a different property: a new file and its set-up, recorded: ' + JSON.stringify(ev));
   await p.goto(PB + 'appraisals/new'); await wait(p, 700);
   await p.fill('#apsAddr', '12 Sample Rd, Liberton'); await wait(p, 200); await p.click('[data-aps-prop="P1"]'); await wait(p, 900);
   dd = await db(p); expect(dd.appraisal_views.some(v => v.property_id === 'P1'), 'choosing it starts the appraisal on the property on file');

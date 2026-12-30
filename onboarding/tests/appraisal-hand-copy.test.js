@@ -75,7 +75,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   const edit = (p, fn) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, fn);
   const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-1', email: em } })); }, [seed || null, email, TIM]); };
-  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
+  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, [data-fee-line], #apvBuild, #bn-apvBuild').forEach(x => x.remove()); d.querySelectorAll('[data-ways] input').forEach(x => { x.disabled = false; if (!x.getAttribute('style')) x.removeAttribute('style'); }); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
   // what the page draws from the comparables, read off the page
   const read = p => p.evaluate(() => { const D = document.querySelector('#apvDoc');
     return { cards: [...D.querySelectorAll('.apv-comp')].map(c => c.dataset.n + ':' + c.querySelector('h3').textContent), nums: [...D.querySelectorAll('.apv-comp .apv-comp-n')].map(x => x.textContent),
@@ -87,7 +87,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
 
   const text = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild, .apv-jump').forEach(x => x.remove()); return d.textContent.replace(/\s+/g, ' '); });
   const OWN = ['How I would sell it', 'My opinion of price', "I'd recommend a deadline sale, with offers due after the third open home", 'Offers any time: I bring every one to you', 'My recommendation is marked.'];
-  const NEWW = ['Recommended marketing method', 'The price opinion', 'A deadline sale is recommended', 'Offers any time: every one is brought to you', 'The recommended method is marked.'];
+  const NEWW = ['Recommended marketing method', 'Your campaign', 'The price opinion', 'A deadline sale is recommended', 'Offers any time: every one is brought to you', 'The recommended method is marked.'];
   const own = (t, label) => { OWN.forEach(w => expect(t.includes(w), label + ': keeps Tim\'s own "' + w + '"')); NEWW.forEach(w => expect(!t.includes(w), label + ': never "' + w + '"')); };
   const X = await mk(390); const p = X.p;
   await signIn(p, TIM, SEED());
@@ -112,14 +112,14 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   const Y = await mk(390); await signIn(Y.p, OWNER, d);
   await Y.p.goto(OB + '?appraisal=' + AV); await wait(Y.p, 2000); await shot(Y.p, 'vendor');
   own(await text(Y.p), 'the vendor\'s page');
-  out.same = (await drawn(Y.p)) === copy;
+  { const v = await drawn(Y.p); out.same = v === copy; if (!out.same) { let i = 0; while (v[i] === copy[i]) i++; out.diff = [copy.slice(i - 100, i + 150), v.slice(i - 100, i + 150)]; } }
   expect(out.same, 'the vendor\'s page and Tim\'s copy view draw the copy alike');
   await Y.ctx.close();
   // the shared drawing: a copy (any look) draws its stored words as they are; only a live set-up appraisal maps them
   out.core = await p.evaluate(() => { const A = window.APPR, secs = [{ type: 'heading', text: 'How I would sell it' }, { type: 'para', text: 'RB.' }, { type: 'heading', text: 'My opinion of price' }, { type: 'para', text: 'RB.' }];
-    const h = r => [...A.render(r, {}).matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(m => m[1]).slice(0, 2).join('|');
+    const h = r => [...A.render(r, {}).matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(m => m[1]).filter(t => !['What it takes to get it seen', 'The finer details', 'Key documents'].includes(t)).filter(t => r.look || !/^When/.test(t)).sort((a, b) => r.look ? 0 : a < b ? -1 : 1).slice(0, 2).join('|');   // 118: a live page puts the price first
     return { live: h({ address: 'RB', setup: { v: 1 }, fields: {}, sections: secs }), copy5: h({ address: 'RB', setup: { v: 1 }, look: 5, fields: {}, sections: secs }), copy2: h({ address: 'RB', setup: { v: 1 }, look: 2, fields: {}, sections: secs }) }; });
-  expect(out.core.live === 'Recommended marketing method|The price opinion' && out.core.copy5 === 'How I would sell it|My opinion of price' && out.core.copy2 === 'How I would sell it|My opinion of price',
+  expect(out.core.live === 'The price opinion|Your campaign' && out.core.copy5 === 'How I would sell it|My opinion of price' && out.core.copy2 === 'How I would sell it|My opinion of price',
     'live set-up words are mapped; a sealed copy at look 2 or 5 draws its stored words as sealed: ' + JSON.stringify(out.core));
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

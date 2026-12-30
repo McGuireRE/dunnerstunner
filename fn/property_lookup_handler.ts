@@ -7,6 +7,9 @@
 //                       the same finders, nothing from the councils' records, nothing kept in council_lookups. The answer is kept by
 //                       agent_map_point (migration 107), as Tim: found, to pick from (weak or double), or none. A finder that did not
 //                       answer keeps nothing, so it is asked again another time.
+//                       { mode: "tenure", address }   117: only how a comparable's land is owned (LINZ), for the appraisal's comparison.
+//                       Nothing kept here: the page files a certain answer with agent_comp_tenure, as Tim. { ok, status: "found", tenure }, or
+//                       { ok, status: "check", why } for Tim to say (why: address, unit, mixed, other, none), or ok false when nothing answered.
 // A lookup reuses a stored one for the same address (and the same choice of address and unit) less than 30 days old, unless Tim
 // asks to look again (fresh). However asked, the same address is fetched from the councils at most once a minute: a repeat within
 // the minute gets the stored answer. Every fresh lookup is saved, so the page and agent_council_accept work from what was stored.
@@ -84,6 +87,13 @@ export function makeHandler(d: HandlerDeps) {
 
       const body: any = await req.json().catch(() => ({}));
       if (body.mode === "suggest") return json(await suggest(String(body.text || ""), { fetch: d.fetch, routes: d.routes, routeMemo }));
+      if (body.mode === "tenure") {
+        const address = String(body.address || "").replace(/\s+/g, " ").trim();
+        if (address.length < 3 || address.length > 300) return json({ error: "Add the address" }, 400);
+        const r: any = await lookup({ address, tenureOnly: true }, { fetch: d.fetch, routes: d.routes, routeMemo, finderMemo: d.finderMemo || finderMemo });
+        if (r.status === "ok") return json(r.tenure ? { ok: true, status: "found", tenure: r.tenure } : { ok: true, status: "check", why: r.why });
+        return json(["weak", "choose", "not_found"].includes(r.status) ? { ok: true, status: "check", why: "address" } : { ok: false, status: r.status });
+      }
       if (body.mode === "point" && d.putPoint) {
         const address = String(body.address || "").replace(/\s+/g, " ").trim();
         if (address.length < 3 || address.length > 300) return json({ error: "Add the address" }, 400);

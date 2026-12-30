@@ -72,7 +72,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   const edit = (p, fn) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, fn);
   const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-1', email: em } })); }, [seed || null, email, TIM]); };
-  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
+  // 118: on a sent copy Tim only reads what is in a plan, so those buttons say so and "Build your own" is away (checked in appraisal-before-you-sell.test.js)
+  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, [data-fee-line], #apvBuild, #bn-apvBuild').forEach(x => x.remove()); d.querySelectorAll('[data-ways] input').forEach(x => { x.disabled = false; if (!x.getAttribute('style')) x.removeAttribute('style'); }); d.querySelectorAll('[data-plan-build]').forEach(x => { x.hidden = false; if (x.dataset.planBuild !== 'custom') x.textContent = 'PLAN'; }); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
   // what the page draws from the comparables, read off the page
   const read = p => p.evaluate(() => { const D = document.querySelector('#apvDoc');
     return { cards: [...D.querySelectorAll('.apv-comp')].map(c => c.dataset.n + ':' + c.querySelector('h3').textContent), nums: [...D.querySelectorAll('.apv-comp .apv-comp-n')].map(x => x.textContent),
@@ -184,11 +185,13 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   await p.click('#apSendBtn'); await wait(p, 2500);
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
   const sp = S && S.content.sections.find(s => s.type === 'prep');
-  expect(S && S.content.look === 14 && sp && sp.items.length === 3 && sp.items.every(x => Object.keys(x).every(k => ['what', 'why', 'cost', 'who', 'tag'].includes(k))), 'sealed at the current look (14, from 098) with the recommendations, their vendor fields only: ' + JSON.stringify(S && [S.content.look, sp]));
+  expect(S && S.content.look === 18 && sp && sp.items.length === 3 && sp.items.every(x => Object.keys(x).every(k => ['what', 'why', 'cost', 'who', 'tag'].includes(k))), 'sealed at the current look (17, from 119) with the recommendations, their vendor fields only: ' + JSON.stringify(S && [S.content.look, sp]));
   expect(S && !JSON.stringify(S.content).includes('TIM-ONLY') && !('prep' in (S.content.setup || {})), 'nothing private or from the set-up sealed');
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 2000);
   out.same = (await drawn(p)) === live;
   expect(out.same, 'the copy sealed now draws exactly as the live page did');
+  out.planWords = await p.evaluate(() => [...document.querySelectorAll('#apvDoc [data-plan-build]')].map(b => b.dataset.planBuild + (b.hidden ? ' hidden' : ': ' + b.textContent)));
+  expect(out.planWords.length > 1 && out.planWords.every(x => x === 'custom hidden' || /: See what's in it$/.test(x)) && out.planWords.includes('custom hidden'), 'on the sent copy he reads the plans, and nothing offers a change: ' + JSON.stringify(out.planWords));
   const V = await mk(390); await signIn(V.p, OWNER, d);
   await V.p.goto(OB + '?appraisal=' + AV); await wait(V.p, 2000); await shot(V.p, 'vendor');
   out.vendor = { heads: await heads(V.p), piles: ((await piles(V.p)) || {}).figs };

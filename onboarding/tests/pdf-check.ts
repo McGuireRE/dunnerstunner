@@ -93,9 +93,39 @@ expect(!!ap3 && ap3.reaGuide === null, "unsigned draft: phase 2 format, no REA g
 const draft = await NEW.buildAgreementPdf({ ...base, ag: { ...ag, status: "sent", signed_at: null, cooling_off_until: null }, sigs: [], appendix: ap3 });
 const t3 = (await text(draft, "draft-no-guides")).replace(/\s+/g, " ");
 expect(t3.includes("Step 6") && !t3.includes("TEST FIXTURE") && !/guide to agency agreements \(version/.test(t3), "draft without guide files: appendices only");
+// the first of two has signed (their own copy goes then): it says so on every page, and is neither a draft nor finished
+const t4 = (await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, status: "sent", signed_at: null, cooling_off_until: null }, sigs: [oldSigs[0]], appendix: ap3 }), "part-signed")).replace(/\s+/g, " ");
+expect(t4.includes("PART SIGNED: OTHERS STILL TO SIGN") && t4.includes("PART SIGNED, OTHERS STILL TO SIGN ·") && !/DRAFT FOR REVIEW|SIGNED COPY/.test(t4) && t4.includes("Not yet signed: Robert Smith"), "part signed: said so");
+const t5 = await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, status: "cancelled" }, appendix: ap3 }), "cancelled");
+expect(t5.includes("CANCELLED AGREEMENT") && !/PART SIGNED|DRAFT FOR REVIEW|SIGNED COPY/.test(t5), "cancelled: said so, whoever had signed");
+const t6 = await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, status: "ended" }, sigs: [oldSigs[0]], appendix: ap3 }), "ended-part"), t7 = await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, status: "ended" }, appendix: ap3 }), "ended-all");
+expect(t6.includes("ENDED: NOT SIGNED BY EVERYONE") && !t6.includes("SIGNED COPY") && t7.includes("SIGNED COPY") && !t7.includes("ENDED:"), "ended before everyone signed: said so; after, the signed copy as before");
+expect(t3.includes("DRAFT FOR REVIEW: NOT SIGNED") && !t3.includes("PART SIGNED"), "a draft nobody has signed still says draft");
 // a guide list without a version is ignored (a version is never made up)
 globalThis.fetch = (async (u: any) => String(u).endsWith("guides.json") ? new Response(JSON.stringify({ agency: { file: "a.pdf" }, sale_purchase: { file: "b.pdf", version: " " } }), { status: 200 }) : new Response("", { status: 404 })) as any;
 expect(Object.keys(await LOAD.guideList()).length === 0, "guide entries without a version are ignored");
+
+// A copy that is emailed once (whole): it stops, to be tried again, rather than go out with something missing. An ordinary download is as it was.
+{
+  const list = { agency: { file: "test-guide.pdf", version: "TEST-1" }, sale_purchase: { file: "sale.pdf", version: "S-1" } }, OK = () => new Response(JSON.stringify(list), { status: 200 }), G = () => new Response(fakeBytes, { status: 200 }), down = () => new Response("", { status: 503 }), none = () => new Response("", { status: 404 }), cutOff = () => { throw new Error("no network"); };
+  let asked = 0;
+  const net = (json: () => Response, guide: () => Response) => { asked = 0; globalThis.fetch = (async (u: any) => { const url = String(u); if (url.endsWith("guides/guides.json")) { asked++; return json(); } if (url.includes("/guides/")) { asked++; return guide(); } return new Response(asset(url.split("/").pop()!), { status: 200 }); }) as any; };
+  const fdb = (o: any = {}) => ({ from: (t: string) => { const data: any = { agreements: ag, agreement_people: people, signatures: o.sigs || newSigs, agreement_variations: [] }[t], res = { data: o.fail === t ? null : data, error: o.fail === t ? { message: "no" } : null }, q: any = { select: () => q, eq: () => q, order: async () => res, single: async () => res }; return q; }, storage: { from: () => ({ download: async (p: string) => o.lost === p ? { data: null, error: {} } : { data: new Blob([png]), error: null } }) } });
+  const make = async (whole: boolean, o: any = {}) => { try { return await pages((await LOAD.makeAgreementPdf(fdb(o), "A1", undefined, whole)).bytes); } catch (x: any) { return String(x.message); } };
+  net(OK, G); const full = await make(true); expect(typeof full === "number" && full === await make(false), "whole: with everything there, the same PDF as a download: " + full);
+  for (const [n, j, g] of [["the guide list is down", down, G], ["the guide list can't be reached", cutOff, G], ["the guide list is cut short", () => new Response('{"agency":', { status: 200 }), G], ["the guide file is down", OK, down], ["the guide file can't be reached", OK, cutOff]] as any) {
+    net(j, g); const w = await make(true); expect(/guide/i.test(String(w)) && /wasn't made/.test(String(w)), `whole: ${n}, so no PDF: ${w}`); net(j, g); expect(typeof await make(false) === "number", `a download still opens when ${n}`);
+  }
+  let n = 0; net(() => n++ ? OK() : down(), G); expect(await make(true) === full, "whole: a hiccup is tried again there and then");
+  net(OK, none); expect(typeof await make(true) === "number" && asked === 3, "whole: a guide file that is gone for good doesn't hold the copy up, or get asked for again: " + asked);
+  net(none, none); expect(typeof await make(true) === "number", "whole: nor does having no guide list");
+  net(() => new Response(JSON.stringify({ agency: { file: "newer.pdf", version: "N" } }), { status: 200 }), G); expect(typeof await make(true) === "number", "whole: nor does a guide no longer listed");
+  net(OK, () => new Response(png, { status: 200 })); expect(typeof await make(true) === "number", "whole: nor does a guide that isn't the file they were shown");
+  net(OK, G);
+  for (const [o, m] of [[{ fail: "agreement_variations" }, "changes to the agreement"], [{ fail: "signatures" }, "couldn't be read"], [{ fail: "agreement_people" }, "couldn't be read"], [{ lost: "a.png" }, "signature didn't load"]] as any) { expect(String(await make(true, o)).includes(m), "whole: stops, and says why: " + m); expect(typeof await make(false, o) === "number", "a download is as it was: " + m); }
+  expect(typeof await make(true, { sigs: newSigs.map((s: any) => ({ ...s, image_path: null })) }) === "number", "whole: signatures with no picture (tapped) are fine");
+  net(cutOff, cutOff); expect(typeof await make(true, { sigs: oldSigs }) === "number", "whole: an agreement from before the guides asks for none");
+}
 globalThis.fetch = realFetch;
 
 // 4. A signed form prints from the stored record, with the wording fixed by its version, not the page's copy
@@ -195,4 +225,19 @@ expect(!!m && JSON.stringify(new Function("return " + m![1])()) === JSON.stringi
 const ft = app.match(/const FORM_TEXT = (\{[\s\S]*?\n  \});/);
 expect(!!ft && JSON.stringify(new Function("return " + ft![1])()) === JSON.stringify(NEW.FORM_TEXT), "app and PDF form wording match");
 for (const f of ["onboarding/src/app.js", "fn/pdf.ts", "fn/pdfload.ts", "fn/notify.ts"]) expect(!Deno.readTextFileSync(root + "/" + f).includes("—"), `no em dashes in ${f}`);
+// 119: a second rate and a minimum print in section D and count in the example; agreed by tapping prints as that, with no drawn signature
+{
+  const cfg = Object.assign({}, config, { flat: "1000", thr: "100000", pct: "2", thr2: "600000", pct2: "1.5", min: "9000" });
+  const tapSig = (id: string, pid: string, name: string) => ({ ...sig(id, pid, name, "2026-11-02T02:00:00Z", { config: cfg, signing_method: "Agreed by tapping", tap: { button: "I'm Test, and I agree to this agreement", code_used_at: "2026-11-02T01:50:00Z", where: "From their own link" } }), image_path: null });
+  const t = (await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, config: cfg }, sigs: [tapSig("S1", "P1", "Jane Mary Smith"), oldSigs[1], agent], sigImages: { S2: png, S3: png } }), "tapped")).replace(/\s+/g, " ");
+  expect(t.includes("The 2% applies up to $600,000, then 1.5% on any portion above that. The fee is never less than $9,000."), "the second rate and the minimum are on the front page");
+  expect(t.includes("15,125.00"), "and in its example");
+  expect(t.includes("Agreed by tapping, 2 Nov 2026") && t.includes('Tapped: "I\'m Test, and I agree to this agreement". From their own link, after a code sent to that email address'), "agreed by tapping is said, on the front page and in the execution record");
+  expect(t.includes("Each client signed or agreed electronically") && (t.match(/Agreed by tapping/g) || []).length === 2, "only for the one who tapped");
+}
+// a rate on the whole price, and the kicker's two rows, on the printed form
+for (const [name, fee, says, sum] of [["fee-whole", { aboveType: "whole", pct: "3", min: "9000", flat: "", thr: "" }, ["Not applicable", "The fee is never less than $9,000."], 0.03], ["fee-split", { aboveType: "split", pct: "1", thr: "400,000", pct2: "10", flat: "", min: "" }, ["1% of the first $400,000"], 0]] as [string, any, string[], number][]) {
+  const cfg = Object.assign({}, config, fee, { ask: "650000" }), t = (await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, config: cfg }, sigs: [], sigImages: {} }), name)).replace(/\s+/g, " ");
+  for (const w of says) expect(t.replace(/ /g, "").includes(w.replace(/ /g, "")), `${name}: ${w}`); expect(t.includes(sum ? "19,500.00" : "29,000.00"), `${name}: the example`); expect(!t.includes("NaN") && !t.includes("undefined"), `${name}: nothing stray`);
+}
 console.log(JSON.stringify({ pagesBefore: await pages(before), pagesPhase2: n2, errs }, null, 1));

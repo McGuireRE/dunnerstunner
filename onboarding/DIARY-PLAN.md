@@ -6,7 +6,8 @@ own microphone (no recording is made or kept), entries that stay when a person o
 Not in this build: reports, the seal and sharing (pass 3), and a first visit filing an entry by itself.
 
 ## Rules that never bend
-- His original words are locked, with when it happened and when it was recorded. Nobody can change them. A correction is a new entry.
+- (Changed by 116, Tim, 2:31pm 28 December 2026: see "Sealing by hand" at the end.) His words are open until he seals them, and what they said before is
+  always kept. Once he seals an entry nobody can change or delete it, and a correction is a new entry. Where this plan says "locked", read "sealed".
 - The AI never adds a fact. A gap is a question or a line that says it isn't recorded. Nothing the AI writes counts until he approves it.
 - Short notes file as written: never make him answer anything. Every question can be skipped.
 - Personal matters sit apart, never mentioned in the account, the list or the search.
@@ -50,7 +51,7 @@ chips and labels, happened and recorded wording, days-late wording, tag suggesti
    home, Door knock, Letter, Note to self; When chips Just now, Earlier today, Another day; a photo; a next step with its day. "Just now" is a
    time. "Earlier today" and "Another day" are a day with an optional time: with no time given, none is ever shown or guessed.
 3. Who and where: suggested tags from his words (people, properties and leads already loaded, matched by name or address), each to be tapped on;
-   the ones he came from are on already; search for others. One button, "Save and lock". A photo needs a person or a property to sit with.
+   the ones he came from are on already; search for others. One button, "Save". A photo needs a person or a property to sit with.
 4. Saved entry (`/diary/<id>`): the locked words exactly as typed (line breaks kept, escaped), Happened, Recorded, "Recorded N days later",
    and when the phone saved it if that was over ten minutes before it arrived. "Add a correction", "Fix the tags". Corrections listed under it. A
    removed record's tag is not a link and says "file removed".
@@ -96,3 +97,28 @@ pages, and nothing written is lost.
 - A meeting says who, where and which lead on one link row, which 101 reads for ownership. Fixing its tags makes that row again from the only one of each kind, or else the one it was saved with.
 - "Last in touch" on the tiles and the map leaves out corrections and area reports marked "Not sent after all". A correction is always a note.
 - Known limits, both only when a meeting arrived late and "Same person" is tapped afterwards: a home, person or lead taken off a meeting and left off is no longer read as part of it, so an ownership ended in between can come back; and joining two leads made that way does the same (older, 101's `met_owned_at`, without the Diary too).
+
+## Sealing by hand: migrations/116_seal_by_hand.sql (28 December 2026, NOT live; after 112 to 115)
+Tim, 2:31pm: "immediately sealing diary notes automatically is a problem. please remove the automatic sealing, and make sealing a manual feature at any
+stage. sealing should be offered once a property is transacted." By card, 2:45pm: "Yes, open them all" (the 10 entries already on live).
+- Saving never seals. An open entry has Edit (`/diary/<id>/edit`): words, how, day and time, saved as he types by the shared keeper (113), with the
+  earlier wording kept each time one visit takes over from another, and any wording a saved account rests on (`diary_earlier`), shown folded under the entry. A meeting and a correction: words only. A line the portal filed: none.
+- "Seal this entry" is on every open entry and asks first. It takes the entry's open corrections with it, only if nothing has changed since he saw it
+  (`seen`). A sealed entry takes corrections and tag fixes, never new words. It can't be unsealed.
+- Offered, never done: when a home's file is sold (unconditional) or settled and has open entries, Home's Needs you and the home's own Diary say so.
+  `/diary/seal/<home>` lists them, ticked unless one is also about another home. "Not now" is kept until the stage next changes, so once more at settlement.
+- An account rests on the words it was written from: change them and it says so, and can't be approved until it is looked at again.
+- What Tell Claude drafts is kept, not locked: same path, open like any other.
+- Deleting. Tim, 9:16pm: "I also want to be able to delete entries if they are not sealed. I accidentally tapped "call" earlier." Delete is on every open
+  entry and correction, and asks first; beside an entry a one-tap chip has just made, "Undo" does it in one tap. It leaves every list, page, count, search
+  and account, "last in touch" goes back to the contact before, and its next step goes too if it is still to do. "Deleted entries" at the foot of the Diary
+  lists them, each with "Put it back", which puts everything back as it was. Not for a sealed entry, one with a sealed correction, or a line the portal
+  filed. A meeting's person, tags, home and lead stay, and photos stay with their files. While deleted, nothing can be added to it.
+  The row is never dropped (`removed_at`): its links come off into `removed_kept`, and nearly every reader finds an entry by its links. ANY NEW FUNCTION
+  THAT READS crm_communications WITHOUT ITS LINKS MUST LEAVE OUT ROWS WITH removed_at SET (corrections: use `diary_under`). The one
+  left alone: "Same person?" (101) still says which meeting the question came from, deleted or not.
+  Left as it is: a lead moved to another home's record while its entry is deleted, with someone else still at the old one: put back, the entry is on the old home.
+  And: the wrong person tapped, the tags put right, the day changed, then deleted: the wrong person keeps the first day as "last in touch".
+- "Not sent after all" on an area report works "last in touch" out from the entries that stand (116), not from what it remembered when it was sent.
+- Tests: tests/seal-build.sh (the local copy, sl_tpl), seal-rollback.js and .sql (builds seal-practice.sql, which undoes itself), seal-race.js, seal.test.js, diary-edit.test.js, diary-delete.test.js.
+- Go-live: 112 to 115 first, then 116, the page, then tell-claude (its wording only). Undo: the page back; the database can stay.
