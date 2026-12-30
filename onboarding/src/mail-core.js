@@ -58,7 +58,21 @@
 
   /* ───── signing emails ───── */
   // i: { first (their preferred name), address, side ('purchaser' | 'vendor'), round }
+  // any other document in Doc signer (123): i.doc is its name. The same emails in neutral words: nobody is called a buyer or a seller, and it is called what Tim called it
+  const DOC = {
+    of: i => s_(i.address) ? ` (${s_(i.address)})` : '',
+    link(i) { const first = s_(i.first) || 'there', back = (+i.round || 1) > 2;
+      return { subject: `${back ? 'A change to look at' : 'For you to sign'}: ${s_(i.doc)}`, body: [`Hello ${first},`, `${s_(i.doc)}${DOC.of(i)} ${back ? 'has come back with a change for you to look at' : 'is ready for you to sign'}. This link is just for you, so please don't forward it:`, LINK,
+        `When you open it, I'll email you a one-time code to check it's you.${i.changes ? ' If something needs changing, you can change it there and initial it.' : ''} The link works for 14 days.`,
+        `When you finish, it comes straight to me. Any questions, just call me on ${TIM_PHONE}.`, 'Tim'].join('\n\n') }; },
+    // the signed copy to one person who signed it. Tim sends it himself. i: { first, doc, address }
+    copy(i) { return { subject: `Signed: ${s_(i.doc)}`, body: [`Hello ${s_(i.first) || 'there'},`, `Everyone has signed ${s_(i.doc)}${DOC.of(i)}. Your copy is attached.`, `Any questions, just call me on ${TIM_PHONE}.`, 'Tim'].join('\n\n') }; },
+    notice(i) { const ch = i.changes || [], who = names(i.signers || []) || 'Everyone on that side', t = `${s_(i.doc)}${DOC.of(i)}`;
+      return { subject: `${i.final ? 'Signed by everyone' : 'Signed'}: ${s_(i.doc)}`, body: [`${who} ${(i.signers || []).length === 1 ? 'has' : 'have'} signed ${t}. It is locked.`,
+        ch.length ? `What changed (${ch.length}):\n` + ch.map((c, k) => `${k + 1}. Page ${c.page}: ${KIND[c.kind] || c.kind}${c.text ? ` "${s_(c.text).slice(0, 200)}"` : ''}${c.by ? `, by ${c.by}` : ''}`).join('\n') : '',
+        i.final ? 'That is everyone, so it is final.' : 'Nothing has gone to the other side. Look at it, then send it on when you are ready.', i.portalUrl ? `Look at it here: ${i.portalUrl}` : ''].filter(Boolean).join('\n\n') }; } };
   function signLinkDraft(i) {
+    if (i.doc) return DOC.link(i);
     const first = s_(i.first) || 'there', addr = s_(i.address) || 'the property', v = i.side === 'vendor', later = (+i.round || 1) > 1;
     const subject = v ? `An offer on ${addr}` : later ? `The vendors' reply to your offer: ${addr}` : `Your offer to sign: ${addr}`;
     const what = v ? `I have an offer on ${addr} for you to look at.` : later ? `I have the vendors' reply to your offer for ${addr} for you to look at.` : `Your offer for ${addr} is ready for you to sign.`;
@@ -71,24 +85,25 @@
       'Tim'].join('\n\n');
     return { subject, body };
   }
-  // i: { first, address, by (who made the change), side ('purchaser' | 'vendor') }
+  // i: { first, address, doc?, by (who made the change), side ('purchaser' | 'vendor') }
   function reopenedDraft(i) {
-    const first = s_(i.first) || 'there', addr = s_(i.address) || 'the property';
-    return { subject: `A change to initial: ${addr}`, body: [`${i.side === 'vendor' ? 'Hello' : 'Dear'} ${first},`,
-      `${s_(i.by) || 'Someone on your side'} has made a change to the document for ${addr} since you finished. Please open the link I sent you earlier, initial the change and finish again. You'll be asked for a new code.`,
+    const first = s_(i.first) || 'there', addr = s_(i.doc) || s_(i.address) || 'the property';
+    return { subject: `A change to initial: ${addr}`, body: [`${i.side === 'vendor' || i.doc ? 'Hello' : 'Dear'} ${first},`,
+      `${s_(i.by) || 'Someone on your side'} has made a change to ${i.doc ? addr : 'the document for ' + addr} since you finished. Please open the link I sent you earlier, initial the change and finish again. You'll be asked for a new code.`,
       `It all comes to me before anything goes anywhere. Any questions, just call me on ${TIM_PHONE}.`, 'Tim'].join('\n\n') };
   }
   // after a change was undone (Offers fixes 3): someone reopened by it, whose "please initial the change" draft was set aside, still has
   // to finish again. A draft Tim reads and sends; the same side only, nothing about the other side.
   function finishAgainDraft(i) {
-    const first = s_(i.first) || 'there', addr = s_(i.address) || 'the property';
-    return { subject: `Please finish signing again: ${addr}`, body: [`${i.side === 'vendor' ? 'Hello' : 'Dear'} ${first},`,
-      `The document for ${addr} changed after you finished signing, and that change has since been taken back. Please open the link I sent you earlier and finish signing again. You'll be asked for a new code.`,
+    const first = s_(i.first) || 'there', addr = s_(i.doc) || s_(i.address) || 'the property';
+    return { subject: `Please finish signing again: ${addr}`, body: [`${i.side === 'vendor' || i.doc ? 'Hello' : 'Dear'} ${first},`,
+      `${i.doc ? addr : 'The document for ' + addr} changed after you finished signing, and that change has since been taken back. Please open the link I sent you earlier and finish signing again. You'll be asked for a new code.`,
       `It all comes to me before anything goes anywhere. Any questions, just call me on ${TIM_PHONE}.`, 'Tim'].join('\n\n') };
   }
   // Tim's own notice, once per submitted round. i: { side, round, docRound, address, signers: [names], changes: [{ kind, page, text, by }], portalUrl }
   const KIND = { strike: 'line through text', cross: 'crossed-out passage', insert: 'words added', note: 'handwritten note', reinstate: 'reinstatement' };
   function roundNotice(i) {
+    if (i.doc) return DOC.notice(i);
     const side = i.side === 'vendor' ? 'vendors' : 'purchasers', ch = i.changes || [], addr = s_(i.address) || 'an offer';
     const subject = `Round ${i.round} submitted by the ${side}: ${addr}`;
     const lines = [`The ${side} (${names(i.signers || []) || 'everyone on that side'}) have signed and submitted Round ${i.round}${i.docRound && i.docRound !== i.round ? ` (Document round ${i.docRound})` : ''} for ${addr}. It is locked.`,
@@ -471,11 +486,11 @@
   // Tim's urgent email when a party asks from their own link (024; Offers fixes 3 adds going back to the last sealed round): the subject,
   // what they ask for, and what has (and hasn't) happened. Only ever to Tim.
   function requestNotice(i) {
-    const v = i.side === 'vendor', who = v ? 'a vendor' : 'a purchaser', back = (+i.round || 1) - 1, addr = s_(i.address) || 'an offer';
+    const v = i.side === 'vendor', who = i.doc ? 'someone signing' : v ? 'a vendor' : 'a purchaser', back = (+i.round || 1) - 1, addr = s_(i.doc) || s_(i.address) || 'an offer';
     const ask = i.kind === 'withdraw' ? 'withdraw' : i.kind === 'revert' ? (back >= 1 ? `go back to Round ${back} as it was signed` : 'start this round again from the beginning') : 'stop signing for now';
     const short = i.kind === 'withdraw' ? 'withdraw' : i.kind === 'revert' ? (back >= 1 ? `go back to Round ${back}` : 'start the round again') : 'stop signing';
-    const after = i.kind === 'revert' ? `Nothing has been set aside yet. Only their own link has stopped, and nobody else has been told. Open the offer to ${back >= 1 ? `go back to Round ${back}` : 'start the round again'}, or let them carry on:`
-      : 'Nothing is frozen yet. Only their own link has stopped, and nobody else has been told. Open the offer to Freeze now or Withdraw now:';
+    const after = i.kind === 'revert' ? `Nothing has been set aside yet. Only their own link has stopped, and nobody else has been told. Open the ${i.doc ? 'document' : 'offer'} to ${back >= 1 ? `go back to Round ${back}` : 'start the round again'}, or let them carry on:`
+      : i.doc ? 'Only their own link has stopped, and nobody else has been told. Open the document to stop it, or let them carry on:' : 'Nothing is frozen yet. Only their own link has stopped, and nobody else has been told. Open the offer to Freeze now or Withdraw now:';
     return { subject: `URGENT: ${who} asks to ${short}: ${addr}`, who, ask, after };
   }
 
@@ -591,7 +606,7 @@
     return { subject: `${first} changed ${n > 1 ? n + ' answers' : 'an answer'}: ${addr}`, body: [`${who} changed ${n > 1 ? 'their answers to these questions' : 'their answer to this question'} on their appraisal for ${addr}:`,
       qs.map(q => `- ${q}`).join('\n'), 'What they say now is on the appraisal, under Your priorities. Your plan may need a small change.', i.portalUrl ? `Open the appraisal: ${s_(i.portalUrl)}` : ''].filter(Boolean).join('\n\n') };
   }
-  const MAIL = { LINK, BLANK_RE, get TIM_PHONE() { return TIM_PHONE; }, setAgent, allChanges, stillNeeded, signLinkDraft, reopenedDraft, finishAgainDraft, roundNotice, agreedDrafts, agreedPrice, agreedDates, agreedNotice, PRICE_BLANK, DEPOSIT_HOLDERS, depositRecommended, withdrawDrafts, requestNotice, firstWorkingDay, parseDate, longDate, toHtml, P_ACTION,
+  const MAIL = { LINK, BLANK_RE, get TIM_PHONE() { return TIM_PHONE; }, setAgent, allChanges, stillNeeded, signLinkDraft, reopenedDraft, finishAgainDraft, docCopyDraft: DOC.copy, roundNotice, agreedDrafts, agreedPrice, agreedDates, agreedNotice, PRICE_BLANK, DEPOSIT_HOLDERS, depositRecommended, withdrawDrafts, requestNotice, firstWorkingDay, parseDate, longDate, toHtml, P_ACTION,
     APPRAISAL_LINK, appraisalDraft, appraisalEventNotice, appraisalDocNotice, appraisalChangesNotice, appraisalShareMail, signupCodeMail };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = MAIL; root.MAIL = MAIL;

@@ -13,6 +13,7 @@
      sha256Hex(text)          SHA-256 of a string (UTF-8), worked out here so the mock database and the tests need nothing else
      chainHash, verifyChain   the timeline's hash chain: each event carries the fingerprint of the one before it
      executionLines(rec)      the execution record's wording (never on the REINZ pages: it is a page added at the end)
+     docLines(rec, words)    the same for any other document in Doc signer: neutral words, every round
      renderRound(PDFLib, ...) the Round 1 PDF: the approved draft untouched, with signatures, initials and marks added on top, and the
                               execution record appended
 
@@ -361,7 +362,40 @@
   // rec: { address, offer_ref, round, draft: { number, sha256 }, places_sha256, made_at, signers: [{ name, method, verified_at, witnessed_by,
   //   id_sighted, consent_at, receipts: [{ guide, version, sha256, at, pages }], first_tap, last_tap, finished_at, places, ua, net, seen_sha256 }],
   //   marks: [{ kind, page, by, at, reviewed_at }], replaced: [{ number, at }] } -> lines [{ t, bold?, size?, gap? }]
+  // the record of any other document (Doc signer, 123), every round of it: rec.doc is its name. It names nobody a buyer or a seller, and the document isn't a form of
+  // anyone's. rec as executionLines' and NEGO.roundLines', and doc_sides, final. words: what each kind of change is called (NEGO.KIND_WORDS)
+  function docLines(rec, words) {
+    const L = [], add = (t, o) => L.push(Object.assign({ t: ansi(t) }, o || {})), W = words || MARK_NAMES, round = rec.round || 1, two = rec.doc_sides > 1, names = (rec.signers || []).map(s => s.name);
+    const and = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1], what = c => `Page ${c.page}: ${W[c.kind] || c.kind}${c.kind === 'insert' && c.text ? ' "' + c.text + '"' : c.kind === 'strike' && c.text ? ' striking "' + c.text + '"' : ''} by ${c.by}, ${NZ(c.at)}`;
+    add('Signing record', { bold: true, size: 15 });
+    add('This page is added by McGuire Real Estate after the document. Nothing in the document itself has been changed: every signature, date and change is added on top.', { size: 8.5 });
+    add(`Document: ${rec.doc}`, { gap: 6 }); if (rec.address) add(`About: ${rec.address}`); add(`${two ? `Round ${round}. ` : ''}Signed by ${and(names)}.`);
+    add(`The document as it was put in, fingerprint (SHA-256): ${(rec.draft && rec.draft.sha256) || ''}`, { size: 8 });
+    if (round > 1) add(`It answers Round ${(rec.base && rec.base.round) || round - 1}, fingerprint (SHA-256): ${(rec.base && rec.base.sha256) || ''}`, { size: 8 });
+    add(`This copy was made and locked by the server on ${NZ(rec.made_at)}. Its own fingerprint is recorded when it is locked, and it is never changed.`, { size: 8.5 });
+    if (round > 1) { const ch = rec.changes || []; add(ch.length ? `Changes made in this round (${ch.length}), each initialled by ${and(names)}:` : `No changes: Round ${round - 1} was accepted as it stood.`, { bold: true, gap: 8 }); ch.forEach(c => add(what(c) + '.', { size: 8.5 })); }
+    if ((rec.own || []).length) { add('Added by a signer in this round (their own mark, not a change):', { bold: true, gap: 8 }); rec.own.forEach(c => add(what(c) + '.', { size: 8.5 })); }
+    if ((rec.lifted || []).length) { add('Taken off this copy at the place of a change (it still shows on the earlier round):', { bold: true, gap: 8 });
+      rec.lifted.forEach(x => add(`Page ${x.page}: the ${x.kind === 'signature' ? 'signature' : x.kind === 'name' ? 'date' : 'initials'} of ${x.who} from Round ${x.round}.`, { size: 8.5 })); }
+    (rec.signers || []).forEach(s => {
+      add(s.name, { bold: true, gap: 8 });
+      if (s.method === 'in_person' && s.no_id_check_at) add(`Signed in person on Tim McGuire's device, without an identity check: Tim McGuire chose to finish without one, ${NZ(s.no_id_check_at)}.`);
+      else if (s.method === 'in_person') { add(`Signed in person on Tim McGuire's device. ${s.witnessed_by || 'Tim McGuire'} saw them sign.`);
+        if (s.id_checked_at) add(`Tim McGuire checked their photo ID (${ID_TYPES[s.id_sighted] || s.id_sighted}; the type only, no ID number is kept): ${NZ(s.id_checked_at)}.`, { size: 8.5 }); }
+      else { add('Signed by a personal link sent only to them.'); add(`Email verified with a one-time code on ${NZ(s.verified_at)}.`); }
+      add(`Agreed to sign electronically: ${NZ(s.consent_at)}.`);
+      add(`Did ${s.places === 1 ? 'the 1 place' : `all ${s.places} places`} themselves: first ${NZ(s.first_tap)}, last ${NZ(s.last_tap)}. Finished: ${NZ(s.finished_at)}.`, { size: 8.5 });
+      add(`Device: ${String(s.ua || 'not recorded').slice(0, 160)}`, { size: 7.5 });
+      if (s.net) add(`Network (kept only as a fingerprint): ${String(s.net).slice(0, 16)}`, { size: 7.5 });
+      add(`Fingerprint (SHA-256) of what they saw and signed: ${s.seen_sha256 || ''}`, { size: 7.5 });
+    });
+    if (round === 1 && (rec.marks || []).length) { add('Marks made while signing', { bold: true, gap: 8 }); rec.marks.forEach(m => add(what(m) + (m.reviewed_at ? '; checked by Tim McGuire ' + NZ(m.reviewed_at) : '') + '.', { size: 8.5 })); }
+    if (two || rec.final) add(rec.final ? (two ? 'Every side has signed this same version, so it is final.' : 'Everyone has signed, so it is final.') : 'It isn\'t final yet: the other side has still to sign this version.', { bold: true, gap: 8 });
+    add('Contact details are never printed here.', { size: 7.5, gap: 6 });
+    return L;
+  }
   function executionLines(rec) {
+    if (rec.doc) return docLines(rec);
     const L = [], add = (t, o) => L.push(Object.assign({ t: ansi(t) }, o || {}));
     add('Execution record', { bold: true, size: 15 });
     add('This page is added by McGuire Real Estate after the agreement. It is not part of the REINZ form, and nothing on the form has been changed.', { size: 8.5 });
@@ -440,7 +474,7 @@
   const ccaPages = pages => (pages || []).filter(p => (p.items || []).map(i => i.s).join(' ').replace(/\s+/g, ' ').match(/client and customer acknowledg/i)).map(p => p.n);
 
   const SIGN = { sha256Hex, sha256Bytes, ZERO, chainHash, chainBody, verifyChain, canon, makePlaces, placesFor, markPlaces, markRect, markOk, MARK_NAMES, filledGroups, rectOfMap, overlap,
-    executionLines, renderRound, snapStrike, ID_TYPES, NO_ROOM, NEAR, textRects, placeRow, GUIDE_NAMES, ccaPages, NZ, IW, IH,
+    executionLines, docLines, renderRound, snapStrike, ID_TYPES, NO_ROOM, NEAR, textRects, placeRow, GUIDE_NAMES, ccaPages, NZ, IW, IH,
     chattelsArea, chattelsBoxes, insideOf, CHATTELS_MSG, OWN_KINDS, isOwn, drawAdded };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = SIGN; root.SIGN = SIGN;

@@ -189,6 +189,7 @@ begin
   m := public.agent_mail_draft_add(o, 'sign_link', w, array['dr-other@example.com'], '{}', 'For you to sign: Access form', 'Hi Robin [the signing link]', null); perform public.agent_mail_draft_review(m, true);
   t := public.offer_mail_take(m, 'dr'); tok := t->>'token';
   r := public.offer_sign_open(tok, '192.0.2.1', 'test'); perform pg_temp.ck('link: opened, with the document''s name', (r->>'ok')::boolean and r->>'doc' = 'Access form' and r->>'first' = 'Robin');
+  perform pg_temp.ck('link: its name for Tim''s notices, by a real link only', public.offer_sign_doc(tok) = 'Access form' and public.offer_sign_doc(repeat('x', 43)) is null and not has_function_privilege('authenticated', 'public.offer_sign_doc(text)', 'execute') and not has_function_privilege('anon', 'public.offer_sign_doc(text)', 'execute'));
   r := public.offer_sign_code(tok, '192.0.2.1'); ses := public.offer_sign_verify(tok, r->>'code', '192.0.2.1', 'test')->>'session'; perform public.offer_sign_consent(tok, ses, '192.0.2.1', 'test');
   st := public.offer_sign_state(tok, ses);
   perform pg_temp.ck('link: what they are given', st#>>'{signing,doc}' = 'Access form' and st#>>'{signing,doc_sides}' = '2' and jsonb_array_length(st#>'{signing,places}') = 2 and st#>'{signing,places}' @> '[{"kind":"date"}]' and st#>'{signing,layers,0,places}' @> '[{"id":"date:datsam1:s1","kind":"name"}]' and st#>'{signing,parties,purchasers}' = '[]' and not st::text like '%sam@example.com%');

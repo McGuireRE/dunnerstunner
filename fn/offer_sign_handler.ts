@@ -72,6 +72,7 @@ export function executionRecord(m: any) {
       ...(s.id_checked_at ? { id_checked_at: s.id_checked_at } : {}), ...(s.no_id_check_at ? { no_id_check_at: s.no_id_check_at } : {}) })),   // 029: Tim's ID check in person, with its time
     marks: (m.marks || []).map((k: any) => Object.assign({ kind: k.kind, page: k.page, by: k.by, at: k.at, reviewed_at: k.reviewed_at }, (k.kind === "strike" || k.kind === "insert") && k.geometry?.text ? { text: k.geometry.text } : {})),   // the struck words (Offers fixes 2), and added text (029); marks before it have none
     replaced: m.replaced || [],
+    ...(m.doc ? { doc: String(m.doc), doc_sides: Number(m.doc_sides) || 1 } : {}),   // any other document (Doc signer, 123): its own name, and how many sides sign it
   };
 }
 const wrap = (inner: string) => `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1F1D1A;max-width:560px">${inner}<p style="color:#6E6A65;font-size:13.5px">McGuire Real Estate · Tim McGuire · 027 562 7207</p></div>`;
@@ -109,6 +110,9 @@ export function makeHandler(d: Deps) {
       if (!same) throw new Error(`A line through text on page ${k.page} doesn't match the words on the document, so the round wasn't locked. Tim will look into it.`);
     }
   }
+  const docTitle = (m: any, round: number) => `${m.doc}${Number(m.doc_sides) > 1 ? `, Round ${round}` : ""}${m.address ? ": " + m.address : ""}`;
+  // the name of any other document, for Tim's own notices about a signer's link; null for an offer, and before migration 123 (the words are then as they were)
+  const docName = async (token: string): Promise<string | null> => { try { const r = await d.rpc("offer_sign_doc", { p_token: token }); return r.error || typeof r.data !== "string" || !r.data ? null : r.data; } catch (_) { return null; } };
   // a round: made here from the approved draft and what the database holds, stored, fingerprinted from the stored file, then locked.
   // Round 1 as phase 3 made it; from Round 2 on, the working copy from every round's layers (src/nego-core.js).
   async function lockRound(signingId: string, actor: string) {
@@ -120,8 +124,8 @@ export function makeHandler(d: Deps) {
     const n = m.number || 1, round = m.round || 1;
     let bytes: Uint8Array, record: any, formed = false;
     if (round === 1) {
-      record = executionRecord(m);
-      bytes = (await d.renderRound(draft, { places: m.places, taps: m.taps, signers: m.signers, marks: m.marks, record, title: `Round 1 (signed by the purchasers): ${m.address || "agreement"}` })).bytes;
+      record = executionRecord(m); formed = !!m.doc && record.doc_sides === 1; if (formed) record.final = true;
+      bytes = (await d.renderRound(draft, { places: m.places, taps: m.taps, signers: m.signers, marks: m.marks, record, title: m.doc ? docTitle(m, 1) : `Round 1 (signed by the purchasers): ${m.address || "agreement"}` })).bytes;
     } else {
       const N = d.nego, earlier = m.earlier || [];
       const L = { doc_round: round, number: n, side: m.side, signing_id: m.signing_id, places: m.places, taps: (m.taps || []).map((t: any) => ({ place_id: t.place_id, signer: t.signer })), signers: m.signers, marks: m.marks };
@@ -131,12 +135,12 @@ export function makeHandler(d: Deps) {
       // a signer's own initials, name or signature (029) is not a change
       const isOwn = (k: any) => !!(d.sign && d.sign.isOwn ? d.sign.isOwn(k) : ["own_initials", "own_name", "own_signature"].includes(k && k.kind));
       const chg = (m.marks || []).filter((k: any) => !isOwn(k)), own = (m.marks || []).filter(isOwn);
-      formed = chg.length === 0 && outstanding.length === 0 && Object.keys(sides).length === 2;
+      formed = m.doc ? N.anyFinal(earlier.concat([L]), sides, true) : chg.length === 0 && outstanding.length === 0 && Object.keys(sides).length === 2;
       const base = earlier[earlier.length - 1] || {};
       const rec = Object.assign({}, executionRecord(m), { number: n, document: m.document, round, side: m.side, base: { round: base.doc_round, sha256: base.sha256 }, link_changes: m.link_changes == null ? null : !!m.link_changes,
-        changes: chg.map((k: any) => ({ kind: k.kind, page: k.page, by: k.by, at: k.at, text: k.kind === "insert" || k.kind === "strike" ? k.geometry?.text || undefined : undefined })), ...(own.length ? { own: own.map((k: any) => ({ kind: k.kind, page: k.page, by: k.by, at: k.at })) } : {}), lifted, outstanding: outstanding.length });
+        changes: chg.map((k: any) => ({ kind: k.kind, page: k.page, by: k.by, at: k.at, text: k.kind === "insert" || k.kind === "strike" ? k.geometry?.text || undefined : undefined })), ...(own.length ? { own: own.map((k: any) => ({ kind: k.kind, page: k.page, by: k.by, at: k.at })) } : {}), lifted, outstanding: outstanding.length, ...(m.doc ? { final: formed } : {}) });
       // the record keeps the title and drawing version, so the round can be drawn again from its layers and come out byte for byte the same
-      const title = `Round ${round} (signed by the ${m.side === "vendor" ? "vendors" : "purchasers"}): ${m.address || "agreement"}`;
+      const title = m.doc ? docTitle(m, round) : `Round ${round} (signed by the ${m.side === "vendor" ? "vendors" : "purchasers"}): ${m.address || "agreement"}`;
       record = Object.assign({}, rec, { title, draw_version: N.DRAW_VERSION, check: { lifted, outstanding } });
       bytes = (await d.renderWorking(draft, { ink: st.ink, changes: st.changes, own: st.own, lines: N.roundLines(rec), title })).bytes;
     }
@@ -148,13 +152,13 @@ export function makeHandler(d: Deps) {
     if (ssha !== sha) throw new Error("A different file is already stored where the round goes, so it wasn't locked. Tim will look into it.");
     await call("offer_file_confirm", { p_path: path, p_sha256: ssha, p_size: stored.length, p_actor: actor });
     const lk = await call("offer_round_lock", { p_signing: signingId, p_path: path, p_sha256: ssha, p_size: stored.length, p_execution: record, p_actor: actor });
-    const who = m.side === "vendor" ? "vendor" : "purchaser", next = round === 1 ? "Nothing has gone to the vendors. Look at it, then present it when you are ready." : formed ? "Both sides have now signed the same version with nothing outstanding. Open the offer to confirm the agreement." : `Nothing has gone back to the ${m.side === "vendor" ? "purchasers" : "vendors"}. Look at it, then present it when you are ready.`;
+    const who = m.side === "vendor" ? "vendor" : "purchaser", next = m.doc ? "" : round === 1 ? "Nothing has gone to the vendors. Look at it, then present it when you are ready." : formed ? "Both sides have now signed the same version with nothing outstanding. Open the offer to confirm the agreement." : `Nothing has gone back to the ${m.side === "vendor" ? "purchasers" : "vendors"}. Look at it, then present it when you are ready.`;
     // Tim alone is told, once per submitted round (Tim, 24 November 2026: he mediates; nobody else hears of it until he presents it)
     if (!lk.existing) {
       const portal = `${(d.portalUrl || "https://portal.dunnerstunner.co.nz/").replace(/\/?$/, "/")}properties/${m.property_id}/offers/${m.offer_id}/signing/${signingId}`;
-      const nt = d.mail ? d.mail.roundNotice({ side: m.side || "purchaser", round, docRound: m.doc_round, address: m.address, signers: (m.signers || []).map((s: any) => s.name),
+      const nt = d.mail ? d.mail.roundNotice({ ...(m.doc ? { doc: String(m.doc), final: formed } : {}), side: m.side || "purchaser", round, docRound: m.doc_round, address: m.address, signers: (m.signers || []).map((s: any) => s.name),
         changes: (m.marks || []).filter((c: any) => !["own_initials", "own_name", "own_signature"].includes(c.kind)).map((c: any) => ({ kind: c.kind, page: c.page, text: c.geometry && c.geometry.text, by: c.by_name || c.by })), portalUrl: portal }) : null;
-      const extra = `<p>${esc(next)}</p><p>Fingerprint: <code>${esc(ssha.slice(0, 16))}</code></p>`;
+      const extra = `${next ? `<p>${esc(next)}</p>` : ""}<p>Fingerprint: <code>${esc(ssha.slice(0, 16))}</code></p>`;
       try { await d.sendMail("offer_round_locked", { to: d.timEmail, subject: nt ? nt.subject : `Round ${round} submitted: ${m.address || "an offer"}`, html: nt ? d.mail.toHtml(nt.body).replace(/<\/div>$/, extra + "</div>") : wrap(`<p>Round ${round} for ${esc(m.address || "")} is signed and locked.</p>${extra}<p><a href="${esc(portal)}">${esc(portal)}</a></p>`) }); } catch (_) { /* the round is locked either way */ }
     }
     return { number: lk.number, round: lk.round || round, sha256: lk.sha256, existing: !!lk.existing, formed };
@@ -274,7 +278,7 @@ export function makeHandler(d: Deps) {
       if (action === "open") {
         const r = await call("offer_sign_open", { p_token: token, p_net: net, p_ua: ua });
         if (!r || r.ok !== true) return json({ ok: false });
-        return json({ ok: true, first: String(r.first || ""), address: String(r.address || ""), finished: !!r.finished, stopped: r.stopped ? String(r.stopped) : null, held: !!r.held, email_hint: String(r.email_hint || ""), side: r.side === "vendor" ? "vendor" : "purchaser", round: Number(r.round) || 1 });
+        return json({ ok: true, first: String(r.first || ""), address: String(r.address || ""), finished: !!r.finished, stopped: r.stopped ? String(r.stopped) : null, held: !!r.held, email_hint: String(r.email_hint || ""), side: r.side === "vendor" ? "vendor" : "purchaser", round: Number(r.round) || 1, ...(r.doc ? { doc: String(r.doc) } : {}) });
       }
       if (action === "send_code") {
         const r = await call("offer_sign_code", { p_token: token, p_net: net });
@@ -318,7 +322,7 @@ export function makeHandler(d: Deps) {
         if (r.reopened > 0) {
           await agentLoad();
           for (const x of r.reopened_signers || []) { if (!x.email || !x.id) continue;
-            try { const w = d.mail ? d.mail.reopenedDraft({ first: String(x.name || "").split(" ")[0], address: r.address, by: r.by, side: r.side }) : { subject: `A change to initial: ${r.address || "the offer"}`, body: `Please open the link I sent you earlier and initial the change. Tim` };
+            try { const w = d.mail ? d.mail.reopenedDraft({ ...(r.doc ? { doc: String(r.doc) } : {}), first: String(x.name || "").split(" ")[0], address: r.address, by: r.by, side: r.side }) : { subject: `A change to initial: ${r.doc || r.address || "the offer"}`, body: `Please open the link I sent you earlier and initial the change. Tim` };
               await call("offer_mail_draft_sys", { p_offer: r.offer_id, p_signer: x.id, p_to: [x.email], p_subject: w.subject, p_body: w.body }); } catch (_) { /* Tim sees the reopened signer on the round's page either way */ } }
         }
         return json({ ok: true, id: r.id, reopened: r.reopened });
@@ -334,7 +338,9 @@ export function makeHandler(d: Deps) {
         let emailed = null;
         if (r.held) { emailed = true; const what = ({ note: "wrote a note", strike: "put a line through text", cross: "crossed out a box", reinstate: "reinstated a line or box", insert: "added text", own_initials: "added their own initials", own_name: "added their own name", own_signature: "added their own signature" } as Record<string, string>)[kind];
           const words = kind === "insert" || kind === "strike" ? `<blockquote style="border-left:3px solid #C9C4BD;margin:0;padding:4px 12px">${esc(String(body.geometry.text || "").slice(0, 300))}</blockquote>` : "";
-          try { await d.sendMail("offer_sign_marked", { to: d.timEmail, subject: `A purchaser marked the offer: ${r.address || "an offer"}`, html: wrap(`<p><strong>${esc(r.name)}</strong> ${esc(what)} on page ${esc(r.page)} of their offer for <strong>${esc(r.address || "")}</strong>, from their signing link.</p>${words}<p>Signing is held until you check it on the signing page and re-approve it. Nobody else has been told.</p>`) }); } catch (_) { emailed = false; } }
+          const doc = await docName(token);
+          if (doc) { try { await d.sendMail("offer_sign_marked", { to: d.timEmail, subject: `Marked while signing: ${doc}`, html: wrap(`<p><strong>${esc(r.name)}</strong> ${esc(what)} on page ${esc(r.page)} of <strong>${esc(doc)}</strong>, from their signing link.</p>${words}<p>Signing is held until you check it on the signing page. Nobody else has been told.</p>`) }); } catch (_) { emailed = false; } }
+          else try { await d.sendMail("offer_sign_marked", { to: d.timEmail, subject: `A purchaser marked the offer: ${r.address || "an offer"}`, html: wrap(`<p><strong>${esc(r.name)}</strong> ${esc(what)} on page ${esc(r.page)} of their offer for <strong>${esc(r.address || "")}</strong>, from their signing link.</p>${words}<p>Signing is held until you check it on the signing page and re-approve it. Nobody else has been told.</p>`) }); } catch (_) { emailed = false; } }
         return json({ ok: true, id: r.id, held: !!r.held, emailed });
       }
       if (action === "ask") {
@@ -346,18 +352,19 @@ export function makeHandler(d: Deps) {
         const html = decline ? `<p><strong>${esc(r.name)}</strong> (${v ? "a vendor" : "a purchaser"}) has declined Round ${esc(r.round)} for <strong>${esc(r.address || "")}</strong> as it stands:</p>${quoted}<p>If that is final, record it on the offer page (A side has withdrawn). Nothing has been sent to the ${v ? "purchasers" : "vendors"}.</p>`
           : later ? `<p><strong>${esc(r.name)}</strong> (${v ? "a vendor" : "a purchaser"}) is answering Round ${esc(r.round)} for <strong>${esc(r.address || "")}</strong> and asks for a change:</p>${quoted}<p>You can switch on changes from their link for this round by presenting it again, or make the change with them in person.</p>`
           : `<p><strong>${esc(r.name)}</strong> is signing their offer for <strong>${esc(r.address || "")}</strong> and asks for a change:</p>${quoted}<p>If it needs changing, correct the offer, re-draft and approve it, and release it again. Everyone then signs the new version.</p>`;
-        try { await d.sendMail(decline ? "offer_sign_decline" : "offer_sign_ask", { to: d.timEmail, subject, html: wrap(html) }); } catch (_) { emailed = false; }
+        const doc = await docName(token);
+        try { await d.sendMail(decline ? "offer_sign_decline" : "offer_sign_ask", doc ? { to: d.timEmail, subject: `${decline ? "Not signing" : "Asks for a change"}: ${doc}`, html: wrap(`<p><strong>${esc(r.name)}</strong> ${decline ? "says no to" : "asks for a change to"} <strong>${esc(doc)}</strong> (${esc(r.address || "")}):</p>${quoted}<p>Nobody else has been told.</p>`) } : { to: d.timEmail, subject, html: wrap(html) }); } catch (_) { emailed = false; }
         return json({ ok: true, emailed });
       }
       if (action === "request") {
         const kind = body.kind === "withdraw" ? "withdraw" : body.kind === "freeze" ? "freeze" : body.kind === "revert" ? "revert" : "";
         const r = await call("offer_sign_request", { p_token: token, p_session: session, p_kind: kind, p_reason_key: String(body.reason_key || ""), p_reason: String(body.reason || "").slice(0, 600), p_net: net });
         let emailed = true;
-        const v = r.side === "vendor", page = `${(d.portalUrl || "https://portal.dunnerstunner.co.nz/").replace(/\/?$/, "/")}properties/${r.property_id}/offers/${r.offer_id}`;
+        const doc = await docName(token), v = r.side === "vendor", page = `${(d.portalUrl || "https://portal.dunnerstunner.co.nz/").replace(/\/?$/, "/")}properties/${r.property_id}/offers/${r.offer_id}`;
         // the wording is shared with Tim's screen and the tests (src/mail-core.js requestNotice); the same words as before when it isn't loaded
-        const rn = d.mail && d.mail.requestNotice ? d.mail.requestNotice({ kind, side: r.side, round: r.round, address: r.address }) : null;
+        const rn = d.mail && d.mail.requestNotice ? d.mail.requestNotice({ ...(doc ? { doc } : {}), kind, side: r.side, round: r.round, address: r.address }) : null;
         const subject = rn ? rn.subject : `URGENT: ${v ? "a vendor" : "a purchaser"} asks to ${kind === "withdraw" ? "withdraw" : "stop signing"}: ${r.address || "an offer"}`;
-        const html = `<p style="color:#9B2C2C"><strong>Urgent.</strong></p><p><strong>${esc(r.name)}</strong> (${v ? "a vendor" : "a purchaser"}) asks to ${rn ? esc(rn.ask) : kind === "withdraw" ? "withdraw" : "stop signing for now"} on Round ${esc(r.round)} for <strong>${esc(r.address || "")}</strong>.</p>`
+        const html = `<p style="color:#9B2C2C"><strong>Urgent.</strong></p><p><strong>${esc(r.name)}</strong>${doc ? "" : ` (${v ? "a vendor" : "a purchaser"})`} asks to ${rn ? esc(rn.ask) : kind === "withdraw" ? "withdraw" : "stop signing for now"}${doc ? `: <strong>${esc(doc)}</strong>` : ` on Round ${esc(r.round)} for <strong>${esc(r.address || "")}</strong>`}.</p>`
           + `<p>Their reason:</p><blockquote style="border-left:3px solid #C9C4BD;margin:0;padding:4px 12px">${esc(r.reason)}</blockquote>`
           + `<p>${esc(rn ? rn.after : "Nothing is frozen yet. Only their own link has stopped, and nobody else has been told. Open the offer to Freeze now or Withdraw now:")}</p><p><a href="${esc(page)}">${esc(page)}</a></p>`;
         try { await d.sendMail("offer_sign_request", { to: d.timEmail, subject, html: wrap(html) }); } catch (_) { emailed = false; }

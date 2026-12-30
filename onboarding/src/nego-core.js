@@ -15,6 +15,7 @@
    changePlaces(...)          the initials of everyone on the countering side beside one change
    renderWorking(PDFLib, ...) a locked round or the agreed copy: the draft untouched, the standing ink and every change on top, the date
                               Tim typed (the agreed copy only), and a record on pages of its own at the end
+   anyPlaces, anyDue, anyFinal, presentAny   the same for any other document in Doc signer, whose places are the boxes Tim put on it
    roundLines, agreementLines the wording of those records (never on the REINZ pages)
    timelineHtml, zip, crc32   the lawyers' pack: every locked round byte for byte, the agreed copy and the timeline as a readable page
 
@@ -165,6 +166,37 @@
     return { places, blocking, counts, first, standing: st };
   }
 
+  /* ───── any other document (Doc signer, migration 123) ───── */
+  // Where each side signs is where Tim put the boxes: { sides: [[{ id, name }], ...], boxes: [{ id, who, kind, page, x, y, w, h }] }. The side that signs first is
+  // 'purchaser' in the records and the one after is 'vendor'; nobody is shown those words. The same rows as the database's doc_places and doc_due
+  function anyPlaces(doc, side) {
+    const pos = new Map((((doc || {}).sides || [])[side === 'vendor' ? 1 : 0] || []).map((p, i) => [p.id, i + 1]));
+    return ((doc || {}).boxes || []).filter(b => pos.has(b.who)).sort((a, b) => a.page - b.page || b.y - a.y || a.x - b.x || (a.id < b.id ? -1 : 1)).map(b => { const n = pos.get(b.who);
+      return { id: `${b.kind === 'signature' ? 'sig' : b.kind === 'initial' ? 'init' : 'date'}:${b.id}:s${n}`, signer: n, kind: b.kind, why: b.kind === 'initial' ? 'ack' : 'block', ref: b.id, page: b.page, x: b.x, y: b.y, w: b.w, h: b.h,
+        label: b.kind === 'signature' ? 'Sign here' : b.kind === 'initial' ? 'Initial here' : 'The date you sign' }; });
+  }
+  // who on a side has to sign again: a change since they last signed took their signature, or its date, off the working copy
+  function anyDue(layers, side) {
+    const last = {}; (layers || []).filter(L => L.side === side).forEach(L => (L.places || []).forEach(p => { if (p.kind === 'signature' && p.why === 'block') last[p.signer] = Math.max(last[p.signer] || 0, L.doc_round); }));
+    return [...new Set(standing(layers).lifted.filter(x => x.side === side && x.why === 'block' && x.by_round > (last[x.signer] || 0)).map(x => x.signer))].sort((a, b) => a - b);
+  }
+  // final: one side has signed, or two have and the newest round changed nothing with nothing left to sign
+  function anyFinal(layers, sides, twoSided) {
+    if (!twoSided) return true; const L = (layers || []).slice().sort((a, b) => a.doc_round - b.doc_round), n = L[L.length - 1], st = standing(L);
+    return !!n && n.doc_round > 1 && !(n.marks || []).some(m => !SIGN.isOwn(m)) && !outstanding(st, sides).length && !['purchaser', 'vendor'].some(s => anyDue(L, s).length);
+  }
+  // what the side the newest round goes to does: all its own boxes the first time; after that, those who lost their signature sign (and date) again. Everyone initials
+  // each change. change: the initials alone, which is what agent_doc_present is given (it puts the side's own boxes in itself)
+  function presentAny(input) {
+    const side = input.side, layers = input.layers || [], st = standing(layers), first = !layers.some(L => L.side === side), pages = input.pages || [], signers = (((input.doc || {}).sides || [])[side === 'vendor' ? 1 : 0] || []).map((p, i) => ({ position: i + 1, name: p.name }));
+    const due = new Set(anyDue(layers, side)), own = anyPlaces(input.doc, side).filter(p => first || (p.why === 'block' && due.has(p.signer))), change = [], blocking = [], obs = rectsOf(st).concat(own);
+    st.changes.forEach(c => { const need = signers.filter(s => !st.ink.some(k => k.side === side && k.signer === s.position && initialsFor(k, c.id))); if (!need.length) return;
+      const page = pages.find(p => p.n === c.page); if (!page) { blocking.push({ id: 'chg:' + c.id, label: 'A change', why: `Page ${c.page} isn't in the document.` }); return; }
+      initialsBeside(c, need, page, obs).forEach(p => { change.push(p); obs.push(p); }); });
+    const places = own.concat(change), counts = {}; signers.forEach(s => { counts[s.position] = places.filter(p => p.signer === s.position && p.kind !== 'date').length; });
+    return { places, change, blocking, counts, first, standing: st, signers };
+  }
+
   /* ───── words ───── */
   const KIND_WORDS = { note: 'a note', strike: 'a line through text', cross: 'a crossed-out box', reinstate: 'a reinstatement', insert: 'typed words', own_initials: 'their own initials', own_name: 'their own name', own_signature: 'their own signature' };
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -181,6 +213,7 @@
   //   draft: { number, sha256 }, places_sha256, made_at, signers (as SIGN.executionLines), changes: [{ kind, page, by, at, text? }],
   //   lifted: [{ side, who, kind, page, by_round }], outstanding }
   function roundLines(rec) {
+    if (rec.doc) return SIGN.docLines(rec, KIND_WORDS);   // any other document (Doc signer)
     const L = [], add = (t, o) => L.push(Object.assign({ t: ansi(t) }, o || {}));
     add(`Execution record: Round ${rec.round}`, { bold: true, size: 15 });
     add('This page is added by McGuire Real Estate after the agreement. It is not part of the REINZ form, and nothing on the form has been changed: every change is added on top.', { size: 8.5 });
@@ -301,7 +334,7 @@
     sign_cancelled: 'Signing stopped', sign_replaced: 'Replaced by a newer draft', sign_change_asked: 'Asked Tim for a change', round_locked: 'Round locked', round_presented: 'Tim authorised presentation',
     round_change: 'A change was made', document_closed: 'Document closed for a fresh copy', agreement_formed: 'Agreement formed',
     party_request: 'Asked Tim to stop', offer_frozen: 'Tim froze the offer', offer_unfrozen: 'Tim unfroze the offer', request_carry_on: 'Tim let them carry on', offer_withdrawn_now: 'Withdrawn',
-    deposit_holder_chosen: 'Deposit holder chosen',
+    deposit_holder_chosen: 'Deposit holder chosen', doc_changed: 'Home and sellers changed', doc_started: 'Put in to be signed',
     sign_undone: 'Undone (kept on the record)', sign_redrawn: 'Signature and initials drawn again', round_reset: 'Tim started the round again', round_reverted: 'Tim went back to the last sealed round',
     agreement_held: 'Confirmation held while frozen (not locked, sealed or dated)', agreement_hold_discarded: 'Held confirmation discarded' };
   const escH = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -363,7 +396,7 @@
     const all = parts.concat(central, [end]), out = new Uint8Array(all.reduce((a, b) => a + b.length, 0)); let p = 0; all.forEach(b => { out.set(b, p); p += b.length; }); return out;
   }
 
-  const NEGO = { typedItems, textWidth, changeRect, atPlace, ROW_REACH, inkOf, standing, outstanding, formed, presentPlaces, changePlaces, initialsBeside, rectsOf, KIND_WORDS, fullDate, parseFullDate, roundLines, agreementLines,
+  const NEGO = { typedItems, textWidth, changeRect, atPlace, ROW_REACH, inkOf, standing, outstanding, formed, presentPlaces, anyPlaces, anyDue, anyFinal, presentAny, changePlaces, initialsBeside, rectsOf, KIND_WORDS, fullDate, parseFullDate, roundLines, agreementLines,
     renderWorking, redrawRound, nextTermNo, timelineHtml, eventWords, zip, crc32, sideName, other, MONTHS, DRAW_VERSION, textWidth, initialsFor };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = NEGO; root.NEGO = NEGO;

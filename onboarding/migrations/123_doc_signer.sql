@@ -12,7 +12,7 @@
 -- New triggers, each only ever stricter: a draft of one of these can't be approved, or sent to sign, once the home or the sellers differ from what it was made with.
 -- Replaced, checked first: guard_offer (doc is put on once, by agent_doc_offer, and its kind never changes), is_property_party (someone put down as the owner of a home that
 --   isn't a property file can't open it by signing in: only takes access away), timeline_signs (an agreement made here for a home not listed with him isn't a listing's first offer).
--- B2 adds: agent_doc_start, agent_doc_places, agent_doc_release, agent_doc_present (Tim's only) and the doc_ functions they use (inside only); doc_any_final, a trigger that makes
+-- B2 adds: agent_doc_start, agent_doc_places, agent_doc_release, agent_doc_present (Tim's only), the doc_ functions they use (inside only) and offer_sign_doc (the offer-sign function's); doc_any_final, a trigger that makes
 --   'any' final when the last round is locked; and a branch in eighteen shared functions for 'any' alone (section 6), each guarded by a print of the text it was written against.
 -- Stricter, not looser: a draft, an approval or a signing of 'any' is made only by those four, so none of a sale's own functions can be used on one.
 set local lock_timeout = '5s';
@@ -278,6 +278,9 @@ create function public.doc_any(p_offer uuid) returns boolean language sql stable
 -- what a signer's page and the locked copy are told, beside what they always were: nothing at all for a sale
 create function public.doc_any_json(p_offer uuid) returns jsonb language sql stable security definer set search_path = public as $$
   select coalesce((select jsonb_build_object('doc', doc->>'name', 'doc_sides', jsonb_array_length(doc->'sides')) from public.property_offers where id = p_offer and doc->>'kind' = 'any'), '{}'::jsonb) $$;
+-- its name for Tim's own notices about a signer's link (a request to stop, a change asked for): the offer-sign function's alone, as the other offer_sign_ ones
+create function public.offer_sign_doc(p_token text) returns text language sql stable security definer set search_path = public as $$
+  select o.doc->>'name' from public.offer_signers s join public.offer_signings g on g.id = s.signing_id join public.property_offers o on o.id = g.offer_id where s.id = (public.offer_sign_find(p_token)).id and o.doc->>'kind' = 'any' $$;
 -- does this person's drawing need initials? Always, except on any other document with no box for them (or once theirs is drawn again: the two are kept together)
 create function public.doc_init_needed(p_signing uuid, p_signer uuid) returns boolean language sql stable security definer set search_path = public as $$
   select not public.doc_any(g.offer_id) or exists (select 1 from public.offer_sign_taps t where t.signer_id = s.id) or exists (select 1 from public.offer_sign_redraws r where r.signer_id = s.id)
@@ -596,6 +599,7 @@ end $x$;
 revoke all on function public.doc_listed(uuid), public.doc_facts_now(uuid, uuid), public.doc_print(uuid, uuid), public.doc_row(uuid, uuid), public.guard_doc_facts(),
   public.agent_doc_home(uuid, text, boolean), public.agent_doc_read(uuid, uuid), public.agent_doc_save(uuid, uuid, jsonb, jsonb), public.agent_doc_offer(uuid, jsonb, uuid), public.agent_doc_drop(uuid) from public, anon, authenticated;
 grant execute on function public.agent_doc_home(uuid, text, boolean), public.agent_doc_read(uuid, uuid), public.agent_doc_save(uuid, uuid, jsonb, jsonb), public.agent_doc_offer(uuid, jsonb, uuid), public.agent_doc_drop(uuid) to authenticated;
-revoke all on function public.doc_any(uuid), public.doc_any_json(uuid), public.doc_init_needed(uuid, uuid), public.doc_place_initials(uuid, text), public.doc_dated(uuid, jsonb), public.doc_date_taps(uuid, boolean), public.doc_places(jsonb, text), public.doc_due(uuid, text), public.doc_sides_clean(jsonb), public.doc_boxes_clean(jsonb, jsonb, jsonb), public.doc_signing_put(public.property_offers, uuid, text, jsonb, jsonb, int, text, uuid, uuid, boolean, boolean, jsonb), public.doc_any_final(), public.doc_ready(jsonb),
+revoke all on function public.offer_sign_doc(text), public.doc_any(uuid), public.doc_any_json(uuid), public.doc_init_needed(uuid, uuid), public.doc_place_initials(uuid, text), public.doc_dated(uuid, jsonb), public.doc_date_taps(uuid, boolean), public.doc_places(jsonb, text), public.doc_due(uuid, text), public.doc_sides_clean(jsonb), public.doc_boxes_clean(jsonb, jsonb, jsonb), public.doc_signing_put(public.property_offers, uuid, text, jsonb, jsonb, int, text, uuid, uuid, boolean, boolean, jsonb), public.doc_any_final(), public.doc_ready(jsonb),
   public.agent_doc_start(uuid, uuid, jsonb), public.agent_doc_places(uuid, jsonb, jsonb), public.agent_doc_release(uuid, text, jsonb, boolean), public.agent_doc_present(uuid, text, jsonb, boolean, boolean, boolean) from public, anon, authenticated;
 grant execute on function public.agent_doc_start(uuid, uuid, jsonb), public.agent_doc_places(uuid, jsonb, jsonb), public.agent_doc_release(uuid, text, jsonb, boolean), public.agent_doc_present(uuid, text, jsonb, boolean, boolean, boolean) to authenticated;
+grant execute on function public.offer_sign_doc(text) to service_role;
