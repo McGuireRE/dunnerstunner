@@ -67,3 +67,22 @@ what is live today (111) and doesn't need 112. Look afterwards: no table `crm_ke
 The old page first (a commit with the files as they were), then `113_autosave_undo.sql`, which writes the history line of any visit still open before it
 takes its line out of `double_known` and drops 113's functions and its one table. Words still waiting on a device (`localStorage`, `mre-keep:...`) stay there unread by the old page: send them first by
 opening Home on each device while the new page is up.
+
+## The seven small fixes
+Found by the last review of the batch that took this live; built 30 Dec 2026 on Tim's "Yes" (4:32pm NZDT), not live yet. Page only: no migration, no function.
+Undo: the page as it was before. Tests: the new parts of `keep-return` (each failed on 4bafc5e1).
+1. A choice set back to blank is let go of (`typedHere`), and a box he has emptied himself is never filled from kept words (`plHis`).
+2. Let's agree: `tOver` names what the chosen file's new agreement already had and loses, and `KEEP.forget` clears it, so it can't come back. What hangs
+   on an answer goes with it (`AG_PAIRS`: a price's basis, a method's date). Where an older change of his on the home's own agreement beats what he
+   typed, that is said too.
+3. "Opening..." shows at the button while the file is read and drawn (`pickOpening`); only the way out can be tapped. Typing another address calls it off;
+   Save says why it waits.
+4. The blank page's words go only once the file's page has drawn (`carry.drawn`), and the choosing (`tok`) always ends.
+5. Questions before we meet: older words are kept on the page's own card (`KEEP.wordsAside`) until "Let only this go", which leaves the newer ones.
+6. `SHUT`: while the portal's sign-in page shows, a page that was still reading draws into nothing.
+7. A campaign from the packages page is kept from the moment the page opens, with the address it was put together for (`brought`), and goes to that home's
+   file. A home with its own campaign package keeps that, and his is named. For another address it isn't used unless he says so. Brought while the page
+   holds another home's words, he is asked which to go on with. The price for the example sets the Trade Me listing, wherever the price came from. (The
+   campaign and timeline can't be changed before the agreement is first saved, so nothing else of them is carried.)
+   One kept by the older page, which didn't note whose it was, is always asked about ("an earlier home"). If the price list (`catalogue.js`) didn't load,
+   a campaign waits, kept or just come (`NO_CAT`): the page says so, Save and Use this file stop, and it is there once the page is refreshed.
