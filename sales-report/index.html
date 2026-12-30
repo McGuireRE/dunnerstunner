@@ -305,7 +305,7 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--bg); }
 .card.soft { border: 1px dashed var(--accent); background: var(--accent-soft); }
 .upd-first { grid-column: 1 / -1; }
-.early .hero, .early #reviewBand, .early #aboutBand, .early #whoBox, .early #moreBand, .early .pin { display: none !important; }
+.early .hero, .early #reviewBand, .early #aboutBand, .early #whoBox, .early #moreBand, .early .pin, .early .cbar { display: none !important; }
 .own { padding-top: 26px; }
 .own .page { max-width: 34em; }
 .own h1 { font-size: 34px; }
@@ -350,14 +350,7 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .ask { border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--accent-soft); }
 .ask p { margin: 0; }
 [data-look="fun"] .ask { border: 2px solid var(--ink); }
-#svCard a.btn, #svFoot a.btn { display: inline-flex; align-items: center; text-decoration: none; }
-.sv-who { display: flex; align-items: center; gap: 14px; }
-.sv-who img { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; flex: none; }
-.sv-who h3 { margin: 0; }
-.sv-who p { margin: 2px 0 0; }
-.sv-done { margin: 18px 0 0; }
-.sv-done p { margin: 0; }
-.sv-done .linkbtn, .sv-how { display: inline-block; }
+#svFoot a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 #svFoot .row { margin-top: 14px; }
 #svFoot .sv-how { margin: 10px 0 0; }
 .note { border-left: 3px solid var(--line); padding-left: 14px; }
@@ -689,6 +682,82 @@ html { scroll-padding-top: 56px; }
 
 </script>
 <script>
+(function () {
+  'use strict';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const css = `
+.cbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: var(--bg); color: var(--ink); border-top: 1px solid var(--line); box-shadow: 0 -2px 8px rgba(0, 0, 0, .08); font: 400 14.5px/1.25 var(--body);
+  padding: 8px max(16px, 5vw, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(16px, 5vw, env(safe-area-inset-left, 0px)); }
+.cbar * { box-sizing: border-box; }
+.cbar-in, .cbar-how { max-width: 1040px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
+.cbar img { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; flex: none; background: #FFFFFF; }
+.cbar-who { flex: 1 1 auto; min-width: 0; }
+.cbar-who b { display: block; font-size: 15.5px; font-weight: 600; overflow-wrap: anywhere; }
+.cbar a { color: var(--ink); text-decoration: none; }
+.cbar-l { white-space: nowrap; font-size: 16.5px; font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; }
+.cbar a.cbar-l:hover { text-decoration: underline; }
+.cbar-num { white-space: nowrap; }
+.cbar a.cbar-b { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 10px; font-size: 16px; font-weight: 600; white-space: nowrap; flex: none; }
+.cbar a.cbar-go { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+.cbar a:focus-visible, .cbar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cbar-how { justify-content: space-between; margin-bottom: 6px; }
+.cbar-how p { margin: 0; }
+.cbar-how button { font: 600 14.5px var(--body); color: var(--ink); background: none; border: 0; min-width: 44px; min-height: 44px; padding: 0 4px; text-decoration: underline; cursor: pointer; flex: none; }
+[data-look="fun"] .cbar { border-top-width: 2px; }
+[data-look="fun"] .cbar a.cbar-b { border-width: 2px; border-radius: 0; font-weight: 700; }
+[data-look="fun"] .cbar a.cbar-go { font-size: 19px; }   /* large text, so white on the poster red reads (AA) */
+@media (max-width: 700px) { .cbar-w { display: none !important; } }
+@media (min-width: 701px) { .cbar-n { display: none !important; } .cbar-in { gap: 18px; } }
+@media (min-width: 701px) and (max-width: 840px) { .cbar-m { display: none !important; } }
+@media (max-width: 350px) { .cbar img { display: none; } }
+@media (max-width: 700px) { .cbar.typing { display: none; } }   /* a phone's keyboard is up: the room is theirs */
+@media (max-height: 340px) { .cbar { position: static; } }      /* a phone on its side: only at the foot */
+@media print { .cbar { display: none !important; } }
+`;
+  const how = () => { const u = navigator.userAgent || '';
+    if (/FBAN|FBAV|Instagram|MicroMessenger|; wv\)/.test(u)) return 'If nothing opened, open this page in your phone\'s own browser (it\'s in this app\'s menu) and tap it there.';
+    if (/iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1)) return 'When my card opens, scroll to the foot of it and tap Create New Contact.';
+    if (/Android/.test(u)) return 'If my card doesn\'t open by itself, open the file your phone just downloaded, then tap Save.';
+    return 'Open the file that just downloaded to add me to your contacts.'; };
+  const slug = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const href = (root, name) => root.replace(/\/$/, '') + '/contact-card/' + (slug(name) || 'contact') + '.vcf';
+  let bar = null, told = false;
+  const room = () => { const st = bar && getComputedStyle(bar), h = st && st.display !== 'none' && st.position === 'fixed' ? bar.offsetHeight : 0; document.body.style.paddingBottom = h ? h + 'px' : ''; document.documentElement.style.scrollPaddingBottom = h ? h + 8 + 'px' : ''; };
+  function make() {
+    const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s);
+    bar = document.createElement('aside'); bar.className = 'cbar'; bar.id = 'cbar'; document.body.appendChild(bar);
+    if ('ResizeObserver' in window) new ResizeObserver(room).observe(bar);
+    window.addEventListener('resize', room);
+    const types = e => !!(e && e.matches && e.matches('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"])'));
+    document.addEventListener('focusin', e => { bar.classList.toggle('typing', types(e.target)); room(); });
+    document.addEventListener('focusout', () => setTimeout(() => { bar.classList.toggle('typing', types(document.activeElement)); room(); }, 0));
+    bar.addEventListener('click', e => {
+      if (e.target.closest('#cbarX')) { told = false; help(); const g = document.getElementById('cbarGo'); if (g) g.focus({ preventScroll: true }); return; }
+      if (e.target.closest('#cbarGo')) setTimeout(() => { told = true; help(); }, 400);
+    });
+  }
+  function help() {
+    const h = bar.querySelector('#cbarHow'); if (!h) return;
+    h.innerHTML = told ? '<div class="cbar-how"><p>' + esc(how()) + '</p><button type="button" id="cbarX">Close</button></div>' : ''; room();
+  }
+  function show(k) {
+    k = k || {}; const name = String(k.name || '').trim();
+    if (!name) { if (bar) { bar.hidden = true; bar.innerHTML = ''; room(); } return; }
+    if (!bar) make();
+    const first = name.split(/\s+/)[0], tel = String(k.phone || '').replace(/[^0-9+]/g, ''), call = tel ? 'href="tel:' + esc(tel) + '"' : '', mail = /^[^@\s]+@[^@\s]+$/.test(k.email || '') ? 'href="mailto:' + esc(k.email) + '"' : '';
+    bar.hidden = false; bar.setAttribute('aria-label', 'Contact ' + name);
+    bar.innerHTML = '<div id="cbarHow" role="status"></div><div class="cbar-in">' + (k.pic ? '<img src="' + esc(k.pic) + '" alt="" width="42" height="42">' : '')
+      + '<div class="cbar-who"><b translate="no">' + esc(name) + '</b>' + (tel ? '<a class="cbar-n cbar-num" ' + call + '>' + esc(k.phone) + '</a>' : '') + (k.company ? '<span class="' + (tel ? 'cbar-w' : '') + '">' + esc(k.company) + '</span>' : '') + '</div>'
+      + (tel ? '<a class="cbar-l cbar-w" ' + call + '>' + esc(k.phone) + '</a>' : '') + (mail ? '<a class="cbar-l cbar-w cbar-m" ' + mail + '>' + esc(k.email) + '</a>' : '')
+      + (tel ? '<a class="cbar-b cbar-n" ' + call + ' aria-label="Call ' + esc(first) + ' on ' + esc(k.phone) + '">Call</a>' : mail ? '<a class="cbar-b cbar-n" ' + mail + '>Email</a>' : '')
+      + (k.href ? '<a class="cbar-b cbar-go" id="cbarGo" href="' + esc(k.href) + '" aria-label="Save my contact">Save<span class="cbar-w">&nbsp;my contact</span></a>' : '') + '</div>';
+    help();
+  }
+  window.CBAR = { show, href, how };
+})();
+
+</script>
+<script>
 window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sales-report', key: 'sb_publishable_luFnpeEPhaXWotpQiwVcVw_Yhkii6-1', pub: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/storage/v1/object/public/site-public/', wx: 'https://packages.dunnerstunner.co.nz/front/weather.js' };
 // The sale texts' own form (078, onboarding/TEXT-SIGNUP-PLAN.md), built by build.py into the Dunedin Sales Report and the sale texts' page
 // (sale-texts/). window.TXF holds
@@ -975,7 +1044,7 @@ window.TXF = (function () {
     $('aboutMe').innerHTML = `<h2>${esc(ab.heading || 'A bit about me')}</h2>${pic ? `<img class="me-pic" src="${esc(pic)}" alt="${esc(c.name || 'Tim')}" width="84" height="84">` : ''}`
       + String(ab.body || '').split(/\n\s*\n/).map(t => t.trim()).filter(Boolean).map(t => `<p>${esc(t)}</p>`).join('')
       + (reach ? `<p>Any questions? ${reach}.</p>` : '') + '<div id="svFoot"></div>';
-    $('aboutBand').hidden = false;
+    $('aboutBand').hidden = false; contactBar(c);
     $('foot').textContent = 'Sale figures from REINZ, as held in McGuire Real Estate\'s records' + (D && D.latest ? ', to ' + longDate(D.latest) : '') + '. Homes only. Floor and land areas are as recorded at sale or by the council, and some were not recorded.'
       + (h ? ' Header video: ' + (h.credit || 'DunedinNZ') + '.' : '') + ' Prepared by ' + (c.name || 'Tim McGuire') + ', McGuire Real Estate Limited' + (c.licence ? ', ' + c.licence.replace(/\.$/, '') : '') + '.';
     privacyName = c.name || 'Tim McGuire';
@@ -1145,29 +1214,15 @@ window.TXF = (function () {
   }
   const nextLink = () => D.reader ? '<p class="small" id="nextP" style="margin:14px 0 0">Want this for next time? <button class="linkbtn" type="button" id="nextGo">Get a link of your own</button></p>' : '';
   document.addEventListener('click', ev => { if (ev.target.closest('#nextGo') && $('wall')) { $('wall').scrollIntoView({ block: 'start' }); $('fn').focus({ preventScroll: true }); } });
-  /* ───────── (112) "Save my contact": his card, for the phone's own contacts. The file comes from the contact-card door (fn/contact_card_handler.ts),
-     which reads it from About and contact each time. Under the headline figures until it is tapped, one line after that, and always at the foot
-     beside his photo. That it was tapped is kept on this phone only: nobody is told ───────── */
-  const SAVED = 'mreSavedContact', svWas = () => { try { return localStorage.getItem(SAVED) === '1'; } catch (e) { return false; } };
-  const svOld = svWas(); let svTap = '';   // tapped on an earlier visit; where it was tapped on this one: top or foot (from the foot, the box above stays as it is, so the page doesn't jump)
-  const svHow = () => { const u = navigator.userAgent || '';
-    if (/FBAN|FBAV|Instagram|MicroMessenger|; wv\)/.test(u)) return 'If nothing opened, open this page in your phone\'s own browser (it\'s in this app\'s menu) and tap it there.';
-    if (/iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1)) return 'When my card opens, scroll to the foot of it and tap Create New Contact.';
-    if (/Android/.test(u)) return 'If my card doesn\'t open by itself, open the file your phone just downloaded, then tap Save.';
-    return 'Open the file that just downloaded to add me to your contacts.'; };
-  function contactCard() {
-    const box = $('svCard'), foot = $('svFoot'), c = (D.look || {}).contact || {}, k = c.card;
-    if (!box) return;
-    if (!k || !/\/sales-report$/.test(C.fn || '')) { box.innerHTML = ''; if (foot) foot.innerHTML = ''; return; }
-    const href = C.fn.replace(/sales-report$/, 'contact-card/') + (slug(c.name || '') || 'contact') + '.vcf', a = (id, cls, at) => `<a class="${cls}" id="${id}" href="${esc(href)}"${svTap === at ? ' aria-describedby="svHow"' : ''}>Save my contact</a>`;
-    const on = [c.phone && 'mobile', c.email && 'email', k.whatsapp && 'WhatsApp', k.office && 'office'].filter(Boolean), list = on.length > 1 ? on.slice(0, -1).join(', ') + ' and ' + on[on.length - 1] : on[0];
-    const pic = /^profile\/[A-Za-z0-9._-]{1,80}$/.test(String(c.photo_path || '')) ? C.pub + c.photo_path : '', how = at => svTap === at ? `<p class="small sv-how" id="svHow">${esc(svHow())}</p>` : '';
-    box.innerHTML = svOld || svTap === 'top' ? `<div class="sv-done">${how('top')}<p class="small">Need my details again? ${a('svGo', 'linkbtn', 'top')}</p></div>`
-      : `<div class="card txt" id="svBox"><div class="sv-who">${pic ? `<img src="${esc(pic)}" alt="" width="72" height="72">` : ''}<div><h3>${esc(c.name || '')}</h3>${[k.role, k.company].filter(Boolean).map(t => `<p>${esc(t)}</p>`).join('')}</div></div>
-        <div class="row">${a('svGo', 'btn', 'top')}</div><p class="fine">Adds my ${list} to your contacts in one go${c.phone ? ', so you know who\'s calling' : ''}.</p></div>`;
-    if (foot) foot.innerHTML = `<div class="row">${a('svGo2', 'btn ghost', 'foot')}</div>${how('foot')}`;
-    [['svGo', 'top'], ['svGo2', 'foot']].forEach(([id, at]) => { const g = $(id); if (g) g.addEventListener('click', () => setTimeout(() => {
-      svTap = at; try { localStorage.setItem(SAVED, '1'); } catch (e) { } const on = document.activeElement, stay = !on || on === document.body || on === g; contactCard(); if (stay && $(id)) $(id).focus({ preventScroll: true }); }, 400)); });
+  /* ───────── Tim's contact details: always in view in the bar along the foot (contact-bar.js, Tim, 30 Dec 2026: never under the suburb's figures,
+     where they read as his), and "Save my contact" (112) again beside his photo. The file comes from the contact-card door, which reads it from
+     About and contact each time. Nobody is told of a tap ───────── */
+  function contactBar(c) {
+    const k = c.card, foot = $('svFoot'), root = /\/sales-report$/.test(C.fn || '') && k ? C.fn.replace(/\/sales-report$/, '') : '', href = root ? window.CBAR.href(root, c.name) : '';
+    const pic = /^profile\/[A-Za-z0-9._-]{1,80}$/.test(String(c.photo_path || '')) ? C.pub + c.photo_path : '';
+    window.CBAR.show({ name: c.name, company: (k && k.company) || 'McGuire Real Estate', phone: c.phone, email: c.email, pic, href });
+    foot.innerHTML = href ? `<div class="row"><a class="btn ghost" id="svGo2" href="${esc(href)}">Save my contact</a></div><p class="small sv-how" id="svHow" role="status" hidden></p>` : '';
+    if (href) $('svGo2').addEventListener('click', () => setTimeout(() => { $('svHow').textContent = window.CBAR.how(); $('svHow').hidden = false; }, 400));
   }
   function landing() {
     cur = null; $('pick').value = '';
@@ -1176,9 +1231,9 @@ window.TXF = (function () {
     const figs = [[D.R.length.toLocaleString('en-NZ'), 'homes sold across Dunedin in the past year'], [money(DMED), 'home median across Dunedin'], [String(E.length), 'suburbs and areas with sales'], [days.length ? Math.round(med(days)) + ' days' : 'n/a', 'median time to sell']];
     main.innerHTML = `<section class="band"><div class="wrap"><p class="lede">${D.first_name ? 'Hi ' + esc(D.first_name) + '. ' : ''}Pick a suburb to see every home that sold there over the 12 months to ${esc(longDate(D.to))}: the key figures, a chart of prices, the most recent sales with photos, and the full list.</p>
       <div class="figs">${figs.map(([v, k]) => `<div class="fg"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join('')}</div>
-      <div id="svCard"></div><div id="txCard"></div>${nextLink()}
+      <div id="txCard"></div>${nextLink()}
       ${subList(e => plural(e.R.length, 'sale', 'sales') + (e.R.length > 2 ? ' · median ' + money(med(e.R.map(x => x.p))) : '') + (e.note ? ' · ' + esc(e.note) : ''))}</div></section>`;
-    wireFind(); contactCard(); textsCard();
+    wireFind(); textsCard();
   }
   function suburb(e) {
     cur = e; showAll = false; scale(e); sel = { type: 'recent', key: 'recent' }; $('pick').value = e.slug;
@@ -1195,7 +1250,7 @@ window.TXF = (function () {
     main.innerHTML = `<section class="band"><div class="wrap">
       <p class="lede">Every home that sold in ${esc(nm)} over the 12 months to ${esc(longDate(D.to))}${multi ? ' (' + esc(e.subs.join(', ')) + ', counted together because buyers treat them as one market)' : ''}. The most recent sales are picked out, and you can switch to any price band.</p>
       <div class="figs">${figs.map(([v, k]) => `<div class="fg"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join('')}</div>
-      <div id="svCard"></div><div id="txCard"></div>${nextLink()}
+      <div id="txCard"></div>${nextLink()}
       <div id="chart" style="margin-top:22px"></div><p class="saleat" id="saleAt" role="status" aria-live="polite"></p>
     </div></section>
     <section class="band alt"><div class="wrap">
@@ -1216,7 +1271,7 @@ window.TXF = (function () {
       <p class="small" style="max-width:44em">Newest first. The sales picked out above carry a red edge.</p>
       <details id="allD"${R.length <= 60 ? ' open' : ''}><summary>All ${R.length} sales</summary><div class="scroll"><table class="t" id="tAll"></table></div></details>
     </div></section>`;
-    feature(); contactCard(); textsCard();
+    feature(); textsCard();
     if (!seenSuburb.has(e.slug)) { seenSuburb.add(e.slug); photos([], e.slug); }
   }
   const tileHtml = x => {
