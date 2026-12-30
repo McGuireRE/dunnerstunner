@@ -2,7 +2,7 @@
 -- then raises, which undoes it all. A line in CAPITALS means something was wrong. Invented homes, people and figures only; no email is sent.
 do $t$
 declare bad text := ''; n_ok int := 0; j jsonb; j2 jsonb; w jsonb; pid uuid; q uuid; o1 uuid; o2 uuid; o3 uuid; s1 uuid := gen_random_uuid(); s2 uuid := gen_random_uuid(); s3 uuid := gen_random_uuid(); k uuid; dr uuid := gen_random_uuid(); dr2 uuid := gen_random_uuid(); bl uuid := gen_random_uuid(); mp uuid := gen_random_uuid(); n int; lh uuid;
-  agent text; owner1 text; b_off text; b_props text; b_sign text; b_ev text; b_funcs text; b_trg text; b_pol text; b_tab text; h text := repeat('a1', 32); pr text; det jsonb; t0 int; l0 int;
+  agent text; owner1 text; b_off text; b_props text; b_sign text; b_ev text; b_funcs text; b_who text; b_trg text; b_pol text; b_tab text; h text := repeat('a1', 32); pr text; det jsonb; t0 int; l0 int;
 begin
   insert into public.agents (email, name) values ('rb-agent@example.com', 'RB Agent');
   agent := jsonb_build_object('sub', '00000000-0000-4000-8000-0000000000e6', 'email', 'rb-agent@example.com', 'role', 'authenticated', 'aal', 'aal2')::text;
@@ -10,7 +10,8 @@ begin
   det := '{"email":"rb-buyer@example.com","phone":"021 555 0100","seen_docs":"yes","sign":"digital","price":"500000","settlement":{"kind":"relative","days":20},"conditions":[],"purchasers":[{"first":"Ana","last":"Rbbuyer","email":"rb-buyer@example.com","phone":"021 555 0100"}],"kiwisaver":false,"related":false,"lawyer_approval":false,"nominee":false,"privacy":true}';
   select md5(coalesce(string_agg(to_jsonb(x)::text, '|' order by x.id), '')) into b_off from public.property_offers x; select md5(coalesce(string_agg(to_jsonb(x)::text, '|' order by x.id), '')) into b_props from public.properties x;
   select md5(coalesce(string_agg(to_jsonb(x)::text, '|' order by x.id), '')) into b_sign from public.offer_signings x; select md5(coalesce(string_agg(to_jsonb(x)::text, '|' order by x.id), '')) into b_ev from public.offer_events x;
-  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('guard_offer', 'is_property_party', 'timeline_signs');
+  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('guard_offer', 'is_property_party', 'timeline_signs', 'guard_offer_signing_chattels', 'offer_sign_do_tap', 'offer_sign_do_marks', 'offer_sign_do_change', 'offer_private_hit', 'offer_sign_required', 'offer_sign_open', 'offer_sign_state', 'offer_round_material', 'offer_doc_layers', 'offer_mail_allowed', 'person_link_after', 'timeline_json', 'timeline_seller_view', 'timeline_fell_clean', 'search_rows', 'diary_tags_json', 'property_remove_block');
+  select md5(string_agg(p.oid::text || p.proname || pg_get_function_result(p.oid) || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text, '') || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_who from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
   select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) into b_trg from pg_trigger where not tgisinternal; select md5(string_agg(to_jsonb(x)::text, '|' order by x.tablename, x.policyname)) into b_pol from pg_policies x where schemaname = 'public';
   select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) into b_tab from information_schema.columns c where c.table_schema = 'public';
 
@@ -22,10 +23,14 @@ __MIGRATION__
   CHECK('no signing changed', b_sign = (select md5(coalesce(string_agg(to_jsonb(x)::text, '|' order by x.id), '')) from public.offer_signings x));
   CHECK('no offer record changed', b_ev = (select md5(coalesce(string_agg(to_jsonb(x)::text, '|' order by x.id), '')) from public.offer_events x));
   CHECK('no other function changed', b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('guard_offer', 'is_property_party', 'timeline_signs', 'doc_listed', 'doc_facts_now', 'doc_print', 'doc_row', 'guard_doc_facts', 'agent_doc_home', 'agent_doc_read', 'agent_doc_save', 'agent_doc_offer', 'agent_doc_drop')));
-  CHECK('no other trigger changed, the ones on signed records among them', b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal and tgname <> 'guard_doc_facts'));
-  CHECK('no policy changed', b_pol = (select md5(string_agg(to_jsonb(x)::text, '|' order by x.tablename, x.policyname)) from pg_policies x where schemaname = 'public'));
-  CHECK('two columns added and nothing else', b_tab = (select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) from information_schema.columns c where c.table_schema = 'public' and c.column_name not in ('doc', 'doc_draft')));
+    and p.proname not in ('guard_offer', 'is_property_party', 'timeline_signs', 'guard_offer_signing_chattels', 'offer_sign_do_tap', 'offer_sign_do_marks', 'offer_sign_do_change', 'offer_private_hit', 'offer_sign_required', 'offer_sign_open', 'offer_sign_state', 'offer_round_material', 'offer_doc_layers', 'offer_mail_allowed', 'person_link_after', 'timeline_json', 'timeline_seller_view', 'timeline_fell_clean', 'search_rows', 'diary_tags_json', 'property_remove_block',
+      'doc_listed', 'doc_facts_now', 'doc_print', 'doc_row', 'guard_doc_facts', 'agent_doc_home', 'agent_doc_read', 'agent_doc_save', 'agent_doc_offer', 'agent_doc_drop', 'doc_any', 'doc_any_json', 'doc_init_needed', 'doc_place_initials', 'doc_dated', 'doc_date_taps', 'doc_places', 'doc_due', 'doc_sides_clean', 'doc_boxes_clean', 'doc_signing_put', 'doc_any_final', 'agent_doc_start', 'agent_doc_places', 'doc_ready', 'agent_doc_release', 'agent_doc_present')));
+  CHECK('the changed ones answer the same people, the same way, as before', b_who = (select md5(string_agg(p.oid::text || p.proname || pg_get_function_result(p.oid) || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text, '') || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+    and p.proname not in ('doc_listed', 'doc_facts_now', 'doc_print', 'doc_row', 'guard_doc_facts', 'agent_doc_home', 'agent_doc_read', 'agent_doc_save', 'agent_doc_offer', 'agent_doc_drop', 'doc_any', 'doc_any_json', 'doc_init_needed', 'doc_place_initials', 'doc_dated', 'doc_date_taps', 'doc_places', 'doc_due', 'doc_sides_clean', 'doc_boxes_clean', 'doc_signing_put', 'doc_any_final', 'agent_doc_start', 'agent_doc_places', 'doc_ready', 'agent_doc_release', 'agent_doc_present')));
+  CHECK('no other trigger changed, the ones on signed records among them', b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal and tgname not in ('guard_doc_facts', 'doc_any_final')));
+  CHECK('no policy changed', b_pol = (select md5(string_agg(to_jsonb(x)::text, '|' order by x.tablename, x.policyname)) from pg_policies x where schemaname = 'public' and x.tablename <> 'doc_forms'));
+  CHECK('the one new table is read by Tim alone and written by nobody', (select relrowsecurity from pg_class where oid = 'public.doc_forms'::regclass) and (select count(*) = 1 and bool_and(cmd = 'SELECT' and qual = 'is_agent()') from pg_policies where tablename = 'doc_forms') and not has_table_privilege('anon', 'public.doc_forms', 'select') and not has_table_privilege('authenticated', 'public.doc_forms', 'insert') and not has_table_privilege('authenticated', 'public.doc_forms', 'update') and not has_table_privilege('authenticated', 'public.doc_forms', 'delete'));
+  CHECK('two columns and one table added and nothing else', b_tab = (select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) from information_schema.columns c where c.table_schema = 'public' and c.column_name not in ('doc', 'doc_draft') and c.table_name <> 'doc_forms'));
 
   -- ── who may call it ──
   perform set_config('request.jwt.claims', owner1, true);
@@ -35,7 +40,7 @@ __MIGRATION__
   REFUSED('someone else adding its offer', $q$select public.agent_doc_offer(gen_random_uuid(), '{}', gen_random_uuid())$q$, 'Only Tim');
   REFUSED('someone else taking one off', $q$select public.agent_doc_drop(gen_random_uuid())$q$, 'Only Tim');
   CHECK('the inside ones can''t be called from the browser', not has_function_privilege('authenticated', 'public.doc_row(uuid,uuid)', 'execute') and not has_function_privilege('authenticated', 'public.doc_facts_now(uuid,uuid)', 'execute') and not has_function_privilege('authenticated', 'public.doc_print(uuid,uuid)', 'execute')
-    and not has_function_privilege('authenticated', 'public.doc_listed(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.guard_doc_facts()', 'execute') and not has_function_privilege('anon', 'public.agent_doc_home(uuid,text)', 'execute'));
+    and not has_function_privilege('authenticated', 'public.doc_listed(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.guard_doc_facts()', 'execute') and not has_function_privilege('anon', 'public.agent_doc_home(uuid,text,boolean)', 'execute'));
   perform set_config('request.jwt.claims', agent, true);
 
   -- ── an address that isn't on file ──
@@ -145,6 +150,27 @@ __MIGRATION__
   CHECK('and nothing on the paper moves', exists (select 1 from public.property_people where property_id = pid and email = 'new.rb@example.com') and public.agent_doc_read(pid, o1)->>'print' = pr);
   -- a second one for the same home starts afresh, and the first keeps its own
   j := public.agent_doc_home(pid, null); CHECK('another for the same home', j->'now'->>'holder' = '' and (select doc->>'holder' = 'nzret' from public.property_offers where id = o1));
+
+  -- ── any other document (B2). Whole signings are in tests/doc-signer-run.sql; here, that it starts, is sent, and is no offer ──
+  j := public.agent_doc_home(null, '6 Rbdoc Road, Rbvale', true); pid := (j->>'property_id')::uuid; CHECK('no agreement is got ready for it', (select doc_draft is null from public.properties where id = pid));
+  set local session_replication_role = replica;
+  insert into public.property_documents (id, property_id, kind, name, title, path, bucket, source, created_by, mime_type, size_bytes, sha256) values (s3, pid, 'Other', 'rb.pdf', 'Rb form', 'properties/' || pid || '/docs/rb.pdf', 'property-files', 'uploaded', 'rb', 'application/pdf', 1, h);
+  set local session_replication_role = origin;
+  j2 := jsonb_build_object('name', 'Rb form', 'document_id', s3, 'sizes', '[[595,842]]'::jsonb, 'print', h, 'sides', jsonb_build_array(jsonb_build_array(jsonb_build_object('id', s1, 'name', 'Sam Rbsigner', 'email', ''))));
+  k := gen_random_uuid(); REFUSED('a file whose fingerprint isn''t confirmed', format('select public.agent_doc_start(%L, %L, %L)', pid, k, j2), 'confirmed by the server');
+  insert into public.offer_file_hashes (path, sha256, size_bytes, confirmed_by) values ('properties/' || pid || '/docs/rb.pdf', h, 1, 'rb');
+  o3 := (public.agent_doc_start(pid, k, j2)->>'offer_id')::uuid; CHECK('started once', (public.agent_doc_start(pid, k, j2)->>'offer_id')::uuid = o3);
+  REFUSED('sent with nowhere to sign', format('select public.agent_doc_release(%L, ''in_person'', %L)', o3, (select jsonb_build_object('name', doc->'name', 'sides', doc->'sides', 'boxes', doc->'boxes') from public.property_offers where id = o3)), 'signature box for Sam Rbsigner');
+  j := public.agent_doc_places(o3, jsonb_build_object('boxes', jsonb_build_array(jsonb_build_object('id', 'sigsam1', 'who', s1, 'kind', 'signature', 'page', 1, 'x', 60, 'y', 300, 'w', 120, 'h', 22))), '{"boxes":[]}');
+  REFUSED('sent as it was, not as it is', format('select public.agent_doc_release(%L, ''in_person'', ''{"boxes":[]}'')', o3), 'since you opened it');
+  j := public.agent_doc_release(o3, 'in_person', (j->'doc') - array['v', 'kind', 'key', 'blank_id', 'print', 'remember', 'known', 'by', 'at']); CHECK('sent', (j->>'ok')::boolean and (select count(*) = 1 from public.doc_forms where print = h));
+  CHECK('nobody who signs it is an owner or a buyer', not exists (select 1 from public.property_people where property_id = pid) and not exists (select 1 from public.person_links where property_id = pid));
+  CHECK('no sign of an offer', not exists (select 1 from public.timeline_signs(pid)) and (select go = 'doc-signer/{pid}/' || o3 and t[1] = 'Rb form' from public.search_rows() x where x.rid = o3) and public.property_remove_block(pid) like 'A document for signing%');
+  REFUSED('a draft put on one as if it were an offer', format('insert into public.offer_drafts (offer_id, property_id, number, blank_id, blank_sha256, map_id, details, placed, needs, path, sha256, size_bytes, created_by) select offer_id, property_id, 2, blank_id, blank_sha256, map_id, details, placed, needs, ''rb-x'', sha256, 1, ''rb'' from public.offer_drafts where offer_id = %L', o3), 'its own page');
+  REFUSED('its details changed', format('update public.property_offers set details = ''{}'' where id = %L', o3), 'cannot be changed');
+  REFUSED('an agreement''s boxes read as one', format('select public.agent_doc_places(%L, ''{"boxes":[]}'', ''{}'')', o1), 'No such document');
+  CHECK('the marks are off after', coalesce(current_setting('offers.fn', true), '') = '' and coalesce(current_setting('offers.doc_new', true), '') = '' and coalesce(current_setting('offers.doc_any', true), '') = '');
+  CHECK('the inside ones of B2 can''t be called from the browser', not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'doc\_%' and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))));
 
   raise exception 'ROLLBACK % checks as expected, nothing kept.%', n_ok, case when bad = '' then '' else ' WRONG:' || bad end;
 end $t$;

@@ -5,7 +5,10 @@
 //   d   two boxes of Home and sellers from two devices: both kept. The same box: the second is told what is there, and nothing of its is saved.
 //   e   it goes to be signed while Home and sellers is saving: refused, and the title stays as it was signed.
 //   f   a seller's name changes on the home's own page while the draft is being approved: whichever is first, a draft with the old name is never the approved one afterwards sent.
-//   g   the undo, after all that: every home, offer and record stays, the three functions are as they were, and an offer made here is an ordinary one.
+//   h   any other document put in twice (one key): one document. Sent twice at once: one signing, the same answer to both.
+//   i   its boxes from two devices: the second is told what is there, and nothing of its is saved. Sent while a box is moving: refused, or the box is refused; never one sent that he didn't see.
+//   g   the undo, after all that: refused while such a document is out to be signed; then every home, offer and record stays, each shared function is word for word as it was,
+//       and an offer made here is an ordinary one.
 // Control: a without lead_property_for's lock must make two homes, so the test sees it when there are two.
 // Run: node onboarding/tests/doc-signer-race.js        (named .js, not .test.js, so run-all.js doesn't run it: it needs PostgreSQL)
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path'), { randomUUID: id } = require('crypto');
@@ -24,7 +27,7 @@ const clean = (rs, m) => rs.forEach((r, i) => ok(!r.c, `${m}: session ${i + 1} f
 (async () => {
   execFileSync('sudo', [...U, 'createdb', '-T', process.env.QR_TEMPLATE || 'sl_tpl', DB], { cwd: '/tmp' });
   try {
-    const FN = `select string_agg(proname || md5(prosrc), ',' order by proname) from pg_proc where proname in ('guard_offer', 'is_property_party', 'timeline_signs');`, was = await one(FN), m = await psql(MIG('123_doc_signer.sql')); if (m.c) throw new Error('123 did not apply: ' + m.e);
+    const FN = `select string_agg(proname || md5(prosrc), ',' order by proname) from pg_proc where proname in ('guard_offer', 'is_property_party', 'timeline_signs', 'guard_offer_signing_chattels', 'offer_sign_do_tap', 'offer_sign_do_marks', 'offer_sign_do_change', 'offer_private_hit', 'offer_sign_required', 'offer_sign_open', 'offer_sign_state', 'offer_round_material', 'offer_doc_layers', 'offer_mail_allowed', 'person_link_after', 'timeline_json', 'timeline_seller_view', 'timeline_fell_clean', 'search_rows', 'diary_tags_json', 'property_remove_block');`, was = await one(FN), m = await psql(MIG('123_doc_signer.sql')); if (m.c) throw new Error('123 did not apply: ' + m.e);
     await one(`insert into public.agents (email, name) values ('rbd-agent@example.com', 'Rbd Agent') returning email;`);
     // a
     const home = a => `select public.agent_doc_home(null, '${a}')->>'property_id';`; let r = await race(tx(home('1 Rbd Road, Rbdvale'), HOLD), tx(home('1 rbd road, Rbdvale'))); clean(r, 'a');
@@ -54,9 +57,21 @@ const clean = (rs, m) => rs.forEach((r, i) => ok(!r.c, `${m}: session ${i + 1} f
     j = await start('6 Rbd Road, Rbdvale'); p = j.property_id; const s = id(); await one(tx(save(p, null, { sellers: [{ id: s, name: 'Rbd Robin', email: '' }] }, j.now))); const o6 = await one(tx(offer(p, id()))), D6 = await draft(o6, p);
     r = await race(tx(`update public.property_people set legal_name = 'Rbd Casey' where id = '${s}';`, HOLD), tx(`select public.agent_draft_approve('${D6.dr}', '${D6.kk}', '{}')->>'ok';`)); ok(!r[0].c, 'f: ' + r[0].e);
     const rel = await psql(tx(`select set_config('offers.fn', 'on', true) \\g /dev/null`, `insert into public.offer_signings (offer_id, property_id, draft_id, draft_sha256, method, pages, places, places_sha256, released_by) values ('${o6}', '${p}', '${D6.dr}', '${D6.kk}', 'in_person', '[[595,842]]', '[]', '${H}', 'rb');`)); ok(rel.c && /have changed since this draft/.test(rel.e), 'f: it was released with the old name: ' + JSON.stringify(rel)); out.f = 'never sent with the old name';
+    // h
+    p = JSON.parse(await one(tx(`select public.agent_doc_home(null, '7 Rbd Road, Rbdvale', true);`))).property_id; const dd = id(), who = id(), k7 = id(), pth = `properties/${p}/docs/rbd.pdf`;
+    await one(`begin; set local session_replication_role = replica; insert into public.property_documents (id, property_id, kind, name, title, path, bucket, source, created_by, mime_type, size_bytes, sha256) values ('${dd}', '${p}', 'Other', 'rbd.pdf', 'Rbd form', '${pth}', 'property-files', 'uploaded', 'rb', 'application/pdf', 1, '${H}'); insert into public.offer_file_hashes (path, sha256, size_bytes, confirmed_by) values ('${pth}', '${H}', 1, 'rb'); commit;`);
+    const st = `select public.agent_doc_start('${p}', '${k7}', ${q({ name: 'Rbd form', document_id: dd, sizes: [[595, 842]], print: H, sides: [[{ id: who, name: 'Rbd Sam', email: '' }]] })})->>'offer_id';`;
+    r = await race(tx(st, HOLD), tx(st)); clean(r, 'h'); ok(r[0].o === r[1].o && await one(`select count(*) from public.property_offers where property_id = '${p}';`) === '1', 'h: ' + JSON.stringify(r)); const o7 = r[0].o;
+    const box = y => ({ id: 'sigsam1', who, kind: 'signature', page: 1, x: 60, y, w: 120, h: 22 }), put = (b, was) => `select public.agent_doc_places('${o7}', ${q({ boxes: b })}, ${q({ boxes: was })});`;
+    // i
+    r = await race(tx(put([box(300)], []), HOLD), tx(put([box(500)], []))); clean(r, 'i'); ok(JSON.parse(r[0].o).ok && !JSON.parse(r[1].o).ok && JSON.parse(r[1].o).stale.boxes[0].y === 300, 'i: ' + JSON.stringify(r));
+    const seen = y => q({ name: 'Rbd form', sides: [[{ id: who, name: 'Rbd Sam', email: '' }]], boxes: [box(y)] }), send = y => `select public.agent_doc_release('${o7}', 'in_person', ${seen(y)})->>'id';`;
+    r = await race(tx(put([box(320)], [box(300)]), HOLD), tx(send(300))); ok(!r[0].c && r[1].c && /since you opened it/.test(r[1].e), 'i2: ' + JSON.stringify(r)); out.i = 'the second told; not sent unseen';
+    r = await race(tx(send(320), HOLD), tx(send(320))); clean(r, 'h2'); ok(r[0].o === r[1].o && await one(`select count(*) from public.offer_signings where offer_id = '${o7}';`) === '1' && await one(`select count(*) from public.offer_drafts where offer_id = '${o7}';`) === '1', 'h2: ' + JSON.stringify(r)); out.h = 'one document, one signing';
     // g
+    const early = await psql(MIG('123_doc_signer_undo.sql')); ok(early.c && /out for signing/.test(early.e), 'g: undone with a document out'); await one(tx(`select public.agent_offer_status('${o7}', 'withdrawn', now());`));
     const COUNT = `select (select count(*) from public.properties) || '|' || (select count(*) from public.property_offers) || '|' || (select count(*) from public.offer_events) || '|' || (select count(*) from public.offer_signings) || '|' || (select count(*) from public.property_people);`, had = await one(COUNT), un = await psql(MIG('123_doc_signer_undo.sql')); ok(!un.c, 'g: ' + un.e);
-    ok(await one(FN) === was && await one(COUNT) === had && await one(`select count(*) from pg_proc where proname like 'agent\\_doc\\_%' or proname like 'doc\\_%' or proname = 'guard_doc_facts';`) === '0' && await one(`select count(*) from pg_trigger where tgname = 'guard_doc_facts';`) === '0', 'g: not as it was'); out.g = 'as before, nothing lost';
+    ok(await one(FN) === was && await one(COUNT) === had && await one(`select count(*) from pg_proc where proname like 'agent\\_doc\\_%' or proname like 'doc\\_%' or proname = 'guard_doc_facts';`) === '0' && await one(`select count(*) from pg_trigger where tgname in ('guard_doc_facts', 'doc_any_final');`) === '0' && await one(`select count(*) from public.doc_forms;`) === '1', 'g: not as it was'); out.g = 'as before, nothing lost';
     const again = await psql(tx(`select public.agent_offer_correct('${o6}', ${q(Object.assign({}, DET, { price: '510000' }))}, 'By phone')->>'price';`)); ok(!again.c && again.o === '510000', 'g: an offer made here is not an ordinary one: ' + JSON.stringify(again));
   } finally { execFileSync('sudo', [...U, 'dropdb', '--force', DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify(out)); if (errs.length) { console.error('FAILED\n' + errs.join('\n')); process.exit(1); } console.log('PASS');
