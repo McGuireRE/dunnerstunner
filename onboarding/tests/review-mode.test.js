@@ -22,4 +22,4 @@ await p.screenshot({path:require('path').join(__dirname,'out','r1.png'),fullPage
 await p.click('[data-tp="2"]'); await p.waitForTimeout(300); const h3=await p.textContent('h1'); const canvas=!!(await p.$('canvas'));
 await p.screenshot({path:require('path').join(__dirname,'out','r3.png'),fullPage:true});
 await p.click('#next'); await p.waitForTimeout(300); const back=await p.textContent('h1');
-console.log(JSON.stringify({btn,hasAdj,phone:db1.agreement_people[0].phone,notes:db1.agreements[0].config.agent_notes,flag,enabledFields:disabled,vis,h3,canvas,back,errs},null,1)); await b.close();})();
+console.log(JSON.stringify({btn,hasAdj,phone:db1.agreement_people[0].phone,notes:(db1.agreement_notes||[]).map(x=>x.notes),flag,enabledFields:disabled,vis,h3,canvas,back,errs},null,1)); await b.close();})();
