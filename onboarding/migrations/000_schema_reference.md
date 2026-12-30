@@ -2808,3 +2808,17 @@ No new table. `site_profile.example_pictures` (jsonb, `{kind: {path, at}}`) is T
 - `agent_appraisal_plan_settle(snapshot, plan, seen, package, package_was, checked)`: keeps the settled plan and writes the same thing to the home's marketing package (`agent_campaign_package`). `{ok: false, stale: 'plans' | 'package'}` when something is newer than he saw. Refused for an appraisal sent before this round of owners.
 
 Undo: `118_seller_plans_undo.sql`, before 117's. Practice run: `tests/seller-plans-practice.sql`.
+
+## 122_quick_listing.sql (the quick listing; built 30 December 2026, NOT applied; needs 120, nothing from 121). Undo: 122_quick_listing_undo.sql, which stops once a basic appraisal has been sent
+No new table, and no stored row changes. QUICK-LISTING-PLAN.md, part A.
+- `agent_quick_list(p_key, p_property, p_address, p_different, p_people [{legal_name, pref_name, email, phone}])` answers `{property_id, agreement_id, appraisal_id, appraisal_sent}`, everything or
+  nothing. Tim only. The same key gives the same answer (it is kept on the agreement's own `created` or `quick_list` event, `detail.key` and `detail.answer`). It locks the home. A new home goes through
+  `agent_appraisal_create`, so its rules about an address already on file hold here too. This round's unsigned draft agreement is used as it is: nobody twice, an empty email filled, a different one
+  refused. One sent, parked, signed or countersigned is refused, with `agreement <id>` as the error's detail. `appraisal_sent` is `{snapshot_id, chain_id, version, sent_at}` when the newest one sent is
+  still valid, not withdrawn and not put away: then no new appraisal is made. It never sets the four questions, `titleOk`, `guide`, `acks` or the legal choice.
+- `agreements.config.quick` is `{v: 1, appraisal}`; `config.apprHow` (`printed`, `relab`, `reinz`, `other`) is how they got an appraisal that wasn't given from here.
+- `appraisal_views.setup.basic` (true) marks a basic appraisal, `setup.inspected` (`person` or `video`) and `setup.noSales` (why there are no comparable sales) go with it.
+  `appraisal_views_basic` refuses to send one that doesn't say how the home was inspected, or shows neither a sold home nor why there are none. It reads the sections about to be sealed, so the two sentences
+  ("Inspected in person." and "Inspected by video link.") are the same here and in appraisal-core.js.
+- `appraisal_snapshot_build`: a basic appraisal is sealed with no closing panel (one condition; still look 18).
+- Tests: tests/quick-listing-rollback.js and .sql (builds quick-listing-practice.sql, which undoes itself), quick-listing-race.js, quick-core.test.js, quick-listing.test.js.
