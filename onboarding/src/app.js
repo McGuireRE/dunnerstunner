@@ -829,7 +829,7 @@
     if (IS_AGENT) agentEnglish(); else await within(syncLangRecord(), 3000);   // never wait on the language: English first, the translation arrives when it does
     await Promise.race([loadGuides(), new Promise(r => setTimeout(r, 4000))]);   // never wait more than a few seconds
     let pend = null; try { pend = JSON.parse(localStorage.getItem('pendingCampaign') || 'null'); } catch (_) { }
-    if (IS_AGENT && pend) { try { localStorage.removeItem('pendingCampaign'); } catch (_) { } return viewTable(null, pend); }
+    if (IS_AGENT && pend) { if (HAS_CAT) { try { localStorage.removeItem('pendingCampaign'); } catch (_) { } } return viewTable(null, pend); }   // with no price list it waits here, and comes again on a refresh
     setAgentNav();
     if (PORTAL) return portalBoot();
     // LW3 phase E (037): a vendor's appraisal link (?appraisal=<id>), remembered on this device across the sign-in email
@@ -5020,16 +5020,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (carry) T.put = ['c', 'an'].flatMap(s => Object.keys(carry[s] || {}).map(k => s[0] + ':' + k)).concat((carry.people || []).some(x => String(x.legal_name || x.email || '').trim()) ? ['people'] : []).concat(carry.camp ? ['campaign', 'brought'] : []);
       const had = Object.assign({}, KEEP.peek('agl', tLocalId()));
       // a campaign brought from the packages page, with its address and name: kept from the moment the page is drawn, as nothing else holds it now
-      if (preset && !id) T.put = ['campaign', 'brought'].concat(preset.address ? ['address'] : [], preset.vendor && !(had.people || []).length ? ['people'] : []);
+      if (preset && !id && HAS_CAT) T.put = ['campaign', 'brought'].concat(preset.address ? ['address'] : [], preset.vendor && !(had.people || []).length ? ['people'] : []);
       // nobody can change the campaign before the agreement is first saved, so one kept here counts only when it was brought here, and the home's own
-      // package has none. Anything else kept is an old copy of what the page works out for itself
-      const gone = (T.put || []).concat(!id && (T.fromCamp || !(had.brought || campMade(had.campaign))) ? ['campaign', 'brought'] : []).filter(k => k in had);
+      // package has none. Anything else kept is an old copy of what the page works out for itself (which can't be told without the price list)
+      const gone = (T.put || []).concat(!id && HAS_CAT && (T.fromCamp || !(had.brought || campMade(had.campaign))) ? ['campaign', 'brought'] : []).filter(k => k in had);
       gone.forEach(k => { delete had[k]; }); if (gone.length) KEEP.forget('agl', tLocalId(), gone);   // (what is put here in their place is kept as the page is drawn)
       tPut(had); if (!id && had.campaign && !had.brought) T.brought = 'an earlier home';   // kept before whose it was was noted: the address here may be another home's
       // the price for the example sets the Trade Me listing, as it does when it is typed on this page
       if (!id && HAS_CAT && !blankV(T.c.ask)) setBand(T.CAMP, bandFor(T.c.ask)); }
     if (id) { const seq = PORTAL ? NAV_SEQ : 0; await tOffers(); if (PORTAL && seq !== NAV_SEQ) return; }   // a new agreement has nothing on offer: it is drawn at once, with no wait
     tShow(page || 0); if (carry) carry.drawn = true;
+    if (!id && T.brought && !HAS_CAT) tErr(NO_CAT);
   }
 
   function tErr(msg) { const e = $('.err', main()); if (e) { e.textContent = msg || ''; if (msg) e.scrollIntoView({ block: 'center' }); } return false; }
@@ -5574,7 +5575,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         AG_PAIRS.forEach(([s, m, ...rest]) => { if (unused.has(s + m)) return rest.forEach(k => { if (k in carry[s]) out(s, k); });
           if (m in carry[s] && !same(old[s[0] + ':' + m], carry[s][m])) rest.forEach(k => { if (!(k in carry[s]) && blankV(ff[s][k]) && !blankV(old[s[0] + ':' + k])) carry[s][k] = T[s][k] == null ? '' : T[s][k]; }); });
         // the campaign he brought here from the packages page: one put together for another home isn't used, the home's own package wins, and either is said
-        if (made) { if (!campFor(me.brought, pf.p.address)) more.push(`The campaign put together for ${me.brought} isn't used.`); else if (own) lost.push('a campaign of your own'); else carry.camp = T.CAMP; }
+        if (made) { if (!campFor(me.brought, pf.p.address)) more.push(`The campaign put together for ${me.brought} isn't used.`); else if (own) { if (me.brought !== ANY_HOME || campMade(T.CAMP)) lost.push('a campaign of your own'); } else carry.camp = T.CAMP; }
         // still true after Choose and Save: only a typed value where the file is blank can reach the file
         const adds = ['c', 'an'].some(s => Object.keys(carry[s]).some(k => AG_FILE_KEYS[s].includes(k) && !blankV(carry[s][k]))) || (nobody && typed.some(x => String(x.name || x.email || '').trim()));
         // and what he left on this home's own new agreement before, where what he has typed now takes its place

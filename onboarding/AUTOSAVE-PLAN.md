@@ -85,4 +85,4 @@ Undo: the page as it was before. Tests: the new parts of `keep-return` (each fai
    holds another home's words, he is asked which to go on with. The price for the example sets the Trade Me listing, wherever the price came from. (The
    campaign and timeline can't be changed before the agreement is first saved, so nothing else of them is carried.)
    One kept by the older page, which didn't note whose it was, is always asked about ("an earlier home"). If the price list (`catalogue.js`) didn't load,
-   a campaign waits (`NO_CAT`): it never goes on an agreement unpriced, or unasked.
+   a campaign waits, kept or just come (`NO_CAT`): the page says so, Save and Use this file stop, and it is there once the page is refreshed.
