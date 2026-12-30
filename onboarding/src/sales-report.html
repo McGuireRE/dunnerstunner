@@ -304,8 +304,14 @@ html { scroll-padding-top: 56px; }
 .pin-svg { height: 28px; width: auto; display: block; color: var(--ink); }
 [data-look="fun"] .pin { border-bottom: 2px solid var(--ink); }
 [data-look="fun"] .pin .wmk { font-size: 20px; }
-/* "dunnerstunner report" (Tim, 31 Dec 2026): one line at the top; in the slim bar on a phone "report" sits under the name, clear of the McGuire logo */
-@media (max-width: 520px) { .pin .wmk-r { display: block; } [data-look="fun"] .pin .wmk { font-size: 18px; } }
+/* "dunnerstunner report" (Tim, 31 Dec 2026: "make the header ubiquitous"): one line at the top; in the slim bar on a phone "report" sits under the name, clear
+   of the McGuire logo. Elegant has it too, beside the McGuire logo, in the front page's elegant lettering. */
+@media (max-width: 520px) { [data-look="fun"] .pin .wmk-r { display: block; } [data-look="fun"] .pin .wmk { font-size: 18px; } }
+html:not([data-look="fun"]) .hd-brand { display: flex; align-items: center; gap: 12px; }
+html:not([data-look="fun"]) .wmk { display: block; font: 500 23px/1.1 var(--display); letter-spacing: .01em; color: var(--ink); white-space: nowrap; text-decoration: none; }
+html:not([data-look="fun"]) .hd-brand .wmk { border-left: 1px solid var(--line); padding: 1px 0 4px 12px; }
+@media (max-width: 359px) { html:not([data-look="fun"]) .hd-brand .wmk { font-size: 20px; } }
+/* (the name, end) */
 @media print { .pin { display: none !important; } }
 [data-look="fun"] .pw-a { display: block; width: max-content; }
 </style>

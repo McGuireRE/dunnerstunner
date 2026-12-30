@@ -441,7 +441,8 @@ assert 'wmk' in brand and '__LOGO_DARK__' in brand, 'sale texts: the top bar mov
 # "report" after the name belongs to the report alone: this page keeps the name by itself
 assert brand.count(' <span class="wmk-r">report</span>') == 1 and 'dunnerstunner report (opens' in brand, 'sale texts: the name moved in sales-report.html'
 brand = brand.replace(' <span class="wmk-r">report</span>', '').replace('dunnerstunner report (opens', 'dunnerstunner (opens')
-rcss = re.sub(r'/\* "dunnerstunner report".*?\*/\n(?:@media [^\n]*wmk[^\n]*\n)+', '', rcss)
+rcss, cut_name = re.subn(r'/\* "dunnerstunner report".*?/\* \(the name, end\) \*/\n', '', rcss, flags=re.S)
+assert cut_name == 1, 'sale texts: the name\'s rules moved in sales-report.html'
 rcss = rcss[rcss.index('__SHARED_CSS__'):]
 # the parts only the report draws (its header picture and scenes, the weather, the pinned bar, tiles, tables, suburb list) are left out
 drop = re.compile(r'^(?:\[data-look="(?:fun|elegant)"\] )?(?:\.hero|\.own|\.early|#hero|#poster|\.hs|\.pin|\.tq|\.tile|\.subs|\.find|\.figs|\.fg|table\.t|\.who|\.scroll|\.saleat|\.me-pic|\.note|\.two|\.more-steps|\.upd-first|\.vbtn|details|\.seg|fieldset|legend|\.chk|#callWords)')

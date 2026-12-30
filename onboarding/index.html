@@ -14551,6 +14551,9 @@ window.JOURNEY_MEDIA_HINTS = {
 .arp .atop { border-bottom: 1px solid var(--line); }
 .arp .atop .aw { display: flex; justify-content: space-between; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
 .arp .atop.ab { padding-top: 12px; padding-bottom: 12px; }
+.arp .abrand { display: flex; align-items: center; gap: 12px; }
+.arp .aname { font: 500 23px/1.1 var(--display); letter-spacing: .01em; white-space: nowrap; border-left: 1px solid var(--line); padding: 1px 0 4px 12px; }
+@media (max-width: 359px) { .arp .aname { font-size: 20px; } }
 .arp .alogo { height: 30px; width: auto; display: block; }
 .arp .alogo.dk { display: none; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .arp .alogo.lt { display: none; } :root:not([data-theme="light"]) .arp .alogo.dk { display: block; } }
@@ -14670,7 +14673,7 @@ window.JOURNEY_MEDIA_HINTS = {
   function html(c, o) {
     o = o || {}; const W = words(c), s = c.subject || {}, R = (c.rows || []).map(row), on = new Set(c.picked || []), m = W.main, k = c.contact || {}, h = o.header || null, L = o.logos || {};
     const wide = W.others.length > 0, oWords = list(W.others.map(a => a.words)), name = k.name || 'Tim McGuire', facts = ['bedrooms', 'floor_m2', 'land_m2'].some(x => s[x] != null);
-    const top = '<header class="atop ab"><div class="aw"><div>' + (L.light ? '<img class="alogo lt" src="' + esc(L.light) + '" alt="McGuire Real Estate"><img class="alogo dk" src="' + esc(L.dark) + '" alt="McGuire Real Estate">' : '<strong>McGuire Real Estate</strong>') + '</div>'
+    const top = '<header class="atop ab"><div class="aw"><div class="abrand">' + (L.light ? '<img class="alogo lt" src="' + esc(L.light) + '" alt="McGuire Real Estate"><img class="alogo dk" src="' + esc(L.dark) + '" alt="McGuire Real Estate">' : '<strong>McGuire Real Estate</strong>') + '<span class="aname" translate="no">dunnerstunner report</span></div>'
       + '<div class="awho">' + (c.for ? 'Prepared for <span translate="no">' + esc(c.for) + '</span> · ' : '') + esc(long(c.made_on)) + '</div></div></header>';
     const hero = '<div class="ahero">' + (h && h.video ? (h.still ? '<img src="' + esc(h.still) + '" alt="">' : '') + '<video data-avid src="' + esc(h.video) + '"' + (h.still ? ' poster="' + esc(h.still) + '"' : '') + ' muted loop playsinline preload="metadata" aria-hidden="true"></video><span class="credit">Video: ' + esc(h.credit || 'DunedinNZ') + '</span>' : '')
       + '<div class="in"><p class="kick">Area report · ' + esc(m.name) + '</p><h1>A year of property sales in ' + esc(m.words) + '</h1></div>' + (h && h.video ? '<button class="vbtn" type="button" data-avbtn>Pause video</button>' : '') + '</div>';
