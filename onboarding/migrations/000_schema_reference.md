@@ -2823,10 +2823,10 @@ No new table, and no stored row changes. QUICK-LISTING-PLAN.md, part A.
 - `appraisal_snapshot_build`: a basic appraisal is sealed with no closing panel (one condition; still look 18).
 - Tests: tests/quick-listing-rollback.js and .sql (builds quick-listing-practice.sql, which undoes itself), quick-listing-race.js, quick-core.test.js, quick-listing.test.js, quick-listing-paths.test.js, quick-listing-review.test.js (the full pages' signed copy against the short ones').
 
-## 123_doc_signer.sql (Doc signer, part B1; built 30 December 2026, NOT applied; needs 120, nothing from 121 or 122). Undo: 123_doc_signer_undo.sql: nothing made with it is lost, and a column stays while anything is kept in it
-No new table, and no stored row changes. QUICK-LISTING-PLAN.md, part B.
+## 123_doc_signer.sql (Doc signer, parts B1 and B2; built 30 and 31 December 2026, NOT applied; needs 120, nothing from 121 or 122). Undo: 123_doc_signer_undo.sql: nothing made with it is lost, and a column stays while anything is kept in it
+One new table (`doc_forms`, part B2), and no stored row changes. QUICK-LISTING-PLAN.md, part B.
 - `property_offers.doc` (jsonb, null on every offer there is): null is an ordinary offer. `{v: 1, kind: 'sale' | 'any', by, at, key, legal, title, lawyer: {firm, person, email, phone}, holder: 'nzret' | 'vendor_lawyer'}`: made in Doc signer.
-  `guard_offer` lets it be put on once, by `agent_doc_offer`, and never lets `kind` change. Nothing makes an `any` yet.
+  `guard_offer` lets it be put on once, by `agent_doc_offer`, and never lets `kind` change. An `any` is made by `agent_doc_start` (below).
 - `properties.doc_draft`: the same words while one is being got ready, before its offer is filled in. Emptied when the offer is added, or by `agent_doc_drop`.
 - `agent_doc_home(p_property, p_address)`: the home on file, or `lead_property_for`'s (only on record, no lead). `agent_doc_read(p_property, p_offer)`: `{property_id, offer_id, profile_only, listed, readdress, sent, agreed, now: {address, legal, title,
   lawyer, holder, sellers: [{id, name, email}]}, print}`, or null. `agent_doc_save(p_property, p_offer, p, p_was)`: the boxes he changed; `{ok: false, stale: {box: value}}` when something else changed one first, and nothing is saved. A legal
@@ -2839,4 +2839,14 @@ No new table, and no stored row changes. QUICK-LISTING-PLAN.md, part B.
 - `timeline_signs`: an agreement made here for a home not listed with him isn't its first offer.
 - A listed home's owners can read their own `properties` row, `doc_draft` with it (their lawyer, title and deposit holder; nothing of a buyer's). Joining doubles doesn't carry a `doc_draft` across.
 - New event kind on an offer: `doc_changed` (`{before, after}`).
-- Tests: tests/doc-signer-rollback.js and .sql (builds doc-signer-practice.sql, which undoes itself), doc-signer-race.js, and the browser tests named in the plan.
+- **Any other document (part B2)**: a `property_offers` row like the rest, with `buyer_ref` its name and `doc` = `{v: 1, kind: 'any', key, name, blank_id, print, remember, known, sides: [[{id, name, email}], ...], boxes: [{id, who, kind: 'signature' | 'date' | 'initial', page, x, y, w, h}], by, at}`.
+  Points from the bottom left of an upright page. The first side is kept as `purchaser`, the second as `vendor`; nobody is shown those words. Its PDF is an `offer_blanks` row with no edition and `edition_checked` false.
+- `doc_forms`: `print` (unique; page count and sizes with a hash of the words, never the words), `name`, `pages`, `sizes`, `boxes` (`{side, pos, kind, page, x, y, w, h}`, by who signs 1st, 2nd ...), `used_at`, `away_at`. Tim reads it (`is_agent`); only `agent_doc_release` writes it.
+- `agent_doc_home(..., p_any)`: true leaves no `doc_draft` on the home. `agent_doc_start(p_property, p_key, p)`: `{offer_id, existing}`; p `{name, document_id, sizes, print, sides}`. `agent_doc_places(p_offer, p, p_was)`: name, sides, boxes, remember; `{ok: true, doc}` or
+  `{ok: false, stale}`. `agent_doc_release(p_offer, p_method, p_seen, p_again)`: Round 1; `{ok: true, id, existing}` or `{ok: false, started}`. `agent_doc_present(p_offer, p_method, p_places, p_checked, p_changes, p_again)`: the next round, for the other side. All Tim's only.
+- Inside only: `doc_any`, `doc_any_json`, `doc_init_needed`, `doc_place_initials`, `doc_dated`, `doc_date_taps`, `doc_places`, `doc_due`, `doc_sides_clean`, `doc_boxes_clean`, `doc_ready`, `doc_signing_put`; `offer_sign_doc(p_token)`, the offer-sign function's alone.
+- `doc_any_final`, after insert on `offer_rounds`: when every side has signed the same version (or the only side has), the round's own file is the agreement: `offer_agreements` row, document `agreed`, offer `accepted`. It does nothing for a sale.
+- 18 shared functions have one more branch each, for `any` only (section 6 lists the words before and after): no guides, chattels reminder or chattels initials; initials drawn only where there is a place for them; no numbered further terms; no buyer's-figures check; a `date`
+  place is never tapped, and is filled with the NZ day its person finished; copies go to that signer alone; signers get no `person_links`; not on a timeline; `search_rows` gives `a` = `document` and its own address; `diary_tags_json` and `property_remove_block` say what it is.
+- 25 functions are checked by fingerprint before anything is changed (comments and spaces aside): 123 stops, with nothing done, if one isn't the text it was written against.
+- Tests: tests/doc-signer-rollback.js and .sql (builds doc-signer-practice.sql, which undoes itself), doc-signer-race.js, doc-signer-run.js and .sql (whole signings through the real functions, on the local copy), and the browser tests named in the plan.

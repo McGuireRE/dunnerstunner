@@ -311,10 +311,10 @@ const GUIDES = { sale_purchase: { file: 'rea-sale-purchase-guide-2022-en.pdf', v
   ar = await add('Dear Ana,\n\nThe vendor is on 021 000 1111.\n\nTim'); expect(ar.error && /a vendor's own phone or email/.test(ar.error.message), 'a real vendor\'s own phone is still refused: ' + (ar.error && ar.error.message));
   ar = await add('Dear Ana,\n\nThe vendor is vendor@example.com.\n\nTim'); expect(ar.error && /a vendor's own phone or email/.test(ar.error.message), 'and a vendor\'s own email');
 
-  // hotfix 1: the signing link page's tab title and Tim's address (a link that no longer works shows the same closing card)
+  // hotfix 1: the signing link page's tab title and Tim's address (a link that no longer works shows the same closing card, and can't say what it was for: B2)
   { const z = await page(); await z.goto(BASE + '?sign=' + 'Zq3_kX9-aB4cD7eF0gH2iJ5kL8mN1oP6qR9sT3uV7wX'); await z.waitForSelector('#sgClosed', { timeout: 20000 });
     const zt = await z.textContent('#sgClosed'), title = await z.title(); out.closed = { title, zt: zt.replace(/\s+/g, ' ') };
-    expect(title === 'Sign your offer · McGuire Real Estate', 'the signing link page\'s tab title: ' + title);
+    expect(title === 'Signing · McGuire Real Estate', 'the signing link page\'s tab title: ' + title);
     expect(/hello@timmcguire\.co\.nz/.test(zt) && !/tim@mcguire\.co\.nz/.test(zt) && await z.$('#sgClosed a[href="mailto:hello@timmcguire.co.nz"]'), 'it gives Tim\'s current address: ' + out.closed.zt);
     const shared = require('fs').readFileSync(path.join(__dirname, '..', '..', 'fn', 'shared.ts'), 'utf8'); expect(/export const TIM_EMAIL = "hello@timmcguire\.co\.nz"/.test(shared), 'the same address as the one Tim\'s emails come from');
     await z.close(); }

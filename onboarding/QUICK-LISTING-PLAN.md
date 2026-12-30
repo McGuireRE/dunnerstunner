@@ -178,6 +178,22 @@ purchase agreement for any address, then B2 any PDF. The drawing's Doc signer sc
 - **Elsewhere**: not a sign of an offer for the timeline (`timeline_signs`), not in a home's Offers tile, buyer counts, area reports or "no blank ready"; search and the Diary call it by its name. Privacy checks that look for buyers' figures don't apply.
 - The `offer-sign` function must work for both kinds before and after 123 is applied. Go-live: 123, then the function, then the page.
 
+#### B2 as built (31 December 2026; in the same 123, tested on the local database, NOT applied; the function NOT deployed)
+- Files: 123 sections 5 to 7 and its undo; `src/doc-any.js` (taking a PDF in, and a document's one page), `src/box-ui.js` (the one box editor, lifted out of `viewDraftReview`, which now uses it), `src/doc-core.js`, `src/doc-ui.js` (Start, the list),
+  `src/nego-core.js`, `src/sign-core.js`, `src/mail-core.js`, `fn/offer_sign_handler.ts`, and in `src/app.js` the signing screens. Tests: `doc-any.test.js` with `any-pdf.js`, `doc-any-fn.test.js` (the function, and a sale's bytes), `doc-signer-run.js` (whole
+  signings through the real database functions), and more in the rollback, race, `doc-core` and `search-core` tests.
+- Go live: 123, then the `offer-sign` function, then the page. The function works for sale signings before 123, and for those already out.
+- One page per document, `doc-signer/<home>/<id>`: its boxes until it goes, then who has signed and what is next. Every older offer address for one goes there. Looking at a sealed round and sending it on are the same screen, so sending is what says he looked.
+- + Signature puts a date beside it, which moves with it until he moves it on its own. Each tap goes to the next person with nowhere to sign, unless he has just picked who.
+- A first version can't be marked by a signer: the page has "Ask Tim for a change". From the second round: line through, cross out, add text, write by hand, reinstate. By link only where he ticks "They can change it from their link", which starts as his setting has it.
+- "Change it" while it is out doesn't stop the signing. Sending it again does, and asks once if somebody has started.
+- Nothing is stopped or withdrawn from a signer's own link; "Ask Tim for a change" and "I say no to it as it stands." are there.
+- A turned page with a comment or a stamp stuck on it is refused, for that would be lost in turning it; a form's answers are put on the page first. An upright file is never touched.
+- `doc_forms` is written when he sends (`agent_doc_release`) and looked up on Start. A form with too few words to know it by (a scan) has no print and no tick box. One filled in before it is put in reads differently, so it isn't known.
+- A signer is never an owner or a buyer of the home: no `property_people`, no `person_links`, no `details`.
+- Final writes the agreement row itself (`doc_any_final`, on the last round): no date step. Each signer with an email is sent their own copy, once he presses Send.
+- For any link that no longer works, a sale's too, the page is headed "Signing" (it was "Sign your offer"): it can't know what it was for.
+
 ### B3. Tests
 B1: `doc-signer.test.js` (start both ways, an address on and off file, a full run to the lock at 390 light and dark, by link and in person, a counteroffer, an empty blank and a part filled one, nothing on the listing side stirred), draft-core's byte test, database rollback, race and undo tests. B2: `doc-any.test.js` (place, move,
 remember, find again; one side, two sides, two signers a side; a change back and forth; turned and cropped pages; encrypted refused; no initials), and one test that every rule loosened for `any` still refuses a sale offer. mock.js mirrors each changed condition. Then every existing offers, signing and draft file.
