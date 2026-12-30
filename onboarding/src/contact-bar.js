@@ -53,8 +53,14 @@
     if ('ResizeObserver' in window) new ResizeObserver(room).observe(bar);
     window.addEventListener('resize', room);
     const types = e => !!(e && e.matches && e.matches('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"])'));
-    document.addEventListener('focusin', e => { bar.classList.toggle('typing', types(e.target)); room(); });
-    document.addEventListener('focusout', () => setTimeout(() => { bar.classList.toggle('typing', types(document.activeElement)); room(); }, 0));
+    // it steps aside at once for typing, and comes back only when the tap that ended the typing is over: back any sooner, it would sit over the button being tapped and the tap would be lost
+    let press = false, wait = 0;
+    const set = on => { clearTimeout(wait); bar.classList.toggle('typing', on); room(); };
+    const back = () => { clearTimeout(wait); wait = setTimeout(() => { if (!press) set(types(document.activeElement)); }, 400); };
+    document.addEventListener('focusin', e => { if (types(e.target)) set(true); else back(); });
+    document.addEventListener('focusout', back);
+    document.addEventListener('pointerdown', () => { press = true; }, true);
+    ['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => { press = false; back(); }, true));
     bar.addEventListener('click', e => {
       if (e.target.closest('#cbarX')) { told = false; help(); const g = document.getElementById('cbarGo'); if (g) g.focus({ preventScroll: true }); return; }
       // the link does its own work; the help comes just after
