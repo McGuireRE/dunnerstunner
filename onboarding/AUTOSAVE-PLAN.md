@@ -68,13 +68,18 @@ The old page first (a commit with the files as they were), then `113_autosave_un
 takes its line out of `double_known` and drops 113's functions and its one table. Words still waiting on a device (`localStorage`, `mre-keep:...`) stay there unread by the old page: send them first by
 opening Home on each device while the new page is up.
 
-## Left for the next batch
-Found by the last review of the batch that took this live. None is built. Line numbers are `app.js` at 2f4e9476.
-1. First: on the questions page with no file, choose Auction, set it back to blank, then choose a file. The file's page opens with Auction
-   chosen, because 8042 takes a held choice he has since cleared.
-2. Let's agree: older words left on the file's own new agreement are replaced by the new ones with nothing said. The questions page shows them.
-3. While a chosen file is being drawn, nothing says it is opening, and "Leave without saving" can't be tapped (5445).
-4. With 3: the drop at 5446 should depend on `viewTable` having drawn, and `me.picking` should be reset after the wait.
-5. "You had typed this here before" on the questions page shows only once.
-6. Signing out while a page is reading its own records still draws that page over the sign-in page. It did so before this work too.
-7. A campaign or timeline changed on the blank agreement page isn't carried to the file, or named. It wasn't before this work either.
+## The seven small fixes
+Found by the last review of the batch that took this live; built 30 Dec 2026 on Tim's "Yes" (4:32pm NZDT), not live yet. Page only: no migration, no function.
+Undo: the page as it was before. Tests: the new parts of `keep-return` (each failed on 4bafc5e1).
+1. A choice set back to blank is let go of (`typedHere`), and a box he has emptied himself is never filled from kept words (`plHis`).
+2. Let's agree: `tOver` names what the chosen file's new agreement already had and loses. Answers that belong together (`AG_PAIRS`: a price and its
+   basis, a method and its date) move together. Where the file's value beats what he typed, and he had changed that box on the home's own agreement
+   before, that change stays and is named too.
+3. "Opening..." shows at the button while the file is read and drawn (`pickOpening`); only the way out can be tapped. Typing another address calls it off;
+   Save says why it waits.
+4. The blank page's words go only once the file's page has drawn (`carry.drawn`), and the choosing (`tok`) always ends.
+5. Questions before we meet: older words are kept on the page's own card (`KEEP.wordsAside`) until "Let only this go", which leaves the newer ones.
+6. `SHUT`: while the portal's sign-in page shows, a page that was still reading draws into nothing.
+7. A campaign from the packages page is kept from the moment the page opens (`brought`) and goes to the file. A home with its own campaign package keeps
+   that, and his is named. A price carried over sets the Trade Me listing, as typing it there does. (The timeline can't be changed before the agreement
+   is first saved, so there is nothing of it to carry.)
