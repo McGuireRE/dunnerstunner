@@ -153,8 +153,8 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--bg); }
 .card.soft { border: 1px dashed var(--accent); background: var(--accent-soft); }
 .upd-first { grid-column: 1 / -1; }
-/* (078, second part) the pages a text opens: the top bar, then these alone (no header picture, review, about, suburb list or pinned bar) */
-.early .hero, .early #reviewBand, .early #aboutBand, .early #whoBox, .early #moreBand, .early .pin { display: none !important; }
+/* (078, second part) the pages a text opens: the top bar, then these alone (no header picture, review, about, suburb list, pinned bar or contact bar) */
+.early .hero, .early #reviewBand, .early #aboutBand, .early #whoBox, .early #moreBand, .early .pin, .early .cbar { display: none !important; }
 .own { padding-top: 26px; }
 .own .page { max-width: 34em; }
 .own h1 { font-size: 34px; }
@@ -201,15 +201,8 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .ask { border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--accent-soft); }
 .ask p { margin: 0; }
 [data-look="fun"] .ask { border: 2px solid var(--ink); }
-/* (112) Save my contact */
-#svCard a.btn, #svFoot a.btn { display: inline-flex; align-items: center; text-decoration: none; }
-.sv-who { display: flex; align-items: center; gap: 14px; }
-.sv-who img { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; flex: none; }
-.sv-who h3 { margin: 0; }
-.sv-who p { margin: 2px 0 0; }
-.sv-done { margin: 18px 0 0; }
-.sv-done p { margin: 0; }
-.sv-done .linkbtn, .sv-how { display: inline-block; }
+/* (112) Save my contact, beside his photo; the bar along the foot has its own styles (contact-bar.js) */
+#svFoot a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 #svFoot .row { margin-top: 14px; }
 #svFoot .sv-how { margin: 10px 0 0; }
 .note { border-left: 3px solid var(--line); padding-left: 14px; }
@@ -355,6 +348,9 @@ __LBX__
 </script>
 <script>
 __MKT__
+</script>
+<script>
+__CBAR__
 </script>
 <script>
 window.SR_CONF = { fn: '__SB_URL__/functions/v1/sales-report', key: '__SB_KEY__', pub: '__SB_URL__/storage/v1/object/public/site-public/', wx: 'https://packages.dunnerstunner.co.nz/front/weather.js' };

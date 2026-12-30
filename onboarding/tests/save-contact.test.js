@@ -1,7 +1,9 @@
-// (112, onboarding/SMALL-BUNDLE-PLAN.md) "Save my contact" on the sales report, clicked through on the built page (sales-report/index.html) against a
-// pretend door. Where the box sits (under the headline figures, above the texts), what it says and where it points; the one line it becomes, with help
-// for the phone in hand; remembered on this phone; again beside his photo; suburbs, readers from Tim's emails, and never on the open page before the
-// form; nothing at all from a database before 112; no sideways scroll, both looks, light and dark. The file itself is contact-card-fn.test.js's.
+// (112, onboarding/SMALL-BUNDLE-PLAN.md; the bar, 30 Dec 2026) Tim's contact details on the sales report, clicked through on the built page
+// (sales-report/index.html) against a pretend door. The bar along the foot (onboarding/src/contact-bar.js): in view at the top, half way and the very
+// foot, never under the suburb's figures; what it says on a phone and a computer and where each part points; a tap on Save adds one line of help and
+// takes nothing away; it covers nothing at the end of the page; gone while someone types on a phone, on paper, and from a text's own pages; "Save my
+// contact" again beside his photo; no Save from a database before 112; no sideways scroll, both looks, light and dark. The file itself is
+// contact-card-fn.test.js's, and the area reports' bar is area-report-page.test.js's.
 // SC_SHOTS=<folder> keeps pictures. Made-up people; nothing is sent.
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
@@ -35,30 +37,46 @@ const door = b => { calls.push(b); const base = { ok: true, from: day(365), to: 
     await p.goto(URL0 + (o.at || '#r=' + 'M'.repeat(43))); return { ctx, p }; };
   const text = (p, s) => p.evaluate(s => { const e = document.querySelector(s); return e ? e.innerText.replace(/\s+/g, ' ').trim() : ''; }, s), side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > innerWidth);
   const shot = async (p, n, sel) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); await p.evaluate(s => { const e = document.querySelector(s); scrollTo(0, e.getBoundingClientRect().top + scrollY - 90); }, sel); await p.waitForTimeout(500); await p.screenshot({ path: path.join(SHOTS, n + '.png') }); };
-  const tap = async (p, s) => { await p.click(s); await p.waitForSelector('.sv-how'); };
+  const tap = async (p, s) => { await p.click(s); await p.waitForFunction(q => { const h = document.querySelector(q === '#cbarGo' ? '#cbarHow' : '#svHow'); return h && h.innerText.trim(); }, s); };
+  const to = (p, y) => p.evaluate(y => { document.documentElement.style.scrollBehavior = 'auto'; scrollTo(0, y === 'end' ? document.documentElement.scrollHeight : y === 'mid' ? document.documentElement.scrollHeight / 2 : 0); }, y);
+  // the whole bar on the screen, along its foot, on top of whatever is behind it
+  const inView = p => p.evaluate(() => { const b = document.querySelector('#cbar'); if (!b) return 'no bar'; const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.height > 40 && Math.abs(r.bottom - innerHeight) < 2 && r.width >= document.documentElement.clientWidth - 1 && b.contains(e); });
+  const shown = p => p.evaluate(() => { const b = document.querySelector('#cbar'); return !!b && getComputedStyle(b).display !== 'none' && b.offsetHeight > 0; });
+  const PHONE = 'Rb Agent 021 000 0000 Call Save', HOW = 'When my card opens, scroll to the foot of it and tap Create New Contact.';
   try {
-    // ── under the headline figures, above the texts ──
-    let { ctx, p } = await open(); await p.waitForSelector('#svBox'); let t = await text(p, '#svBox');
-    expect(t === 'Rb Agent Real Estate Agent Rb Real Estate Save my contact Adds my mobile, email, WhatsApp and office to your contacts in one go, so you know who\'s calling.', 'the box: ' + t);
-    expect(await p.getAttribute('#svGo', 'href') === CARD && await p.getAttribute('#svGo2', 'href') === CARD, 'where it points: ' + await p.getAttribute('#svGo', 'href'));
-    out.order = await p.evaluate(() => ['.figs', '#svBox', '#txBox', '#subList', '#svGo2'].map(s => document.querySelector(s)).every((e, i, a) => e && (!i || a[i - 1].compareDocumentPosition(e) & 4))); expect(out.order, 'the figures, the box, the texts, the suburbs, then beside his photo');
-    out.size = await p.evaluate(() => ['#svGo', '#svGo2'].map(s => Math.round(document.querySelector(s).getBoundingClientRect().height))); expect(out.size.every(h => h >= 44), 'big enough to tap: ' + out.size); expect(!(await side(p)), 'no sideways scroll'); await shot(p, 'box-light', '.figs');
-    // ── tapped: the file is asked for once, the page stays, one line with help for this phone ──
-    await tap(p, '#svGo'); t = await text(p, '#svCard'); expect(asked.length === 1 && asked[0] === CARD && !(await p.$('#svBox')) && t === 'When my card opens, scroll to the foot of it and tap Create New Contact. Need my details again? Save my contact', 'after a tap, on an iPhone: ' + t + ' ' + asked.length);
-    expect(await p.evaluate(() => document.activeElement.id) === 'svGo' && !(await side(p)) && calls.every(c => ['open', 'report', 'photos'].includes(c.action)), 'the focus stays on it, and nobody is told'); await shot(p, 'tapped-light', '.figs');
-    await p.selectOption('#pick', 'rbvale'); await p.waitForSelector('#tiles .tile'); expect(/^When my card opens/.test(await text(p, '#svCard')), 'and it stays so on a suburb');
-    await p.reload(); await p.waitForSelector('#tiles .tile'); t = await text(p, '#svCard'); expect(t === 'Need my details again? Save my contact' && !(await p.$('.sv-how')), 'remembered on this phone: ' + t); await ctx.close();
+    // ── a phone: in view all the way down, and not under the figures ──
+    let { ctx, p } = await open(); await p.waitForSelector('#subList'); let t = await text(p, '#cbar'); expect(t === PHONE, 'the bar on a phone: ' + t);
+    for (const y of ['top', 'mid', 'end']) { await to(p, y); await p.waitForTimeout(80); const v = await inView(p); expect(v === true, 'in view at the ' + y + ': ' + v); }
+    out.end = await p.evaluate(() => Math.round(document.querySelector('footer').getBoundingClientRect().bottom - document.querySelector('#cbar').getBoundingClientRect().top)); expect(Math.abs(out.end) <= 1, 'the page ends where the bar starts: ' + out.end);
+    expect(await p.getAttribute('#cbarGo', 'href') === CARD && await p.getAttribute('#svGo2', 'href') === CARD, 'where Save points: ' + await p.getAttribute('#cbarGo', 'href'));
+    expect(await p.evaluate(() => [...document.querySelectorAll('#cbar a')].filter(a => a.offsetHeight).every(a => /^tel:0210000000$/.test(a.getAttribute('href')) || a.id === 'cbarGo')), 'the number and Call ring him');
+    expect(await p.evaluate(() => !document.querySelector('main').innerText.includes('Rb Agent') && !document.querySelector('main [href*="contact-card"]')), 'nothing of his among the figures');
+    out.size = await p.evaluate(() => ['.cbar-b.cbar-n', '#cbarGo', '#svGo2'].map(s => Math.round(document.querySelector(s).getBoundingClientRect().height))); expect(out.size.every(h => h >= 44), 'big enough to tap: ' + out.size); expect(!(await side(p)), 'no sideways scroll'); await shot(p, 'bar-light', '.figs');
+    // ── tapped: the file is asked for once, the page stays, help for this phone, and everything still there ──
+    await tap(p, '#cbarGo'); t = await text(p, '#cbar'); expect(asked.length === 1 && asked[0] === CARD && t === HOW + ' Close ' + PHONE && await inView(p) === true, 'after a tap: ' + t + ' ' + asked.length);
+    expect(await p.evaluate(() => document.activeElement.id) === 'cbarGo' && !(await side(p)) && calls.every(c => ['open', 'report', 'photos'].includes(c.action)), 'the focus stays on it, and nobody is told'); await shot(p, 'tapped-light', '.figs');
+    await p.click('#cbarX'); expect(await text(p, '#cbar') === PHONE && await p.evaluate(() => document.activeElement.id) === 'cbarGo', 'the help closes, the bar stays');
+    await p.selectOption('#pick', 'rbvale'); await p.waitForSelector('#tiles .tile'); expect(await text(p, '#cbar') === PHONE && await inView(p) === true, 'the same on a suburb');
+    await p.reload(); await p.waitForSelector('#tiles .tile'); expect(await text(p, '#cbar') === PHONE, 'and on the next visit'); await ctx.close();
+    // ── a computer: his company, number and email in words ──
+    ({ ctx, p } = await open({ ua: 'computer', w: 1280 })); await p.waitForSelector('#subList'); t = await text(p, '#cbar'); expect(t === 'Rb Agent Rb Real Estate 021 000 0000 rb-agent@example.com Save my contact', 'the bar on a computer: ' + t);
+    expect(await p.evaluate(() => !!document.querySelector('#cbar a[href="mailto:rb-agent@example.com"]')) && await inView(p) === true && !(await side(p)), 'his email, in view'); await shot(p, 'bar-computer', '.figs'); await ctx.close();
+    for (const w of [701, 768, 841]) { ({ ctx, p } = await open({ ua: 'computer', w })); await p.waitForSelector('#cbarGo'); expect(!(await side(p)) && await p.evaluate(() => { const r = document.querySelector('#cbarGo').getBoundingClientRect(); return r.right <= innerWidth && document.querySelector('#cbar').offsetHeight < 70; }), w + ' px: one line, all on the screen'); await ctx.close(); }
     // ── beside his photo, on each kind of phone ──
     for (const [ua, says] of [['android', 'If my card doesn\'t open by itself, open the file your phone just downloaded, then tap Save.'], ['facebook', 'If nothing opened, open this page in your phone\'s own browser (it\'s in this app\'s menu) and tap it there.'], ['computer', 'Open the file that just downloaded to add me to your contacts.']]) {
-      ({ ctx, p } = await open({ ua, w: ua === 'computer' ? 1280 : 390, at: '?r=x#r=' + 'M'.repeat(43) })); await p.waitForSelector('#svBox'); await tap(p, '#svGo2'); expect(await text(p, '#svFoot') === 'Save my contact ' + says && !!(await p.$('#svBox')), ua + ': ' + await text(p, '#svFoot')); expect(!(await side(p)), ua + ': no sideways scroll'); if (ua === 'android') await shot(p, 'foot-light', '#aboutMe'); await ctx.close(); }
-    // ── a reader from Tim's emails has it; the open page before the form doesn't ──
-    ({ ctx, p } = await open({ at: '?from=email' })); await p.waitForSelector('#svBox'); expect(!!(await p.$('#nextP')) && !!(await p.$('#svGo2')), 'a reader from his emails has it'); await ctx.close();
-    ({ ctx, p } = await open({ at: '?from=print-letters' })); await p.waitForSelector('#wallForm'); expect(!(await p.$('#svGo, #svGo2, #svBox')) && calls.some(c => c.from === 'print-letters'), 'not before the form, and the link\'s tag still goes to the door'); await ctx.close();
-    // ── what is off isn't promised; from before 112 there is no box ──
-    C = contact({ phone: '', photo_path: null, card: { role: '', company: 'Rb Real Estate', office: false, whatsapp: false } }); ({ ctx, p } = await open()); await p.waitForSelector('#svBox'); t = await text(p, '#svBox'); expect(t === 'Rb Agent Rb Real Estate Save my contact Adds my email to your contacts in one go.' && !(await p.$('#svBox img')), 'only what is on: ' + t); await ctx.close();
-    for (const card of [undefined, null]) { C = contact({ card }); ({ ctx, p } = await open()); await p.waitForSelector('#txBox'); expect(!(await p.$('#svGo, #svGo2, #svBox')) && !(await text(p, '#svFoot')), 'no card, no box'); await ctx.close(); } C = contact();
+      ({ ctx, p } = await open({ ua, w: ua === 'computer' ? 1280 : 390, at: '?r=x#r=' + 'M'.repeat(43) })); await p.waitForSelector('#svGo2'); await tap(p, '#svGo2'); expect(await text(p, '#svFoot') === 'Save my contact ' + says && !(await text(p, '#cbarHow')), ua + ': ' + await text(p, '#svFoot')); expect(!(await side(p)), ua + ': no sideways scroll'); if (ua === 'android') await shot(p, 'foot-light', '#aboutMe'); await ctx.close(); }
+    // ── a reader from Tim's emails has it, and so does the open page before the form, where it makes way for typing ──
+    ({ ctx, p } = await open({ at: '?from=email' })); await p.waitForSelector('#nextP'); expect(await inView(p) === true && !!(await p.$('#svGo2')), 'a reader from his emails has it'); await ctx.close();
+    ({ ctx, p } = await open({ at: '?from=print-letters' })); await p.waitForSelector('#wallForm'); expect(await inView(p) === true && calls.some(c => c.from === 'print-letters'), 'before the form too, and the link\'s tag still goes to the door');
+    await p.focus('#fn'); await p.waitForTimeout(50); expect(!(await shown(p)), 'out of the way while they type'); await p.evaluate(() => document.activeElement.blur()); await p.waitForTimeout(50); expect(await shown(p), 'and back after');
+    await p.emulateMedia({ media: 'print' }); expect(!(await shown(p)), 'not on paper'); await p.emulateMedia({ media: null });
+    await p.evaluate(() => document.body.classList.add('early')); await p.waitForTimeout(80); expect(!(await shown(p)) && await p.evaluate(() => !parseFloat(getComputedStyle(document.body).paddingBottom)), 'not on a text\'s own pages, and no gap left'); await ctx.close();
+    // ── what is off isn't shown; from before 112 there is no Save ──
+    C = contact({ phone: '', photo_path: null }); ({ ctx, p } = await open()); await p.waitForSelector('#cbar'); t = await text(p, '#cbar'); expect(t === 'Rb Agent Rb Real Estate Email Save' && !(await p.$('#cbar img')), 'only what is on: ' + t); await ctx.close();
+    for (const card of [undefined, null]) { C = contact({ card }); ({ ctx, p } = await open()); await p.waitForSelector('#txBox'); t = await text(p, '#cbar'); expect(t === 'Rb Agent 021 000 0000 Call' && !(await p.$('#cbarGo, #svGo2')), 'no card, no Save: ' + t); await ctx.close(); }
+    C = contact({ name: '<img src=x onerror=alert(1)>' }); ({ ctx, p } = await open()); await p.waitForSelector('#cbar'); expect(await p.evaluate(() => document.querySelector('.cbar-who b').children.length === 0), 'a name is only ever words'); await ctx.close(); C = contact();
     // ── the other looks, and a narrow phone ──
-    for (const [scheme, look, w] of [['dark', '', 390], ['light', 'fun', 390], ['light', '', 320]]) { ({ ctx, p } = await open({ scheme, look, w })); await p.waitForSelector('#svBox'); expect((await p.evaluate(() => document.documentElement.dataset.look || '')) === (look || 'elegant') || !look, 'the look is on'); expect(!(await side(p)), [scheme, look, w] + ': no sideways scroll'); if (w === 390) { await shot(p, 'box-' + (look || scheme), '.figs'); await tap(p, '#svGo'); await shot(p, 'tapped-' + (look || scheme), '.figs'); } await ctx.close(); }
+    for (const [scheme, look, w] of [['dark', '', 390], ['light', 'fun', 390], ['light', 'fun', 320], ['light', '', 320]]) { ({ ctx, p } = await open({ scheme, look, w })); await p.waitForSelector('#cbarGo'); expect((await p.evaluate(() => document.documentElement.dataset.look || '')) === (look || 'elegant') || !look, 'the look is on'); expect(!(await side(p)) && await p.evaluate(() => document.querySelector('#cbar').offsetHeight < 70 && document.querySelector('#cbarGo').getBoundingClientRect().right <= innerWidth), [scheme, look, w] + ': one line, no sideways scroll'); if (w === 390) { await shot(p, 'bar-' + (look || scheme), '.figs'); await tap(p, '#cbarGo'); await shot(p, 'tapped-' + (look || scheme), '.figs'); } await ctx.close(); }
   } catch (e) { errs.push('crashed: ' + (e && e.stack || e)); }
   expect(!perr.length, 'page errors: ' + perr.join(' | ')); await b.close(); out.errs = errs; console.log(JSON.stringify(out, null, 1));
 })();
