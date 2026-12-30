@@ -19,7 +19,7 @@
       if (!o.rows.length) { S = { o, host, all: host, side: null }; host.innerHTML = `${top(o.st, true)}<div class="card note tight"><p class="small" style="margin:0">${o.empty}</p></div>${left}`; put(); return; }
       const r = R.span(o.rows, td), pc = d => C.diff(r.from, d) / r.days * 100, at = d => Math.max(0, Math.min(100, pc(d))).toFixed(3) + '%', wd = (a, b) => (Math.min(100, pc(b)) - Math.max(0, pc(a))).toFixed(3) + '%', inside = d => d >= r.from && d < r.to;
       const track = x => x.bars.filter(b => b.to > r.from).map(b => `<i class="pe-b s${b.step}" style="left:${at(b.from)};width:${wd(b.from, b.to)}"></i>`).join('') + (x.follow && x.follow[1] > r.from ? `<i class="pe-fu" style="left:${at(x.follow[0])};width:${wd(...x.follow)}"></i>` : '')
-        + x.touches.filter(inside).map(d => `<i class="tlg-mark made" style="left:${at(d)}"></i>`).join('') + (x.next && (x.late ? x.next.day < r.to : inside(x.next.day)) ? `<i class="tlg-mark ${x.late ? 'late' : 'task'}" style="left:${at(x.next.day)}"></i>` : '')
+        + x.touches.filter(inside).map(d => `<i class="tlg-mark made" style="left:${at(d)}"></i>`).join('') + (x.next && (x.late ? x.next.day < r.to : inside(x.next.day)) ? `<i class="tlg-mark ${x.late ? 'late' : 'task'}" style="left:${x.late ? `max(10px, ${at(x.next.day)})` : at(x.next.day)}"></i>` : '')
         + (x.want && x.want.day && inside(x.want.day) ? `<i class="pe-when" style="left:${at(x.want.day)}"><span>${esc(x.want.say)}</span></i>` : '');
       const said = x => [x.cid && homeOf(x.goal), R.STEPS[x.step], x.next ? `${x.late ? 'overdue since' : 'next step'} ${C.short(x.next.day)}: ${x.next.title}` : 'no next step', x.last ? 'last in touch ' + R.ago(x.last, td) : 'no contact yet', x.want && 'wants to sell: ' + x.want.say].filter(Boolean).join('. ');
       const row = x => `<li class="ht-row" data-ht="${esc(x.key)}"><div class="ht-nm"><button type="button" class="ht-a"${wide ? '' : ' aria-haspopup="dialog"'}><strong translate="no">${esc(nameOf(x))}</strong><span class="ht-go${by === 'progress' && x.late ? ' late' : ''}" aria-hidden="true"><span>${esc(R.line(x, by, td))}</span></span><span class="tl-sr">${esc(said(x))}</span></button></div><div class="ht-tr" aria-hidden="true">${track(x)}</div></li>`;
@@ -32,13 +32,13 @@
     const find = k => S.o.rows.find(x => x.key === k), li = k => $$('.ht-row', S.host).find(x => x.dataset.ht === k), cards = h => $$('.pe-card[data-pek]', h), card1 = k => S.side && cards(S.side).find(c => c.dataset.pek === k);
     // the panel's cards: one a person, only the one picked in sight. A next step half typed stays in the page, out of sight, while he looks at someone else, searches or
     // changes the order, and it is there when he comes back to that person. Taken out before the chart is drawn again, and put back after, with the keyboard
-    const half = c => !!c._half && c._half();
+    const half = c => !!c._half && (c._busy || c._half());
     function hold(host, wide) { const f = document.activeElement, keep = cards(host).filter(c => half(c) || wide && c._half && c.dataset.pek === PICKED), had = keep.some(c => c.contains(f)), sel = had && f.type === 'text' ? [f.selectionStart, f.selectionEnd] : null; keep.forEach(c => c.remove());
       return () => { if (!keep.length) return; let to = S.side; if (!to || !wide) { to = document.createElement('div'); to.hidden = true; host.appendChild(to); } keep.forEach(c => to.appendChild(c)); if (had && f.isConnected) { f.focus({ preventScroll: true }); if (sel) f.setSelectionRange(...sel); } }; }
 
     // the card: who, where, how far along, what is next. el: where it is drawn, on a sheet or in the panel
     function card(el, x, title) {
-      x = find(x.key) || x; el._half = null; el.dataset.pek = x.key; el._x = x; const box = el.closest('.tl-sheet') || el; box.dataset.kpid = 'step:' + x.goal.id; box.dataset.kpfor = nameOf(x) + ', next step';
+      x = find(x.key) || x; el._half = null; el._busy = false; el.dataset.pek = x.key; el._x = x; const box = el.closest('.tl-sheet') || el; box.dataset.kpid = 'step:' + x.goal.id; box.dataset.kpfor = nameOf(x) + ', next step';
       const td = S.o.D.today, g = x.goal, prof = window.LTAG.goalTo(g), src = TL.word(TL.SOURCES, TL.sourceOf(g)), road = R.STEPS.slice(1).concat('Appraisal'), more = x.goals.filter(l => l !== g && homeOf(l) !== homeOf(g)), body = $('.pe-body', el);
       const tags = x.people.map(p => H.dncTag(p.contact_id)), whole = x.people.map(p => String(p.name || '').trim() || 'Name not known');   // with a mark on one of several, each whole name has its own beside it
       title(!x.cid ? `<span translate="no">${esc(homeOf(g))}</span>` : tags.some(Boolean) && tags.length > 1 ? whole.map((n, i) => `<span translate="no">${esc(n)}</span>${tags[i]}`).join(' and ') : tags.join('') + `<span translate="no">${esc(R.names(x.people.map(p => p.name)) || 'Name not known')}</span>`);
@@ -60,16 +60,20 @@
       const set = (i, v) => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }; $$('[data-pew]', body).forEach(b => b.addEventListener('click', () => set(t, b.dataset.pew))); $$('[data-ped]', body).forEach(b => b.addEventListener('click', () => set(d, b.dataset.ped)));
       back.addEventListener('click', () => { H.gone(el); card(el, x, title); $('[data-peset]', el).focus({ preventScroll: true }); });
       save.addEventListener('click', async () => { if (!t.value.trim()) { atBtn(save, 'Say what the step is.', 'err'); return t.focus(); } if (!C.ok(d.value)) { atBtn(save, 'Choose the day.', 'err'); return d.focus(); }
-        const h = $('h2', el.closest('.tl-sheet') || el), sent = [t.value.trim(), d.value]; if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } back.disabled = t.readOnly = d.readOnly = true; $$('.chip', body).forEach(b => { b.disabled = true; });   // the keyboard stays on the card while it saves
+        const h = $('h2', el.closest('.tl-sheet') || el), sent = [t.value.trim(), d.value]; if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } back.disabled = t.readOnly = d.readOnly = true; $$('.chip', body).forEach(b => { b.disabled = true; }); el._busy = true;   // the keyboard stays on the card while it saves
         const l = await H.leadCall(save, 'agent_lead_step', { p_id: id, p: { title: sent[0], due_on: sent[1] } }), here = el.isConnected && !el.hidden && !el.closest('[hidden]');
-        if (!l) { back.disabled = t.readOnly = d.readOnly = false; $$('.chip', body).forEach(b => { b.disabled = false; }); if (here && document.activeElement === h) save.focus({ preventScroll: true }); return; }
+        el._busy = false; const quiet = H.quiet();   // on a map a buyer may be looking at, nobody is named
+        if (!l) { if (!here) H.note(quiet ? 'A next step was not saved. Check you have signal, then set it again.' : `Not saved for ${nameOf(x)}: ${sent[0]}, ${C.short(sent[1])}. Check you have signal, then set it again.`, quiet || 8000); back.disabled = t.readOnly = d.readOnly = false; $$('.chip', body).forEach(b => { b.disabled = false; }); if (here && document.activeElement === h) save.focus({ preventScroll: true }); return; }
         const s = (Array.isArray(l) ? l : []).find(k => !k.done_at) || { title: sent[0], due_at: sent[1] + 'T00:00:00Z' };
         // only this card is done with: he may have closed it and begun someone else's while it saved
         const mine = here && (!h || el.contains(document.activeElement) || document.activeElement === h || document.activeElement === document.body), now = el.closest('.tl-sheet'); el._half = null; H.gone(el); if (now && here) H.sheetClose();
-        toast(`Saved${here ? '' : ` for ${nameOf(x)}`}. Next step ${C.short(H.nzDay(s.due_at))}.`); S.o.stepped(x.goal, { id: s.id, title: s.title, due_at: s.due_at });
+        if (!quiet) (here ? toast : H.note)(`Saved${here ? '' : ` for ${nameOf(x)}`}. Next step ${C.short(H.nzDay(s.due_at))}.`); cards(document).forEach(c => { if (c !== el && c.dataset.pek === x.key && c.id !== 'peCard' && !half(c)) { H.gone(c); c.remove(); } }); S.o.stepped(x.goal, { id: s.id, title: s.title, due_at: s.due_at });
         const open = $('#peCard'); if (open && open.dataset.pek === x.key && !open._half) card(open, x, v => { $('#tlSheetH').innerHTML = v; });
         const a = li(x.key), f = a && $('.ht-a', a); if (mine && f) f.focus({ preventScroll: true }); }); }
     function sheet(x) { const d = H.sheet('', '<div class="pe-card" id="peCard"><div class="pe-body"></div></div>'); if (!d) return; const h = $('#tlSheetH', d); card($('#peCard', d), x, t => { h.innerHTML = t; });
+      // half typed beside the chart, before the page was made narrower: it goes on from there
+      const was = cards(S.host).find(c => c.dataset.pek === x.key && half(c) && !c._busy), BOXES = ['[data-pet]', '[data-pedate]']; if (was) { const v = BOXES.map(q => $(q, was).value); H.gone(was); was.remove(); step($('#peCard', d), x, t => { h.innerHTML = t; });
+        BOXES.forEach((q, i) => { const e = $(q, d); e.dispatchEvent(new InputEvent('beforeinput', { bubbles: true })); e.value = v[i]; e.dispatchEvent(new Event('input', { bubbles: true })); }); }
       d.addEventListener('tlclosed', () => { const l = li(x.key), a = l && $('.ht-a', l); if (a) a.focus({ preventScroll: true }); }); }
     function pick(x) { PICKED = x.key; $$('.ht-row', S.all).forEach(l => { const on = l.dataset.ht === x.key, a = $('.ht-a', l); l.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
       cards(S.side).forEach(c => { const me = c.dataset.pek === x.key && c._half; if (!me && !half(c)) { H.gone(c); c.remove(); } else c.hidden = !me; }); if (card1(x.key)) return;

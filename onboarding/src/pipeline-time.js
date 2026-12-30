@@ -143,7 +143,7 @@
 
     // o: { homes (PUI.groups), D (load), empty, place, top (the People and Property switch, 121) }. D undefined: it is still loading. false: it didn't load
     function draw(host, o) {
-      if (!o.D) { host.innerHTML = `<div class="card note tight" id="htWait"><p class="small" style="margin:0" role="status">${o.D === undefined ? 'Loading the timelines...' : 'The timelines didn\'t load. Check you have signal, then try again.'}</p>${o.D === undefined ? '' : '<div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div>'}</div>`; return; }
+      if (!o.D) { host.innerHTML = `${o.top || ''}<div class="card note tight" id="htWait"><p class="small" style="margin:0" role="status">${o.D === undefined ? 'Loading the timelines...' : 'The timelines didn\'t load. Check you have signal, then try again.'}</p>${o.D === undefined ? '' : '<div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div>'}</div>`; return; }
       const D = o.D, rs = o.homes.map(g => { const pids = [...new Set(g.ls.map(l => l.property_id).filter(okId))], pid = pids.find(p => (D.by.get(p) || {}).stage) || pids[0], h = D.by.get(pid) || null, m = h && h.stage ? model(h, D) : null, a = H.tileAddr(g.addr) || H.whose(g.l);
         return { g, pids, pid, h, m, name: a, short: P.parts(g.addr).street ? a.split(',')[0] : a, tp: ahead(pids, D), go: C.goLive(m && m.stages, h && h.stage, D.today) }; }).filter(r => r.pid);
       if (!rs.length) { host.innerHTML = `${o.top || ''}<div class="card note tight"><p class="small" style="margin:0">${o.empty || 'No homes to show here.'}</p></div>`; return; }

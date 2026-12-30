@@ -21,7 +21,7 @@ end $$;
 -- So these days can differ from a tile's last_touch, on purpose: a tile counts any entry with one of the lead's people on it, even one that names
 -- another home or lead, or one with only an adviser or family, and it doesn't count one that names only the home. On the chart the dots, "last in touch" and the
 -- quietest first all read these days, never last_touch, so the chart always agrees with itself.
-create function public.agent_lead_tracks() returns jsonb language plpgsql stable security definer set search_path = public as $$
+create function public.agent_lead_tracks() returns jsonb language plpgsql stable security definer set search_path = public set jit = off as $$
 declare td date := public.timeline_today(); js jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;

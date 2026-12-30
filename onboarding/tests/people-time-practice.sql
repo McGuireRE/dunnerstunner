@@ -23,7 +23,7 @@ do $$ begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'crm_communications' and column_name = 'removed_at') then raise exception 'STOPPED: 121 goes on after 116 (deleting diary entries), and 116 is not here. Nothing was changed'; end if;
 end $$;
 
-create function public.agent_lead_tracks() returns jsonb language plpgsql stable security definer set search_path = public as $$
+create function public.agent_lead_tracks() returns jsonb language plpgsql stable security definer set search_path = public set jit = off as $$
 declare td date := public.timeline_today(); js jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
