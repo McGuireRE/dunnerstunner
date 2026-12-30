@@ -2317,7 +2317,8 @@ async function quickRpc(a,me){ if(offline()) return bad('Failed to fetch'); if(!
       ag.answers=JSON.parse(JSON.stringify(ag.answers)); DB.agreements.push(ag); syncAgreement(ag); made=true; }
     else if(((ag.config||{}).quick||{}).appraisal!==aid){ ag.config=Object.assign({},ag.config,{quick:{v:1,appraisal:aid}}); ag.updated_at=now(); }
     let pos=Math.max(0,...DB.agreement_people.filter(x=>x.agreement_id===ag.id).map(x=>x.position||0));
-    for(const w of who){ const L=DB.agreement_people.filter(x=>x.agreement_id===ag.id), r=L.find(x=>norm(x.legal_name)===norm(w.legal_name))||(w.email?L.find(x=>String(x.email||'').trim().toLowerCase()===w.email):null);
+    for(const w of who){ const L=DB.agreement_people.filter(x=>x.agreement_id===ag.id), r=L.find(x=>norm(x.legal_name)===norm(w.legal_name)), other=!r&&w.email?L.find(x=>String(x.email||'').trim().toLowerCase()===w.email):null;
+      if(other) no((String(other.legal_name||'').trim()||'Someone with no name yet')+' is already on this agreement with that email. Check the owners','agreement '+ag.id);
       if(!r){ const n=Object.assign({id:uid(),agreement_id:ag.id,position:++pos,signed_at:null,user_id:null,created_at:now(),updated_at:now()},w); DB.agreement_people.push(n); personSync(n); }
       else if(w.email&&!String(r.email||'').trim()){ const old=JSON.parse(JSON.stringify(r)); r.email=w.email; personSync(r,old); }
       else if(w.email&&String(r.email).trim().toLowerCase()!==w.email) no('The agreement already started for this home has a different email for '+r.legal_name,'agreement '+ag.id); }
@@ -4053,8 +4054,10 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       // the draft never names the sent version's header or video; setup.copyPending lists what is still to copy
       const su=c(r.setup||{}); if(su.headerOpt&&typeof su.headerOpt==='object') delete su.headerOpt.asset; const introWas=su.intro; delete su.intro; delete su.copyPending;
       const n={id:uid(),property_id:r.property_id,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:null,status:'draft',sections:c(r.sections||[]).filter(s=>!(s&&(s.type==='intro'||(s.type==='header'&&s.src==='asset')))),fields:c(r.fields),setup:su,kind:r.kind,private_notes:r.private_notes,created_by:me.email,created_at:now(),updated_at:now()};
+      // 122 appraisal_basic_ready, on insert: an updated basic one doesn't say how he inspected the home until he says it again
+      if(su.basic===true&&su.inspected!=null){ delete su.inspected; n.sections=n.sections.filter(s=>!(s&&s.type==='para'&&['Inspected in person.','Inspected by video link.'].includes(s.text))); }
       avSort(n); DB.appraisal_views.push(n); APV().push({appraisal_id:n.id,previous_id:r.id,chain_id:chain,made_by:me.email,made_at:now()});
-      const map=[]; (DB.appraisal_comps||[]).filter(x=>x.appraisal_id===r.id).sort((a,b)=>(a.position||0)-(b.position||0)).forEach(x=>{ const y=Object.assign(c(x),{id:uid(),appraisal_id:n.id,created_at:now(),updated_at:now(),created_by:me.email}); fsCompHook(y,null); DB.appraisal_comps.push(y); map.push({from:x.id,to:y.id}); });
+      const map=[]; (DB.appraisal_comps||[]).filter(x=>x.appraisal_id===r.id).sort((a,b)=>(a.position||0)-(b.position||0)).forEach(x=>{ const y=Object.assign(c(x),{id:uid(),appraisal_id:n.id,created_at:now(),updated_at:now(),created_by:me.email}); delete y.sale_id; /* live's copy leaves the link to the library behind */ fsCompHook(y,null); DB.appraisal_comps.push(y); map.push({from:x.id,to:y.id}); });
       const media=(DB.appraisal_media||[]).filter(m=>m.appraisal_id===r.id&&m.comp_id).sort((a,b)=>(a.position||0)-(b.position||0)).map(m=>({from:m.path,comp:(map.find(z=>z.from===m.comp_id)||{}).to}));
       const hs=(r.setup||{}).headerOpt||{}, is=(r.setup||{}).intro||{};
       const assets=(DB.appraisal_assets||[]).filter(x=>x.appraisal_id===r.id&&((x.role==='header'&&hs.asset===x.id)||(x.role==='intro'&&is.asset===x.id))).map(x=>({id:x.id,role:x.role}));

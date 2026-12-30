@@ -5,6 +5,7 @@
 //   QL.mid(low, high)            the middle of a range, to the nearest thousand: the price the commission example uses
 //   QL.status(ag, people)        an agreement's state in plain words, for the list of them
 //   QL.people(rows)              who he typed: { people, bad }
+//   QL.hazards(an) .visits(an)   two of the lines they sign, as fn/pdf.ts prints them from the same answers
 //   QL.missing(t)                the agreement's own checks (tValidate, tFilled), in words that fit one page
 (function (root) {
   'use strict';
@@ -63,7 +64,11 @@
   }
   // the full page's words name its pages, which aren't here
   const SAY = [[/^Add the asking price or appraised value/, 'Add the price for the dollar example, under "Your fee", or choose "Give it later" for the appraisal.'], [/^Confirm ownership/, 'Tick who owns it.'], [/^Answer the property questions/, 'Answer all four questions.'],
-    [/^Add details for anything answered Yes/, 'Add the details for anything answered Yes.']];
+    [/^Add details for anything answered Yes/, 'Add the details for anything answered Yes.'], [/^Add the sellers/, 'Add the owners first.'], [/^Add an email/, 'Everyone still to sign needs an email. Add it on the agreement\'s own page.'],
+    [/^Tick each section of the plain-English guide/, 'Tick that you\'ve been through each part together.'], [/^Tick each item under "Before signing"/, 'Tick each thing that happened, or stop and fix anything that didn\'t.']];
   const missing = t => { const s = tidy(t).replace(/ \(page \d\)$/, ''); return (SAY.find(x => x[0].test(s)) || [])[1] || s.replace(/ on page \d/g, ''); };
-  const API = { suggest, unlike, kindOf, since, mid, and, first, names, HOW, howName, linkBad, range, people, status, ended, where, missing, DISCLOSE, PICK, SHOW, EMAIL }; root.QL = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  // Schedule 2 "Hazards (clause 16.2)", letter for letter; and the first four lines of Schedule 3, in short. fn/pdf.ts reads an answer nobody gave the same way
+  const hazards = a => ((a || {}).hazards || []).join(', ') + ((a || {}).hazOther ? '. ' + a.hazOther : '') || 'None identified';
+  const visits = a => { const v = a || {}, n = tidy(v.vNotice) || 'Same day is fine'; return ['Quotes for a buyer ' + (v.vQuotes === false ? 'not allowed' : 'allowed'), 'sales assessments ' + (v.vSales ? 'allowed' : 'not'), v.vNotify === false ? 'not notified first' : 'notified first', /^\d+ hours$/.test(n) ? n + '\' notice' : n.charAt(0).toLowerCase() + n.slice(1)].join(', '); };
+  const API = { suggest, unlike, kindOf, since, mid, and, first, names, HOW, howName, linkBad, range, people, status, ended, where, missing, hazards, visits, DISCLOSE, PICK, SHOW, EMAIL }; root.QL = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

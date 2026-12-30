@@ -4,6 +4,8 @@
 //   c   the same home on file from two devices: both get the one agreement and the one appraisal, nobody on it twice.
 //   d   the home's agreement goes to be signed while Next is on its way: refused, and nobody is added to it.
 //   e   the undo, after all that: everything made stays, and the sealing function is as it was before 122.
+//   f   the draft saves itself on his computer (agent_agreement_keep) while Next is on its way from his phone: both finish, and both changes are there.
+// Control of f: without the agreement's own lock first, the two must wait for each other for ever (deadlock detected), so the test sees it when they do.
 // Control: c without the lock on the home must make two agreements, so the test sees it when there is one.
 // Makes a scratch database from the stand-in (QR_TEMPLATE, default sl_tpl: tests/seal-build.sh, then 116 to 120), applies 122, then invented people (Rbq names).
 // Run: node onboarding/tests/quick-listing-race.js        (named .js, not .test.js, so run-all.js doesn't run it: it needs PostgreSQL)
@@ -41,6 +43,15 @@ const home = a => one(`insert into public.properties (address) values ('${a}') r
     p = await home('5 Rbq Road, Rbqvale'); const ag = JSON.parse((await psql(tx(go(id(), p)))).o).agreement_id;
     r = await race(tx(`select 1 from public.properties where id = '${p}' for update \\g /dev/null`, `update public.agreements set status = 'sent' where id = '${ag}';`, HOLD), tx(go(id(), p).replace('Rbq Robin', 'Rbq Casey').replace('rbq-robin', 'rbq-casey')));
     ok(!r[0].c && r[1].c && /with them to sign/.test(r[1].e) && await count(p) === '1|1|1', 'd: ' + JSON.stringify(r) + await count(p)); out.d = 'refused, nobody added';
+    // f. The autosave has the agreement and is about to touch the home; the listing starts in between
+    const keep = (ag, bed) => `select (public.agent_agreement_keep('${ag}', (select updated_at from public.agreements where id = '${ag}'), (select config from public.agreements where id = '${ag}') || '{"pct":"7.7"}', (select answers from public.agreements where id = '${ag}') || '{"pBed":"${bed}"}')->>'ok');`;
+    const held = ag => `select 1 from public.agreements where id = '${ag}' for update \\g /dev/null`, both = async (h, fn) => { const pp = await home(h), g = JSON.parse((await psql(tx(go(id(), pp)))).o).agreement_id;
+      const q = await race(tx(held(g), HOLD, keep(g, 5)), tx(go(id(), pp, '', fn).replace('Rbq Robin', 'Rbq Casey').replace('rbq-robin', 'rbq-casey'))); return { q, pp, g }; };
+    const f = await both('6 Rbq Road, Rbqvale'); clean(f.q, 'f');
+    ok(f.q[0].o === 'true' && await count(f.pp) === '1|1|2' && await one(`select (config->>'pct') || (answers->>'pBed') from public.agreements where id = '${f.g}';`) === '7.75' && await one(`select description->>'pBed' from public.properties where id = '${f.pp}';`) === '5', 'f: ' + JSON.stringify(f.q) + await count(f.pp)); out.f = 'both done, nothing lost';
+    const A = 'if gid is not null then perform 1 from public.agreements where id = gid for update; perform 1 from public.agreement_people where agreement_id = gid order by id for update; end if;'; if (d.split(A).length !== 2) throw new Error('the agreement\'s lock was not found once');
+    await one(d.replace('public.agent_quick_list(', 'public.rbq_back(').replace(A, '') + ';'); const fc = await both('7 Rbq Road, Rbqvale', 'rbq_back');
+    out.controlF = fc.q.some(x => /deadlock detected/.test(x.e)) ? 'seen' : 'NOT SEEN'; ok(out.controlF === 'seen', 'control f: the old order should have deadlocked: ' + JSON.stringify(fc.q));
     // e
     const had = await one('select count(*) from public.agreements;'), un = await psql(MIG('122_quick_listing_undo.sql')); ok(!un.c, 'e: ' + un.e);
     ok(await one(`select md5(prosrc) from pg_proc where proname = 'appraisal_snapshot_build';`) === was && await one(`select count(*) from pg_proc where proname in ('agent_quick_list', 'appraisal_basic_ready');`) === '0' && await one(`select count(*) from pg_trigger where tgname = 'appraisal_views_basic';`) === '0' && await one('select count(*) from public.agreements;') === had, 'e: not as it was'); out.e = 'as before, nothing lost';

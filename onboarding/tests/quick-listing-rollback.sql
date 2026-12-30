@@ -74,6 +74,13 @@ __MIGRATION__
   CHECK('nobody twice, an empty email filled, the new one last', (select string_agg(position || legal_name || email, '|' order by position) from public.agreement_people where agreement_id = ag) = '1Robin Rbownerrb-owner@example.com|2Casey Rbotherrb-other@example.com|3Alex Rbfourth');
   REFUSED('a different email for someone there', format('select public.agent_quick_list(%L, %L, null, false, %L)', gen_random_uuid(), pid, '[{"legal_name":"Robin Rbowner","email":"rb-new@example.com"}]'), 'different email for Robin');
 
+  select count(*) into n from public.agreement_people where agreement_id = ag;
+  REFUSED('another name with an email somebody there has', format('select public.agent_quick_list(%L, %L, null, false, %L)', gen_random_uuid(), pid, '[{"legal_name":"Robin Rbowner"},{"legal_name":"Jo Rbnew"},{"legal_name":"Sam Rbdifferent","email":"RB-Other@example.com"}]'), 'Casey Rbother is already on this agreement with that email. Check the owners');
+  begin perform public.agent_quick_list(gen_random_uuid(), pid, null, false, '[{"legal_name":"Sam Rbdifferent","email":"rb-other@example.com"}]'); exception when others then get stacked diagnostics k0 = pg_exception_detail; CHECK('and it says which agreement, to open', k0 = 'agreement ' || ag::text); end;
+  CHECK('nobody added, nobody changed', n = (select count(*) from public.agreement_people where agreement_id = ag) and (select legal_name = 'Casey Rbother' from public.agreement_people where agreement_id = ag and email = 'rb-other@example.com'));
+  begin update public.agreement_people set legal_name = '' where agreement_id = ag and email = 'rb-other@example.com';
+    REFUSED('the same when that person has no name yet', format('select public.agent_quick_list(%L, %L, null, false, %L)', gen_random_uuid(), pid, '[{"legal_name":"Sam Rbdifferent","email":"rb-other@example.com"}]'), 'Someone with no name yet is already on this agreement with that email'); raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nNO NAME: ' || sqlerrm; end if; end;
+
   -- ── no usual fee in his settings ──
   update public.signup_settings set usual = '{"aboveType":"whole","min":"1111"}' where id; j2 := public.agent_quick_list(gen_random_uuid(), null, '2 Rbquick Street, Rbvale', false, '[{"legal_name":"Robin Rbowner"}]');
   CHECK('no fee is made up', (select not (config ?| array['pct', 'min', 'flat', 'aboveType']) from public.agreements where id = (j2->>'agreement_id')::uuid));
@@ -103,11 +110,21 @@ __MIGRATION__
   CHECK('it says how he saw it', (select exists (select 1 from jsonb_array_elements(content->'sections') s where s->>'text' = 'Inspected by video link.') from public.appraisal_snapshots where id = sid));
   REFUSED('sent, so it never changes', format('update public.appraisal_views set setup = setup - ''basic'' where id = %L', aid), 'never changes');
 
+  -- ── an updated version: how he inspected the home is said again ──
+  j2 := public.agent_appraisal_new_version(aid); k := (j2->>'appraisal_id')::uuid;
+  CHECK('the update is basic, and doesn''t say how he saw it', (select setup->'basic' = 'true'::jsonb and not (setup ? 'inspected') and status = 'draft' from public.appraisal_views where id = k));
+  CHECK('nor do its words, and the rest of them are there', (select not exists (select 1 from jsonb_array_elements(sections) s where s->>'text' like 'Inspected%') and sections->0->>'text' = 'Hello' and jsonb_array_length(sections) = 2 from public.appraisal_views where id = k));
+  CHECK('the one sent still says it', (select setup->>'inspected' = 'video' from public.appraisal_views where id = aid));
+  CHECK('its sale came without its link to the library, as live does it', (select count(*) = 2 and bool_and(sale_id is null) from public.appraisal_comps where appraisal_id = k));
+  REFUSED('sent as it is', format('select public.agent_appraisal_send(%L, %L, %L, %L)', k, array['rb-owner@example.com'], 'Your appraisal: RB', 'Hello [the appraisal link]'), 'how you inspected');
+
   -- ── an ordinary appraisal is as it was ──
   insert into public.properties (address) values ('4 Rbquick Street, Rbvale') returning id into k; insert into public.property_people (property_id, position, legal_name, email, role) values (k, 1, 'Robin Rbowner', 'rb-owner@example.com', 'owner');
-  insert into public.appraisal_views (property_id, title, address, setup, fields, sections) values (k, 'RB', '4 Rbquick Street, Rbvale', '{"v":1,"method":"deadline"}', '{"ranges":[{"key":"A","option":"Your home","low":520000,"high":575000}]}', '[]') returning id into aid;
+  insert into public.appraisal_views (property_id, title, address, setup, fields, sections) values (k, 'RB', '4 Rbquick Street, Rbvale', '{"v":1,"method":"deadline","inspected":"person"}', '{"ranges":[{"key":"A","option":"Your home","low":520000,"high":575000}]}', '[]') returning id into aid;
   j2 := public.agent_appraisal_send(aid, array['rb-owner@example.com'], 'Your appraisal: RB', 'Hello [the appraisal link]');
   CHECK('sent with nothing asked of it, and its closing panel', (select exists (select 1 from jsonb_array_elements(content->'sections') s where s->>'type' = 'closer') from public.appraisal_snapshots where id = (j2->>'snapshot_id')::uuid));
+
+  begin j := public.agent_appraisal_new_version(aid); CHECK('an update of an ordinary one is a copy, as it was', (select setup->>'inspected' = 'person' from public.appraisal_views where id = (j->>'appraisal_id')::uuid)); raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nORDINARY UPDATE: ' || sqlerrm; end if; end;
 
   -- ── a home whose appraisal they already have ──
   j2 := public.agent_quick_list(gen_random_uuid(), k, null, false, '[{"legal_name":"Robin Rbowner","email":"rb-owner@example.com"}]');

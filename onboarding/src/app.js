@@ -3432,7 +3432,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const evs = seen.filter(e => e.agreement_id === r.id), given = appraisalGiven(evs);
       if (c.appr === 'pending' && !given) {
         needs.push({ what: 'Review date unknown: give the written appraisal', where: r.address, sub: 'The agreement starts when the written appraisal is given', go: () => viewAgentDetail(r.id, false, 'varPanel'), hot: true,
-          give: async d => { await must(sb.from('agreement_events').insert({ agreement_id: r.id, actor: SESSION.user.email, kind: 'appraisal_given', detail: { date: d } })); } });
+          give: d => appraisalGivenPut(r.id, d) });
         return;
       }
       const mine = vars.filter(v => v.agreement_id === r.id), t = currentTerms(r, mine, given); if (!t.reviewUntil) return;
@@ -5012,7 +5012,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     tShow(page || 0);
   }
 
-  function tErr(msg) { const e = $('.err', main()); if (e) { e.textContent = msg || ''; if (msg) e.scrollIntoView({ block: 'center' }); } return false; }
+  function tErr(msg) { if (msg && T && T.quick) msg = window.QL.missing(msg);   /* 122: words that fit the short page, which has no page 1 */ const e = $('.err', main()); if (e) { e.textContent = msg || ''; if (msg) e.scrollIntoView({ block: 'center' }); } return false; }
 
   function tCollect() {
     const root = main();
@@ -5663,7 +5663,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${T.quick ? QKU.idHTML(p.id, p.legal_name) : idCheckHTML(p.id, p.legal_name)}
           <div class="sig-wrap"><canvas id="pad_${p.id}" aria-label="Signature pad for ${esc(p.legal_name)}"></canvas><div class="sig-line"></div><span class="hint">${esc(callName(p) || p.legal_name)} signs here</span></div>
           ${saveNote(`Save ${callName(p) || p.legal_name}'s signature`)}
-          <div class="toolbar"><button class="btn primary" type="button" data-signnow="${p.id}">Save ${esc(callName(p) || p.legal_name)}'s signature</button></div>${EMAIL_RE.test(p.email || '') ? '' : copyNoteHTML(p.id, p.legal_name)}</div>`).join('') : '<p class="small">Add the sellers on page 1 first.</p>'}
+          <div class="toolbar"><button class="btn primary" type="button" data-signnow="${p.id}">Save ${esc(callName(p) || p.legal_name)}'s signature</button></div>${EMAIL_RE.test(p.email || '') ? '' : copyNoteHTML(p.id, p.legal_name)}</div>`).join('') : `<p class="small">${T.quick ? 'Add the owners first.' : 'Add the sellers on page 1 first.'}</p>`}
       <p class="small">By signing they agree to the Sole and Exclusive Agency Agreement ${esc(AGREEMENT_VERSION.split('-')[0])}, including the Terms and Conditions, the Property Description and the Verification of Ownership. Each signer is emailed their copy once everyone has signed, which starts the cooling-off period.</p>`,
       paused = parked ? `<div class="card warnc"><h3>Paused for legal advice</h3><p class="small" style="margin:0">Sent to ${esc(L.lawyer || 'their lawyer')}${L.firm ? ', ' + esc(L.firm) : ''}. Once they've heard back, record it below and carry on.</p></div>` : '';
     if (T.quick) return QKU.signHTML({ front, guideRows, ackRows, lawPick, cancels, signers, paused, guides: GUIDE.length, guided: guide.length, acked: acks.length, acks: acksL.length, toSign: named.some(p => !p.signed_at), pdf: pdfBtn('Open the full agreement (PDF)') });
@@ -5771,6 +5771,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (sp) sp.addEventListener('click', async () => {
       tCollect();
       const unsigned = T.people.filter(p => (p.legal_name || '').trim() && !p.signed_at);
+      if (T.quick) { const e = tFilled(T); if (e) return tErr(e); }   // 122: the short page asks for everything Next asks for, ownership and the four questions too
       for (const p of [0, 1]) { const e = tValidate(p); if (e) return tErr(e + ` (page ${p + 1})`); }
       if (unsigned.some(p => !EMAIL_RE.test(p.email || ''))) return tErr('Add an email on page 1 for everyone still to sign, so they can sign in.');
       // signing at a distance: each person needs their own email (Tim, 26 November 2026); the database refuses a shared one too (029)
@@ -7513,7 +7514,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the terms in force: the signed agreement, then each fully signed variation in order
   // given: the date the written appraisal was given (an appraisal_given event), which starts the agreement when it was signed
   // before the appraisal; until then there is no commencement, so no review date (as the PDF says: on receipt of written appraisal)
-  const appraisalGiven = evs => ((evs || []).filter(e => e.kind === 'appraisal_given' && (e.detail || {}).date).sort((x, y) => (x.at || '') < (y.at || '') ? 1 : -1)[0] || { detail: {} }).detail.date || '';
+  const appraisalGivenPut = (id, d) => must(sb.from('agreement_events').insert({ agreement_id: id, actor: SESSION.user.email, kind: 'appraisal_given', detail: { date: d } }));   // from Needs you, and the quick listing's appraisal page (122)
+  const appraisalGiven = evs =>((evs || []).filter(e => e.kind === 'appraisal_given' && (e.detail || {}).date).sort((x, y) => (x.at || '') < (y.at || '') ? 1 : -1)[0] || { detail: {} }).detail.date || '';
   function currentTerms(ag, vars, given) {
     const c = ag.config || {}, base = c.appr === 'pending' ? (given || '') : (c.start || (ag.signed_at ? isoDay(ag.signed_at) : ''));
     const t = { aboveType: aboveType(c), flat: c.flat, thr: c.thr, pct: c.pct, aboveAmt: c.aboveAmt, ask: c.ask, method: c.method || '', methodDate: c.methodDate || '', reviewUntil: base ? addDays(base, 90) : '', marketing: [], other: [] };
@@ -13628,7 +13630,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 122: the quick listing (quick-ui.js; quick-core.js for the rules): List a home, the basic appraisal, the appointment's two short pages, and the list of agreements
   const QKU = window.QUICKUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, toast, atBtn, fmtDT, sendBad: apSendBad, sendNow: apSendNow, sendMail: apSendMail, shareMail: apShareMail, crFetch, apsRaw, apsPut, addrPicker, markLeadProps, portalPF, setAddr, portalOpen, limAmt, adminAmt, siteReady: () => siteReady(), site: () => SITE,
     shortDay: t => shortDay(t), longDay: d => apValidWords(d), nzDay: t => nzDayOf(t), now: () => AP_NOW(), addDays: (d, n) => OF.addDays(d, n), plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), portalNav: p => portalNav(p), pickBlock: st => addrPickerBlock(st), clean: () => { JDIRTY = false; }, keep: () => KEEP,
-    sentData: id => apSentData(id, true), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), expired: s => apExpired(s), versionUrl: (c, v) => apVersionUrl(c, v), shareLive: n => apShareLive(n), apsKeep: (id, s) => apsKeepSend(id, s, false), agKeep: (id, s) => agKeepSend(id, s), agentLoad: () => mlAgentLoad(), agentDetail: (...a) => viewAgentDetail(...a), viewTable: (...a) => viewTable(...a), propsGone: () => propsGoneQuick(), repTabs: on => repTabs(on),
+    sentData: id => apSentData(id, true), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), expired: s => apExpired(s), versionUrl: (c, v) => apVersionUrl(c, v), shareLive: n => apShareLive(n), apsKeep: (id, s) => apsKeepSend(id, s, false), agKeep: (id, s) => agKeepSend(id, s), agentLoad: () => mlAgentLoad(), agentDetail: (...a) => viewAgentDetail(...a), given: evs => appraisalGiven(evs), givenPut: (id, d) => appraisalGivenPut(id, d), viewTable: (...a) => viewTable(...a), propsGone: () => propsGoneQuick(), repTabs: on => repTabs(on),
     // the appointment itself (T): its boxes, its checks, its saving, and its signing page's parts
     TF, ID_PHOTO, chattels: CHATTELS_DEFAULT, front: () => tFront(), feePart: () => tFeePart(), feeShape: f => tFeeShape(f), collect: () => tCollect(), save: () => tSave(), show: p => tShow(p), validate: p => tValidate(p), filled: t => tFilled(t), err: m => tErr(m), reveals: () => tReveals(), tKeep: () => tKeep(), page3: () => tPage3(), bind3: () => tBind3(), counterDraw: (b, o) => counterDraw(b, o),
     steer: (b, n) => { onBack = b; onNext = n; }, at: p => portalAt(p), inPerson: on => { INPERSON_VIEW = on; } });
@@ -17125,7 +17127,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ...[['bedrooms', 'bedrooms', 'call each room on the first visit, or set Bedrooms'], ['living_areas', 'living areas', 'set "Living and dining areas"']].map(([k, w, how]) =>
         ev.subject && okId(rec.property_id) && ev.comps.some(c => c[k] != null) && ev.subject[k] == null ? `Their home has no ${w} on file, so the "Yours" column shows a dash for ${w}. To fill it, ${how} on ${plink(`properties/${rec.property_id}`, 'the property file', 'btn link')}.` : ''),
       bd.ok ? '' : `The likely buyers below may be out of date: ${esc(bd.why)}`].filter(Boolean);
-    const sent = rec.status === 'sent', sd = present ? null : await apSentData(rec.id);   // LW3 phase E (037): what was sent, and what they did
+    const sent = rec.status === 'sent', basic = APPR.isBasic(rec.setup), sd = present ? null : await apSentData(rec.id);   // LW3 phase E (037): what was sent, and what they did. basic: it has no page two and no last page (122)
     if (!$('#main .loading')) return;
     // Small build 1, part (b) (Tim, 15 December 2026: "can't see the link or pathway"): when the mockup listing is on but has no photo chosen,
     // or its advertisement isn't ticked, one short line under the buttons says so, each part a link straight to that place on Sections.
@@ -17138,7 +17140,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${present || sent ? '' : apsKeptHTML(rec)}${mockWay}
       ${prompts.length ? `<div class="card note tight no-print" id="apvPrompts">${prompts.map(p => `<p class="small" style="margin:0 0 6px">${p}</p>`).join('')}</div>` : ''}
       ${sd ? apPendingHTML(rec) + apSentHTML(rec, sd) : ''}
-      ${sd && sd.snaps.length ? '<div class="no-print" id="apTold"></div>' : ''}${sd && sd.snaps.length && PORTAL ? '<section class="card no-print" id="apSignup"><h2>The last page: fee and agreement</h2><p class="small">Loading...</p></section>' : ''}
+      ${sd && sd.snaps.length && !basic ? '<div class="no-print" id="apTold"></div>' : ''}${sd && sd.snaps.length && PORTAL && !basic ? '<section class="card no-print" id="apSignup"><h2>The last page: fee and agreement</h2><p class="small">Loading...</p></section>' : ''}
       ${present ? '' : '<section class="card no-print" id="apPri"><h2>Your priorities</h2><p class="small">Loading...</p></section>'}
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
@@ -17152,7 +17154,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const wayAt = {}, paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); planBox(); lastPage(); if (present) WAY.present(rec, { doc, at: wayAt }); };
     // 119: presenting, the last page itself and its questions; on his own page, only the way into Your campaign, under the drawing and never in it
     function lastPage() {
-      if (!present) { if (okId(rec.property_id) && !$('#apOwnPlan')) { doc.insertAdjacentHTML('afterend', '<p class="no-print"><button type="button" class="btn ghost" id="apOwnPlan">Open Your campaign</button></p>'); $('#apOwnPlan').addEventListener('click', () => cpGo(rec.property_id)); } return; }
+      if (!present) { if (okId(rec.property_id) && !basic && !$('#apOwnPlan')) { doc.insertAdjacentHTML('afterend', '<p class="no-print"><button type="button" class="btn ghost" id="apOwnPlan">Open Your campaign</button></p>'); $('#apOwnPlan').addEventListener('click', () => cpGo(rec.property_id)); } return; }
       const names = String((rec.setup || {}).preparedFor || rec.prepared_for || '').split(/\s*(?:,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean).slice(0, 6), pg = SGU.present(rec, { doc });
       SGU.ask({ doc, tim: true, names: async () => { const ns = okId(rec.property_id) ? ((await must(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, send: async p => ({ yes: p.everyone && p.choice && p.ready }), open: () => { if (pg) pg.open(); } });
     }
@@ -17248,7 +17250,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         return `<h3 style="margin-top:14px">What they did</h3><ul class="needs" id="apEvents">${evs.slice(0, 10).map(li).join('')}</ul>${evs.length > 10 ? `<details class="pf-edit" id="apEventsMore"><summary>Show the other ${evs.length - 10}</summary><ul class="needs">${evs.slice(10).map(li).join('')}</ul></details>` : ''}`; })()}
       ${theirs.length ? `<h3 style="margin-top:14px">Plans they built</h3>${theirs.map(p => `<p class="small ap-plan" style="margin:4px 0"><strong translate="no">${esc(apWho(newest, p.email))}</strong>, ${esc(fmtDT(p.created_at))}: ${esc(apPlanText(p.plan))}${(p.plan || {}).total != null ? `, ${esc(money(+p.plan.total))} incl. GST` : ''}</p>`).join('')}` : ''}
       ${setl ? `<p class="small" id="apSettled" style="margin:4px 0">You settled the plan ${esc(fmtDT(setl.created_at))}: ${esc(money(+setl.plan.total))} incl. GST.${theirs.some(p => p.created_at > setl.created_at) ? ' <strong>A list has changed since.</strong>' : ''}</p>` : ''}
-      ${wd ? '' : `<div class="toolbar">${plink(`appraisals/${newest.appraisal_id}/plan`, theirs.length ? 'Check what they chose' : 'Choose the marketing plan','btn ghost')}</div>`}
+      ${wd || APPR.isBasic(rec.setup) ? '' : `<div class="toolbar">${plink(`appraisals/${newest.appraisal_id}/plan`, theirs.length ? 'Check what they chose' : 'Choose the marketing plan','btn ghost')}</div>`}
       <div class="toolbar">${mine ? plink(`appraisals/${rec.id}/copy`, 'See their copy', 'btn ghost') : ''}${sd.draft ? plink(`appraisals/${sd.draft.id}/setup`, 'Open the updated version', 'btn primary') : rec.status === 'sent' && newest.appraisal_id === rec.id ? '<button class="btn primary" type="button" id="apNewVer">Make an updated version</button>' : ''}${wd ? '' : `<button class="btn ghost" type="button" id="apShareFor">${(newest.recipients || []).length === 1 ? 'Share it for ' + esc(apFirst(newest.recipients[0].name || newest.recipients[0].email)) : 'Share it for a seller'}</button>${plink(`appraisals/${newest.appraisal_id}/withdraw`, 'Withdraw this appraisal', 'btn ghost')}`}</div><div id="apShareBox"></div>
       ${rec.status === 'sent' && newest.appraisal_id !== rec.id && !wd ? '<p class="small">A newer version has been sent. They see that one.</p>' : ''}
     </section>`;

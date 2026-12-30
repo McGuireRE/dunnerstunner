@@ -5,7 +5,7 @@
 --
 -- No new table, and no stored row is changed by this file. No trigger that protects a signed record is touched.
 -- New: agent_quick_list (Tim's only), and appraisal_basic_ready with its trigger on appraisal_views (a basic appraisal says how the home was inspected, and
---   shows a recent sale or why there are none, or it isn't sent).
+--   shows a recent sale or why there are none, or it isn't sent; and an updated version starts without it, because saying it again is his own statement).
 -- Replaced, checked first: appraisal_snapshot_build (one condition: a basic appraisal gets no closing panel, which belongs to page two. Nothing else is
 --   different, and copies already sent never change).
 set local lock_timeout = '5s';
@@ -29,6 +29,12 @@ end $x$;
 create function public.appraisal_basic_ready() returns trigger language plpgsql security definer set search_path = public as $$
 declare saw text := new.setup->>'inspected'; none text := btrim(regexp_replace(coalesce(new.setup->>'noSales', ''), '\s+', ' ', 'g')); said jsonb := case when jsonb_typeof(new.sections) = 'array' then new.sections else '[]'::jsonb end;
 begin
+  -- an updated version is a copy of the last one: how he inspected the home this time isn't copied with it, nor the words that say so
+  if tg_op = 'INSERT' and new.status is distinct from 'sent' and new.setup->'basic' = 'true'::jsonb and saw is not null then
+    new.setup := new.setup - 'inspected';
+    if jsonb_typeof(new.sections) = 'array' then
+      new.sections := (select coalesce(jsonb_agg(s order by n), '[]'::jsonb) from jsonb_array_elements(said) with ordinality t(s, n) where not (s->>'type' = 'para' and s->>'text' in ('Inspected in person.', 'Inspected by video link.'))); end if;
+    return new; end if;
   if new.status is distinct from 'sent' or new.setup->'basic' is distinct from 'true'::jsonb then return new; end if;
   if tg_op = 'UPDATE' and old.status = 'sent' then return new; end if;
   if saw is null or saw not in ('person', 'video') then raise exception 'Say how you inspected the home first'; end if;
@@ -47,7 +53,7 @@ create trigger appraisal_views_basic before insert or update of status on public
 -- What only the sellers can say (the four questions, ownership, the guide, what happened before signing, legal advice) is never put in here
 create function public.agent_quick_list(p_key uuid, p_property uuid, p_address text, p_different boolean, p_people jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me text := lower(coalesce(auth.jwt()->>'email', 'agent')); addr text := btrim(regexp_replace(coalesce(p_address, ''), '\s+', ' ', 'g')); pid uuid := p_property; pr public.properties; ag public.agreements; x jsonb; r public.agreement_people;
-  who jsonb := '[]'::jsonb; nm text; em text; j jsonb; aid uuid; snap public.appraisal_snapshots; sent jsonb; fee jsonb := '{}'::jsonb; ans jsonb; made boolean := false; pos int; today date := (now() at time zone 'Pacific/Auckland')::date;
+  who jsonb := '[]'::jsonb; nm text; em text; j jsonb; aid uuid; snap public.appraisal_snapshots; sent jsonb; gid uuid; fee jsonb := '{}'::jsonb; ans jsonb; made boolean := false; pos int; today date := (now() at time zone 'Pacific/Auckland')::date;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_key is null then raise exception 'That couldn''t be read. Open List a home again'; end if;
@@ -73,6 +79,9 @@ begin
 
   if pid is null then perform pg_advisory_xact_lock(hashtext('quick list home ' || lower(addr)));   -- the same new address from two places at once
   else
+    -- the draft agreement first, then its people, then the home: the order autosave and signing take them in, so neither waits for the other for ever
+    select a.id into gid from public.agreements a where a.property_id = pid and a.status = 'draft' and public.timeline_in_cycle(pid, a.created_at) order by a.created_at desc limit 1;
+    if gid is not null then perform 1 from public.agreements where id = gid for update; perform 1 from public.agreement_people where agreement_id = gid order by id for update; end if;
     select * into pr from public.properties where id = pid for update; if not found then raise exception 'That home isn''t on file any more. Choose it again'; end if;
     -- an agreement already out, or signed by anyone, is never added to from here
     select * into ag from public.agreements a where a.property_id = pid and a.status not in ('ended', 'cancelled') and public.timeline_in_cycle(pid, a.created_at)
@@ -81,7 +90,12 @@ begin
       raise exception '%', case ag.status when 'sent' then 'An agreement for this home is already with them to sign' when 'parked' then 'An agreement for this home is with their lawyer'
         when 'signed' then 'The agreement for this home is signed, and waiting for you to countersign' when 'countersigned' then 'This home is already listed. Its agreement is signed'
         else 'Someone has already signed the agreement for this home' end using detail = 'agreement ' || ag.id::text; end if;
-    select * into ag from public.agreements a where a.property_id = pid and a.status = 'draft' and public.timeline_in_cycle(pid, a.created_at) order by a.created_at desc limit 1 for update;
+    -- looked at again now both are held: still this home's draft, and still the newest. One started while this waited can't be waited for with the home held
+    select * into ag from public.agreements a where a.property_id = pid and a.status = 'draft' and public.timeline_in_cycle(pid, a.created_at) order by a.created_at desc limit 1;
+    if ag.id is not null and ag.id is distinct from gid then
+      begin select * into ag from public.agreements where id = ag.id for update nowait; exception when lock_not_available then ag.status := null; end;
+      if ag.status is distinct from 'draft' or ag.property_id is distinct from pid or exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and p.signed_at is not null) then
+        raise exception 'This home''s agreement is being changed just now. Try again'; end if; end if;
     -- an appraisal they already have, still valid, not withdrawn and not put away: no new one is made
     select s.* into snap from public.appraisal_snapshots s where s.property_id = pid and public.timeline_in_cycle(pid, s.sent_at) and not public.appraisal_withdrawn(s.id)
         and not exists (select 1 from public.record_shelf h where h.kind = 'appraisal' and h.record_id = s.appraisal_id) order by s.sent_at desc limit 1;
@@ -113,11 +127,15 @@ begin
     update public.agreements set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('quick', jsonb_build_object('v', 1, 'appraisal', aid)) where id = ag.id;
   end if;
 
-  -- nobody twice, and nothing typed there changed: an empty email is filled, a different one is said
+  -- nobody twice, nobody left off, and nothing typed there changed: an empty email is filled, a different one is said, and so is another name with the same email
   select coalesce(max(p.position), 0) into pos from public.agreement_people p where p.agreement_id = ag.id;
   for x in select value from jsonb_array_elements(who) loop
     r := null; em := x->>'email';
-    select * into r from public.agreement_people p where p.agreement_id = ag.id and (public.norm_name(p.legal_name) = public.norm_name(x->>'legal_name') or (em <> '' and lower(btrim(p.email)) = em)) order by (public.norm_name(p.legal_name) = public.norm_name(x->>'legal_name')) desc, p.position limit 1;
+    select * into r from public.agreement_people p where p.agreement_id = ag.id and public.norm_name(p.legal_name) = public.norm_name(x->>'legal_name') order by p.position limit 1;
+    if r.id is null and em <> '' then
+      select * into r from public.agreement_people p where p.agreement_id = ag.id and lower(btrim(p.email)) = em order by p.position limit 1;
+      if r.id is not null then
+        raise exception '% is already on this agreement with that email. Check the owners', coalesce(nullif(btrim(r.legal_name), ''), 'Someone with no name yet') using detail = 'agreement ' || ag.id::text; end if; end if;
     if r.id is null then pos := pos + 1;
       insert into public.agreement_people (agreement_id, position, legal_name, pref_name, email, phone) values (ag.id, pos, x->>'legal_name', x->>'pref_name', em, x->>'phone');
     elsif em <> '' and btrim(coalesce(r.email, '')) = '' then update public.agreement_people set email = em where id = r.id;
