@@ -219,7 +219,7 @@
       <div class="toolbar"><button class="btn link" type="button" data-noid="${esc(key)}" data-noname="${esc(name)}">Sign without an ID check</button></div></div>`;
     const allTick = (id, k, t, n, of) => `<label class="choice cb"><input type="checkbox" id="${id}" data-qkall="${k}"${of && n >= of ? ' checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span><span class="cd" data-qkn="${k}"${k === 'guide' ? ' id="tGuideCount"' : ''}>${n} of ${of}</span></span></label>`;
     const signHTML = o => `<h1>Sign</h1><div class="ttabs" hidden></div>${o.paused}${o.front}<div class="toolbar">${o.pdf}</div>
-      <div class="card qk-tick">${allTick('qsGuide', 'guide', `We've been through the ${o.guides} parts`, o.guided, o.guides)}<details class="sg-fold" id="qsParts"><summary>The ${o.guides} parts</summary>${o.guideRows}</details></div>
+      <div class="card qk-tick">${allTick('qsGuide', 'guide', `We've been through the ${o.guides} parts`, o.guided, o.guides)}<details class="sg-fold" id="qsParts"><summary>See each part</summary>${o.guideRows}</details></div>
       <div class="card qk-tick">${allTick('qsAcks', 'acks', `All ${o.acks} things happened, guides given`, o.acked, o.acks)}<div id="qsList">${o.ackRows}</div></div>
       <h2>Legal advice</h2>${o.lawPick}${o.cancels}<h2>Signatures</h2>${o.signers}
       ${o.toSign ? '<div class="toolbar"><button class="btn ghost" type="button" id="tSendPhones">Send to their phone instead</button></div>' : ''}`;

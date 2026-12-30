@@ -4141,7 +4141,9 @@ details.add-src:not([open]), button.add-src:not([aria-expanded="true"]) { displa
 .qk-sale input { flex: none; width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--accent); }
 .qk-sale > span, .qk-row > span, .qk-ag > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .qk-sale strong, .qk-sale .small, .qk-row strong, .qk-row .small, .qk-ag strong, .qk-ag .small, .qk-q strong, .qk-q .small { display: block; }
-#qaFind { margin-top: 10px; } #qaFacts { margin: 12px 0 0; }
+/* in person the way up is put away; the line that says it is saved stays, without it */
+.p-up-row[hidden] > .p-up { display: none; } .p-up-row[hidden]:has(.kp-line:not([hidden])) { justify-content: flex-end; }
+#qaFind { width: 100%; min-width: 0; box-sizing: border-box; min-height: 48px; margin-top: 10px; padding: 10px 14px; font: inherit; font-size: 17px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; } #qaFacts { margin: 12px 0 0; }
 .qk-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .qk-rows > .qk-row:last-child { border-bottom: 0; }
 .qk-row strong { font-weight: 500; }

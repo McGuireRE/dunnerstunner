@@ -18,11 +18,14 @@
     const h = home || {}, bed = num(h.bedrooms) && num(r.bedrooms) ? Math.min(2, Math.abs(num(h.bedrooms) - num(r.bedrooms))) : 1, a = kindOf(h.kind), b = kindOf(r.property_type) || kindOf(r.kind);
     return bed + off(h.floor_m2, r.floor_m2, [0.15, 0.35]) + off(h.land_m2, r.land_m2, [0.2, 0.5]) + (!a || !b ? 1 : a === b ? 0 : 2);
   }
+  // a home nothing is known about yet is taken to be the suburb's usual one, so the first ticks aren't its smallest unit and its largest house
+  const blank = h => !['bedrooms', 'floor_m2', 'land_m2'].some(k => num(h[k])) && !kindOf(h.kind), middle = a => { const s = a.filter(Boolean).sort((x, y) => x - y); return s.length ? s[Math.floor((s.length - 1) / 2)] : 0; };
+  const usual = L => { const n = {}; L.forEach(r => { const k = kindOf(r.property_type) || kindOf(r.kind); if (k) n[k] = (n[k] || 0) + 1; }); return { bedrooms: middle(L.map(r => num(r.bedrooms))), floor_m2: middle(L.map(r => num(r.floor_m2))), land_m2: middle(L.map(r => num(r.land_m2))), kind: Object.keys(n).sort((a, b) => n[b] - n[a])[0] || '' }; };
   // o.same(a, b): one home, however its address is written. Never the home itself, nor one with no price or date, nor one he has left out of his figures
   function suggest(home, rows, o) {
     const same = (o && o.same) || ((a, b) => low(a) === low(b)), h = home || {}, seen = new Set();
-    return (rows || []).filter(r => r && r.id && num(r.price) && /^\d{4}-\d{2}-\d{2}/.test(r.sold_on || '') && r.home !== false && !r.left_out && !(h.id && r.property_id === h.id) && !(h.address && same(h.address, r.address)) && !seen.has(r.id) && seen.add(r.id))
-      .map(r => ({ r, d: unlike(h, r) })).sort((x, y) => x.d - y.d || (x.r.sold_on < y.r.sold_on ? 1 : x.r.sold_on > y.r.sold_on ? -1 : 0) || (low(x.r.address) < low(y.r.address) ? -1 : 1)).map(x => x.r);
+    const L = (rows || []).filter(r => r && r.id && num(r.price) && /^\d{4}-\d{2}-\d{2}/.test(r.sold_on || '') && r.home !== false && !r.left_out && !(h.id && r.property_id === h.id) && !(h.address && same(h.address, r.address)) && !seen.has(r.id) && seen.add(r.id)), like = blank(h) ? usual(L) : h;
+    return L.map(r => ({ r, d: unlike(like, r) })).sort((x, y) => x.d - y.d || (x.r.sold_on < y.r.sold_on ? 1 : x.r.sold_on > y.r.sold_on ? -1 : 0) || (low(x.r.address) < low(y.r.address) ? -1 : 1)).map(x => x.r);
   }
   // a year, or two, before a New Zealand day
   const since = (day, months) => { const [y, m, d] = String(day).slice(0, 10).split('-').map(Number), t = new Date(Date.UTC(y, m - 1 - months, 1)), last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(d, last)); return t.toISOString().slice(0, 10); };
