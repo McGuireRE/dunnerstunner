@@ -269,7 +269,7 @@
       const left = W.left.join(), { L, no, held } = merge(), qs = Object.keys(L).sort((a, b) => L[b].when - L[a].when);
       if (!W.mine.size && !W.left.length) { if (ON.delete(W.key)) { const c = cutCard(W.key); if (c) c.remove(); paint(''); } return !no && held > 0; }
       const M = ON.get(W.key) || wordsOn(); if (qs.length) { M.lastBox = qs[0]; M.typedAt = Math.max(M.typedAt, L[qs[0]].when); }
-      if (left !== W.left.join() || (W.left.length && !cutCard(W.key))) banner(W.key); paint(W.key); return !no && !MEM[full(W.key)];
+      const card = cutCard(W.key); if (left !== W.left.join() || (W.left.length && (!card || !$('[data-kpold]', card) !== !W.mine.size))) banner(W.key);   // (drawn before he typed: its Let it go would now take these too) paint(W.key); return !no && !MEM[full(W.key)];
     }
     const keyOf = path => 'page:' + path.replace(/^(people\/[^/]+)\/goals\/.*$/, '$1') + H.sub(path), begin = path => { W = { key: keyOf(path), path, mine: new Map(), was: new Map(), wrote: new Map(), unk: new Set(), left: [], done: new Map(), turned: false, paused: false, not: null }; };
     function wordsOpen(path) {

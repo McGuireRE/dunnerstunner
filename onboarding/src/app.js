@@ -4954,6 +4954,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   // carry (4 December 2026): what Tim had typed on a new agreement before choosing its file in the "Already on file" picker, other than
   // people; his typing wins over the file's values. The people are always the file's owners.
+  // the campaign every new agreement starts from, when nothing else has been chosen
+  const campStart = c => { const [n] = String(c.pkg || 'Premium|6000').split('|'), low = n.toLowerCase(), key = PACKAGES[low] ? low : 'premium', band = bandFor(c.ask); return { pkg: key, band, items: pkgItems(key, band), extras: [], quoted: {}, override: '' }; };
+  // was a campaign from the packages page (T.brought: the address it was put together for) put together for this address?
+  const ANY_HOME = 'Any address', campFor = (b, addr) => !b || b === ANY_HOME || addrNorm(b) === addrNorm(addr) || !!APPR.addrMatch(b, addr);
   async function viewTable(id, preset, page, fromProp, carry) {
     let ag = { address: '', status: 'draft', config: { appr: 'done', ask: '', flat: '', thr: '250000', pct: '', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {} };
     let people = [];
@@ -4963,6 +4967,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       people = await must(sb.from('agreement_people').select('*').eq('agreement_id', id).order('position'));
     }
     if (!people.length) people = [{ legal_name: '', pref_name: '', email: '', phone: '' }];
+    // a campaign brought from the packages page while this page still holds what he typed for another home or seller: never mixed, and he chooses
+    if (preset && !id && PORTAL) { const h = KEEP.peek('agl', 'new-') || {}, who = (h.people || []).map(x => x.legal_name || x.email).filter(Boolean), at = String(h.address || '').trim(), v = String(preset.vendor || '').trim();
+      if ((at && preset.address && !campFor(at, preset.address)) || (v && who.length && !who.some(x => addrNorm(x) === addrNorm(v)))) {
+        if (confirm(`You were part way through a new agreement for ${at || andList(who)}. Let that go and start one${preset.address ? ' for ' + preset.address : ' with this campaign'}? Cancel keeps it, and the campaign waits until the portal is next opened.`)) KEEP.drop('agl', 'new-');
+        else { try { localStorage.setItem('pendingCampaign', JSON.stringify(preset)); } catch (_) { } preset = null; } } }
     if (preset) { if (preset.address) ag.address = preset.address; if (preset.vendor) people[0].legal_name = preset.vendor; }
     if (!id && fromProp) {
       const fp = fromProp.p;
@@ -4991,7 +5000,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (preset) CAMP = campaignFromPending(preset);
       else if (carry && carry.camp) CAMP = JSON.parse(JSON.stringify(carry.camp));   // the home has no package of its own (tBind1)
       else if (kept) { CAMP = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); fromCamp = true; }
-      else { const [n] = String(c.pkg || 'Premium|6000').split('|'); const key = n.toLowerCase(); const band = bandFor(c.ask); CAMP = { pkg: PACKAGES[key] ? key : 'premium', band, items: pkgItems(PACKAGES[key] ? key : 'premium', band), extras: [], quoted: {}, override: '' }; }
+      else CAMP = campStart(c);
     }
     CAMP ||= { items: {}, extras: [] };
     if (!c.mktMode) c.mktMode = String(c.pkg || '').startsWith('Later') ? 'later' : 'build';
@@ -5001,18 +5010,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let props = null;
     if (!id && !ag.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); props = await markLeadProps(!error && Array.isArray(data) ? data : []); } catch (_) { props = []; } }   // 059: a lead's property is offered as "On your leads"
     if (carry && carry.here && !carry.here()) return;   // he has moved on while the file opened
-    T = { id, ag, c, an, people, CAMP, fromCamp, SCH, del: [], pads: {}, props, pick: null, brought: !id && (preset || (carry && carry.camp)) ? 'The packages page' : '', locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
+    T = { id, ag, c, an, people, CAMP, fromCamp, SCH, del: [], pads: {}, props, pick: null, brought: !id && (preset || (carry && carry.camp)) ? ag.address || ANY_HOME : '', locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
     // 113: what he typed here that isn't saved yet, from this device
     T.db = { config: ag.config || {}, answers: ag.answers || {}, address: id ? ag.address : '' }; T.dbPeople = id ? people.filter(p => p.id) : []; T.lawyer = false; T.seen = JSON.parse(JSON.stringify({ config: T.db.config, answers: T.db.answers, address: T.db.address, people: T.dbPeople }));
     if (PORTAL && id && !T.locked && ag.status === 'draft') { try { T.lawyer = ((await must(sb.from('lawyer_links').select('id').eq('agreement_id', id))) || []).length > 0; } catch (_) { T.lawyer = true; } }
     if (PORTAL && !T.locked) { T.db = JSON.parse(JSON.stringify(T.db)); T.dbPeople = T.dbPeople.map(p => Object.assign({}, p)); if (tAuto()) tPut(KEEP.peek('agr', id) || {}); else if (id) KEEP.hand('agr', 'agl', id);
       // what he typed before choosing the file is kept under it straight away, and wins over what he left on this page before
       if (carry) T.put = ['c', 'an'].flatMap(s => Object.keys(carry[s] || {}).map(k => s[0] + ':' + k)).concat((carry.people || []).some(x => String(x.legal_name || x.email || '').trim()) ? ['people'] : []).concat(carry.camp ? ['campaign', 'brought'] : []);
+      const had = Object.assign({}, KEEP.peek('agl', tLocalId()));
       // a campaign brought from the packages page, with its address and name: kept from the moment the page is drawn, as nothing else holds it now
-      else if (preset && !id) T.put = ['campaign', 'brought'].concat(preset.address ? ['address'] : [], preset.vendor ? ['people'] : []);
-      const had = KEEP.peek('agl', tLocalId()) || {}; tPut(Object.fromEntries(Object.keys(had).filter(k => !T.put || !T.put.includes(k)).map(k => [k, had[k]])));
+      if (preset && !id) T.put = ['campaign', 'brought'].concat(preset.address ? ['address'] : [], preset.vendor && !(had.people || []).length ? ['people'] : []);
+      // nobody can change the campaign before the agreement is first saved, so one kept here counts only when it was brought here, and the home's own
+      // package has none. Anything else kept is an old copy of what the page works out for itself
+      const gone = (T.put || []).concat(!id && (T.fromCamp || !(had.brought || campMade(had.campaign))) ? ['campaign', 'brought'] : []).filter(k => k in had);
+      gone.forEach(k => { delete had[k]; }); if (gone.length) KEEP.forget('agl', tLocalId(), gone);   // (what is put here in their place is kept as the page is drawn)
+      tPut(had);
       // the price for the example sets the Trade Me listing, as it does when it is typed on this page
-      if (carry && HAS_CAT && !blankV((carry.c || {}).ask)) { setBand(T.CAMP, bandFor(T.c.ask)); if (!T.put.includes('campaign')) T.put.push('campaign'); } }
+      if (!id && HAS_CAT && !blankV(T.c.ask)) setBand(T.CAMP, bandFor(T.c.ask)); }
     if (id) { const seq = PORTAL ? NAV_SEQ : 0; await tOffers(); if (PORTAL && seq !== NAV_SEQ) return; }   // a new agreement has nothing on offer: it is drawn at once, with no wait
     tShow(page || 0); if (carry) carry.drawn = true;
   }
@@ -5118,6 +5132,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!T.ag.address) return tErr('Add the property address first.');
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
     if (!T.id && !T.ag.property_id && T.pick) { const blk = addrPickerBlock(T.pick.state()); if (blk) return tErr(blk); }
+    // a campaign put together for one home never goes on another's without his yes
+    if (!T.id && T.brought && !campFor(T.brought, T.ag.address)) { if (!confirm(`The campaign here was put together for ${T.brought}. Use it for ${T.ag.address} too? Cancel starts this one from the usual package.`)) T.CAMP = campStart(T.c); T.brought = ANY_HOME; }
     let row = { address: T.ag.address, config: tConfig(), answers: T.an };
     if (!T.id && T.ag.property_id) row.property_id = T.ag.property_id;
     try {
@@ -5509,7 +5525,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const tSays = (k, v) => typedWords(IMP_LABELS[k] || AG_SAYS[k] || 'an answer', /^(yes|no|done|pending|invited|unsolicited|asking|median)$/.test(v) ? '' : k === 'start' ? fmtShort(v) : v).replace(/^gst/, 'GST');
   const tWho = x => { const more = [x.email, x.phone].filter(Boolean).join(', '); return x.legal_name ? x.legal_name + (more ? ` (${more})` : '') : more; };
   // answers that mean nothing apart (a price and what it is based on): one is never put beside another from a different day
-  const AG_PAIRS = [['c', 'ask', 'askBasis'], ['c', 'appr', 'apprUrl'], ['c', 'method', 'methodDate'], ['an', 'gst', 'gstNo'], ['an', 'capacity', 'entity'], ...['work', 'wt', 'meth', 'def'].map(k => ['an', k, k + 'Detail'])];
+  // the first is what the rest hang on: a new one lets go of the older rest, and one that isn't used takes its own rest with it
+  const AG_PAIRS = [['c', 'ask', 'askBasis', 'appr'], ['c', 'apprUrl', 'appr'], ['c', 'appr', 'apprUrl'],['c', 'method', 'methodDate'], ['an', 'gst', 'gstNo'], ['an', 'capacity', 'entity'], ...['work', 'wt', 'meth', 'def'].map(k => ['an', k, k + 'Detail'])];
   // the older words on a home's new agreement (old, from this device) that what he brings to it replaces: named, for him to say yes to
   function tOver(old, carry) {
     const same = window.KEEPC.same, out = [];
@@ -5543,20 +5560,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         tCollect(); const carry = { c: typedOf(T.c, base.c), an: typedOf(T.an, base.an), here: () => T === me && tm.isConnected }, held = (PORTAL && KEEP.peek('agl', was)) || {};
         Object.keys(held).forEach(k => { const s = { 'c:': 'c', 'a:': 'an' }[k.slice(0, 2)], n = k.slice(2); if (s && !blankV(T[s][n])) carry[s][n] = T[s][n]; });
         // old: what he left on this home's own new agreement before. It is the file's page as he will see it, so it stays wherever the file's value wins
-        const ff = agFileForm(pf.p), lost = [], stays = [], old = (PORTAL && KEEP.peek('agl', 'new-' + id2)) || {}, same = window.KEEPC.same;
+        // lost: not used, as the file has its own. kept: not used, as that older change of his stays, with what stays. more: said on its own
+        const ff = agFileForm(pf.p), lost = [], kept = [], stays = [], more = [], unused = new Set(), old = (PORTAL && KEEP.peek('agl', 'new-' + id2)) || {}, same = window.KEEPC.same;
         const typed = T.people.map(x => ({ name: x.legal_name, email: x.email, phone: x.phone })), nobody = !(pf.current || []).length;
         if (nobody) carry.people = T.people.map(x => Object.assign({}, x));
-        { const n = typedPeople(nobody ? typed.filter(x => !String(x.name || x.email || '').trim()) : typed, pf.current || []); lost.push(...n); if (n.length && !nobody) stays.push(...(old.people || []).map(tWho)); }
-        ['c', 'an'].forEach(s => Object.keys(carry[s]).forEach(k => { if (blankV(ff[s][k])) return; const o = old[s[0] + ':' + k], left = !blankV(o); if (!same(left ? o : ff[s][k], carry[s][k])) { lost.push(tSays(k, carry[s][k])); if (left) stays.push(tSays(k, o)); } delete carry[s][k]; }));
-        AG_PAIRS.forEach(([s, ...P]) => { const o = k => old[s[0] + ':' + k], rest = P.filter(k => !(k in carry[s]) && blankV(ff[s][k]) && !blankV(o(k))); if (rest.length && P.some(k => k in carry[s] && !same(o(k), carry[s][k]))) rest.forEach(k => { carry[s][k] = T[s][k] == null ? '' : T[s][k]; }); });
-        // the campaign he brought here from the packages page: the home's own package wins, and his is named
-        if (made) { if (own) lost.push('a campaign of your own'); else carry.camp = T.CAMP; }
+        const alone = T.people.filter(x => !String(x.legal_name || x.email || '').trim() && String(x.pref_name || x.phone || '').trim()).map(x => String(x.phone || x.pref_name).trim());   // no name or email with it: nobody to put it with
+        if (alone.length) more.push(`${andList(alone)} isn't used, as there is no name or email with it.`);
+        if (!nobody) { const n = typedPeople(typed.filter(x => String(x.name || x.email || '').trim()), pf.current || []), l = (old.people || []).map(tWho); (l.length ? kept : lost).push(...n); if (n.length) stays.push(...l); }
+        const out = (s, k) => { const o = old[s[0] + ':' + k], left = !blankV(o); if (!same(left ? o : ff[s][k], carry[s][k])) { (left ? kept : lost).push(tSays(k, carry[s][k])); if (left) stays.push(tSays(k, o)); unused.add(s + k); } delete carry[s][k]; };
+        ['c', 'an'].forEach(s => Object.keys(carry[s]).forEach(k => { if (!blankV(ff[s][k])) out(s, k); }));
+        AG_PAIRS.forEach(([s, m, ...rest]) => { if (unused.has(s + m)) return rest.forEach(k => { if (k in carry[s]) out(s, k); });
+          if (m in carry[s] && !same(old[s[0] + ':' + m], carry[s][m])) rest.forEach(k => { if (!(k in carry[s]) && blankV(ff[s][k]) && !blankV(old[s[0] + ':' + k])) carry[s][k] = T[s][k] == null ? '' : T[s][k]; }); });
+        // the campaign he brought here from the packages page: one put together for another home isn't used, the home's own package wins, and either is said
+        if (made) { if (!campFor(me.brought, pf.p.address)) more.push(`The campaign put together for ${me.brought} isn't used.`); else if (own) lost.push('a campaign of your own'); else carry.camp = T.CAMP; }
         // still true after Choose and Save: only a typed value where the file is blank can reach the file
         const adds = ['c', 'an'].some(s => Object.keys(carry[s]).some(k => AG_FILE_KEYS[s].includes(k) && !blankV(carry[s][k]))) || (nobody && typed.some(x => String(x.name || x.email || '').trim()));
         // and what he left on this home's own new agreement before, where what he has typed now takes its place
         const over = tOver(old, carry);
-        if ((lost.length || over.length) && !confirm([lost.length ? `You had typed ${andList(lost)}. The file's own details are used, and ${adds ? 'only what you typed where the file had nothing goes onto it' : 'nothing you typed goes onto the file'}.` : '',
-          stays.length ? `What you changed on this home's new agreement before stays: ${andList(stays)}.` : '',
+        if ((lost.length || kept.length || more.length || over.length) && !confirm([lost.length ? `You had typed ${andList(lost)}. The file's own details are used, and ${adds ? 'only what you typed where the file had nothing goes onto it' : 'nothing you typed goes onto the file'}.` : '',
+          kept.length ? `You ${lost.length ? 'also ' : 'had '}typed ${andList(kept)}, which isn't used: this home's new agreement already has ${andList(stays)}, and that stays.` : '', ...more,
           over.length ? `This home's new agreement already had ${andList(over)}. What you typed now takes the place of that.` : '', 'Use this file?'].filter(Boolean).join(' '))) return;
         // 113: the blank page's words are let go of once the file's own page has them, not before: while it opens they are nowhere else
         tok.shut = true; wait.shut();   // and nothing more is typed into it
@@ -6770,6 +6792,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const INSP_BATCH = 50000;   // characters of answers in one save (the server takes up to 60000)
   const inspKey = id => 'inspQ:' + id;
   function inspLS(id, val) {   // the browser copy: the last known record and the answers not yet saved; every access guarded
+    if (SHUT && val) return null;   // signed out: a check still opening puts nothing back on the device
     try {
       if (val === undefined) return JSON.parse(localStorage.getItem(inspKey(id)) || 'null');
       if (val === null) localStorage.removeItem(inspKey(id)); else localStorage.setItem(inspKey(id), JSON.stringify(val));
@@ -13681,10 +13704,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ranges: AF('Your range', l => (l || []).map(r => `${r.option || 'A part'}: ${dollar(r.low)} to ${dollar(r.high)}`).join('\n'), { type: 'fig' }), campaign: AF('The campaign length', c => c && c.kind === 'weeks' ? c.weeks + ' weeks' : (APS_CAMPAIGN.find(x => x[0] === (c || {}).kind) || [])[1] || ''),
       methodFigure: AF('The figure they\'ll see', 0, { type: 'fig' }), methodText: AF('How you\'d sell it', 0, WB), startDate: AF('The proposed start date'), private_notes: AF('Private notes', 0, WB), fee: AF('Your fee', v => window.FEE.missing(v) ? KEEP_SAY(v) : window.FEE.full(v)) }, both) });
     // a draft agreement: the agreement's own words for the ones he is likeliest to change on two devices
-    { const N = { 'c:ask': 'The price for the commission example', 'c:flat': 'The commission', 'c:thr': 'The commission', 'c:pct': 'The commission', 'c:aboveAmt': 'The commission', 'c:aboveType': 'How the commission works', 'c:thr2': 'The commission', 'c:pct2': 'The commission', 'c:min': 'The commission', 'c:start': 'The commencement date', 'c:method': 'The method of sale', 'c:title': 'The title reference', 'c:owners': 'The registered owners', campaign: 'The marketing campaign', brought: 'The campaign came from', schedule: 'The steps', address: 'The address', people: 'Who\'s selling', 'a:pLove': 'What buyers will love' }, 
+    { const N = { 'c:ask': 'The price for the commission example', 'c:flat': 'The commission', 'c:thr': 'The commission', 'c:pct': 'The commission', 'c:aboveAmt': 'The commission', 'c:aboveType': 'How the commission works', 'c:thr2': 'The commission', 'c:pct2': 'The commission', 'c:min': 'The commission', 'c:start': 'The commencement date', 'c:method': 'The method of sale', 'c:title': 'The title reference', 'c:owners': 'The registered owners', campaign: 'The marketing campaign', brought: 'The campaign is for', schedule: 'The steps', address: 'The address', people: 'Who\'s selling', 'a:pLove': 'What buyers will love' }, 
         // these go when he leaves the box, never half typed: the figures, and what the property's own file takes from the agreement
         FIG = ['c:ask', 'c:flat', 'c:thr', 'c:pct', 'c:aboveAmt', 'c:thr2', 'c:pct2', 'c:min', 'c:apprUrl', 'c:start', 'c:title', 'c:owners', 'a:pLove', 'a:chatOther'].concat(DESC_FIELDS.map(([k]) => 'a:' + k));
-      const field = f => ({ label: N[f] || 'An answer in the agreement', say: v => typeof v === 'boolean' ? (v ? 'Ticked' : 'Not ticked') : KEEP_SAY(v), type: FIG.includes(f) ? 'fig' : 'words', both: /^a:.*(Detail|Other|pLove)$/.test(f) });
+      const field = f => ({ label: N[f] || 'An answer in the agreement', say: v => typeof v === 'boolean' ? (v ? 'Ticked' : 'Not ticked') : f === 'campaign' && v ? computeCampaign(v).title : KEEP_SAY(v), type: FIG.includes(f) ? 'fig' : 'words', both: /^a:.*(Detail|Other|pLove)$/.test(f) });
       KEEP.kind('agr', { field, send: (id, s) => agKeepSend(id, s) }); KEEP.kind('agl', { local: true, field }); }
     // the Sales library and the for-sale list feed the public report, the sale texts and his appraisals, so a correction is still his tap
     KEEP.kind('sale', { local: true, field: f => ({ label: { why: 'Why', ad: 'The advert', note: 'A new note' }[f] || SL_LABEL[f] }) });
@@ -16292,10 +16315,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the people Tim typed against the file's current people: who isn't on it (dropped), whose email differs (dropped, said so)
   function typedPeople(typed, cur) {
     const lc = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(), tel = v => String(v || '').replace(/\D/g, '').replace(/^(00)?64/, '0'), out = [];
-    typed.filter(x => lc(x.name) || lc(x.email) || tel(x.phone)).forEach(x => {
+    typed.filter(x => lc(x.name) || lc(x.email)).forEach(x => {
       const byEmail = lc(x.email) && cur.find(o => lc(o.email) === lc(x.email)), byName = lc(x.name) && cur.find(o => lc(o.legal_name) === lc(x.name)), on = byEmail || byName;
-      if (tel(x.phone) && (on ? tel(on.phone) !== tel(x.phone) : !lc(x.name) && !lc(x.email))) out.push(`the mobile ${String(x.phone).trim()}${on ? ' for ' + (on.legal_name || on.email) : ''}`);
-      if (!lc(x.name) && !lc(x.email)) return;
+      if (on && tel(x.phone) && tel(on.phone) !== tel(x.phone)) out.push(`the mobile ${String(x.phone).trim()} for ${on.legal_name || on.email}`);
       if (byEmail) return;   // on the file already: the file's own name and details are used
       if (byName && lc(x.email)) out.push(`the email ${String(x.email).trim()} for ${String(x.name).trim()} (it differs from the one on file)`);
       else if (!byName) out.push(String(x.name || '').trim() || String(x.email).trim());
