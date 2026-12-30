@@ -268,12 +268,14 @@ const GUIDES = { sale_purchase: { file: 'rea-sale-purchase-guide-2022-en.pdf', v
     // the second vendor signs on their own phone: the same viewer on their front page and the notices
     await q.click('#tSendPhones'); await q.waitForTimeout(3200);
     await q.evaluate(() => { localStorage.removeItem('dvZoom:me'); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'v-second', email: 'second@example.com' } })); }); await go();
+    const toSign = async () => { for (let i = 0; i < 3 && !(await q.$('#agDv')); i++) { await q.click('#next'); await q.waitForTimeout(700); } };   // they start at "Before you sign", like anyone else
+    await toSign();
     await q.waitForSelector('#agDv'); const y0 = await dv(q, 'agDv'); out.vendor0 = y0;
     expect(y0.zoom === '100%' && /^Page 1 of 3$/.test(y0.page), 'the vendor\'s own phone: the front page and two notices, three pages, at the normal size');
     await zoomIn(q, 'agDv', 1); expect((await dv(q, 'agDv')).zoom === '125%' && !(await side(q)), 'the vendor zooms to 125%, no sideways scroll');
     await q.click('#agDvNext'); await q.waitForTimeout(900); expect(/^Page 2 of 3$/.test((await dv(q, 'agDv')).page), 'Next page: the first notice');
     await q.click('#agDvPrev'); await q.waitForTimeout(900); expect(/^Page 1 of 3$/.test((await dv(q, 'agDv')).page), 'Previous page: back to the front page');
-    await go(); await q.waitForSelector('#agDv'); expect((await dv(q, 'agDv')).zoom === '125%', 'coming back to the screen, the vendor\'s zoom holds');
+    await go(); await toSign(); await q.waitForSelector('#agDv'); expect((await dv(q, 'agDv')).zoom === '125%', 'coming back to the screen, the vendor\'s zoom holds');
     const a2 = await accentOk(q); expect(a2.ok && a2.sizes, 'the vendor\'s viewer buttons use the highlight colour, with large touch targets');
     await q.click('#agDvFull'); await q.waitForTimeout(400); expect((await dv(q, 'agDv')).full, 'full screen on the agreement'); await q.click('#agDvClose'); await q.waitForTimeout(400); expect(!(await dv(q, 'agDv')).full, 'and closed again');
     const bg = await q.$eval('#sig0', e => getComputedStyle(e.closest('.sig-wrap')).backgroundColor); expect(bg === 'rgb(255, 255, 255)', 'the signature pad stays white');
