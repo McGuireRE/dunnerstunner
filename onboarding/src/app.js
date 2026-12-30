@@ -10719,7 +10719,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const KIND = any ? { sign_link: 'Signing link', reopened: 'Please finish again', agreed_purchasers: 'Signed copy', agreed_vendors: 'Signed copy' } : ML_KIND;
     const open = (drafts || []).filter(m => m.status === 'draft'), sent = (drafts || []).filter(m => m.status === 'sent'), going = (drafts || []).filter(m => m.status === 'sending');
     if (!open.length && !sent.length && !going.length) return '';
-    return `<section class="card" id="${id}"><h2>${esc(title)}</h2><p class="small">${esc(intro || 'Nothing goes until you press Send. Read each one and change anything you like, then send it, or tick Reviewed on each and use Send all reviewed.')}</p>
+    return `<section class="card" id="${id}"><h2>${esc(title)}</h2>${any && !intro ? '' : `<p class="small">${esc(intro || 'Nothing goes until you press Send. Read each one and change anything you like, then send it, or tick Reviewed on each and use Send all reviewed.')}</p>`}
       ${open.length && !any ? `<div class="toolbar"><button class="btn ghost" type="button" data-mlall>Send all reviewed</button></div>` : ''}
       ${open.map(m => { const bl = (String(m.subject) + '\n' + String(m.body)).match(MAIL.BLANK_RE) || [];
         return `<div class="ml-draft" data-mail="${m.id}" style="border-top:1px solid var(--line,#ddd);padding-top:10px;margin-top:10px"><h3 style="margin:0 0 6px">${esc(KIND[m.kind] || m.kind)}</h3>
@@ -10735,7 +10735,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <p class="small" data-mlout="${m.id}" role="status" aria-live="polite"></p></div>`; }).join('')}
       ${going.map(m => `<div class="card note tight" data-mlgoing="${m.id}"><p class="small" style="margin:0"><strong>${esc(KIND[m.kind] || m.kind)} to ${esc(mlList(m.to_addr))}: this may have gone.</strong> The mail server took it, but the send wasn't confirmed. Check before sending again (ask them, or look in your sent mail).</p>
         <div class="toolbar"><button class="btn ghost" type="button" data-mlunstick="${m.id}">I've checked: it didn't arrive. Make it a draft again</button></div></div>`).join('')}
-      ${sent.length ? `<details class="tight"><summary class="small">Sent (${sent.length})</summary>${sent.map(m => `<p class="small" style="margin:2px 0">${esc(KIND[m.kind] || m.kind)}: to${esc(mlList(m.to_addr))}${(m.cc_addr || []).length ? ', cc ' + esc(mlList(m.cc_addr)) : ''}, ${esc(fmtDT(m.sent_at))}</p>`).join('')}</details>` : ''}</section>`;
+      ${sent.length ? `<details class="tight"><summary class="small">Sent (${sent.length})</summary>${sent.map(m => `<p class="small" style="margin:2px 0">${esc(KIND[m.kind] || m.kind)}: to ${esc(mlList(m.to_addr))}${(m.cc_addr || []).length ? ', cc ' + esc(mlList(m.cc_addr)) : ''}, ${esc(fmtDT(m.sent_at))}</p>`).join('')}</details>` : ''}</section>`;
   }
   function mlWire(drafts, after) {
     const D_ = drafts || [], byId = id => D_.find(m => m.id === id);

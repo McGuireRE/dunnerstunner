@@ -142,7 +142,7 @@ export function makeHandler(d: Deps) {
       // the record keeps the title and drawing version, so the round can be drawn again from its layers and come out byte for byte the same
       const title = m.doc ? docTitle(m, round) : `Round ${round} (signed by the ${m.side === "vendor" ? "vendors" : "purchasers"}): ${m.address || "agreement"}`;
       record = Object.assign({}, rec, { title, draw_version: N.DRAW_VERSION, check: { lifted, outstanding } });
-      bytes = (await d.renderWorking(draft, { ink: st.ink, changes: st.changes, own: st.own, lines: N.roundLines(rec), title })).bytes;
+      bytes = (await d.renderWorking(draft, { ink: st.ink, changes: st.changes, own: st.own, lines: N.roundLines(rec), title, ...(m.doc ? { any: true } : {}) })).bytes;
     }
     const sha = await sha256(bytes), path = `properties/${m.property_id}/docs/offer-round-${m.offer_id}-${n}-${sha.slice(0, 12)}.pdf`;
     const up = await d.upload(path, bytes); if (!up.ok && !up.exists) throw new Error("The round couldn't be stored. Try again.");
@@ -161,7 +161,7 @@ export function makeHandler(d: Deps) {
       const extra = `${next ? `<p>${esc(next)}</p>` : ""}<p>Fingerprint: <code>${esc(ssha.slice(0, 16))}</code></p>`;
       try { await d.sendMail("offer_round_locked", { to: d.timEmail, subject: nt ? nt.subject : `Round ${round} submitted: ${m.address || "an offer"}`, html: nt ? d.mail.toHtml(nt.body).replace(/<\/div>$/, extra + "</div>") : wrap(`<p>Round ${round} for ${esc(m.address || "")} is signed and locked.</p>${extra}<p><a href="${esc(portal)}">${esc(portal)}</a></p>`) }); } catch (_) { /* the round is locked either way */ }
     }
-    return { number: lk.number, round: lk.round || round, sha256: lk.sha256, existing: !!lk.existing, formed };
+    return { number: lk.number, round: lk.round || round, sha256: lk.sha256, existing: !!lk.existing, formed, ...(m.doc ? { any: true } : {}) };
   }
   // the agreed copy: every round's layers, nothing outstanding (checked again here by the core), the date Tim typed at the top
   async function agree(offerId: string, acceptedAt: string, dateText: string, actor: string) {
@@ -373,7 +373,7 @@ export function makeHandler(d: Deps) {
       if (action === "finish") {
         const r = await call("offer_sign_finish", { p_token: token, p_session: session, p_net: net, p_ua: ua });
         if (!r.complete) return json({ ok: true, complete: false });
-        try { const rd = await lockRound(r.signing_id, "system (last signer finished)"); return json({ ok: true, complete: true, locked: true, round: rd.round, final: !!rd.formed }); }
+        try { const rd = await lockRound(r.signing_id, "system (last signer finished)"); return json({ ok: true, complete: true, locked: true, round: rd.round, ...(rd.any ? { final: !!rd.formed } : {}) }); }
         catch (_) { return json({ ok: true, complete: true, locked: false }); }   // everyone has signed; Tim locks it from his screen
       }
     } catch (e) { return json({ ok: false, error: plain((e as Error).message) }, 400); }

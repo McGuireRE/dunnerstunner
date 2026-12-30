@@ -13,7 +13,8 @@
 //   DOC.isAny(o)                 is this row one?     DOC.anyBlanks(offers)  the ids of their PDFs                DOC.docName(file)       its name, from the file's
 //   DOC.prints(pages)            { head, words } its print is made from, or null when it has too few words to know it again (a scan)
 //   DOC.upright(p)               how a turned, cropped or offset page is put on an upright one, or null when it is upright already
-//   DOC.spot(kind, page, boxes, mid)  where a new box goes      DOC.boxLabel(b, sides)  what is written on it
+//   DOC.flatten(L, doc)          a form's answers drawn on the page and its fields gone: 'signed', 'xfa', or whether anything changed
+//   DOC.spot(kind, page, boxes, mid)  where a new box goes, sized to its page      DOC.boxLabel(b, sides, short)  what is written on it (short: a small box's letters)
 //   DOC.whoBad(sides)            why the names can't be used yet, or ''     DOC.needBox(sides, boxes)  those with nowhere to sign
 (function (root) {
   'use strict';
@@ -112,30 +113,65 @@
   const prints = pages => { const words = (pages || []).map(p => tidy((p.items || []).map(i => i.s).join(' ')).toLowerCase()).join(' | '); return words.replace(/[^a-z]+/g, ' ').trim().split(' ').length < 12 ? null : { head: JSON.stringify([pages.length, pages.map(p => [r1(p.w), r1(p.h)])]), words }; };
   // p: { media, crop: { x, y, width, height }, turn (degrees clockwise, as the page says), unit }. The new page is w by h; the part that shows is drawn at x, y, turned by `rotate`
   function upright(p) {
-    const m = p.media, c = p.crop || m, u = p.unit || 1, turn = (((p.turn || 0) % 360) + 360) % 360, near = (a, b) => Math.abs(a - b) < 0.01;
+    // corners written the other way round (a width or a height below nothing) are the same page, but ink measured from them goes off it: put in order, and always redrawn
+    const inOrder = q => ({ x: Math.min(q.x, q.x + q.width), y: Math.min(q.y, q.y + q.height), width: Math.abs(q.width), height: Math.abs(q.height) }), back = q => !!q && (q.width < 0 || q.height < 0);
+    const m = inOrder(p.media), c = inOrder(p.crop || p.media), u = p.unit || 1, turn = (((p.turn || 0) % 360) + 360) % 360, near = (a, b) => Math.abs(a - b) < 0.01;
     const l = Math.max(m.x, c.x), b = Math.max(m.y, c.y), r = Math.min(m.x + m.width, c.x + c.width), t = Math.min(m.y + m.height, c.y + c.height), box = r > l && t > b ? { left: l, bottom: b, right: r, top: t } : { left: m.x, bottom: m.y, right: m.x + m.width, top: m.y + m.height };
-    if (!turn && near(u, 1) && near(box.left, 0) && near(box.bottom, 0) && near(m.x, 0) && near(m.y, 0) && near(box.right, m.width) && near(box.top, m.height)) return null;
+    if (!turn && !back(p.media) && !back(p.crop) && near(u, 1) && near(box.left, 0) && near(box.bottom, 0) && near(m.x, 0) && near(m.y, 0) && near(box.right, m.width) && near(box.top, m.height)) return null;
     const w = (box.right - box.left) * u, h = (box.top - box.bottom) * u, side = turn === 90 || turn === 270;
     return { box, w: side ? h : w, h: side ? w : h, dw: w, dh: h, x: turn === 180 ? w : turn === 270 ? h : 0, y: turn === 90 ? w : turn === 180 ? h : 0, rotate: turn ? -turn : 0 };
   }
+  // L: pdf-lib. doc: a PDF it has open. What a form shows (and a stamp, or words typed over the page) is drawn on the page itself and the fields go, so nothing can be filled in
+  // afterwards or sit over a signature. 'signed' or 'xfa': one nobody should sign here. Otherwise whether anything changed. Throws where something wouldn't come across
+  function flatten(L, doc) {
+    const N = s => L.PDFName.of(s), C = doc.context, A = doc.catalog, at = (d, k) => (d && d.get ? C.lookup(d.get(N(k))) : undefined), isD = x => x instanceof L.PDFDict, dict = x => isD(x) ? x : x instanceof L.PDFStream ? x.dict : null, str = x => x && x.asString ? x.asString().replace(/^\//, '') : '', num = x => x && x.asNumber ? x.asNumber() : 0;
+    const form = dict(at(A, 'AcroForm')), perms = dict(at(A, 'Perms')), rights = new Set(perms ? ['UR3', 'UR'].map(k => at(perms, k)).filter(Boolean) : []);   // a form Adobe has let people save isn't one anybody has signed
+    const signs = d => isD(d) && !rights.has(d) && (['Sig', 'DocTimeStamp'].includes(str(at(d, 'Type'))) || (d.has(N('ByteRange')) && d.has(N('Contents'))));
+    for (const [, o] of C.enumerateIndirectObjects()) if (signs(o) || (isD(o) && signs(at(o, 'V')))) return 'signed';
+    if (form && (form.has(N('XFA')) || String(at(A, 'NeedsRendering')) === 'true')) return 'xfa';
+    // what a field says is on the field, or on the one it is part of
+    const up = (d, k) => { for (let i = 0; d && i < 20; i++, d = dict(at(d, 'Parent'))) { const v = at(d, k); if (v !== undefined) return v; } }, OVER = ['Widget', 'FreeText', 'Stamp', 'Ink', 'Line', 'Square', 'Circle', 'Polygon', 'PolyLine', 'Highlight', 'Underline', 'StrikeOut', 'Squiggly', 'Caret'];
+    const look = d => { const ap = dict(at(d, 'AP')); if (!ap) return null; const raw = ap.get(N('N')), n = C.lookup(raw); if (n instanceof L.PDFStream) return { ref: raw, s: n }; if (!isD(n)) return null; const k = N(str(at(d, 'AS')) || 'Off'), one = C.lookup(n.get(k)); return one instanceof L.PDFStream ? { ref: n.get(k), s: one } : null; };
+    const says = d => { const v = up(d, 'V'), t = str(up(d, 'FT')); return t === 'Btn' ? !(num(up(d, 'Ff')) & 65536) && !!v && str(v) !== 'Off' && !(dict(at(d, 'AP')) && at(at(d, 'AP'), 'N')) : ['Tx', 'Ch'].includes(t) && !!v && (v.size ? v.size() > 0 : !!tidy(v.decodeText ? v.decodeText() : str(v))); };
+    const mute = d => { const l = look(d); if (!l) return true; try { return !/\bT[jJ]\b|['"]\s|\bDo\b/.test(new TextDecoder('latin1').decode(L.decodePDFRawStream(l.s).decode())); } catch (_) { return false; } };
+    const pages = doc.getPages().map(p => { const l = p.node.Annots(), all = l ? Array.from({ length: l.size() }, (_, i) => ({ raw: l.get(i), d: dict(C.lookup(l.get(i))) })).filter(x => x.d) : []; return { p, all, over: all.filter(x => { const t = str(at(x.d, 'Subtype')); return t === 'Widget' || (OVER.includes(t) && look(x.d)); }) }; });
+    if (!pages.some(q => q.over.length)) { if (!form || !(at(form, 'Fields') && at(form, 'Fields').size())) return false; A.delete(N('AcroForm')); return true; }
+    const seen = pages.flatMap(q => q.over.map(x => x.d)).filter(d => !(num(at(d, 'F')) & 34)), want = new Set(seen.filter(d => str(at(d, 'Subtype')) === 'Widget' && says(d) && (String(form && at(form, 'NeedAppearances')) === 'true' || mute(d))));
+    if (want.size) { const F = doc.getForm(), font = F.getDefaultFont(); F.getFields().forEach(f => { if (f.acroField.getWidgets().some(w => want.has(w.dict))) f.defaultUpdateAppearances(font); }); if ([...want].some(d => !look(d))) throw new Error('form'); }
+    for (const q of pages) { if (!q.over.length) continue;
+      for (const { d } of q.over) { const l = seen.includes(d) && look(d), R = at(d, 'Rect'), B = l && at(l.s.dict, 'BBox'); if (!l || !R || !B) continue; const nums = a => Array.from({ length: a.size() }, (_, i) => num(a.lookup(i))), [r0, r1_, r2, r3] = nums(R), b = nums(B), m0 = at(l.s.dict, 'Matrix'), m = m0 ? nums(m0) : [1, 0, 0, 1, 0, 0];
+        // as every reader puts one on its page: its own box, turned as it says, stretched to the field's
+        const pt = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]), x0 = Math.min(...pt.map(t => t[0])), y0 = Math.min(...pt.map(t => t[1])), w = Math.max(...pt.map(t => t[0])) - x0, h = Math.max(...pt.map(t => t[1])) - y0; if (!(w > 0 && h > 0)) continue;
+        const sx = Math.abs(r2 - r0) / w, sy = Math.abs(r3 - r1_) / h; l.s.dict.set(N('Type'), N('XObject')); l.s.dict.set(N('Subtype'), N('Form')); if (!l.s.dict.has(N('Resources')) && form && at(form, 'DR')) l.s.dict.set(N('Resources'), form.get(N('DR')));
+        q.p.pushOperators(L.pushGraphicsState(), L.concatTransformationMatrix(sx, 0, 0, sy, Math.min(r0, r2) - x0 * sx, Math.min(r1_, r3) - y0 * sy), L.drawObject(q.p.node.newXObject('Flat', l.ref)), L.popGraphicsState()); }
+      const rest = q.all.filter(x => !q.over.includes(x)).map(x => x.raw); if (rest.length) q.p.node.set(N('Annots'), C.obj(rest)); else q.p.node.delete(N('Annots')); }
+    ['AcroForm', 'Perms'].forEach(k => A.delete(N(k))); return true;
+  }
   const SIZE = { signature: [160, 28], date: [90, 20], initial: [40, 20] }, MIN = { signature: { w: 40, h: 12 }, date: { w: 80, h: 12 }, initial: { w: 14, h: 10 } };
-  // near the middle of what he is looking at, clear of the boxes there: a signature with its date beside it (under it on a narrow page), or initials
+  // near the middle of what he is looking at, clear of the boxes there: a signature with its date beside it (under it on a narrow page), or initials. A bigger page gets bigger
+  // boxes, so they are the same size on his screen; a narrow one gets boxes that fit it, never smaller than the database takes. A page too small for a date has none
   function spot(kind, page, boxes, mid) {
-    const { w: W, h: H } = page, [w, h] = SIZE[kind], [dw, dh] = SIZE.date, wide = kind === 'signature' && w + 12 + dw + 40 <= W, bw = kind !== 'signature' ? w : wide ? w + 12 + dw : Math.max(w, dw), bh = kind !== 'signature' || wide ? h : h + 6 + dh;
-    const here = (boxes || []).filter(b => b.page === page.n), hits = (x, y) => here.some(b => x < b.x + b.w + 4 && b.x < x + bw + 4 && y < b.y + b.h + 4 && b.y < y + bh + 4), x0 = Math.max(0, Math.min(W - bw, 40)), y0 = Math.max(0, Math.min(H - bh, (mid == null ? H / 2 : mid) - bh / 2)); let at = [x0, y0];
-    out: for (let i = 0; i < 60; i++) for (const s of i ? [-1, 1] : [1]) for (const x of [x0, Math.max(0, W - bw - 40), Math.max(0, (W - bw) / 2)]) { const y = y0 + s * i * 16; if (y < 0 || y + bh > H || hits(x, y)) continue; at = [x, y]; break out; }
-    const [x, y] = at.map(r1), one = { kind, page: page.n, x, y: kind === 'signature' && !wide ? r1(y + dh + 6) : y, w, h }; return kind === 'signature' ? [one, { kind: 'date', page: page.n, x: wide ? r1(x + w + 12) : x, y: wide ? r1(y + (h - dh) / 2) : y, w: dw, h: dh }] : [one];
+    const { w: W, h: H } = page, k = Math.max(1, Math.min(W, H) / 595), fit = q => [Math.min(W, Math.max(MIN[q].w, Math.min(SIZE[q][0] * k, W - 20))), Math.min(H, Math.max(MIN[q].h, SIZE[q][1] * k))].map(r1);
+    const [w, h] = fit(kind), [dw, dh] = fit('date'), sig = kind === 'signature', wide = sig && w + 12 + dw + 40 <= W, dated = sig && (wide || (W >= MIN.date.w && h + 6 + dh <= H)), bw = !dated ? w : wide ? w + 12 + dw : Math.max(w, dw), bh = !dated || wide ? h : h + 6 + dh;
+    const here = (boxes || []).filter(b => b.page === page.n), hits = (x, y) => here.some(b => x < b.x + b.w + 4 && b.x < x + bw + 4 && y < b.y + b.h + 4 && b.y < y + bh + 4), x0 = Math.max(0, Math.min((W - bw) / 2, 40)), y0 = Math.max(0, Math.min(H - bh, (mid == null ? H / 2 : mid) - bh / 2)); let at = [x0, y0];
+    out: for (let i = 0; i < 60; i++) for (const s of i ? [-1, 1] : [1]) for (const x of [x0, Math.max(0, W - bw - 40), Math.max(0, (W - bw) / 2)]) { const y = y0 + s * i * 16 * k; if (y < 0 || y + bh > H || hits(x, y)) continue; at = [x, y]; break out; }
+    const [x, y] = at.map(r1), one = { kind, page: page.n, x, y: dated && !wide ? r1(y + dh + 6) : y, w, h }; return dated ? [one, { kind: 'date', page: page.n, x: wide ? r1(x + w + 12) : x, y: wide ? r1(y + (h - dh) / 2) : y, w: dw, h: dh }] : [one];
   }
   const everyone = sides => (sides || []).flat();
   const callOf = (p, sides) => { const f = first(p.name); return everyone(sides).filter(q => first(q.name).toLowerCase() === f.toLowerCase()).length > 1 ? tidy(p.name) : f; };   // two Sams go by their whole names
-  function boxLabel(b, sides) { const all = everyone(sides), p = all.find(q => q.id === b.who), n = p ? callOf(p, sides) : ''; return b.kind === 'signature' ? `${n} signs` : b.kind === 'initial' ? `${n} initials` : all.length > 1 ? `Date, ${n}` : 'Date'; }
+  // the letters a small box has room for: SS, or more of the first name where two people share them, or the whole name where even that is shared
+  const letters = (p, sides) => { const w = q => tidy(q.name).split(' ').filter(Boolean), of = n => q => { const l = w(q); return l.length ? l[0].slice(0, n) + (l.length > 1 ? l[l.length - 1][0].toUpperCase() : '') : ''; }, rest = everyone(sides).filter(q => q.id !== p.id);
+    for (let n = 1; n < 5; n++) { const f = of(n), t = f(p); if (t && !rest.some(q => low(f(q)) === low(t))) return n === 1 ? t.toUpperCase() : t; } return callOf(p, sides); };
+  // short: what is written on the box itself. The whole of it is what a screen reader says
+  function boxLabel(b, sides, short) { const all = everyone(sides), p = all.find(q => q.id === b.who), n = p ? callOf(p, sides) : '', many = all.length > 1;
+    if (short && many && p && b.kind !== 'signature') return (b.kind === 'initial' ? '' : 'Date ') + letters(p, sides); return b.kind === 'signature' ? `${n} signs` : b.kind === 'initial' ? `${n} initials` : many ? `Date, ${n}` : 'Date'; }
   function whoBad(sides) {
     const seen = new Set(); if (!everyone(sides).length || !(sides[0] || []).length) return 'Add who signs.';
     for (const p of everyone(sides)) { if (!tidy(p.name)) return tidy(p.email) ? `Add the name for ${tidy(p.email)}.` : 'Add who signs.'; if (tidy(p.email) && !EMAIL.test(tidy(p.email))) return `Check the email for ${tidy(p.name)}.`; const k = low(p.name) + '|' + low(p.email); if (seen.has(k)) return `${tidy(p.name)} is there twice.`; seen.add(k); }
     return '';
   }
   const needBox = (people, boxes) => (people || []).filter(p => !(boxes || []).some(b => b.who === p.id && b.kind === 'signature'));
-  const API = { OTHER, isAny, anyBlanks, docName, prints, upright, SIZE, MIN, spot, everyone, callOf, boxLabel, whoBad, needBox, r1, PAPER, NOT_LISTED, HOLDERS, rows, state, listed, names, address, print, sellers, bad, short, lawyers, lawyerFor, homeFor, and, first };
+  const API = { OTHER, isAny, anyBlanks, docName, prints, upright, flatten, SIZE, MIN, spot, everyone, callOf, boxLabel, whoBad, needBox, r1, PAPER, NOT_LISTED, HOLDERS, rows, state, listed, names, address, print, sellers, bad, short, lawyers, lawyerFor, homeFor, and, first };
   root.DOC = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -280,6 +280,7 @@
     const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica), bold = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold), ink = PDFLib.rgb(INK[0], INK[1], INK[2]);
     const pages = doc.getPages(), imgs = new Map();
     const img = async png => { if (!png) return null; if (!imgs.has(png)) { const b = pngBytes(png); imgs.set(png, b ? await doc.embedPng(b) : null); } return imgs.get(png); };
+    if (m.any) SIGN.onPage(PDFLib, pages, (m.ink || []).concat(m.changes || [], m.own || []));   // any other document (123)
     for (const k of m.ink || []) {
       const pg = pages[k.page - 1]; if (!pg) continue;
       if (k.kind === 'name') { pg.drawText(ansi(k.name || k.who || ''), { x: k.x, y: k.y + 2, size: 9, font, color: ink }); continue; }

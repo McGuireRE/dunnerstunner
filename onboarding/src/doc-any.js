@@ -3,7 +3,8 @@
 // the page with its boxes until it goes out, then who has signed and what is next. Nothing here sends anything he hasn't read. Rules and words: doc-core.js. The boxes: box-ui.js
 //   const ANY = window.DOCANY(H)      H: what doc-ui.js is given, with its own go, call, why, share and the signing's helpers under H.any
 //     .check(file)                    a PDF nobody could sign is refused, plainly
-//     .prepare(R)                     R: { file, bytes, pages }: turned, cropped and offset pages made upright, and the print it is known by
+//     .prepare(R)                     R: { file, bytes, pages }: a form's answers drawn on, turned, cropped and offset pages made upright, and the print it is known by
+//     .flatSale(R) .asItCame(...)     the same for a form on an agreement, and the file as it came kept beside it
 //     .askHTML(P, C) .askWire()       on Start: its name and who signs     .begin(pid, P, A, say)   filed and started: its id
 //     .open(pid, oid, more)           its page
 (function () {
@@ -20,21 +21,33 @@
       let d; try { d = await lib.getDocument(Object.assign({ data: b, isEvalSupported: false, verbosity: 0 }, G.pdfOpts)).promise; } catch (e) { throw new Error(e && e.name === 'PasswordException' ? 'That PDF is locked with a password. Save a copy without one and put that in.' : HURT); }
       if (!d.numPages) throw new Error('That PDF has no pages.'); if (d.numPages > 400) throw new Error('That PDF has more than 400 pages.');
     }
-    // a page that is turned, cut down or off to one side is drawn upright on a new page, so ink lands where he put the box. The words and lines on it are the same ones
+    const AGAIN = 'Print it to a new PDF and put that in.', SIGNED = 'That PDF has already been signed digitally. ' + AGAIN, LIVE_FORM = 'That PDF is a kind of form that can\'t be signed here. ' + AGAIN, STUCK = 'That PDF has a form on it that wouldn\'t come across. ' + AGAIN;
+    // a form's answers are drawn on its page and its fields go, before anything is signed. Null: nothing on it to do. The one that came is kept beside it (asItCame)
+    async function flat(bytes) {
+      const L = await G.pdflib(), doc = await L.PDFDocument.load(bytes, { updateMetadata: false }); let r; try { r = D.flatten(L, doc); } catch (_) { throw new Error(STUCK); }
+      if (r === 'signed' || r === 'xfa') throw new Error(r === 'signed' ? SIGNED : LIVE_FORM); if (!r) return null; let out;
+      try { out = await doc.save({ updateFieldAppearances: false }); const N = L.PDFName, back = await L.PDFDocument.load(out, { updateMetadata: false }); if (back.catalog.has(N.of('AcroForm')) || back.getPageCount() !== doc.getPageCount() || back.getPages().some(p => on(L, p).includes('/Widget'))) throw 0; } catch (_) { throw new Error(STUCK); } return out;
+    }
+    const on = (L, p) => { const a = p.node.Annots(), N = L.PDFName; return a ? Array.from({ length: a.size() }, (_, k) => { const x = a.lookup(k); return String(x && x.get ? x.get(N.of('Subtype')) : ''); }) : []; };   // what is stuck on top of a page
+    // an agreement that came with a form on it: the same, before it is read and filed. One that can't be opened here is left for the filling in to say so, as before
+    async function flatSale(R) { let L; try { L = await G.pdflib(); await L.PDFDocument.load(R.bytes, { updateMetadata: false }); } catch (_) { return R; } const b = await flat(R.bytes); if (!b) return R; const N = await H.blankRead(new File([b], R.file.name, { type: 'application/pdf' })); return Object.assign(N, { original: R.bytes }); }
+    const asItCame = (pid, bytes, file, name) => put(pid, bytes, file.replace(/(\.pdf)?$/i, ' (as it came).pdf'), name + ', as it came');
+    // a page that is turned, cut down, off to one side or measured the wrong way round is drawn upright on a new page, so ink lands where he put the box. The words and lines on it are the same ones
     async function prepare(R) {
       let L; try { L = await G.pdflib(); } catch (_) { throw new Error(G.noLib); }
-      let doc; try { doc = await L.PDFDocument.load(R.bytes, { updateMetadata: false }); if (doc.getPageCount() !== R.pages.length) throw new Error('pages'); } catch (e) { throw new Error(/encrypt/i.test(String(e && e.message)) ? 'That PDF is locked, so nobody can sign on it. Save an unlocked copy and put that in.' : HURT); }
-      const N = L.PDFName, unit = p => { const u = p.node.lookup(N.of('UserUnit')); return u && u.asNumber ? u.asNumber() : 1; }, pages = doc.getPages(), plan = pages.map(p => D.upright({ media: p.getMediaBox(), crop: p.getCropBox(), turn: p.getRotation().angle, unit: unit(p) }));
-      let bytes = R.bytes, P = R.pages; const lost = 'That PDF has a sideways page with notes or a form on it that wouldn\'t come across. Print it to a new PDF and put that in.';
+      const load = b => L.PDFDocument.load(b, { updateMetadata: false }), N = L.PDFName, unit = p => { const u = p.node.lookup(N.of('UserUnit')); return u && u.asNumber ? u.asNumber() : 1; }, plans = d => d.getPages().map(p => D.upright({ media: p.getMediaBox(), crop: p.getCropBox(), turn: p.getRotation().angle, unit: unit(p) }));
+      let doc; try { doc = await load(R.bytes); if (doc.getPageCount() !== R.pages.length) throw new Error('pages'); } catch (e) { throw new Error(/encrypt/i.test(String(e && e.message)) ? 'That PDF is locked, so nobody can sign on it. Save an unlocked copy and put that in.' : HURT); }
+      const lost = 'That PDF has a sideways page with notes or a form on it that wouldn\'t come across. ' + AGAIN; let bytes = R.bytes, P = R.pages; const f = await flat(bytes); if (f) { bytes = f; doc = await load(bytes); }
+      const plan = plans(doc), pages = doc.getPages();
       if (plan.some(Boolean)) {
-        // what is stuck on top of a page (a comment, a stamp) isn't part of it and would be lost: refused, so nobody signs less than he put in. A form's answers are put on the page first
-        for (const [i, u] of plan.entries()) { const a = u && pages[i].node.Annots(); for (let k = 0; a && k < a.size(); k++) { const x = a.lookup(k), t = x && x.get && x.get(N.of('Subtype')); if (!t || !['/Link', '/Widget', '/Popup'].includes(String(t))) throw new Error(lost); } }
-        try { if (doc.catalog.has(N.of('AcroForm')) && doc.getForm().getFields().length) doc.getForm().flatten();
-          for (const [i, u] of plan.entries()) { if (!u) continue; const p = doc.getPage(i), e = p.node.Contents() ? await doc.embedPage(p, u.box) : null; doc.removePage(i); const q = doc.insertPage(i, [u.w, u.h]); if (e) q.drawPage(e, { x: u.x, y: u.y, width: u.dw, height: u.dh, rotate: L.degrees(u.rotate) }); }
-          bytes = await doc.save(); P = await G.readPages(bytes); } catch (_) { throw new Error(lost); }
+        // a comment on top of a page isn't part of it and would be lost: refused, so nobody signs less than he put in
+        if (plan.some((u, i) => u && on(L, pages[i]).some(t => !['/Link', '/Popup'].includes(t)))) throw new Error(lost);
+        try { for (const [i, u] of plan.entries()) { if (!u) continue; const p = doc.getPage(i), e = p.node.Contents() ? await doc.embedPage(p, u.box) : null; doc.removePage(i); const q = doc.insertPage(i, [u.w, u.h]); q.setCropBox(0, 0, u.w, u.h); q.setRotation(L.degrees(0)); if (e) q.drawPage(e, { x: u.x, y: u.y, width: u.dw, height: u.dh, rotate: L.degrees(u.rotate) }); }
+          bytes = await doc.save({ updateFieldAppearances: false }); if (plans(await load(bytes)).some(Boolean)) throw 0; } catch (_) { throw new Error(lost); }
       }
+      if (bytes !== R.bytes) try { P = await G.readPages(bytes); } catch (_) { throw new Error(lost); }
       if (P.some(p => p.w < 50 || p.h < 50 || p.w > 5000 || p.h > 5000)) throw new Error('One of its pages is too big or too small to sign on.');
-      const t = D.prints(P), enc = s => new TextEncoder().encode(s), print = t ? await G.sha(enc(t.head + '|' + await G.sha(enc(t.words)))) : null;
+      const t = D.prints(P.map((p, i) => ({ w: p.w, h: p.h, items: R.pages[i].items }))), enc = s => new TextEncoder().encode(s), print = t ? await G.sha(enc(t.head + '|' + await G.sha(enc(t.words)))) : null;
       const known = print ? ((await soft(sb.from('doc_forms').select('id,name,pages,boxes').eq('print', print).is('away_at', null), [])) || [])[0] || null : null;
       const rows = known ? [0, 1].map(s => Math.max(0, ...(known.boxes || []).filter(b => +b.side === s).map(b => +b.pos))) : [1, 0];
       return { key: rid(), name: known ? known.name : D.docName(R.file.name), file: R.file.name, bytes, original: bytes === R.bytes ? null : R.bytes, pages: P, print, known, sides: rows.filter((n, i) => !i || n).map(n => Array.from({ length: Math.max(1, n) }, () => ({ id: rid(), name: '', email: '' }))) };
@@ -47,7 +60,7 @@
     }
     async function begin(pid, P, A, say) {
       say('Saving it...'); if (!P.filed || P.filed.pid !== pid) { const f = await put(pid, P.bytes, P.file, A.name); P.filed = { pid, id: f.doc.id, path: f.path, sha: f.sha }; }
-      if (P.original && !P.kept) { await put(pid, P.original, P.file.replace(/(\.pdf)?$/i, ' (as it came).pdf'), A.name + ', as it came'); P.kept = true; }
+      if (P.original && !P.kept) { await asItCame(pid, P.original, P.file, A.name); P.kept = true; }
       await G.confirm(P.filed.path, P.filed.sha); const r = await H.call('agent_doc_start', { p_property: pid, p_key: P.key, p: { name: A.name, document_id: P.filed.id, sizes: P.pages.map(p => [p.w, p.h]), print: P.print, sides: A.sides } });
       if (r.error || !r.data) throw new Error(H.why(r.error, 'Not started yet.')); return r.data.offer_id;
     }
@@ -92,7 +105,7 @@
     // each round, with who has signed
     function cards(X) {
       const card = (g, r) => { const n = (r || g).doc_round || g.round_no || 1, P = X.signers.filter(s => s.signing_id === g.id && !s.void_at), rest = P.filter(s => !s.finished_at), turn = !r && g.method === 'in_person' && ['ready', 'signing'].includes(g.status);
-        return `<div class="card qk-rows" data-daround="${n}"><h2 style="margin-top:0">${X.two ? `Round ${n}${n > 1 && r && r.changes ? ', counteroffer' : ''}` : 'Signing'}</h2>${P.map(s => `<div class="qk-row"><span>${nm(s.name)}</span>${turn && !s.finished_at && s !== rest[0] ? `<button class="btn link" type="button" data-daturn="${s.id}">Start ${nm(D.first(s.name))}'s turn</button>` : `<span class="${r || s.finished_at ? 'qk-ok' : 'small'}">${r || s.finished_at ? 'Signed' : s.verified_at || s.consent_at ? 'Has it open' : 'Waiting'}</span>`}</div>`).join('')}${r ? '<p class="small" style="margin:8px 0 0">Sealed. It can\'t change now.</p>' : ''}</div>`; };
+        return `<div class="card qk-rows" data-daround="${n}"><h2 style="margin-top:0">${X.two ? `Round ${n}${n > 1 && r && r.changes ? ', changed' : ''}` : 'Signing'}</h2>${P.map(s => `<div class="qk-row"><span>${nm(s.name)}</span>${turn && !s.finished_at && s !== rest[0] ? `<button class="btn link" type="button" data-daturn="${s.id}">Start ${nm(D.first(s.name))}'s turn</button>` : `<span class="${r || s.finished_at ? 'qk-ok' : 'small'}">${r || s.finished_at ? 'Signed' : s.verified_at || s.consent_at ? 'Has it open' : 'Waiting'}</span>`}</div>`).join('')}${r ? '<p class="small" style="margin:8px 0 0">Sealed. It can\'t change now.</p>' : ''}</div>`; };
       return `<div id="daRounds">${X.rounds.map(r => card(X.signings.find(g => g.id === r.signing_id) || {}, r)).join('')}${X.live ? card(X.live, null) : ''}</div>`;
     }
     const foot = (X, stop) => `<button class="btn ghost" type="button" id="daShare">Save or share the PDF</button>${H.plink('doc-signer', 'Back to Documents', 'btn ghost')}${stop ? '<button class="btn link" type="button" id="daStop">Stop this one</button>' : ''}`;
@@ -169,7 +182,7 @@
       const beside = s => { const n = (a, b) => Math.abs(a - b) < 0.3, b = s.kind === 'signature' && doc.boxes.find(d => d.kind === 'date' && d.who === s.who && d.page === s.page && (n(d.x, s.x + s.w + 12) && n(d.y, D.r1(s.y + (s.h - d.h) / 2)) || n(d.x, s.x) && n(d.y + d.h + 6, s.y))); return b ? { b, x: b.x - s.x, y: b.y - s.y } : null; };
       const put = (k, b) => { const s = at(k), d = b.w === s.w && b.h === s.h && (T.pair || beside(s)), c = S.cur(); Object.assign(s, { x: b.x, y: b.y, w: b.w, h: b.h }); if (!d || !c) return; d.b.x = D.r1(Math.max(0, Math.min(c.W - d.b.w, b.x + d.x))); d.b.y = D.r1(Math.max(0, Math.min(c.H - d.b.h, b.y + d.y))); S.place(d.b.id); };
       const S = window.BOXUI({ holder: $('#daCanvas'), render: G.render, bytes: async () => bytes, key: 'any-' + X.blank.id, noLib: G.noLib, free: true, fixed: fixed, first: () => page, zoom: { in: $('#daIn'), out: $('#daOut'), say: $('#daZoom') },
-        list: n => fixed ? [] : boxes().filter(b => b.page === n).map(b => { const t = D.boxLabel(b, doc.sides); return { k: b.id, b, label: t, text: t, cls: `da-mk da-s${sideAt(b)}${b.kind === 'initial' ? ' da-i' : b.kind === 'date' ? ' da-d' : ''}` }; }),
+        list: n => fixed ? [] : boxes().filter(b => b.page === n).map(b => { return { k: b.id, b, label: D.boxLabel(b, doc.sides), text: D.boxLabel(b, doc.sides, true), cls: `da-mk da-s${sideAt(b)}${b.kind === 'initial' ? ' da-i' : b.kind === 'date' ? ' da-d' : ''}` }; }),
         get: k => { const b = at(k); return { x: b.x, y: b.y, w: b.w, h: b.h }; }, min: k => D.MIN[at(k).kind], put, keep: k => { const b = copy(at(k)), d = beside(b), was = d && copy(d.b); T.pair = d; return () => { Object.assign(at(k), b); if (d) Object.assign(d.b, was); T.pair = null; }; }, make: () => null, remove: off,
         done: () => { T.pair = null; save({ boxes: doc.boxes }); }, sync: k => { const b = $('#daOff'); if (b) b.hidden = !k; const x = k && at(k); if (x && T.me !== x.who) { T.me = x.who; chips(); } }, painted: cur => { if (st) G.layer(cur, st, cur.n, null); cur.wrapEl.dataset.any = '1'; } });
       const go = n => { page = n; S.select(null); options(); return S.paint(n); }; $('#daPage').addEventListener('change', e => go(+e.target.value)); options(); S.paint(page); if (m.note) say(m.note);
@@ -197,6 +210,6 @@
         if (g && ps.length === 1) return turn(X, g, ps[0].id, b); X.again(); };
       $('#daSend').addEventListener('click', e => send('link', e.currentTarget)); $('#daHere').addEventListener('click', e => send('in_person', e.currentTarget));
     }
-    return { check, prepare, askHTML, askWire, begin, open };
+    return { check, prepare, flatSale, asItCame, askHTML, askWire, begin, open };
   };
 })();

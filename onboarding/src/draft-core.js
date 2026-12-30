@@ -478,7 +478,13 @@
     // nothing to put, or no place found for it, is asked about once and stops the draft until he fills it in or says he has checked it
     function planHome(H) {
       const t = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim(), names = (H.vendors || []).map(t).filter(Boolean), who = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0] || '';
-      const none = [], low = v => t(v).toLowerCase(), fits = (id, said, text) => (id === 'vendor' ? names : [text]).every(x => low(said).includes(low(x)));
+      // is what is printed already this home, or these sellers? Whole words and whole numbers: 6 isn't 16, and 12/345 isn't 12/3456. A word more or less asks him, and so does
+      // anyone printed who isn't one of the sellers. Only who holds the deposit may have more after it (an account, an address)
+      const none = [], words = v => t(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'\u2019]/g, '').match(/[\p{L}\p{N}]+/gu) || [], at = (l, w) => l.findIndex((_, i) => w.length && w.every((x, k) => l[i + k] === x));
+      const fits = (id, said, text) => { let l = words(said); if (id === 'deposit_holder') return at(l, words(text)) >= 0;
+        if (id !== 'vendor') { const plain = x => { const w = words(x).join(' '); return id === 'prop_address' ? w.replace(/ (?:new zealand|nz)$/, '').replace(/ \d{4}$/, '') : w; }; return plain(said) === plain(text); }
+        for (const w of names.map(words).sort((a, b) => b.length - a.length)) { const i = at(l, w); if (i < 0) return false; l.splice(i, w.length, ''); }
+        return l.every(x => !x || ['and', 'mr', 'mrs', 'ms', 'miss', 'dr', 'vendor', 'vendors'].includes(x)); };
       const one = (id, text, ask) => { const p = P(id), label = LABELS[id], said = has(id) ? t(edits[id]) : t(text);
         if (p && p.printed) { if (id !== 'vendor_back' && t(text) && !fits(id, p.printed, text)) need('printed_' + id, `${label}: the blank already says "${p.printed.slice(0, 120)}". Left as it is. Check it.`, true, true); return; }
         if (p && said) { put(id, p, said, { label, item: { fit: true } }); return; }
@@ -487,6 +493,7 @@
       one('vendor', who, true); one('vendor_back', who, false); one('prop_address', H.address, true); one('prop_estate', '', true); one('prop_legal', H.legal, true); one('prop_area', H.area, false); one('prop_title', H.title, true); one('deposit_holder', H.holder_text, false);
       if (none.length) need('home_places', `No place was found on this blank for: ${none.join(', ')}. Check the page has ${none.length === 1 ? 'it' : 'them'}, or add ${none.length === 1 ? 'its place' : 'their places'}.`, true, true);
       const slots = byKey('name_vendor'); if (!slots.some(x => x.printed)) names.forEach((n, i) => { if (slots[i]) put('name_vendor_' + (i + 1), slots[i], n, { label: 'Vendor name ' + (i + 1) }); });
+      if (names.length > slots.length) need('names_more_vendor', `There ${names.length === 1 ? 'is 1 seller' : `are ${names.length} sellers`} and ${slots.length} name place${slots.length === 1 ? '' : 's'} under the signatures. Signing adds places for the others beneath, with their names. Check there is room on that page.`, false);
       // 21.2 says the trust holds it, and he chose the sellers' lawyer. With KiwiSaver, 21.3 already says the lawyer
       if (H.holder === 'vendor_lawyer' && d.kiwisaver !== true && P('clause21_2')) need('holder_clause', "You chose the sellers' lawyer to hold the deposit, and clause 21.2 on this blank is about the NZ Real Estate Trust. Check the page: strike it out if it doesn't apply.", true, true);
       if (H.holder === 'nzret' && d.kiwisaver === true) need('holder_clause', "Some of the deposit comes from KiwiSaver, so clause 21.3 has the sellers' lawyer hold it. You chose your usual trust account. Check which is right.", true, true);

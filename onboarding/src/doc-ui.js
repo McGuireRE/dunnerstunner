@@ -66,8 +66,9 @@
         box.innerHTML = l.map((p, i) => `<button class="btn link" type="button" data-dsown="${i}">+ ${nm(p.legal_name)}</button>`).join(''); $$('[data-dsown]', box).forEach(b => b.addEventListener('click', () => { const p = l[+b.dataset.dsown]; S.ask.fill([{ name: tidy(p.legal_name), email: tidy(p.email).toLowerCase() }]); b.remove(); })); };
       const any = P => { S.any = P; const box = $('#dsAny'); box.hidden = !P; $('#dsNextUp').hidden = !!P; $('#dsAddrL').textContent = P ? 'Address' : 'Or start with an address'; box.innerHTML = P ? ANY.askHTML(P) : ''; S.ask = P ? ANY.askWire(P) : null; if (P) owners(); };
       const take = async f => { if (!f) return; put.disabled = btn.disabled = true; S.file = null; any(null); say.className = 'small'; say.textContent = 'Reading it...';
-        try { await ANY.check(f); const R = await H.blankRead(f); if (!here()) return;
+        try { await ANY.check(f); let R = await H.blankRead(f); if (!here()) return;
           if (!R.edition) { const P = await ANY.prepare(R); if (!here()) return; say.innerHTML = `<b>${esc(D.OTHER)}</b><br>${nm(f.name)}`; any(P); return; }
+          R = await ANY.flatSale(R); if (!here()) return;
           if (!R.known) { say.textContent = `This is the ${R.edition} edition, which hasn't been checked yet, so it can't be filled in.`; return; }
           S.file = R; const said = D.print(R.places); S.names = said.names; $('#dsNextUp').hidden = true; $('#dsAddrL').textContent = 'Address';
           say.innerHTML = `<b>${esc(D.PAPER)}</b><br>${nm(f.name)}`; if (said.address && !S.pid) { addr.value = said.address; addr.dispatchEvent(new Event('input', { bubbles: true })); } if (!tidy(addr.value)) addr.focus(); }
@@ -84,7 +85,7 @@
         // who the form says is selling, only where nobody is on this home yet. He checks them on the next page
         if (S.file && S.names.length && !(h.now.sellers || []).length) await call('agent_doc_save', { p_property: pid, p_offer: null, p: { sellers: S.names.map(n => ({ id: crypto.randomUUID(), name: n, email: '' })) }, p_was: { sellers: [] } });
         if (!S.file) return here() && go('doc-signer/' + pid, true);
-        try { const b = await H.blankSave(pid, S.file, t => H.atBtn(btn, t, 'busy')); if (!here()) return; leaves(b.id, 'doc-signer/' + pid); return go(`properties/${pid}/offers/blank/${b.id}`, true); } catch (e) { return here() && stop(e.message || 'The form didn\'t save. Tap Next again.'); } });
+        try { if (S.file.original && !S.file.kept) { await ANY.asItCame(pid, S.file.original, S.file.file.name, 'Agreement blank'); S.file.kept = true; } const b = await H.blankSave(pid, S.file, t => H.atBtn(btn, t, 'busy')); if (!here()) return; leaves(b.id, 'doc-signer/' + pid); return go(`properties/${pid}/offers/blank/${b.id}`, true); } catch (e) { return here() && stop(e.message || 'The form didn\'t save. Tap Next again.'); } });
       H.top();
     }
 

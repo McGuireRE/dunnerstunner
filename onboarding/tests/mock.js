@@ -6367,7 +6367,7 @@ async function sgLock(sid,actor){ if(localStorage.getItem('mockLockFail')==='1')
     formed=A.doc?NG.anyFinal(all,sides,true):!chg.length&&!outstanding.length&&Object.keys(sides).length===2; const base=earlier[earlier.length-1]; if(A.doc) record.final=formed;
     const title=A.doc?aTitle(round):`Round ${round} (signed by the ${side==='vendor'?'vendors':'purchasers'}): `+p.address;
     Object.assign(record,{number:n,document:doc.number,side,base:{round:base.doc_round,sha256:base.sha256},link_changes:g.link_changes==null?null:!!g.link_changes,changes:chg.map(m=>({kind:m.kind,page:m.page,by:m.by,at:m.at,text:m.kind==='insert'||m.kind==='strike'?(m.geometry||{}).text||undefined:undefined})),...(own.length?{own:own.map(m=>({kind:m.kind,page:m.page,by:m.by,at:m.at}))}:{}),lifted,outstanding:outstanding.length});
-    r=await NG.renderWorking(L,draft,{ink:st.ink,changes:st.changes,own:st.own,lines:NG.roundLines(record),title}); Object.assign(record,{title,draw_version:NG.DRAW_VERSION,check:{lifted,outstanding}}); }
+    r=await NG.renderWorking(L,draft,{ink:st.ink,changes:st.changes,own:st.own,lines:NG.roundLines(record),title,any:!!A.doc}); Object.assign(record,{title,draw_version:NG.DRAW_VERSION,check:{lifted,outstanding}}); }
   const sha=hex(await crypto.subtle.digest('SHA-256',r.bytes)), path=`properties/${g.property_id}/docs/offer-round-${g.offer_id}-${n}-${sha.slice(0,12)}.pdf`, blob=new Blob([r.bytes],{type:'application/pdf'});
   SO()[path]={size:blob.size,mime:'application/pdf'}; (window.__repoBlobs||={})[path]=blob; await blobKeep(path,blob);
   (DB.offer_file_hashes||=[]).push({path,sha256:sha,size_bytes:blob.size,confirmed_by:actor,confirmed_at:now()});
@@ -6494,7 +6494,7 @@ async function signInvoke(o){ const b=(o&&o.body)||{}, me=S&&S.user, net='h:'+mo
       const rq={id:uid(),offer_id:g.offer_id,property_id:g.property_id,signing_id:g.id,signer_id:s.id,side:g.side||'purchaser',kind,reason_key:b.reason_key,reason:why,at:now(),net_hash:net,handled_at:null,handled_by:null,handled_as:null}; ORQ().push(rq);
       sgEv(g,s.name,'party_request',{request_id:rq.id,kind,side:rq.side,signer:s.position,round:g.round_no||1,reason_key:b.reason_key,reason:why}); let emailed=true; const v=rq.side==='vendor';
       try{ sgMail('offer_sign_request','tim',{side:rq.side,request:kind,reason:why,subject:window.MAIL.requestNotice({kind,side:rq.side,round:g.round_no||1,name:s.name,address:p.address,reason:why,portalUrl:''}).subject}); }catch(_){ emailed=false; } save(); return res({ok:true,emailed}); }
-    if(b.action==='finish'){ const r=sgFinish(s,ua,net,null,null); save(); if(!r.complete) return res({ok:true,complete:false}); try{ const rd=await sgLock(r.signing_id,'system (last signer finished)'); return res({ok:true,complete:true,locked:true,round:rd.round,final:!!rd.formed}); }catch(_){ return res({ok:true,complete:true,locked:false}); } }
+    if(b.action==='finish'){ const r=sgFinish(s,ua,net,null,null); save(); if(!r.complete) return res({ok:true,complete:false}); try{ const rd=await sgLock(r.signing_id,'system (last signer finished)'); return res({ok:true,complete:true,locked:true,round:rd.round,...(docAnyJ(OSG().find(x=>x.id===r.signing_id).offer_id).doc?{final:!!rd.formed}:{})}); }catch(_){ return res({ok:true,complete:true,locked:false}); } }
   }catch(e){ return fail(e); }
   return res({error:'Bad request'},400); }
 // 036: the private video bucket (MP4, WebM, MOV, 50 MB), Tim only, under appraisals/<id>/header/ or /intro/, nothing added or

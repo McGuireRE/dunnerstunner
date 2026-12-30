@@ -439,13 +439,23 @@
     const b = pngBytes(k.ink); if (!b) return; const im = await doc.embedPng(b), s = Math.min(g.w / im.width, g.h / im.height), w = im.width * s, h = im.height * s;
     pg.drawImage(im, { x: g.x + (g.w - w) / 2, y: g.y + (g.h - h) / 2, width: w, height: h });
   }
+  // any other document (Doc signer, 123), just before it is sealed: every place and mark lies on the page as a reader shows it, and nothing is left on top that could hide
+  // the ink. The page is one Tim put in, so it is measured here again rather than trusted. A sale's own form isn't asked
+  function onPage(PDFLib, pages, items) {
+    const N = PDFLib.PDFName, all = items.filter(Boolean), stop = n => { throw new Error(`Something signed on page ${n} would fall off the page or be covered, so it wasn't sealed. Tim will look into it.`); };
+    for (const n of new Set(all.map(i => i.page))) { const pg = pages[n - 1]; if (!pg) stop(n); const m = pg.getMediaBox(), c = pg.getCropBox(), u = pg.node.lookup(N.of('UserUnit')), an = pg.node.Annots();
+      if (m.width <= 0 || m.height <= 0 || c.width <= 0 || c.height <= 0 || ((pg.getRotation().angle % 360) + 360) % 360 !== 0 || (u && u.asNumber && Math.abs(u.asNumber() - 1) > 0.001)) stop(n);
+      for (let i = 0; an && i < an.size(); i++) { const a = an.lookup(i); if (a && a.get && String(a.get(N.of('Subtype'))) === '/Widget') stop(n); }
+      const l = Math.max(m.x, c.x), b = Math.max(m.y, c.y), r = Math.min(m.x + m.width, c.x + c.width), t = Math.min(m.y + m.height, c.y + c.height);
+      for (const i of all) { if (i.page !== n) continue; const q = Object.assign({ w: 0, h: 0 }, i.geometry ? markRect(i) : i), half = !!i.geometry && !isOwn(i), x = half ? [q.x + q.w / 2, q.x + q.w / 2] : [q.x, q.x + q.w], y = half ? [q.y + q.h / 2, q.y + q.h / 2] : [q.y, q.y + q.h]; if (!(x[0] >= l - 1 && x[1] <= r + 1 && y[0] >= b - 1 && y[1] <= t + 1)) stop(n); } }
+  }
   // m: { places, taps: [{ place_id, signer }], signers: [{ position, name, sig_png, init_png }], marks: [{ id, kind, page, geometry, by }], record (for executionLines), title }
   async function renderRound(PDFLib, draftBytes, m) {
     const doc = await PDFLib.PDFDocument.load(draftBytes, { updateMetadata: false });
     const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica), bold = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold), ink = PDFLib.rgb(INK[0], INK[1], INK[2]);
     const pages = doc.getPages(), imgs = {};
     for (const s of m.signers || []) { const si = pngBytes(s.sig_png), ii = pngBytes(s.init_png); imgs[s.position] = { sig: si ? await doc.embedPng(si) : null, init: ii ? await doc.embedPng(ii) : null }; }
-    const done = new Set((m.taps || []).map(t => t.place_id));
+    const done = new Set((m.taps || []).map(t => t.place_id)); if ((m.record || {}).doc) onPage(PDFLib, pages, (m.places || []).filter(p => done.has(p.id)).concat(m.marks || []));
     const fit = (pg, img, r) => { if (!img) return; const s = Math.min(r.w / img.width, r.h / img.height); const w = img.width * s, h = img.height * s; pg.drawImage(img, { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, width: w, height: h }); };
     for (const p of m.places || []) {
       if (!done.has(p.id)) continue; const pg = pages[p.page - 1]; if (!pg) continue; const im = imgs[p.signer] || {};
@@ -473,7 +483,7 @@
   // the Client and Customer Acknowledgement in the pack: the pages whose text names it
   const ccaPages = pages => (pages || []).filter(p => (p.items || []).map(i => i.s).join(' ').replace(/\s+/g, ' ').match(/client and customer acknowledg/i)).map(p => p.n);
 
-  const SIGN = { sha256Hex, sha256Bytes, ZERO, chainHash, chainBody, verifyChain, canon, makePlaces, placesFor, markPlaces, markRect, markOk, MARK_NAMES, filledGroups, rectOfMap, overlap,
+  const SIGN = { sha256Hex, sha256Bytes, ZERO, chainHash, chainBody, verifyChain, canon, makePlaces, placesFor, markPlaces, onPage, markRect, markOk, MARK_NAMES, filledGroups, rectOfMap, overlap,
     executionLines, docLines, renderRound, snapStrike, ID_TYPES, NO_ROOM, NEAR, textRects, placeRow, GUIDE_NAMES, ccaPages, NZ, IW, IH,
     chattelsArea, chattelsBoxes, insideOf, CHATTELS_MSG, OWN_KINDS, isOwn, drawAdded };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
