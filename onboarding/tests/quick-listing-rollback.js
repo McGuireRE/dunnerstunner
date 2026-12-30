@@ -3,9 +3,10 @@
 // and execute the output on the local stand-in (tests/seal-build.sh makes it) or, once Tim says "ready", as the practice run on live
 // (tests/quick-listing-practice.sql is this output kept in the repository: rebuild it after any change to 122 or to quick-listing-rollback.sql). It raises at the
 // end, so nothing is kept. (Named .js, not .test.js, so run-all.js doesn't run it.)
+// Another migration's test can use it: node onboarding/tests/quick-listing-rollback.js <migration>.sql <test>.sql (tests/doc-signer-rollback.js does).
 // Two shorthands, one to a statement: CHECK('label', condition); and REFUSED('label', a statement as text, 'words it must be refused with');
-const fs = require('fs'), path = require('path');
-const mig = fs.readFileSync(path.join(__dirname, '..', 'migrations', '122_quick_listing.sql'), 'utf8').split('\n').filter(l => !/^\s*--/.test(l)).join('\n').trim();
+const fs = require('fs'), path = require('path'), [MIG, TEST] = process.argv.length > 3 ? process.argv.slice(2) : ['122_quick_listing.sql', 'quick-listing-rollback.sql'];
+const mig = fs.readFileSync(path.join(__dirname, '..', 'migrations', MIG), 'utf8').split('\n').filter(l => !/^\s*--/.test(l)).join('\n').trim();
 if (mig.includes('$t$')) throw new Error('tag clash $t$');
 function expand(text) {
   const re = /(^|\s)(CHECK|REFUSED)\(/g; let out = '', i = 0, m;
@@ -22,5 +23,5 @@ function expand(text) {
   }
   return out + text.slice(i);
 }
-const sql = fs.readFileSync(path.join(__dirname, 'quick-listing-rollback.sql'), 'utf8'), at = sql.indexOf('do $t$');
+const sql = fs.readFileSync(path.join(__dirname, TEST), 'utf8'), at = sql.indexOf('do $t$');
 process.stdout.write(sql.slice(0, at) + expand(sql.slice(at)).replace('__MIGRATION__', () => mig));
