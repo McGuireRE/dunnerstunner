@@ -602,7 +602,8 @@
   }
   const longDate = d => { const x = d ? new Date(String(d).length === 10 ? d + 'T12:00:00' : d) : new Date(); return x.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Pacific/Auckland' }); };
   // checks Tim's set-up; returns a problem in plain words, or ''
-  function checkSetup(s, ranges) {
+  // o, for a basic appraisal only: { draft: it is only being kept, so how he saw the home and the sales can still be to come, sales: how many recent sales are shown }
+  function checkSetup(s, ranges, o) {
     const rs = ranges || [];
     if (!rs.length) return 'Add a range for at least one part.';
     for (const r of rs) {
@@ -610,6 +611,7 @@
       if (!(r.low > 0 && r.high > 0)) return 'Each range needs a low and a high figure (' + r.option + ').';
       if (r.low >= r.high) return 'The low figure must be below the high figure (' + r.option + ').';
     }
+    if (isBasic(s)) return basicProblem(s, rs, o || {});
     const c = s.campaign || {};
     if (!['standard', 'larger', 'land', 'weeks'].includes(c.kind)) return 'Choose how long the campaign should be.';
     if (c.kind === 'weeks' && !(Math.round(+c.weeks) >= 1 && Math.round(+c.weeks) <= MAX_WEEKS)) return 'Choose a number of weeks from 1 to ' + MAX_WEEKS + '. For longer, choose sections and bare land.';
@@ -634,6 +636,20 @@
     const cp = closerProblem(s); if (cp) return cp;
     for (const t of [s.note, s.methodText, s.suburbLink, s.preparedFor, s.priceWording, W.methodsBlurb, W.closing].concat(rs.map(r => r.option), ...pl.map(x => [x.what, x.why, x.cost, x.who]), W.panel, ['price', 'sell', 'methods', 'plans', 'panelTitle'].map(k => W[k]))) { const w = wordingProblem(t); if (w) return w; }
     return '';
+  }
+  /* A basic appraisal (Tim, 30 December 2026, the quick listing): setup.basic. It is an ordinary appraisal that says only what the rules ask for: his opinion of the
+     price, how he inspected the home, and the recent sales behind it, or why there are none. No campaign, way of selling, plan, or fee. The two lines are checked again
+     by the database before it is sent (122, appraisal_views_basic), word for word */
+  const isBasic = s => !!s && s.basic === true, INSPECTED = { person: 'Inspected in person.', video: 'Inspected by video link.' }, NO_SALES_HEADING = 'Comparable sales';
+  const BASIC_NOTE = 'Thank you for asking me about selling your home. This is my written appraisal: where I think buyers will land today, and what that rests on.\n\nAny questions at all, {{reach}}.';
+  const noSalesOf = s => oneLine((s || {}).noSales);
+  function basicProblem(s, rs, o) {
+    if (!o.draft && !INSPECTED[s.inspected]) return 'Say how you inspected the home first.';
+    if (!o.draft && o.sales === 0 && !noSalesOf(s)) return 'Tick a recent sale, or say why there are no comparable sales.';
+    if ([s.preparedFor, s.noSales].concat(rs.map(r => r.option)).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
+    if (noSalesOf(s).length > 1000) return 'Keep why there are no comparable sales under 1,000 characters.';
+    for (const t of [s.preparedFor, s.noSales, s.priceWording, wordsOf(s).price].concat(rs.map(r => r.option))) { const w = wordingProblem(t); if (w) return w; }
+    return contactProblem(s.noSales) || docsProblem(s.docs) || '';
   }
   const WORD_HEADS = ['price', 'sell', 'methods', 'plans', 'panelTitle'];
   function wordsProblem(W) {
@@ -793,6 +809,16 @@
     const inc = c.cat && c.cat.CATALOGUE && c.cat.CATALOGUE[0] ? 'Every plan includes: ' + c.cat.CATALOGUE[0].items.map(i => i.name).join(', ') + '.' : '';
     // LW3 phase B (036): only what Tim has ticked or uploaded is written; with none of it, the sections are exactly as phase A wrote them
     const b = phaseB(s), pi = prepItems(s.prep), closing = paras(W.closing);
+    if (isBasic(s)) {
+      const nt = paras(BASIC_NOTE), none = noSalesOf(s);
+      fields.method = { name: '', key: '', text: '' };
+      return { title: (c.address ? c.address + ': ' : '') + 'Market Appraisal', fields, sections: (b.header ? [b.header] : []).concat(
+        { type: 'byline', text: (who ? 'Prepared for ' + who + ' by Tim McGuire' : 'Prepared by Tim McGuire') + ', McGuire Real Estate, ' + longDate(c.preparedOn) },
+        { type: 'heading', text: NOTE_HEADING }, nt.map((t, i) => i ? { type: 'para', text: t } : { type: 'para', cls: 'lede', text: t }),
+        none ? [{ type: 'heading', text: NO_SALES_HEADING }, { type: 'para', text: none }] : [],
+        { type: 'heading', text: W.price }, INSPECTED[s.inspected] ? { type: 'para', text: INSPECTED[s.inspected] } : [],
+        Object.assign({ type: 'opinion' }, priceWording ? { wording: priceWording } : {}), { type: 'docs', items: docsOf(s) }) };
+    }
     const blocks = {
       letter: note.length ? [{ type: 'heading', text: NOTE_HEADING }].concat(note.map((t, i) => i === 0 ? { type: 'para', cls: 'lede', text: t } : { type: 'para', text: t })) : [],
       intro: b.before.filter(x => x.type === 'intro'), heard: b.before.filter(x => x.type === 'heard'), home: b.before.filter(x => x.type === 'home'), buyers: b.before.filter(x => x.type === 'buyers'),
@@ -1259,7 +1285,7 @@
     // 049: a live appraisal written from its set-up with no list of its own draws the standard list at the end, as Send seals it
     if (written && live && OLD_LOOK >= 7 && !secs.some(s => s.type === 'docs')) secs.push({ type: 'docs', items: docsDefault() });
     // 050: likewise the closing panel with the standard words, as Send seals it
-    if (written && live && OLD_LOOK >= 8 && !secs.some(s => s.type === 'closer')) secs.push({ type: 'closer' });
+    if (written && live && OLD_LOOK >= 8 && !isBasic(rec.setup) && !secs.some(s => s.type === 'closer')) secs.push({ type: 'closer' });
     // look 18: the ways to sell sit between the chart and the weeks ahead, wherever their block was
     const ways = OLD_LOOK >= 18 && written;
     if (ways) {
@@ -1852,7 +1878,7 @@
     METHODS, WAYS, WAYS_HEADING, OPEN, wayOf, wayFigure, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_BLURB_10, FEE_BUTTON, CLOSER_BUTTON_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt, contactProblem, planPreview: c => planBuyers(Object.assign({ stage: STAGES.buyers, people: [] }, c)),
-    DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
+    DEFAULT_NOTE, BASIC_NOTE, INSPECTED, isBasic, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,
     shownComps, compsInOrder, isShown, phaseB, checkSections, adRefusals, adCta, sendAdProblem, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
 })();

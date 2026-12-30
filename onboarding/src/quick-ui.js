@@ -1,0 +1,270 @@
+// The quick listing (migration 122; Tim, 30 December 2026: "if someone says, hey, I want you to list my house, I need to get things going straight away"): from
+// List a home to both signatures in a few taps. A shorter way through what is there already: the appraisal is an ordinary one (setup.basic), sent by the one send step,
+// and At the table and Sign are the ordinary appointment (T, in app.js) laid out short, with its own checks, its own saving and its own signing. Rules and words: quick-core.js
+//   const QKU = window.QUICKUI(H)
+//     .list()              List a home: the address and its owners
+//     .appraisal(p, a)     the basic appraisal, on the way to an agreement      .basic(id, open)   the same page by the appraisal's own address; open() when it isn't a basic draft
+//     .agreements()        Documents: every agency agreement
+//     .start(T) .path(T) .short(T) .show(T) .signHTML(parts) .idHTML(key, name)   the appointment's two short pages, called by app.js
+(function () {
+  window.QUICKUI = function (H) {
+    const Q = window.QL, A = window.APPR, F = window.FEE, { $, $$, esc, sb } = H, nm = s => `<span translate="no">${esc(s)}</span>`, cash = n => '$' + Number(n || 0).toLocaleString('en-NZ'), KEEP = () => H.keep();
+    const one = async (t, id) => { const d = await H.must(sb.from(t).select('*').eq('id', id)); return (Array.isArray(d) ? d[0] : d) || null; }, soft = async q => { try { const { data, error } = await q; return error ? null : data; } catch (_) { return null; } };
+    const why = (e, t) => H.netErr(e) ? `${t} Check you have signal, then try again.` : `${t} ${String((e && e.message) || 'Try again').replace(/\.?$/, '.')}`, dayOf = t => H.shortDay(t), shut = o => o ? ' open' : '', cp = x => JSON.parse(JSON.stringify(x));
+    const go = (path, instead) => { if (!instead) return H.portalNav(path); H.clean(); H.setAddr(path, 'replace'); return H.portalOpen(path); };
+
+    /* ── List a home ── */
+    async function list() {
+      const seq = H.seq(), had = KEEP().peek('qlist', 'new') || {}, S = { pid: had.pid || '', key: had.key || '', sig: had.sig || '', people: (had.people || []).length ? cp(had.people) : [{}], pick: null };
+      H.header('List a home', '', 0); H.actions(false);
+      H.main().innerHTML = `<div class="view-pad qk" id="qlPage"><h1>List a home</h1><div id="qlTop" hidden></div>
+        <label class="f" for="qlAddr">Address</label><input type="text" id="qlAddr" autocomplete="off" maxlength="300" value="${esc(had.address || '')}"><div id="qlMatch"></div><p class="small" id="qlOn" role="status" hidden>On file. Check the owners below.</p>
+        <div id="qlPeople"></div>${H.pill('id="qlAdd"', 'Add another owner')}
+        <div class="toolbar"><button class="btn primary" type="button" id="qlNext">Next</button></div><div id="qlSays" class="small" role="status"></div></div>`;
+      const page = $('#qlPage'), addr = $('#qlAddr'), here = () => page.isConnected && seq === H.seq(), tidy = s => String(s || '').replace(/\s+/g, ' ').trim();
+      const pull = () => { $$('[data-qlp]', page).forEach(c => { const p = S.people[+c.dataset.qlp], n = $('[data-k=legal_name]', c).value; if (tidy(n) !== tidy(p.legal_name) && p.on) S.people[+c.dataset.qlp] = { legal_name: n, email: $('[data-k=email]', c).value }; else { p.legal_name = n; p.email = $('[data-k=email]', c).value; } }); return S.people; };
+      const draw = () => { $('#qlPeople').innerHTML = S.people.map((p, i) => `<div class="qk-owner" data-qlp="${i}"><label class="f" for="qlN${i}">${S.people.length > 1 ? `Owner ${i + 1}: full legal name` : 'Owner\'s full legal name'}</label><input type="text" id="qlN${i}" data-k="legal_name" autocomplete="off" maxlength="200" value="${esc(p.legal_name || '')}">
+          <label class="f" for="qlE${i}">Email</label><input type="email" id="qlE${i}" data-k="email" autocomplete="off" maxlength="200" value="${esc(p.email || '')}">${S.people.length > 1 ? `<button class="btn link" type="button" data-qlrm="${i}">Remove</button>` : ''}</div>`).join('');
+        $$('[data-qlrm]', page).forEach(b => b.addEventListener('click', () => { pull(); S.people.splice(+b.dataset.qlrm, 1); draw(); })); };
+      const onFile = () => { $('#qlOn').hidden = !S.pid; $('#qlMatch').hidden = !!S.pid; }; draw(); onFile();
+      addr.addEventListener('input', () => { S.pid = ''; onFile(); });
+      $('#qlAdd').addEventListener('click', () => { pull(); S.people.push({}); draw(); $(`#qlN${S.people.length - 1}`).focus(); });
+      KEEP().mount({ kind: 'qlist', id: 'new', name: 'List a home', path: 'processes/list', srv: { address: null, pid: null, people: null, key: null, sig: null }, slot: '#qlNone', area: '#qlPage', top: '#qlTop', at: { address: '#qlAddr', people: '#qlPeople' }, bare: true, draw: () => { },
+        read: () => cp({ address: addr.value.trim(), pid: S.pid, people: pull(), key: S.key, sig: S.sig }) });
+      // a home on file brings its owners, for him to check; a lead's home with none on file brings the people on the lead. What he typed that isn't one of them stays
+      const pick = async (id, b) => { b.disabled = true; let pf, L = []; try { pf = await H.portalPF(id); L = pf.people.filter(x => x.legal_name || x.email); if (!L.length) L = ((await soft(sb.rpc('agent_lead_people_for', { p_property: id }))) || []).filter(x => !x.part || ['owner', 'co_owner'].includes(x.part)).map(x => ({ legal_name: x.name, email: x.email, phone: x.phone })); }
+        catch (e) { b.disabled = false; return H.atBtn(b, why(e, 'Not opened.'), 'err'); }
+        if (!here()) return; const low = s => tidy(s).toLowerCase(), typed = pull().filter(p => (tidy(p.legal_name) || tidy(p.email)) && !p.on && !L.some(x => low(x.legal_name) === low(p.legal_name) || (low(p.email) && low(x.email) === low(p.email))));
+        S.pid = id; addr.value = pf.p.address || ''; S.people = L.map(x => ({ legal_name: x.legal_name || '', email: x.email || '', pref_name: x.pref_name || '', phone: x.phone || '', on: true })).concat(typed); if (!S.people.length) S.people = [{}];
+        draw(); onFile(); $('#qlSays').innerHTML = ''; page.dispatchEvent(new Event('change')); };
+      const ready = (async () => { const props = await H.markLeadProps((await soft(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }))) || []);
+        if (here()) { S.pick = H.addrPicker({ input: addr, box: $('#qlMatch'), props, attr: 'ql-prop', pick: 'Use this home', differId: 'qlDiffer', onPick: pick }); onFile(); } })();
+      const btn = $('#qlNext'), says = (t, el) => { H.atBtn(btn, t, 'err'); if (el) el.focus(); };
+      btn.addEventListener('click', async () => {
+        const a = tidy(addr.value); if (a.length < 3) return says('Add the address.', addr); btn.disabled = true; await ready; if (!here()) return; btn.disabled = false;
+        const st = S.pick ? S.pick.state() : {}, block = S.pid ? '' : H.pickBlock(st); if (block) return says(block);
+        const w = Q.people(pull()); if (w.bad) return says(w.bad, $(`#ql${/email/i.test(w.bad) ? 'E' : 'N'}${Math.max(0, w.at)}`));
+        // the same home and people keep the same key, so a tap whose answer was lost, or a second tap, is answered with what the first one made
+        const sig = JSON.stringify([S.pid, a, !!st.differ, w.people]); if (!S.key || S.sig !== sig) { S.key = crypto.randomUUID(); S.sig = sig; } page.dispatchEvent(new Event('change'));
+        btn.disabled = true; H.atBtn(btn, 'Starting...', 'busy'); let r; try { r = await sb.rpc('agent_quick_list', { p_key: S.key, p_property: S.pid || null, p_address: a, p_different: !!st.differ, p_people: w.people }); } catch (e) { r = { error: e }; }
+        if (r.error || !r.data) { btn.disabled = false; H.atBtn(btn, H.netErr(r.error) ? 'Not started yet: no signal. What you typed is kept here. Tap Next again when you have it.' : why(r.error, ''), 'err');
+          const m = /^agreement ([A-Za-z0-9-]+)$/.exec((r.error || {}).details || ''); if (m && S.pid && here()) $('#qlSays').innerHTML = H.plink(`properties/${S.pid}/agreement/${m[1]}`, 'Open the agreement', 'btn ghost'); return; }
+        KEEP().drop('qlist', 'new'); if (here()) go(`properties/${r.data.property_id}/quick/${r.data.agreement_id}/appraisal`, true); });
+      H.top();
+    }
+
+    /* ── the basic appraisal ── */
+    const chainOf = sd => [...new Set(sd.snaps.map(s => s.appraisal_id))], live = g => g && !['ended', 'cancelled'].includes(g.status);
+    async function appraisal(p, a) {
+      const seq = H.seq(), ag = await one('agreements', a), aid = ((ag || {}).config || {}).quick && ag.config.quick.appraisal; if (seq !== H.seq()) return; if (!ag || ag.property_id !== p || !aid) return H.missing();
+      const [rec, people, sd] = await Promise.all([one('appraisal_views', aid), H.must(sb.from('agreement_people').select('*').eq('agreement_id', a).order('position')), H.sentData(aid)]); if (seq !== H.seq()) return; if (!rec) return H.missing();
+      return draw({ rec, ag, people: people || [], sd, path: `properties/${p}/quick/${a}/appraisal` });
+    }
+    async function basic(id, open) {
+      const seq = H.seq(), rec = ((await soft(sb.from('appraisal_views').select('*').eq('id', id))) || [])[0]; if (seq !== H.seq()) return; if (!rec || !A.isBasic(rec.setup) || rec.status === 'sent') return open();
+      const [sd, ags] = await Promise.all([H.sentData(id), rec.property_id ? H.must(sb.from('agreements').select('*').eq('property_id', rec.property_id).order('created_at', { ascending: false })) : []]), ids = [id].concat(chainOf(sd)), ag = (ags || []).find(g => live(g) && ids.includes(((g.config || {}).quick || {}).appraisal)) || null;
+      const people = ag ? await H.must(sb.from('agreement_people').select('*').eq('agreement_id', ag.id).order('position')) : rec.property_id ? ((await H.must(sb.from('property_people').select('*').eq('property_id', rec.property_id).order('position'))) || []).filter(x => (x.role || 'owner') === 'owner') : [];
+      if (seq !== H.seq()) return; H.setAddr(`appraisals/${id}/basic`, 'replace'); return draw({ rec, ag, people: people || [], sd, path: `appraisals/${id}/basic` });
+    }
+    // an agreement nobody has signed or been sent takes what is put here, one part at a time, as the appointment's own pages save it. { ok }, { no } (it can't take it), or { bad }
+    async function agSet(P, put) {
+      const g = P.ag && await one('agreements', P.ag.id); if (!g) return { no: true }; P.ag = g; if (g.status !== 'draft' || P.people.some(x => x.signed_at)) return { no: true };
+      const p = {}, was = {}; Object.keys(put).forEach(k => { const a = (g.config || {})[k]; if (JSON.stringify(a === undefined ? null : a) === JSON.stringify(put[k])) return; p['c:' + k] = put[k]; was['c:' + k] = a === undefined ? null : a; }); if (!Object.keys(p).length) return { ok: true };
+      const r = await H.agKeep(g.id, { p, was }); if (r.error || !r.data) return { bad: why(r.error, 'The agreement didn\'t save.') }; if (!r.data.ok) return { bad: 'The agreement was changed on your other device just now. Try again.' }; P.ag = r.data.row; return { ok: true };
+    }
+    const quickOf = (P, later) => { const q = Object.assign({}, (P.ag.config || {}).quick); if (later) q.later = true; else delete q.later; return q; }, midOf = P => { const r = ((P.rec.fields || {}).ranges || [])[0] || {}; return Q.mid(r.low, r.high); };
+    // it is theirs: the agreement says so, with the sent copy's permanent link and the middle of the range
+    const settle = (P, s) => agSet(P, Object.assign({ appr: 'done', apprUrl: H.versionUrl(s.chain_id, s.version), apprHow: null, quick: quickOf(P) }, midOf(P) ? { ask: midOf(P), askBasis: 'median' } : {}));
+    const on = P => P.ag.status === 'draft' ? go(`properties/${P.ag.property_id}/quick/${P.ag.id}/table`) : (P.ag.config || {}).appr === 'pending' ? H.agentDetail(P.ag.id, false, 'varPanel') : go(`properties/${P.ag.property_id}/agreement/${P.ag.id}`);   // signed while it was still to come: its date is recorded where it always is
+    const owners = P => P.people.filter(x => String(x.legal_name || x.email || '').trim() && x.role !== 'former'), mailTo = P => owners(P).filter(x => Q.EMAIL.test(String(x.email || '').trim()));
+    const otherHTML = P => { if (!P.ag || P.ag.status !== 'draft') return ''; const h = (P.ag.config || {}).apprHow || ''; return `<div class="choices"><label class="choice cb"><input type="checkbox" id="qaOther"${h ? ' checked' : ''}><span class="mark"></span><span><span class="ct">I've given them an appraisal another way</span></span></label></div>
+      <div class="card" id="qaHow" hidden><div class="ct qk-h" id="qaHowH">How they got it</div><div class="ipick" role="radiogroup" aria-labelledby="qaHowH">${Q.HOW.map(([k, t]) => `<label class="ichip"><input type="radio" name="qaHow" value="${k}"${h === k ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>
+        <label class="f" for="qaLink">Link to it, if there is one</label><input type="url" id="qaLink" maxlength="1000" autocomplete="off" value="${esc(h ? P.ag.config.apprUrl || '' : '')}"></div>`; };
+    const laterHTML = P => P.ag && P.ag.status === 'draft' ? '<button class="btn link" type="button" id="qaLater">Give it later</button>' : '';
+    // a tick for "another way" takes the place of giving it from here
+    function otherWire(P, range) {
+      const o = $('#qaOther'), l = $('#qaLater'), sync = () => { const y = !!o && o.checked; if ($('#qaHow')) $('#qaHow').hidden = !y; $$('[data-qagive]').forEach(e => { e.hidden = y; }); if ($('#qaOn2')) $('#qaOn2').hidden = !y; }; if (o) { o.addEventListener('change', sync); sync(); }
+      const b = $('#qaOn2'); if (b) b.addEventListener('click', async () => { const how = ($('[name=qaHow]:checked') || {}).value, link = $('#qaLink').value.trim(), no = Q.linkBad(link), r = range(); if (!how) return H.atBtn(b, 'Say how they got it.', 'err'); if (no) return H.atBtn(b, no, 'err'); if (r.bad) return H.atBtn(b, r.none ? 'Add your range. The agreement\'s dollar example uses the middle of it.' : r.bad, 'err');
+        b.disabled = true; await KEEP().flushAll(); const q = await agSet(P, { appr: 'done', apprHow: how, apprUrl: link || null, ask: Q.mid(r.low, r.high), askBasis: 'median', quick: quickOf(P) }); b.disabled = false; if (q.bad) return H.atBtn(b, q.bad, 'err'); H.clean(); on(P); });
+      if (l) l.addEventListener('click', async () => { l.disabled = true; await KEEP().flushAll(); const q = await agSet(P, { appr: 'pending', apprHow: null, apprUrl: null, quick: quickOf(P, true) }); l.disabled = false; if (q.bad) return H.atBtn(l, q.bad, 'err'); H.clean(); on(P); });
+    }
+    const rangeSaid = l => (l || []).filter(r => +r.low > 0 && +r.high > 0).map(r => `${cash(r.low)} to ${cash(r.high)}`).join(', ');
+    async function draw(P, focus) {
+      const { rec } = P, isB = A.isBasic(rec.setup), s = P.sd.snaps.find(x => x.appraisal_id === rec.id); H.header(rec.address || 'Appraisal', '', 0); H.actions(false); document.body.classList.remove('apv-present');
+      if (rec.status === 'sent' && s) return drawSent(P, s, isB, focus);
+      if (!isB) { H.main().innerHTML = `<div class="view-pad qk" id="qaPage"><h1>Appraisal</h1><div class="card"><p>You've started the full appraisal for this home.</p>${H.plink(`appraisals/${rec.id}/steps`, 'Carry on with it', 'btn primary')}</div>${otherHTML(P)}<div class="toolbar"><button class="btn primary" type="button" id="qaOn2" hidden>On to the agreement</button>${laterHTML(P)}</div></div>`;
+        otherWire(P, () => { const r = ((rec.fields || {}).ranges || [])[0] || {}; return Q.range(r.low, r.high); }); return H.top(); }
+      return drawBasic(P);
+    }
+    // sent: given to them, or sealed with its email still to go
+    function drawSent(P, s, isB, focus) {
+      const m = P.sd.mails.find(x => x.snapshot_id === s.id), gone = H.withdrawn(P.sd, s), late = H.expired(s), who = Q.and((s.recipients || []).map(r => String(r.name || '').trim().split(/\s+/)[0] || r.email)), ok = !gone && !late && !!m && m.status === 'sent', again = !gone && m && ['failed', 'queued'].includes(m.status);
+      const words = gone ? 'You\'ve withdrawn this appraisal.' : ok ? `Given to ${nm(who)} by email` : again ? 'The email didn\'t go. The appraisal is sealed, and they don\'t have it yet.' : late ? 'This appraisal is out of date.' : m ? 'The email may have gone. Check your sent mail before you send it again.' : 'Whether the email went couldn\'t be read just now. Open this page again.';
+      const canOther = !ok && !!P.ag;
+      H.main().innerHTML = `<div class="view-pad qk" id="qaPage"><h1>${isB ? 'Basic appraisal' : 'Appraisal'}</h1><div class="card"><div class="ct qk-h">Your range</div><p translate="no">${esc(rangeSaid((P.rec.fields || {}).ranges)) || 'See the appraisal'}</p>
+          <p class="${ok ? 'qk-ok' : 'qk-no'}" id="qaGiven" role="status" tabindex="-1">${words}</p><p class="small">Sent ${esc(dayOf(s.sent_at))}${s.valid_until && !late ? `, valid until ${esc(H.longDay(s.valid_until))}` : ''}.</p></div>
+        ${canOther ? otherHTML(P) : ''}<div class="toolbar">${again ? '<button class="btn primary" type="button" id="qaAgain" data-qagive>Send the email again</button>' : ''}${ok ? P.ag ? '<button class="btn primary" type="button" id="qaOn">On to the agreement</button>' : H.plink('agreements', 'Back to Documents', 'btn primary') : ''}${canOther ? '<button class="btn primary" type="button" id="qaOn2" hidden>On to the agreement</button>' + laterHTML(P) : ''}${H.plink(`appraisals/${P.rec.id}`, 'Open the appraisal', 'btn link')}</div></div>`;
+      const b = $('#qaOn'); if (b) b.addEventListener('click', async () => { b.disabled = true; const q = await settle(P, s); b.disabled = false; if (q.bad) return H.atBtn(b, q.bad, 'err'); on(P); });
+      const a = $('#qaAgain'); if (a) a.addEventListener('click', async () => { a.disabled = true; H.atBtn(a, 'Sending...', 'busy'); const r = await H.sendMail(m.id); if (!r.ok) { a.disabled = !!r.maybe; return H.atBtn(a, r.msg, 'err'); } m.status = 'sent'; await settle(P, s); if (a.isConnected) draw(P, true); });
+      if (canOther) otherWire(P, () => { const r = ((P.rec.fields || {}).ranges || [])[0] || {}; return Q.range(r.low, r.high); }); H.top(); if (focus) $('#qaGiven').focus({ preventScroll: true });
+    }
+    const saleLine = r => [`${cash(r.price)}`, r.bedrooms ? r.bedrooms + ' bed' : '', r.floor_m2 ? Math.round(r.floor_m2) + ' m²' : '', r.sold_on ? 'sold ' + dayOf(r.sold_on + 'T12:00:00+12:00') : ''].filter(Boolean).join(', ');
+    async function drawBasic(P) {
+      const seq = H.seq(); if (P.comps === undefined) P.comps = (await H.must(sb.from('appraisal_comps').select('id,sale_id,address,price,sold_on,bedrooms,floor_m2,shown,status').eq('appraisal_id', P.rec.id).order('position'))) || []; if (seq !== H.seq()) return;
+      const db = P.rec, rec = H.apsPut(db, KEEP().peek('appr', db.id) || {}), S = rec.setup || {}, r0 = ((rec.fields || {}).ranges || [])[0] || {}, last = P.sd.snaps[0] || null, up = !!last, to = mailTo(P), no = owners(P).filter(x => !to.includes(x)), who = Q.names(to), fig = v => typeof v === 'number' && v ? v.toLocaleString('en-NZ') : v || '';
+      if (P.on === undefined) { P.on = new Set(P.comps.filter(c => c.shown && c.status === 'sold').map(c => c.sale_id || 'c:' + c.id)); P.auto = !P.comps.length && !String(S.noSales || '').trim() && !up; P.known = new Map(P.comps.map(c => [c.sale_id || 'c:' + c.id, Object.assign({}, c, { id: c.sale_id || 'c:' + c.id })])); P.shown = Q.SHOW; P.jobs = Promise.resolve(); P.q = ''; }
+      H.main().innerHTML = `<div class="view-pad qk" id="qaPage"><h1>${up ? 'Updated version' : 'Basic appraisal'}</h1><div id="qaTop" hidden></div><div id="qaKeep">
+        <div class="card" id="qaRange"><div class="ct qk-h">Your range</div><div class="row2"><div><label class="f" for="qaLow">From</label><input type="text" inputmode="numeric" id="qaLow" maxlength="14" autocomplete="off" value="${esc(fig(r0.low))}"></div><div><label class="f" for="qaHigh">To</label><input type="text" inputmode="numeric" id="qaHigh" maxlength="14" autocomplete="off" value="${esc(fig(r0.high))}"></div></div></div>
+        <div class="card" id="qaSales"><div class="ct qk-h" id="qaN" role="status"></div><div id="qaList" role="group" aria-labelledby="qaN"></div><div id="qaMore"></div><div id="qaNoneBox" hidden><label class="f" for="qaNone">Why there are no comparable sales</label><textarea id="qaNone" rows="3" maxlength="1000">${esc(S.noSales || '')}</textarea></div><p class="small" id="qaFacts" hidden></p></div>
+        <div class="choices" id="qaSaw">${[['person', 'I\'ve inspected it in person'], ['video', 'I\'ve inspected it via video link']].map(([k, t]) => `<label class="choice"><input type="radio" name="qaSaw" value="${k}"${S.inspected === k ? ' checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span></span></label>`).join('')}</div></div>
+        ${up ? '' : otherHTML(P)}
+        ${no.length && P.ag ?`<p class="small" data-qagive>${nm(Q.names(no))} ${no.length > 1 ? 'have' : 'has'} no email. Give ${to.length ? 'theirs' : 'it'} another way.</p>` : ''}
+        ${up ? '<label class="f" for="qaChg">What\'s changed</label><textarea id="qaChg" rows="3" maxlength="1500"></textarea>' : ''}
+        <div class="toolbar">${to.length ? `<button class="btn primary" type="button" id="qaGive" data-qagive>${up ? 'Send the update' : 'Give it'} to ${nm(who)}</button>` : ''}<button class="btn primary" type="button" id="qaOn2" hidden>On to the agreement</button>${up ? '' : laterHTML(P)}</div>
+        ${to.length ? `<details class="sg-fold" data-qagive id="qaMail"><summary>The email</summary><label class="f" for="qaSub">Subject</label><input type="text" id="qaSub" maxlength="300"><label class="f" for="qaBody">Email</label><textarea id="qaBody" rows="12"></textarea></details>` : ''}
+        ${up ? `<div class="card" id="qaWas"><strong>Sent ${esc(dayOf(last.sent_at))}</strong><p class="small"><span translate="no" id="qaWasR"></span>Kept as it was.</p></div>` : ''}
+        <div class="toolbar">${H.plink(`appraisals/${rec.id}/present`, 'See it as they will', 'btn link')}<button class="btn link" type="button" id="qaFull">Make it the full appraisal</button></div><div id="qaKept"></div></div>`;
+      const page = $('#qaPage'), here = () => page.isConnected, ticked = () => P.on.size, range = () => Q.range($('#qaLow').value, $('#qaHigh').value);
+      const read = () => { const l = $('#qaLow').value.trim(), h = $('#qaHigh').value.trim(); return cp({ ranges: [{ key: r0.key || 'A', option: r0.option || 'Your home', low: l, high: h }], inspected: ($('[name=qaSaw]:checked') || {}).value || null, noSales: ticked() ? null : $('#qaNone').value.trim() || null, preparedFor: Q.names(owners(P)) || null }); };
+      KEEP().mount({ kind: 'appr', id: rec.id, name: 'Appraisal: ' + (rec.address || ''), path: P.path, srv: H.apsRaw(db), slot: '#qaKept', area: '#qaKeep', top: '#qaTop', at: { ranges: '#qaRange', inspected: '#qaSaw', noSales: '#qaNone' }, bare: ['ranges'], read, saved: (v, ks, srv, data) => { P.rec = data.row; }, draw: () => { if (here()) { const y = scrollY; drawBasic(P).then(() => scrollTo(0, y)); } } });
+      if (up && last.appraisal_id) soft(sb.from('appraisal_views').select('id,fields').eq('id', last.appraisal_id)).then(d => { const t = rangeSaid((((d || [])[0] || {}).fields || {}).ranges); if (here() && t) $('#qaWasR').textContent = t + '. '; });
+
+      /* the sales behind it */
+      const home = () => { const d = (P.prop || {}).description || {}; return { id: rec.property_id, address: rec.address, bedrooms: d.pBed, floor_m2: d.pFloor, land_m2: d.pLand, kind: d.pType }; };
+      const ask = async f => { const { data, error } = await sb.rpc('agent_sales_library', { p_filter: f }); if (error || !data) throw error || new Error('Try again'); return data; }, all = async f => { let L = []; for (let pg = 0; pg < 4; pg++) { const d = await ask(Object.assign({ page: pg }, f)); L = L.concat(d.rows || []); if (L.length >= d.total || !(d.rows || []).length) break; } return L; };
+      const sub = A.oneSuburb(String(S.suburb || '').trim() || A.suburbOf(rec.address) || ''), low = s => String(s || '').toLowerCase(), same = (a, b) => A.addrMatch(a, b) === 'same';
+      const find = async () => { P.bad = null; P.busy = true; list(); try {
+          if (P.prop === undefined) P.prop = rec.property_id ? ((await soft(sb.from('properties').select('id,description').eq('id', rec.property_id))) || [])[0] || null : null;
+          for (const m of [12, 24]) { P.months = m; P.lib = sub ? Q.suggest(home(), (await all({ q: sub, from: Q.since(H.nzDay(H.now()), m), type: 'homes' })).filter(r => low(A.oneSuburb(r.suburb)) === low(sub)), { same }) : []; if (P.lib.length >= Q.PICK) break; }
+          if (P.auto && here()) { P.auto = false; P.lib.slice(0, Q.PICK).forEach(r => tick(r, true)); } } catch (e) { P.bad = e; P.lib = P.lib || []; }
+        P.busy = false; if (here()) list(); };
+      const list = () => { if (!here()) return; const n = ticked(), L = P.found || P.lib || [], top = L.slice(0, P.shown), more = L.length - top.length, held = [...P.on].filter(id => !top.some(r => r.id === id)).map(id => P.known.get(id)).filter(Boolean), y = document.activeElement && document.activeElement.dataset.qas;
+        $('#qaN').textContent = P.busy && !n ? 'Finding recent sales...' : n ? `Backed by ${n} recent sale${n === 1 ? '' : 's'}` : 'No recent sales ticked';
+        $('#qaList').innerHTML = held.concat(top).map(r => `<label class="qk-sale"><input type="checkbox" data-qas="${esc(r.id)}"${P.on.has(r.id) ? ' checked' : ''}><span><strong translate="no">${esc(r.address)}</strong><span class="small">${esc(saleLine(r))}</span></span></label>`).join('');
+        if (!$('#qaFind')) { $('#qaMore').innerHTML = '<div id="qaBtns"></div><input type="search" id="qaFind" data-nodirty placeholder="Search your sales" aria-label="Search your Sales library" autocomplete="off">'; let t; $('#qaFind').addEventListener('input', () => { clearTimeout(t); t = setTimeout(search, 350); }); }
+        $('#qaBtns').innerHTML = `${P.bad ? '<p class="small">Your Sales library couldn\'t be read just now. <button class="btn link" type="button" data-qatry>Try again</button></p>' : P.found && !P.found.length ? '<p class="small">No sales found.</p>' : ''}${more > 0 ? '<button class="btn link" type="button" data-qamore>Show more</button>' : ''}`;
+        $$('[data-qamore]', page).forEach(b => b.addEventListener('click', () => { P.shown += Q.SHOW; list(); })); $$('[data-qatry]', page).forEach(b => b.addEventListener('click', () => { if (P.q) search(); else find(); }));
+        $$('[data-qas]', page).forEach(c => c.addEventListener('change', () => tick(held.concat(top).find(r => r.id === c.dataset.qas), c.checked))); if (y) { const c = $(`[data-qas="${CSS.escape(y)}"]`); if (c) c.focus({ preventScroll: true }); }
+        $('#qaNoneBox').hidden = !!n || !!P.busy; };
+      const search = async () => { const q = $('#qaFind').value.trim(); P.q = q; P.shown = Q.SHOW; if (q.length < 2) { P.found = null; return list(); } try { const d = await ask({ q, type: 'homes' }); if (P.q !== q) return; P.found = (d.rows || []).filter(r => !r.left_out && r.property_id !== rec.property_id && !same(r.address, rec.address)); P.bad = null; } catch (e) { P.bad = e; P.found = []; } if (here()) list(); };
+      // a tick puts the sale on the appraisal, and off it again, one at a time. One that couldn't be done is put back as it was, and said
+      const tick = (r, yes) => { if (!r) return; P.known.set(r.id, r); if (yes) P.on.add(r.id); else P.on.delete(r.id); if (here()) { list(); page.querySelector('#qaKeep').dispatchEvent(new Event('change')); }
+        P.jobs = P.jobs.then(async () => { const has = P.comps.find(c => (c.sale_id || 'c:' + c.id) === r.id); if (yes === !!has || P.on.has(r.id) !== yes) return; let q;
+          try { q = yes ? await sb.rpc('agent_comp_from_sale', { p_appraisal: rec.id, p_sale: r.id }) : await sb.from('appraisal_comps').delete().eq('id', has.id).eq('appraisal_id', rec.id); } catch (e) { q = { error: e }; }
+          if (q.error && !(yes && /already a comparable/.test(q.error.message || ''))) { if (yes) P.on.delete(r.id); else P.on.add(r.id); if (here()) { list(); H.atBtn($('#qaFind'), why(q.error, `${r.address}: not ${yes ? 'added' : 'taken off'}.`), 'err'); } return; }
+          if (yes) P.comps.push({ id: ((q.data || {}).id) || null, sale_id: r.id, shown: true, status: 'sold' }); else P.comps = P.comps.filter(c => c !== has); }); };
+      if (P.lib) list(); else find();
+      // what the council holds, for him to see. It never holds the page up, and goes nowhere by itself
+      if (P.facts === undefined) { P.facts = ''; H.crFetch(rec.address, rec.property_id).then(d => { const v = ((d || {}).result || {}).status === 'ok' ? d.result.values || [] : [], g = k => (v.find(x => x.key === k) || {}).display || ''; P.facts = [g('land_area') ? `${g('land_area')} of land.` : '', g('capital_value') ? `Rating valuation ${g('capital_value')}.` : ''].filter(Boolean).join(' '); facts(); }, () => { }); }
+      const facts = () => { const f = $('#qaFacts'); if (f && P.facts) { f.hidden = false; f.innerHTML = `${esc(P.facts)} <span class="src-badge">Looked up</span>`; } }; facts();
+
+      /* giving it */
+      let edited = false; if (to.length) { ['#qaSub', '#qaBody'].forEach(q => $(q).addEventListener('input', () => { edited = true; })); (async () => { try { await H.agentLoad(); await H.siteReady(); } catch (_) { } if (!here() || edited) return; const w = window.MAIL.appraisalDraft({ first: to.map(Q.first).filter(Boolean), address: rec.address, update: up, contact: A.contactFor(H.site() || {}), basic: true }); $('#qaSub').value = w.subject; $('#qaBody').value = w.body; })(); }
+      otherWire(P, range);
+      const full = $('#qaFull'); full.addEventListener('click', async () => { full.disabled = true; await P.jobs; await KEEP().flushAll(); let r; try { r = await H.apsKeep(rec.id, { p: { basic: null }, was: { basic: true } }); } catch (e) { r = { error: e }; } full.disabled = false; if (r.error || !(r.data || {}).ok) return H.atBtn(full, why(r.error, 'Not changed.'), 'err'); H.clean(); go(`appraisals/${rec.id}/steps`); });
+      const b = $('#qaGive'); if (b) b.addEventListener('click', async () => {
+        const no = (t, el) => { b.disabled = false; H.atBtn(b, t, 'err'); if (el) el.focus(); }, rg = range(); if (rg.bad) return no(rg.bad, $('#qaLow')); if (P.busy) return no('Your recent sales are still being found. One moment.');
+        if (!ticked() && !$('#qaNone').value.trim()) return no('Tick a recent sale, or say why there are no comparable sales.', $('#qaNone')); if (!$('[name=qaSaw]:checked')) return no('Say how you inspected it first.', $('[name=qaSaw]'));
+        b.disabled = true; H.atBtn(b, up ? 'Sending...' : 'Giving it to them...', 'busy'); const want = ticked(); await P.jobs; if (!here()) return; if (ticked() !== want) return no('Not sent. Check the sales, then try again.');
+        let r; try { await KEEP().flushAll(); if (KEEP().clash('appr', rec.id)) return no('You changed something here on two devices. Choose which to keep first.'); const p = read(), raw = H.apsRaw(P.rec); r = await H.apsKeep(rec.id, { p, was: Object.fromEntries(Object.keys(p).map(k => [k, raw[k]])) }); } catch (e) { r = { error: e }; }
+        if (!here()) return; if (r.error || !r.data) return no(why(r.error, 'Not sent.')); if (!r.data.ok) return no('This was changed on your other device while it was open here. Open the page again to see it.'); P.rec = r.data.row;
+        const bad = A.checkSetup(P.rec.setup, (P.rec.fields || {}).ranges || [], { sales: want }) || (r.data.written ? '' : 'The appraisal isn\'t complete yet.'); if (bad) return no(bad); try { await H.siteReady(); } catch (_) { } const off = A.reachOffProblem(P.rec.setup, [P.rec.sections, P.rec.fields]); if (off) return no(off);
+        const sub = $('#qaSub').value.trim(), body = $('#qaBody').value, chg = up ? $('#qaChg').value.trim() : '', eb = H.sendBad(sub, body, chg); if (eb) { if (!/^What's changed/.test(eb)) $('#qaMail').open = true; return no(eb); }
+        const ems = to.map(x => x.email.trim().toLowerCase()), shares = up ? (P.sd.shares || []).filter(n => H.shareLive(n) && ems.includes(String(n.shared_by_email || '').toLowerCase())).map(n => n.id) : [];   // someone they shared it with gets this version too, as the Send page has it to begin with
+        const g = await H.sendNow(P.rec, { to: ems, sub, body, day: H.addDays(H.nzDay(H.now()), 42), chg, shares }); if (g.bad) return no(g.bad);
+        KEEP().drop('appr', rec.id); H.clean(); if ((g.data.share_mail_ids || []).length) await H.shareMail(g.data.share_mail_ids);
+        try { P.rec = (await one('appraisal_views', rec.id)) || P.rec; P.sd = await H.sentData(rec.id); const s = P.sd.snaps.find(x => x.appraisal_id === rec.id); if (g.mail.ok && s && P.ag) { const q = await settle(P, s); if (q.bad) H.toast(q.bad, 'err'); } } catch (_) { return page.isConnected && H.portalOpen(P.path); }
+        if (here()) draw(P, true); });
+      H.top();
+    }
+
+    /* ── the appointment, laid out short ── */
+    const path = T => `properties/${T.ag.property_id}/quick/${T.id}/${T.page === 'sign' ? 'sign' : 'table'}`, short = T => !!(T.c.quick && T.ag.status === 'draft' && !T.people.some(p => p.signed_at)), named = T => T.people.filter(p => String(p.legal_name || '').trim());
+    // what the full pages would put on the agreement by themselves, where nothing has been said yet. Never an answer of theirs: not who owns it, the four questions, the guide, what happened, or legal advice
+    function start(T) {
+      if (T.locked || (T.ag.status || 'draft') !== 'draft') return; const put = (o, d) => Object.keys(d).forEach(k => { if (o[k] === undefined) o[k] = cp(d[k]); });
+      put(T.an, { chattels: H.chattels, prior: 'none', vQuotes: true, vSales: false, vNotify: true, vNotice: 'Same day is fine' }); put(T.c, { limOn: true, lim: '425', adminOn: true, admin: '575' }); if (!T.c.aboveType && !T.c.flat && !T.c.pct) T.c.aboveType = 'whole';
+    }
+    const row = (k, name, val, sub) => `<div class="qk-row" data-qkrow="${k}"><span><span class="small">${name}</span><strong>${val}</strong>${sub ? `<span class="small">${sub}</span>` : ''}</span><button class="btn link" type="button" data-qkchg="${k}" aria-label="Change: ${esc(name)}">Change</button></div>`;
+    const QS = [['work', 'Any building work?', 'Renovations, additions or repairs, especially anything needing a building consent', 'What was done, roughly when, and was it consented?'], ['wt', 'Any leaks?', 'Leaks or weathertightness issues', 'Tell us what you know'], ['meth', 'Any meth?', 'Methamphetamine use, manufacture or contamination', 'Tell us what you know'], ['def', 'Any other defects?', 'Defects, council notices or requirements from anyone', 'Tell us what you know']];
+    const FULL = { costs: [1, '#t_lim'], mkt: [1, '[data-c="mktMode"]'], prior: [1, '[data-an="prior"]'], how: [0, '[data-c="approach"]'], stays: [0, '[data-tmulti="chattels"]'], rooms: [0, '#t_pBed'], title: [0, '#t_title'], buyers: [1, '#tAddB'], access: [1, '#t_vNotes'] };
+    function tableHTML(T) {
+      const c = T.c, an = T.an, fp = H.front(), who = Q.names(named(T)) || 'They', two = named(T).length > 1, miss = !T.offered && F.missing(c), other = an.prior === 'yes' ? Q.and((an.priorAgencies || []).map(x => x.agency).filter(Boolean)) || 'Yes' : 'None', stays = (an.chattels || []).concat(an.chatOther ? [an.chatOther] : []);
+      const lim = H.limAmt(c), adm = H.adminAmt(c), radio = (k, v, t) => `<label class="ichip"><input type="radio" name="t_an_${k}" data-an="${k}" value="${v}"${an[k] === v ? ' checked' : ''}><span>${t}</span></label>`, act = (an.capacity || 'Owners') !== 'Owners' || an.gst === 'yes';
+      return `<h1>At the table</h1><div class="ttabs" hidden></div><div class="card qk-rows">
+          ${row('appr', 'Appraisal', c.appr === 'pending' ? 'Not given yet' : c.apprHow ? 'Given another way' : 'Given', c.apprHow ? esc(Q.howName(c.apprHow)) : '')}
+          <div class="qk-row" data-qkrow="fee"><span><span class="small">Your fee</span><strong id="qtFee"></strong><span class="small" id="qtEx"></span></span>${miss || T.offered ? '' : '<button class="btn link" type="button" data-qkchg="fee" aria-expanded="false" aria-label="Change: Your fee">Change</button>'}</div><div id="qtFeeBox"${miss || T.offered || T.qFee ? '' : ' hidden'}>${H.feePart()}</div>
+          ${row('costs', 'Costs on signing', lim || adm ? [lim ? `LIM ${cash(lim)}` : '', adm ? `administration fee ${cash(adm)}` : ''].filter(Boolean).join(', ') : 'None', lim || adm ? 'Including GST' : '')}
+          ${row('mkt', 'Marketing', c.mktMode === 'later' ? 'Agree later' : 'Agreed now', '')}
+          ${row('prior', 'Another agent', nm(other), '')}
+          ${row('how', 'How it came about', c.approach === 'unsolicited' ? 'You approached them first' : 'They contacted you', '')}
+          ${row('stays', 'What stays with the house', nm(stays.join(', ') || 'Nothing listed'), '')}</div>
+        <div class="choices">${H.TF.check('an', 'titleOk', `${nm(who)} ${two ? 'own' : 'owns'} it and can sell it`, 'They\'re the registered owners or authorised to sell, and no one else has an interest (such as a mortgagee sale, estate or relationship property claim). Clause 9.1.1')}</div>
+        <details class="sg-fold"${shut(act)}><summary>A trust or company, someone acting for them, or GST</summary><div class="choices">${[['Owners', 'They own it personally'], ['Trustee', 'As trustees of a trust'], ['Director', 'As directors of a company'], ['Authorised signatory, agent or attorney', 'On someone else\'s behalf']].map(([v, t]) => H.TF.radio('an', 'capacity', v, t, '', 'Owners')).join('')}</div>
+          <div data-treveal="an:capacity:Trustee|Director|Authorised signatory, agent or attorney">${H.TF.text('an', 'entity', 'Name of the trust, company or person they act for')}</div><div class="f">GST registered for this sale?</div><div class="choices two">${H.TF.radio('an', 'gst', 'no', 'No', '', 'no')}${H.TF.radio('an', 'gst', 'yes', 'Yes', '', 'no')}</div><div data-treveal="an:gst:yes">${H.TF.text('an', 'gstNo', 'GST number', { im: 'numeric' })}</div></details>
+        <div class="card qk-qs">${QS.map(([k, q, more, dl]) => `<div class="qk-q" role="radiogroup" aria-labelledby="qq_${k}"><span id="qq_${k}"><strong>${q}</strong><span class="small">${more}</span></span><div class="ipick two choices">${radio(k, 'no', 'No')}${radio(k, 'yes', 'Yes')}</div></div><div data-treveal="an:${k}:yes">${H.TF.area('an', k + 'Detail', dl)}</div>`).join('')}</div>
+        <details class="sg-fold" id="qtWait"><summary>Can wait</summary><div class="qk-wait">${[['rooms', 'Rooms and sizes'], ['title', 'Title reference'], ['mkt', 'Marketing'], ['buyers', 'Interested buyers'], ['access', 'Access notes']].map(([k, t]) => `<button class="btn link" type="button" data-qkchg="${k}">${t}</button>`).join('')}${H.plink(`properties/${T.ag.property_id}`, 'Photos', 'btn link')}${H.plink(`properties/${T.ag.property_id}/appraisal/new`, 'Questionnaire', 'btn link')}</div></details>`;
+    }
+    function tableBind(T) {
+      const fee = () => { const cfg = Object.assign({}, T.c); $$('#tFeeBoxes [data-c]').forEach(i => { cfg[i.dataset.c] = i.value.trim(); }); const m = T.offered ? F.missing(T.c) : F.missing(cfg), ask = parseFloat(String(cfg.ask || '').replace(/[^0-9.]/g, '')) || 0;
+        $('#qtFee').textContent = m ? T.offered ? 'Still being chosen' : 'Not filled in yet' : F.full(T.offered ? T.c : cfg); $('#qtEx').textContent = m ? '' : cfg.appr === 'pending' || !ask ? 'The dollar example comes with the appraisal' : `At ${cash(ask)}: ${cash(F.at(T.offered ? T.c : cfg, ask))} plus GST`; };
+      fee(); ['input', 'change'].forEach(e => $('#qtFeeBox').addEventListener(e, fee)); H.feeShape(fee);
+      $$('[data-qkchg]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.qkchg; if (k === 'fee') { T.qFee = !T.qFee; $('#qtFeeBox').hidden = !T.qFee; b.setAttribute('aria-expanded', String(T.qFee)); return; } if (k === 'appr') return go(`properties/${T.ag.property_id}/quick/${T.id}/appraisal`);
+        const [n, at] = FULL[k]; H.collect(); if (!(await H.save())) return; T.quick = false; H.show(n); const el = $(at); if (el) { const x = el.closest('.choices, .chip-row, .choice') || el; x.scrollIntoView({ block: 'center' }); } }));
+    }
+    // the same type and the same tick as on every signing page, with the licence chosen to begin with: it says nothing until he ticks it
+    const LIC = 'nz_driver_licence', ID = { [LIC]: 'driver licence', passport: 'passport', nz_firearms_licence: 'firearms licence', kiwi_access_card: 'Kiwi Access Card', other_photo_id: 'other photo ID' }, idName = k => ID[k] || 'choose which';
+    const idHTML = (key, name) => `<div class="id-check" data-idc="${esc(key)}"><label class="choice cb"><input type="checkbox" data-idok="${esc(key)}"><span class="mark"></span><span><span class="ct" data-idsay="${esc(name)}">Photo ID checked: ${idName(LIC)}</span><span class="cd">Tim: I checked ${esc(name)}'s ID and watched them sign</span></span></label>
+      <label class="f" for="idt_${esc(key)}">Photo ID <span class="opt">(the type only; no number is kept)</span></label><select id="idt_${esc(key)}" data-idtype="${esc(key)}"><option value="">Choose</option>${H.ID_PHOTO.map(([k, l]) => `<option value="${k}"${k === LIC ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <div class="toolbar"><button class="btn link" type="button" data-noid="${esc(key)}" data-noname="${esc(name)}">Sign without an ID check</button></div></div>`;
+    const allTick = (id, k, t, n, of) => `<label class="choice cb"><input type="checkbox" id="${id}" data-qkall="${k}"${of && n >= of ? ' checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span><span class="cd" data-qkn="${k}"${k === 'guide' ? ' id="tGuideCount"' : ''}>${n} of ${of}</span></span></label>`;
+    const signHTML = o => `<h1>Sign</h1><div class="ttabs" hidden></div>${o.paused}${o.front}<div class="toolbar">${o.pdf}</div>
+      <div class="card qk-tick">${allTick('qsGuide', 'guide', `We've been through the ${o.guides} parts`, o.guided, o.guides)}<details class="sg-fold" id="qsParts"><summary>The ${o.guides} parts</summary>${o.guideRows}</details></div>
+      <div class="card qk-tick">${allTick('qsAcks', 'acks', `All ${o.acks} things happened, guides given`, o.acked, o.acks)}<div id="qsList">${o.ackRows}</div></div>
+      <h2>Legal advice</h2>${o.lawPick}${o.cancels}<h2>Signatures</h2>${o.signers}
+      ${o.toSign ? '<div class="toolbar"><button class="btn ghost" type="button" id="tSendPhones">Send to their phone instead</button></div>' : ''}`;
+    // one tick for the whole list, kept in step with each one. Every one of them is the same box, with the same answer kept, as on the full page
+    function signBind() {
+      $$('[data-qkall]').forEach(a => { const k = a.dataset.qkall, L = () => $$(`[data-tmulti="${k}"]`), sync = () => { const l = L(), n = l.filter(x => x.checked).length; a.checked = !!l.length && n === l.length; const c = $(`[data-qkn="${k}"]`); if (c) c.textContent = `${n} of ${l.length}`; };
+        a.addEventListener('change', () => { const to = a.checked; L().forEach(x => { if (x.checked !== to) { x.checked = to; x.dispatchEvent(new Event('change', { bubbles: true })); } }); sync(); }); L().forEach(x => x.addEventListener('change', sync)); sync(); });
+      $$('[data-idtype]').forEach(s => s.addEventListener('change', () => { const t = $('[data-idsay]', s.closest('.id-check')); t.textContent = `Photo ID checked: ${idName(s.value)}`; $('[data-idok]', s.closest('.id-check')).checked = false; }));   // another ID is another tick
+      // "Sign without an ID check" is only taken with no type chosen (idCheckRead): his second tap lets go of the one filled in for him, before anything reads it
+      $$('[data-noid]').forEach(b => b.addEventListener('click', () => { const w = b.closest('.id-check'), s = $('[data-idtype]', w); if (b.dataset.confirmed === '1') s.value = LIC; else if (b.dataset.armed === '1') { s.value = ''; $('[data-idok]', w).checked = false; } }));
+    }
+    async function show(T) {
+      const st = T.ag.status; if (['ended', 'cancelled'].includes(st)) { T.quick = false; return H.agentDetail(T.id); }
+      if (T.page === 'table' && T.people.some(p => p.signed_at)) return H.viewTable(T.id, null, 'sign');   // someone has signed: what they agreed to can't change, so the only page left is this one
+      const last = ['signed', 'countersigned'].includes(st); if (T.locked && !last) { T.quick = false; return H.agentDetail(T.id); }
+      H.inPerson(!last); H.at(path(T)); H.header(T.ag.address || 'Agreement', '', 0);
+      if (last) return finish(T);
+      H.main().innerHTML = `<div class="view-pad qk" id="qkPage">${T.page === 'table' ? tableHTML(T) : H.page3()}<div class="err"></div><div id="tKeepSlot"></div></div>`;
+      if (T.page === 'table') tableBind(T); else { H.bind3(); signBind(); } H.reveals(); if (!T.people.some(p => p.signed_at)) H.tKeep();
+      const saved = async f => { H.collect(); if (await H.save()) f(); };
+      if (T.page === 'table') { H.actions(true, 'Save and close', 'Next'); H.steer(() => saved(() => { H.toast('Saved'); H.agentDetail(T.id); }), async () => { H.collect(); const e = H.validate(0) || H.validate(1) || H.filled(T); if (e) return H.err(Q.missing(e)); saved(() => H.show('sign')); }); }
+      else if (T.people.some(p => p.signed_at)) { H.actions(true, '', 'Close'); H.steer(null, () => H.portalNav('agreements')); }
+      else { H.actions(true, 'Back', 'Save and close'); H.steer(() => saved(() => H.show('table')), () => saved(() => { H.toast('Saved'); H.agentDetail(T.id); })); }
+      H.top();
+    }
+    // the owners have all signed: his own signature, on the same page, then what is next
+    async function finish(T) {
+      H.actions(false); const seq = H.seq(); H.main().innerHTML = '<div class="loading">Loading...</div>';
+      const [ag, people, sigs] = await Promise.all([one('agreements', T.id), H.must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position')), H.must(sb.from('signatures').select('*').eq('agreement_id', T.id).order('signed_at'))]); if (seq !== H.seq()) return;
+      const who = people.filter(p => p.signed_at), done = ag.status === 'countersigned', pend = (ag.config || {}).appr === 'pending', q = (ag.config || {}).quick || {};
+      H.main().innerHTML = `<div class="view-pad qk" id="qkPage"><h1>${done ? 'Signed' : 'Sign'}</h1><div class="card">${who.map(p => `<p class="qk-ok">${nm(p.legal_name)} signed ${esc(H.fmtDT(p.signed_at))}</p>`).join('')}${done ? `<p class="qk-ok">You signed ${esc(H.fmtDT(ag.countersigned_at))}</p>` : ''}</div>
+        ${done ? `<div class="toolbar">${H.plink(`properties/${ag.property_id}/agreement/${ag.id}`, 'Open the agreement', 'btn primary')}${q.appraisal ? H.plink(pend ? `properties/${ag.property_id}/quick/${ag.id}/appraisal` : `appraisals/${q.appraisal}`, pend ? 'Give them the appraisal' : 'Later: update the appraisal', 'btn ghost') : ''}</div>` : '<div id="qkMine"></div>'}</div>`;
+      if (!done) H.counterDraw($('#qkMine'), { ag, sigs, mailed: people.filter(p => p.legal_name && p.email), where: 'the agreement', done: () => { if (seq === H.seq()) { T.ag.status = 'countersigned'; finish(T); } } }); H.top();
+    }
+
+    /* ── Documents: every agency agreement ── */
+    async function agreements() {
+      const seq = H.seq(); H.header('Documents', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>';
+      const [ags, ppl, gone] = await Promise.all([H.must(sb.from('agreements').select('id,property_id,address,status,config,answers,created_at').order('created_at', { ascending: false })), H.must(sb.from('agreement_people').select('agreement_id,legal_name,position,signed_at').order('position')), H.propsGone().catch(() => new Set())]); if (seq !== H.seq()) return;
+      const li = g => { const P = (ppl || []).filter(p => p.agreement_id === g.id), q = (g.config || {}).quick && g.status === 'draft' && !P.some(p => p.signed_at), to = q ? `properties/${g.property_id}/quick/${g.id}/${Q.where(g, P)}` : g.property_id ? `properties/${g.property_id}/agreement/${g.id}` : '';
+        return `<li>${H.plink(to, `<span><strong translate="no">${esc(g.address || 'No address yet')}</strong><span class="small" translate="no">${esc(Q.and(P.map(p => p.legal_name).filter(Boolean)) || 'No owners yet')}</span></span><span class="qk-st${g.status === 'signed' ? ' hot' : ''}">${esc(Q.status(g))}</span>`, 'qk-ag')}</li>`; };
+      const L = (ags || []).filter(g => !gone.has(g.property_id)), now = L.filter(g => !Q.ended(g)), old = L.filter(Q.ended);
+      H.main().innerHTML = `<div class="view-pad qk" id="agPageList"><div class="p-head"><h1>Documents</h1>${H.plink('processes/list', '+ New', 'btn primary')}</div>${H.repTabs('agreements')}
+        ${now.length ? `<ul class="qk-ags" id="qkAgs">${now.map(li).join('')}</ul>` : '<p class="small" id="qkAgs">No agency agreements yet. Tap + New to list a home.</p>'}${old.length ? `<details class="sg-fold" id="qkOld"><summary>Ended (${old.length})</summary><ul class="qk-ags">${old.map(li).join('')}</ul></details>` : ''}</div>`; H.top();
+    }
+    return { list, appraisal, basic, agreements, start, path, short, show, signHTML, idHTML };
+  };
+})();

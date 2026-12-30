@@ -2293,6 +2293,41 @@ function tplRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   if(name==='agent_appraisal_template_set_default'){ const t=find(a.p_id); if(!t) return bad('Template not found'); if(t.archived_at) return bad('This template is archived. Restore it first');
     TT().forEach(x=>{ if(x.is_default&&x.id!==t.id){ x.is_default=false; x.updated_at=now(); } }); t.is_default=true; t.updated_at=now(); save(); return ok(c(t)); }
   return bad('Unknown function '+name); }
+// ── migration 122: "List a home" (agent_quick_list): everything or nothing, the same key the same answer, and the same words when it says no.
+// localStorage mockQuickLost = '1': it is done, but its answer never arrives (the signal went), once
+async function quickRpc(a,me){ if(offline()) return bad('Failed to fetch'); if(!isAgentMe()) return bad('Agent only');
+  const one=s=>String(s??'').replace(/\s+/g,' ').trim(), no=(m,d)=>{ const e=new Error(m); e.details=d||null; throw e; }, was=JSON.stringify(DB), EV=()=>(DB.agreement_events||=[]), lost=()=>{ if(localStorage.getItem('mockQuickLost')!=='1') return false; localStorage.removeItem('mockQuickLost'); return true; };
+  try{
+    if(!a.p_key) no('That couldn\'t be read. Open List a home again');
+    const had=EV().find(e=>['created','quick_list'].includes(e.kind)&&(e.detail||{}).key===a.p_key); if(had) return ok(JSON.parse(JSON.stringify(had.detail.answer)));
+    if(!Array.isArray(a.p_people)) no('Add the owner\'s full legal name'); if(a.p_people.length>10) no('At most 10 owners at once'); const who=[];
+    for(const x of a.p_people){ const nm=one((x||{}).legal_name), em=String((x||{}).email||'').trim().toLowerCase(); if(!nm&&!em) continue; if(!nm) no('Add the full legal name for '+em); if(nm.length>200||em.length>200) no('That name or email is too long');
+      if(em&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) no('Check the email for '+nm); if(who.some(w=>norm(w.legal_name)===norm(nm))) no(nm+' is there twice'); if(em&&who.some(w=>w.email===em)) no('Two owners share an email. Leave one of them empty'); who.push({legal_name:nm,pref_name:String(x.pref_name||'').trim(),email:em,phone:String(x.phone||'').trim()}); }
+    if(!who.length) no('Add the owner\'s full legal name');
+    let pid=a.p_property||null, p=null, ag=null, aid=null, sent=null, made=false; const newest=L=>L.slice().sort((x,y)=>x.created_at<y.created_at?1:-1)[0]||null, off=id=>(DB.record_shelf||[]).some(h=>h.kind==='appraisal'&&h.record_id===id);
+    if(pid){ p=PT().find(x=>x.id===pid); if(!p) no('That home isn\'t on file any more. Choose it again'); const L=(DB.agreements||[]).filter(g=>g.property_id===pid&&live(g)&&tlInCycle(pid,g.created_at)), sgn=g=>(DB.agreement_people||[]).some(x=>x.agreement_id===g.id&&x.signed_at);
+      const out=newest(L.filter(g=>g.status!=='draft'||sgn(g))); if(out) no({sent:'An agreement for this home is already with them to sign',parked:'An agreement for this home is with their lawyer',signed:'The agreement for this home is signed, and waiting for you to countersign',countersigned:'This home is already listed. Its agreement is signed'}[out.status]||'Someone has already signed the agreement for this home','agreement '+out.id);
+      ag=newest(L); const s=(DB.appraisal_snapshots||[]).filter(x=>x.property_id===pid&&tlInCycle(pid,x.sent_at)&&!apWithdrawn(x)&&!off(x.appraisal_id)).sort((x,y)=>x.sent_at<y.sent_at?1:-1)[0];
+      if(s&&(s.content||{}).valid_until&&s.content.valid_until>=apNzDay(Date.now())){ aid=s.appraisal_id; sent={snapshot_id:s.id,chain_id:s.chain_id,version:s.version,sent_at:s.sent_at}; }
+      if(!aid){ const q=((ag||{}).config||{}).quick||{}, v=(DB.appraisal_views||[]).filter(x=>x.property_id===pid&&x.status!=='sent'&&!off(x.id)&&(x.id===q.appraisal||(x.setup||{}).basic===true)).sort((x,y)=>(y.id===q.appraisal)-(x.id===q.appraisal)||(x.updated_at<y.updated_at?1:-1))[0]; if(v) aid=v.id; } }
+    if(!aid){ tplSeed(); const t=(DB.appraisal_templates||[]).find(x=>x.is_default&&!x.archived_at), r=await appraisalRpc('agent_appraisal_create',Object.assign({p_property:pid,p_address:one(a.p_address),p_kind:'standard',p_different:!!a.p_different},t?{p_template:t.id}:{}),me); if(r.error) no(r.error.message);
+      aid=r.data.appraisal_id; pid=r.data.property_id; const v=DB.appraisal_views.find(x=>x.id===aid); v.setup=Object.assign({},v.setup,{basic:true,market:true}); p=PT().find(x=>x.id===pid); }
+    if(!ag){ const s=(DB.signup_settings||[])[0]||{}, u=s.usual||{}, pct=String(u.pct||'').trim(), fee=pct?Object.assign({aboveType:'whole',pct},String(u.min||'').trim()?{min:String(u.min).trim()}:{}):{}, pk=(o,L)=>Object.fromEntries(L.filter(k=>(o||{})[k]!==undefined).map(k=>[k,o[k]]));
+      ag={id:uid(),ref:'MRE-2026-'+(1001+(DB.agreements||=[]).length),property_id:pid,address:p.address,status:'draft',agreement_version:'v3.15-26102026',legal:{},created_at:now(),updated_at:now(),config:Object.assign({appr:'pending',mktMode:'later',pkg:'Later|0',aml:'Manual',approach:'invited',title:p.title_ref||'',owners:p.owners_on_title||'',quick:{v:1,appraisal:aid}},fee),answers:Object.assign(pk(p.ownership,['capacity','entity']),p.description||{},pk(p.disclosures,['hazards','hazOther']))};
+      ag.answers=JSON.parse(JSON.stringify(ag.answers)); DB.agreements.push(ag); syncAgreement(ag); made=true; }
+    else if(((ag.config||{}).quick||{}).appraisal!==aid){ ag.config=Object.assign({},ag.config,{quick:{v:1,appraisal:aid}}); ag.updated_at=now(); }
+    let pos=Math.max(0,...DB.agreement_people.filter(x=>x.agreement_id===ag.id).map(x=>x.position||0));
+    for(const w of who){ const L=DB.agreement_people.filter(x=>x.agreement_id===ag.id), r=L.find(x=>norm(x.legal_name)===norm(w.legal_name))||(w.email?L.find(x=>String(x.email||'').trim().toLowerCase()===w.email):null);
+      if(!r){ const n=Object.assign({id:uid(),agreement_id:ag.id,position:++pos,signed_at:null,user_id:null,created_at:now(),updated_at:now()},w); DB.agreement_people.push(n); personSync(n); }
+      else if(w.email&&!String(r.email||'').trim()){ const old=JSON.parse(JSON.stringify(r)); r.email=w.email; personSync(r,old); }
+      else if(w.email&&String(r.email).trim().toLowerCase()!==w.email) no('The agreement already started for this home has a different email for '+r.legal_name,'agreement '+ag.id); }
+    const ans={property_id:pid,agreement_id:ag.id,appraisal_id:aid,appraisal_sent:sent}; EV().push({id:uid(),agreement_id:ag.id,at:now(),actor:me.email,kind:made?'created':'quick_list',detail:{via:'quick listing',key:a.p_key,answer:ans}}); save();
+    return lost()?bad('Failed to fetch'):ok(JSON.parse(JSON.stringify(ans)));
+  }catch(e){ const o=JSON.parse(was); Object.keys(DB).forEach(k=>{ if(!(k in o)) delete DB[k]; }); Object.assign(DB,o); save(); return {data:null,error:{message:e.message,details:e.details||null}}; } }
+// 122 appraisal_basic_ready: what a basic appraisal must say before it is sent; '' when it does, or it isn't one
+function apBasicBad(r){ const s=r.setup||{}; if(s.basic!==true) return ''; const said=(r.sections||[]).filter(x=>x&&x.type==='para').map(x=>String(x.text||'').replace(/\s+/g,' ').trim()), none=String(s.noSales||'').replace(/\s+/g,' ').trim();
+  if(!['person','video'].includes(s.inspected)) return 'Say how you inspected the home first'; if(!said.includes(s.inspected==='person'?'Inspected in person.':'Inspected by video link.')) return 'The appraisal doesn\'t say how you inspected the home. Open it again, then give it to them';
+  if((DB.appraisal_comps||[]).some(c=>c.appraisal_id===r.id&&c.shown&&c.status==='sold')) return ''; if(!none) return 'Tick a recent sale, or say why there are no comparable sales'; return said.includes(none)?'':'The appraisal doesn\'t say why there are no comparable sales. Open it again, then give it to them'; }
 function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   try{ const l=JSON.parse(localStorage.getItem('mockApprCalls')||'[]'); l.push({name,a}); localStorage.setItem('mockApprCalls',JSON.stringify(l)); }catch(_){}
   if(!isAgentMe()) return bad('Agent only');
@@ -3875,7 +3910,7 @@ function apBuild(r){
   // 049: no list of its own: the standard list at the end, as the live page draws it
   if(r.setup&&r.setup.v&&!secs.some(s=>s.type==='docs')) secs=secs.concat([apSecClean({type:'docs'})]);
   // 050: no closing panel of its own: the standard one, last
-  if(r.setup&&r.setup.v&&!secs.some(s=>s.type==='closer')) secs=secs.concat([{type:'closer'}]);
+  if(r.setup&&r.setup.v&&r.setup.basic!==true&&!secs.some(s=>s.type==='closer')) secs=secs.concat([{type:'closer'}]);
   // 053: a closing panel still holding the earlier standard blurb word for word is sealed with the softer one (Tim's own words kept)
   secs=secs.map(s=>s.type==='closer'&&typeof s.feeBlurb==='string'&&[window.APPR.CLOSER_BLURB_OLD,window.APPR.CLOSER_BLURB_10].includes(s.feeBlurb.replace(/\s+/g,' ').trim())?Object.assign({},s,{feeBlurb:window.APPR.CLOSER.feeBlurb}):s);
   // 098: and the same for the closing panel's button
@@ -3981,6 +4016,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       // sealed contact has no way to reach Tim
       if(apReachOff(b.content.site)&&JSON.stringify([b.content.sections,b.content.fields,b.content.comps,r.setup]).includes('{{reach}}')) return bad(AP_REACH_OFF);
       if(JSON.stringify(b.content).length>+(localStorage.getItem('mockApMaxContent')||2000000)) return bad('This appraisal is too long to send (its wording is over 2 MB). Shorten or remove some sections, then send again');
+      { const no=apBasicBad(r); if(no) return bad(no); }   // 122 appraisal_views_basic
       const chain=apChain(r.id), ver=APS().filter(s=>s.chain_id===chain).reduce((m,s)=>Math.max(m,s.version),0)+1;
       // never an empty entry; a listed file missing from storage stops the send, named
       const pths=b.paths.filter(p=>p&&p.bucket&&p.path), miss=pths.find(p=>!SO()[p.path]);
@@ -4913,6 +4949,7 @@ function rpcInner(name,a){
   // 113: a draft agreement's terms, saving as he types: only from the record as the page saw it, never once anyone else can see it
   if(name==='agent_agreement_keep'){ if(!isAgentMe()) return bad('Agent only'); const g=(DB.agreements||[]).find(x=>x.id===a.p_id); if(!g) return bad('Agreement not found'); if(g.status!=='draft'||(DB.agreement_people||[]).some(x=>x.agreement_id===g.id&&x.signed_at)||(DB.lawyer_links||[]).some(x=>x.agreement_id===g.id)) return bad('Someone else can see this agreement now, so it changes only when you save it');
     if((g.updated_at||null)!==(a.p_seen||null)) return ok({ok:false,moved:true}); g.config=JSON.parse(JSON.stringify(a.p_config)); g.answers=JSON.parse(JSON.stringify(a.p_answers)); g.updated_at=new Date().toISOString(); save(); return ok({ok:true,row:JSON.parse(JSON.stringify(g))}); }
+  if(name==='agent_quick_list') return quickRpc(a||{},me);   // 122
   if(name==='agent_appraisal_create'||name==='agent_appraisal_save'||name==='agent_appraisal_keep'||name==='agent_appraisal_suburb_sales') return appraisalRpc(name,a,me);   // 039: the past year's sales
   if(name==='agent_site_photo') return sitePhotoRpc(a||{});
   if(['site_profile_public','agent_site_profile_save','contact_send','agent_contact_done'].includes(name)) return siteRpc(name,a,me);

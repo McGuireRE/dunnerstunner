@@ -4996,7 +4996,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let props = null;
     if (!id && !ag.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); props = await markLeadProps(!error && Array.isArray(data) ? data : []); } catch (_) { props = []; } }   // 059: a lead's property is offered as "On your leads"
     if (carry && carry.here && !carry.here()) return;   // he has moved on while the file opened
-    T = { id, ag, c, an, people, CAMP, fromCamp, SCH, del: [], pads: {}, props, pick: null, preset: preset || null, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
+    // the quick listing's two pages (quick-ui.js) are this same appointment, laid out short: page is 'table' or 'sign' in place of a number. One owner has signed here and
+    // another is still to: opened again, the next one can sign, as they can without leaving the page (the agreement is read again before each signs)
+    const quick = typeof page === 'string', half = quick && page === 'sign' && ag.status === 'sent' && people.some(p => p.signed_at) && people.some(p => p.legal_name && !p.signed_at);
+    T = { id, ag, c, an, people, CAMP, fromCamp, SCH, del: [], pads: {}, props, pick: null, preset: preset || null, quick, locked: !half && (!!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at)) };
+    if (quick) QKU.start(T);
     // 113: what he typed here that isn't saved yet, from this device
     T.db = { config: ag.config || {}, answers: ag.answers || {}, address: id ? ag.address : '' }; T.dbPeople = id ? people.filter(p => p.id) : []; T.lawyer = false; T.seen = JSON.parse(JSON.stringify({ config: T.db.config, answers: T.db.answers, address: T.db.address, people: T.dbPeople }));
     if (PORTAL && id && !T.locked && ag.status === 'draft') { try { T.lawyer = ((await must(sb.from('lawyer_links').select('id').eq('agreement_id', id))) || []).length > 0; } catch (_) { T.lawyer = true; } }
@@ -5047,7 +5051,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tKeep() {
     if (!PORTAL || T.locked) return; const at = {}, L = (a, p) => $$(`[data-${a}]`, main()).forEach(el => { const k = p + el.getAttribute('data-' + a), box = el.matches('[type=radio], [type=checkbox]') ? el.closest('.choices, .chip-row') : el; if (!at[k] && box) at[k] = box; });
     L('c', 'c:'); L('an', 'a:'); L('tmulti', 'a:'); if ($('#campBox')) at.campaign = $('#campBox'); if ($('#schedBox')) at.schedule = $('#schedBox'); if ($('#tBuyers')) at['a:interested'] = $('#tBuyers'); if ($('#tPrior')) at['a:priorAgencies'] = $('#tPrior');
-    const pid = T.ag.property_id, name = 'Agreement: ' + (T.ag.address || 'no address yet'), path = T.id && pid ? `properties/${pid}/agreement/${T.id}/edit${T.page ? '/' + (T.page + 1) : ''}` : pid ? `properties/${pid}/agreement/new` : 'processes/agreement', area = '#main .view-pad', top = '#main .ttabs', full = r => Object.assign(Object.fromEntries(Object.keys(r()).map(k => [k, null])));
+    const pid = T.ag.property_id, name = 'Agreement: ' + (T.ag.address || 'no address yet'), path = T.quick ? QKU.path(T) : T.id && pid ? `properties/${pid}/agreement/${T.id}/edit${T.page ? '/' + (T.page + 1) : ''}` : pid ? `properties/${pid}/agreement/new` : 'processes/agreement', area = '#main .view-pad', top = '#main .ttabs', full = r => Object.assign(Object.fromEntries(Object.keys(r()).map(k => [k, null])));
     // carry: this page drawn again by the page itself, with something put in for him (a document's facts, the appraisal's link): that is a change too
     const same = T.page, drawn = T, carry = T.keepPage === same && !T.undone; T.keepPage = same; T.undone = false; const mine = () => T === drawn && T.page === same;
     if (tAuto()) { const read = () => { tCollect(); return agTerms(T.c, T.an, T.CAMP, T.SCH); };
@@ -5192,6 +5196,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   function tShow(p) {
+    if (T.quick) { T.page = p === 'table' ? p : 'sign'; T.pads = {}; return QKU.show(T); }   // the quick listing's page of this same appointment
     T.page = p; T.pads = {};
     if (PORTAL) { INPERSON_VIEW = !T.locked; const pid = T.ag.property_id; portalAt(T.id ? (pid ? `properties/${pid}/agreement/${T.id}/edit${p ? '/' + (p + 1) : ''}` : null) : pid ? `properties/${pid}/agreement/new` : 'processes/agreement'); }
     header(TPAGES[p], `Page ${p + 1} of 3`, (p + 1) / 3 * 100);
@@ -5228,6 +5233,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pad = $('.view-pad', main()); if (!pad) return;
     const bar = document.createElement('div'); bar.className = 'toolbar no-print t-exits';
     if (p === 1) bar.insertAdjacentHTML('beforeend', '<button class="btn ghost" type="button" id="tSaveClose">Save and close</button>');
+    if (T.id && T.c.quick && QKU.short(T)) { bar.insertAdjacentHTML('beforeend', '<button class="btn ghost" type="button" id="tQuickBack">Back to the short page</button>'); $('#tQuickBack', bar).addEventListener('click', async () => { tCollect(); if (!(await tSave())) return; T.quick = true; QKU.start(T); tShow('table'); }); }
     if (!T.id) bar.insertAdjacentHTML('beforeend', '<button class="btn link" type="button" id="tLeave">Leave without saving</button>');
     if (!bar.children.length) return;
     const flag = $('.agent-flag', pad); if (flag) flag.after(bar); else pad.prepend(bar);
@@ -5542,13 +5548,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // changing the shape lets go of the figures that mean something else in the new one
   const feeReshape = (c, to) => { ['pct', 'aboveAmt', 'thr2', 'pct2', ...(FEE_BOXES[to].some(b => b[0] === 'flat') ? [] : ['flat']), ...(to === 'split' || !FEE_BOXES[to].some(b => b[0] === 'thr') ? ['thr'] : [])].forEach(k => { delete c[k]; }); c.aboveType = to; return c; };
   const tFeeBoxes = () => `<div class="row2">${FEE_BOXES[aboveType(T.c)].map(([k, l]) => TF.text('c', k, l, { im: 'decimal', ...(k === 'thr' && aboveType(T.c) !== 'split' ? { d: '250000' } : {}) })).join('')}</div>`;
+  const tFeePart = () => `<div id="tFeeBoxes">${T.offered ? `<p id="tFeeOffered">You've offered ${esc(window.FEE.full(T.offered).replace(/^A/, 'a'))}. ${window.FEE.missing(T.c) ? 'The fee goes on the agreement once they\'ve all chosen the same one.' : `They've all chosen ${esc(window.FEE.words(T.c))}.`} To change it, use "Your fee for them" on the appraisal.</p>` : tFeeBoxes()}</div>
+      ${T.offered ? '' : `<details class="sg-fold" id="tFeeHow"><summary>Change how the fee works</summary>${TF.select('c', 'aboveType', 'The fee is', [['whole', 'A percentage of the sale price'], ['none', 'One set amount, at any price'], ['split', 'One percentage up to a price, and another above it'], ['pct', 'A set fee up to a price, plus a percentage above it'], ['amount', 'A set fee up to a price, plus a set amount above it']], 'pct')}</details>`}`;
+  const tFeeShape = calc => { if ($('#t_aboveType')) $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; $$('#tFeeBoxes [data-c]').forEach(i => { T.c[i.dataset.c] = i.value.trim(); }); feeReshape(T.c, to); $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); }); };
   function tPage2() {
     const pend = T.c.appr === 'pending';
     return `<h1>Discussion</h1>${impFlagsHTML()}
       <p class="lede">The fee, the extras and the marketing. Agree these together, then fill them in.</p>
       <h2>Commission</h2><p class="small"><span class="clause">Page 1, section D and clause 5</span></p>
-      <div id="tFeeBoxes">${T.offered ? `<p id="tFeeOffered">You've offered ${esc(window.FEE.full(T.offered).replace(/^A/, 'a'))}. ${window.FEE.missing(T.c) ? 'The fee goes on the agreement once they\'ve all chosen the same one.' : `They've all chosen ${esc(window.FEE.words(T.c))}.`} To change it, use "Your fee for them" on the appraisal.</p>` : tFeeBoxes()}</div>
-      ${T.offered ? '' : `<details class="sg-fold" id="tFeeHow"><summary>Change how the fee works</summary>${TF.select('c', 'aboveType', 'The fee is', [['whole', 'A percentage of the sale price'], ['none', 'One set amount, at any price'], ['split', 'One percentage up to a price, and another above it'], ['pct', 'A set fee up to a price, plus a percentage above it'], ['amount', 'A set fee up to a price, plus a set amount above it']], 'pct')}</details>`}
+      ${tFeePart()}
       <div class="card tight" style="margin-top:14px"><div class="row2"><div><label class="f" for="tCalc" style="margin-top:0">Try a sale price</label><input type="text" id="tCalc" inputmode="numeric" value="${pend ? '' : num(T.c.ask).toLocaleString('en-NZ')}"></div>
         <div><div class="small" style="margin-bottom:6px;font-weight:500;color:var(--ink)">Commission</div><div class="big money" id="tCalcOut">–</div><div class="small" id="tCalcGst"></div></div></div>
         <p class="small" style="margin:10px 0 0">Only payable once a sale is unconditional.</p></div>
@@ -5602,7 +5610,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tBind2() {
     const calc = () => { const cfg = Object.assign({}, T.c); $$('[data-c]').forEach(el => { if (el.type === 'radio') { if (el.checked) cfg[el.dataset.c] = el.value; } else if (el.type !== 'checkbox') cfg[el.dataset.c] = el.value; }); const p = num($('#tCalc').value); if (!p || window.FEE.missing(cfg)) { $('#tCalcOut').textContent = '–'; $('#tCalcGst').textContent = p ? 'Enter the fee' : 'Enter a price'; return; } const cm = commission(cfg, p); $('#tCalcOut').textContent = money(r2(cm)); $('#tCalcGst').textContent = 'plus GST, ' + money(window.FEE.shown(cfg, p).total) + ' in total'; };
     ['#tCalc', '#tFeeBoxes'].forEach(s => { $(s).addEventListener('input', calc); $(s).addEventListener('change', calc); }); calc();
-    if ($('#t_aboveType')) $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; $$('#tFeeBoxes [data-c]').forEach(i => { T.c[i.dataset.c] = i.value.trim(); }); feeReshape(T.c, to); $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); });
+    tFeeShape(calc);
     wirePrior($('#tPrior'), $('#tAddPA'), T.an.priorAgencies);
     let buyers = (T.an.interested || []).slice();
     const readB = () => $$('#tBuyers .buyer').map(cd => ({ name: $('[data-b=name]', cd).value.trim(), phone: $('[data-b=phone]', cd).value.trim(), email: $('[data-b=email]', cd).value.trim(), exclude: $('[data-b=exclude]', cd).checked }));
@@ -5641,33 +5649,42 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (fp.condition) rows.push(['', 'Condition', esc(fp.condition)]);
     const named = T.people.filter(p => (p.legal_name || '').trim());
     const manual = (T.c.aml || 'Manual') === 'Manual';
-    return `<h1>Signing</h1>
-      <p class="lede">Go through the agreement together, record what's been explained, then sign here or send it to their phones.</p>
-      ${parked ? `<div class="card warnc"><h3>Paused for legal advice</h3><p class="small" style="margin:0">Sent to ${esc(L.lawyer || 'their lawyer')}${L.firm ? ', ' + esc(L.firm) : ''}. Once they've heard back, record it below and carry on.</p></div>` : ''}
-      <h2>Front page</h2>
-      ${docViewer(`<div class="card" data-dv-page><table class="sum">${rows.map(r => `<tr><td>${r[0] ? `<span class="clause">${r[0]}</span> ` : ''}${r[1]}</td><td style="white-space:normal">${r[2]}</td></tr>`).join('')}</table></div>`, { id: 'tFrontDv', places: named.length > 1 })}
-      <div class="toolbar">${pdfBtn('Open the full agreement (PDF)')}</div>
-      <h2>The agreement in plain English</h2><p class="small">Tick each section once you've been through it together. <strong id="tGuideCount">${guide.length} of ${GUIDE.length}</strong></p>
-      <div class="toolbar" style="margin-top:0"><button class="btn ghost" type="button" data-tickall="guide">Tick all: we've been through these</button></div>
-      ${GUIDE.map((g, i) => `<details class="acc tguide"><summary><label class="choice cb" style="margin:0;border:0;padding:0;background:none" onclick="event.stopPropagation()"><input type="checkbox" data-tmulti="guide" value="${i}" ${guide.includes(String(i)) ? 'checked' : ''}><span class="mark"></span><span class="ct">${esc(g[0])}</span></label> <span class="clause">${esc(g[1])}</span></summary><div class="in"><ul>${g[2].map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></details>`).join('')}
-      <h2>Before signing</h2><p class="small">Only tick what has actually happened. <span class="clause">Clause 22.1</span></p>
-      <div class="card"><div class="toolbar" style="margin:0 0 8px"><button class="btn ghost" type="button" data-tickall="acks">Tick all: these all happened</button></div>${acksL.map((a, i) => `<div class="ack"><input type="checkbox" id="tak${i}" data-tmulti="acks" value="${i}" ${acks.includes(String(i)) ? 'checked' : ''}><label for="tak${i}"><span class="what">${esc(a[0])}</span>${a[1] ? `<div class="how">${a[1]}</div>` : ''}</label>${a[2] ? `<div class="ack-more">${a[2]}</div>` : ''}</div>`).join('')}</div>
-      <h2>Legal advice</h2><p class="small"><span class="clause">Clause 22.1.1</span></p>
-      <div class="choices">${[['have', 'They\'ve had legal advice', ''], ['waive', 'They\'re happy to go ahead without it', 'They can still talk to a lawyer before cooling-off ends'], ['send', 'Send it to their lawyer first', 'Their lawyer gets a read-only link, and signing pauses']].map(([v, t, d]) => `<label class="choice"><input type="radio" name="tLegal" value="${v}" ${(T.legalPick || L.choice) === v ? 'checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span>${d ? `<span class="cd">${d}</span>` : ''}</span></label>`).join('')}</div>
+    // the parts, laid out below as the appointment's third page, and by the quick listing as its Sign page
+    const front = docViewer(`<div class="card" data-dv-page><table class="sum">${rows.map(r => `<tr><td>${r[0] ? `<span class="clause">${r[0]}</span> ` : ''}${r[1]}</td><td style="white-space:normal">${r[2]}</td></tr>`).join('')}</table></div>`, { id: 'tFrontDv', places: named.length > 1 }),
+      guideRows = GUIDE.map((g, i) => `<details class="acc tguide"><summary><label class="choice cb" style="margin:0;border:0;padding:0;background:none" onclick="event.stopPropagation()"><input type="checkbox" data-tmulti="guide" value="${i}" ${guide.includes(String(i)) ? 'checked' : ''}><span class="mark"></span><span class="ct">${esc(g[0])}</span></label> <span class="clause">${esc(g[1])}</span></summary><div class="in"><ul>${g[2].map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></details>`).join(''),
+      ackRows = acksL.map((a, i) => `<div class="ack"><input type="checkbox" id="tak${i}" data-tmulti="acks" value="${i}" ${acks.includes(String(i)) ? 'checked' : ''}><label for="tak${i}"><span class="what">${esc(a[0])}</span>${a[1] ? `<div class="how">${a[1]}</div>` : ''}</label>${a[2] ? `<div class="ack-more">${a[2]}</div>` : ''}</div>`).join(''),
+      lawPick = `<div class="choices">${[['have', 'They\'ve had legal advice', ''], ['waive', 'They\'re happy to go ahead without it', 'They can still talk to a lawyer before cooling-off ends'], ['send', 'Send it to their lawyer first', 'Their lawyer gets a read-only link, and signing pauses']].map(([v, t, d]) => `<label class="choice"><input type="radio" name="tLegal" value="${v}" ${(T.legalPick || L.choice) === v ? 'checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span>${d ? `<span class="cd">${d}</span>` : ''}</span></label>`).join('')}</div>
       <div id="tLawWrap" hidden><div class="row2 stack"><div><label class="f">Lawyer's name</label><input type="text" id="tLawN"></div><div><label class="f">Firm <span class="opt">(optional)</span></label><input type="text" id="tLawF"></div></div>
-        <label class="f">Lawyer's email</label><input type="email" id="tLawE"><label class="f">Lawyer's phone <span class="opt">(optional)</span></label><input type="tel" id="tLawP" autocomplete="off"><div class="toolbar"><button class="btn primary" type="button" id="tLawGo">Send to lawyer and pause</button></div></div>
-      <h2>Identity</h2>
-      <div class="card tight"><p class="small" style="margin:0">${manual ? 'You verify each seller yourself. Use the AML file for each person on the agreement page.' : `${esc(T.c.aml)} sends each seller a link to verify on their phone.`} They can sign now; you can't act until everyone is verified.</p></div>
-      ${priorList(T.an).length ? `<h2>Cancelling the previous agency</h2><p class="small">Each seller also signs ${priorList(T.an).length > 1 ? 'these notices' : 'this notice'} with the same signature. You check and send ${priorList(T.an).length > 1 ? 'them' : 'it'} from the agreement page.</p>${docViewer(priorList(T.an).map(x => noticeHTML(T.ag.address, fp.client || '(names to come)', x)).join(''), { id: 'tNoticeDv' })}` : ''}
-      <h2>Signatures</h2>
-      ${named.length ? named.map(p => p.signed_at ? `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">${nt(p.legal_name)}</h3><span class="signed-badge">✓ Signed ${esc(fmtDT(p.signed_at))}</span>${EMAIL_RE.test(p.email || '') ? '' : `<div data-tcopyrow="${p.id}" style="flex-basis:100%"></div>`}</div>`
+        <label class="f">Lawyer's email</label><input type="email" id="tLawE"><label class="f">Lawyer's phone <span class="opt">(optional)</span></label><input type="tel" id="tLawP" autocomplete="off"><div class="toolbar"><button class="btn primary" type="button" id="tLawGo">Send to lawyer and pause</button></div></div>`,
+      cancels = priorList(T.an).length ? `<h2>Cancelling the previous agency</h2><p class="small">Each seller also signs ${priorList(T.an).length > 1 ? 'these notices' : 'this notice'} with the same signature. You check and send ${priorList(T.an).length > 1 ? 'them' : 'it'} from the agreement page.</p>${docViewer(priorList(T.an).map(x => noticeHTML(T.ag.address, fp.client || '(names to come)', x)).join(''), { id: 'tNoticeDv' })}` : '',
+      signers = `${named.length ? named.map(p => p.signed_at ? `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">${nt(p.legal_name)}</h3><span class="signed-badge">✓ Signed ${esc(fmtDT(p.signed_at))}</span>${EMAIL_RE.test(p.email || '') ? '' : `<div data-tcopyrow="${p.id}" style="flex-basis:100%"></div>`}</div>`
         : `<div class="card tight" data-signer="${p.id || ''}"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px"><h3 style="margin:0">${nt(p.legal_name)}</h3><button class="btn link" type="button" data-clear="${p.id}">Clear</button></div>
           ${priorList(T.an).length ? `<label class="choice cb" style="margin:0 0 10px"><input type="checkbox" data-tnotice="${p.id}"><span class="mark"></span><span><span class="ct">Also sign the notice${priorList(T.an).length > 1 ? 's' : ''} cancelling the agency with ${esc(joinNames(priorList(T.an).map(x => x.agency)))}</span></span></label>` : ''}
-          ${idCheckHTML(p.id, p.legal_name)}
+          ${T.quick ? QKU.idHTML(p.id, p.legal_name) : idCheckHTML(p.id, p.legal_name)}
           <div class="sig-wrap"><canvas id="pad_${p.id}" aria-label="Signature pad for ${esc(p.legal_name)}"></canvas><div class="sig-line"></div><span class="hint">${esc(callName(p) || p.legal_name)} signs here</span></div>
           ${saveNote(`Save ${callName(p) || p.legal_name}'s signature`)}
           <div class="toolbar"><button class="btn primary" type="button" data-signnow="${p.id}">Save ${esc(callName(p) || p.legal_name)}'s signature</button></div>${EMAIL_RE.test(p.email || '') ? '' : copyNoteHTML(p.id, p.legal_name)}</div>`).join('') : '<p class="small">Add the sellers on page 1 first.</p>'}
-      <p class="small">By signing they agree to the Sole and Exclusive Agency Agreement ${esc(AGREEMENT_VERSION.split('-')[0])}, including the Terms and Conditions, the Property Description and the Verification of Ownership. Each signer is emailed their copy once everyone has signed, which starts the cooling-off period.</p>
+      <p class="small">By signing they agree to the Sole and Exclusive Agency Agreement ${esc(AGREEMENT_VERSION.split('-')[0])}, including the Terms and Conditions, the Property Description and the Verification of Ownership. Each signer is emailed their copy once everyone has signed, which starts the cooling-off period.</p>`,
+      paused = parked ? `<div class="card warnc"><h3>Paused for legal advice</h3><p class="small" style="margin:0">Sent to ${esc(L.lawyer || 'their lawyer')}${L.firm ? ', ' + esc(L.firm) : ''}. Once they've heard back, record it below and carry on.</p></div>` : '';
+    if (T.quick) return QKU.signHTML({ front, guideRows, ackRows, lawPick, cancels, signers, paused, guides: GUIDE.length, guided: guide.length, acked: acks.length, acks: acksL.length, toSign: named.some(p => !p.signed_at), pdf: pdfBtn('Open the full agreement (PDF)') });
+    return `<h1>Signing</h1>
+      <p class="lede">Go through the agreement together, record what's been explained, then sign here or send it to their phones.</p>
+      ${paused}
+      <h2>Front page</h2>
+      ${front}
+      <div class="toolbar">${pdfBtn('Open the full agreement (PDF)')}</div>
+      <h2>The agreement in plain English</h2><p class="small">Tick each section once you've been through it together. <strong id="tGuideCount">${guide.length} of ${GUIDE.length}</strong></p>
+      <div class="toolbar" style="margin-top:0"><button class="btn ghost" type="button" data-tickall="guide">Tick all: we've been through these</button></div>
+      ${guideRows}
+      <h2>Before signing</h2><p class="small">Only tick what has actually happened. <span class="clause">Clause 22.1</span></p>
+      <div class="card"><div class="toolbar" style="margin:0 0 8px"><button class="btn ghost" type="button" data-tickall="acks">Tick all: these all happened</button></div>${ackRows}</div>
+      <h2>Legal advice</h2><p class="small"><span class="clause">Clause 22.1.1</span></p>
+      ${lawPick}
+      <h2>Identity</h2>
+      <div class="card tight"><p class="small" style="margin:0">${manual ? 'You verify each seller yourself. Use the AML file for each person on the agreement page.' : `${esc(T.c.aml)} sends each seller a link to verify on their phone.`} They can sign now; you can't act until everyone is verified.</p></div>
+      ${cancels}
+      <h2>Signatures</h2>
+      ${signers}
       ${named.some(p => !p.signed_at) ? `<div class="card note"><h3>Or let them sign on their own phones</h3><p class="small">They'll get a link, check what you've filled in together, and sign in their own time. Anyone who's already signed here stays signed.</p><div class="toolbar"><button class="btn ghost" type="button" id="tSendPhones">Send to sign on their phones</button></div></div>` : ''}
       <div id="tDone"></div>`;
   }
@@ -5744,7 +5761,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (res && res.remaining === 0) {
           const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: T.id } });
           if (!T.people.some(p => p.legal_name && p.email)) toast('All signed'); else toast(fe ? 'All signed. The copy email didn\'t send; resend it from the agreement page.' : 'All signed. Copies are on their way.', fe ? 'err' : 'ok');
-          return viewAgentDetail(T.id);
+          return T.quick ? tShow(2) : viewAgentDetail(T.id);   // the quick listing: his own signature is next, on the same page
         }
         copiesGo(T.id);   // this owner's own copy goes now; nothing waits for it
         toast(person.legal_name + ' has signed'); T.glideNext = true; tShow(2);
@@ -5768,6 +5785,30 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       toast('Ready for them to sign on their phones');
       viewAgentDetail(T.id, true);
     });
+  }
+
+  // his own signature, the last on the agreement: the one step for it, on the agreement's own page and on the quick listing's Sign page.
+  // ag: the whole agreement as the database has it; sigs: its signatures, in the order they were made; mailed: the sellers who have an email
+  function counterDraw(box, { ag, sigs, mailed, done, where }) {
+    const id = ag.id, cfg = ag.config || {}, an = ag.answers || {};
+    box.innerHTML = `<div class="card"><h3>Countersign as licensee</h3><p class="small"><span translate="no">Timothy McGuire REA#20117983</span> on behalf of <span translate="no">McGuire Real Estate Limited</span>.</p><div class="sig-wrap"><canvas id="sigA"></canvas><div class="sig-line"></div><span class="hint">Sign here</span></div>${saveNote('Save my signature and countersign')}<div class="toolbar"><button class="btn primary" type="button" id="doCounter">Save my signature and countersign</button></div><div class="err"></div></div>`;
+    initPad('sigA');
+    $('#doCounter').addEventListener('click', async e => { const b = e.currentTarget; if (!padDrawn) { $('.err', box).textContent = 'Please sign first.'; return; } b.disabled = true; try { await go(); } catch (x) { b.disabled = false; throw x; } });   // one tap, one signature
+    const go = async () => {
+      const blob = await new Promise(res => $('#sigA').toBlob(res, 'image/png'));
+      const path = `agreements/${id}/signatures/agent-${Date.now()}.png`;
+      await must(sb.storage.from('private').upload(path, blob, { contentType: 'image/png' }));
+      const snapshot = { agreement_version: ag.agreement_version, agreement_ref: ag.ref, config: cfg, answers: an, client_signatures: sigs.map(s => s.snapshot_sha256), countersigned_by: 'Timothy McGuire REA#20117983' };
+      await must(sb.from('signatures').insert({ agreement_id: id, signer_role: 'agent', signer_name: 'Timothy McGuire', image_path: path, snapshot, snapshot_sha256: await sha256(JSON.stringify(snapshot)), user_agent: navigator.userAgent }));
+      await must(sb.from('agreements').update({ status: 'countersigned', countersigned_at: new Date().toISOString() }).eq('id', id));
+      await must(sb.from('agreement_events').insert({ agreement_id: id, actor: SESSION.user.email, kind: 'countersigned', detail: {} }));
+      await sigSaved($('#sigA'), 'Countersigned', 'Your signature is saved');
+      // the finished copy, with every signature on it, to each seller
+      const { data: cd, error: ce } = await sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: id } });
+      if (cd && cd.ok && cd.sent > 0) toast('Countersigned. The finished copy has been emailed.'); else if (!mailed.length) toast('Countersigned'); else toast('Countersigned, but an email to the sellers didn\'t send: see Signed copy on ' + (where || 'this page') + '.', 'err');
+      if (ce) console.warn('copy email', ce);
+      done();
+    };
   }
 
   /* detail */
@@ -6026,26 +6067,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const sc = $('#sendCopy'); if (sc) sc.addEventListener('click', () => { sc.disabled = true; callNotify('signed'); });
     $$('[data-aml]').forEach(b => b.addEventListener('click', () => viewAml(id, b.dataset.aml)));
     const cb = $('#counterBtn');
-    if (cb) cb.addEventListener('click', () => {
-      $('#counterBox').innerHTML = `<div class="card"><h3>Countersign as licensee</h3><p class="small"><span translate="no">Timothy McGuire REA#20117983</span> on behalf of <span translate="no">McGuire Real Estate Limited</span>.</p><div class="sig-wrap"><canvas id="sigA"></canvas><div class="sig-line"></div><span class="hint">Sign here</span></div>${saveNote('Save my signature and countersign')}<div class="toolbar"><button class="btn primary" type="button" id="doCounter">Save my signature and countersign</button></div><div class="err"></div></div>`;
-      initPad('sigA');
-      $('#doCounter').addEventListener('click', async () => {
-        if (!padDrawn) { $('#counterBox .err').textContent = 'Please sign first.'; return; }
-        const blob = await new Promise(res => $('#sigA').toBlob(res, 'image/png'));
-        const path = `agreements/${id}/signatures/agent-${Date.now()}.png`;
-        await must(sb.storage.from('private').upload(path, blob, { contentType: 'image/png' }));
-        const snapshot = { agreement_version: ag.agreement_version, agreement_ref: ag.ref, config: cfg, answers: an, client_signatures: sigs.map(s => s.snapshot_sha256), countersigned_by: 'Timothy McGuire REA#20117983' };
-        await must(sb.from('signatures').insert({ agreement_id: id, signer_role: 'agent', signer_name: 'Timothy McGuire', image_path: path, snapshot, snapshot_sha256: await sha256(JSON.stringify(snapshot)), user_agent: navigator.userAgent }));
-        await must(sb.from('agreements').update({ status: 'countersigned', countersigned_at: new Date().toISOString() }).eq('id', id));
-        await must(sb.from('agreement_events').insert({ agreement_id: id, actor: SESSION.user.email, kind: 'countersigned', detail: {} }));
-        await sigSaved($('#sigA'), 'Countersigned', 'Your signature is saved');
-        // the finished copy, with every signature on it, to each seller
-        const { data: cd, error: ce } = await sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: id } });
-        if (cd && cd.ok && cd.sent > 0) toast('Countersigned. The finished copy has been emailed.'); else if (!mailed.length) toast('Countersigned'); else toast('Countersigned, but an email to the sellers didn\'t send: see Signed copy on this page.', 'err');
-        if (ce) console.warn('copy email', ce);
-        viewAgentDetail(id);
-      });
-    });
+    if (cb) cb.addEventListener('click', () => counterDraw($('#counterBox'), { ag, sigs, mailed, done: () => viewAgentDetail(id) }));
     $$('[data-crdo]').forEach(b => b.addEventListener('click', async () => {
       const rid = b.dataset.crid, notes = ($(`[data-crnotes="${rid}"]`) || {}).value || '';
       if (!notes.trim()) { $(`[data-cr="${rid}"] .err`).textContent = 'Add a note about the conversation first.'; return; }
@@ -12606,7 +12628,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a page sets its own address: the first time after it opens it goes into the history as that opening said; after that it replaces
   function portalAt(path) { if (!PORTAL || path == null) return; const mode = NAV_FRESH || 'replace'; NAV_FRESH = null; setAddr(path, mode); }
   // set-up screens a page moves on from (an offer's signing set-up, presenting a round, a signer's turn): the next page takes their place
-  const isCreation = p => /\/new(\?|$)/.test(p || '') || /^appraisals\/new\/[A-Za-z0-9_-]+$/.test(p || '') || p === 'processes/agreement' || p === 'processes/appraisal' || /\/offers\/[^/]+\/(draft\/[^/]+\/sign|present|signing\/[^/]+\/turn\/[^/]+)$/.test(p || '');
+  const isCreation = p => /\/new(\?|$)/.test(p || '') || /^appraisals\/new\/[A-Za-z0-9_-]+$/.test(p || '') || p === 'processes/agreement' || p === 'processes/list' || p === 'processes/appraisal' || /\/offers\/[^/]+\/(draft\/[^/]+\/sign|present|signing\/[^/]+\/turn\/[^/]+)$/.test(p || '');
   function portalView(name) { INPERSON_VIEW = IN_PERSON_VIEWS.includes(name); }
   // the property (and other ids) a page belongs to, looked up once and remembered
   const ROWS = {};
@@ -12688,6 +12710,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('properties/:id/agreement/new', 'viewTable', async p => RAW.viewTable(null, null, 0, await portalPF(p))),
     R('properties/:id/agreement/:id', 'viewAgentDetail', (p, a) => RAW.viewAgentDetail(a)),
     R('properties/:id/agreement/:id/edit(?:/([1-3]))?', 'viewTable', (p, a, n) => RAW.viewTable(a, null, n ? +n - 1 : 0)),
+    // the quick listing (quick-ui.js): its appraisal, then two short pages of the ordinary appointment (viewTable), in person as that is
+    R('properties/:id/quick/:id/appraisal', 'quickAppraisal', (p, a) => QKU.appraisal(p, a)),
+    R('properties/:id/quick/:id/(table|sign)', 'viewTable', async (p, a, s) => { const r = await rowOf('agreements', a, 'id,property_id'); return r && r.property_id === p ? RAW.viewTable(a, null, s) : viewPortalMissing(); }),
     R('properties/:id/appraisal/new', 'viewPrelistingAgent', p => RAW.viewPrelistingAgent(null, p)),
     R('properties/:id/appraisal/:id', 'viewPrelistingAgent', (p, l) => RAW.viewPrelistingAgent(l)),
     R('properties/:id/inspection/:id(?:/([0-9]{1,2}|finish))?', 'viewInspection', async (p, i, s) => {
@@ -12751,6 +12776,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('leads/met(?:/(door|event|one))?', 'met', m => viewMet(m || '')),   // 101: out and about (before leads/:id too)
     R('leads/:id', 'lead', l => viewLead(l)),
     R('processes/appraisal', 'viewPrelistingAgent', () => RAW.viewPrelistingAgent(null)),
+    R('processes/list', 'quickList', () => QKU.list()),   // the quick listing: List a home
+    R('agreements', 'agreements', () => QKU.agreements()),   // Documents: every agency agreement
     R('processes/agreement', 'viewTable', () => RAW.viewTable(null)),
     R('processes/inspection', 'viewInspectStart', () => RAW.viewInspectStart()),
     // LW1: the first visit. A visit whose property isn't on file yet lives under Processes; once filed, under its property
@@ -12779,14 +12806,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/templates/:id/step/([124567])', 'appraisalTemplate', (t, n) => STP.step(t, +n, true)),
     R('appraisals/templates/:id/check', 'appraisalTemplate', t => STP.step(t, APST.CHECK, true)),
     // the set-up as seven steps, then Check and send (steps-ui.js)
-    R('appraisals/:id/steps', 'appraisal', a => apvGate(a, () => STP.hub(a))),
-    R('appraisals/:id/step/([1-7])', 'appraisal', (a, n) => apvGate(a, () => STP.step(a, +n))),
-    R('appraisals/:id/check', 'appraisal', a => apvGate(a, () => STP.step(a, APST.CHECK))),
+    // a basic appraisal still being made has one page of its own in place of the steps (QKU.basic)
+    R('appraisals/:id/steps', 'appraisal', a => apvGate(a, () => QKU.basic(a, () => STP.hub(a)))),
+    R('appraisals/:id/step/([1-7])', 'appraisal', (a, n) => apvGate(a, () => QKU.basic(a, () => STP.step(a, +n)))),
+    R('appraisals/:id/check', 'appraisal', a => apvGate(a, () => QKU.basic(a, () => STP.step(a, APST.CHECK)))),
+    R('appraisals/:id/basic', 'appraisal', a => apvGate(a, () => QKU.basic(a, () => { setAddr('appraisals/' + a, 'replace'); return viewAppraisalView(a, false); }))),
     // 058: an appraisal in Removed shows its notice (with Bring back) in place of any of its pages (apvGate)
-    R('appraisals/:id/setup', 'appraisal', a => apvGate(a, () => viewAppraisalSetup(a))),
+    R('appraisals/:id/setup', 'appraisal', a => apvGate(a, () => QKU.basic(a, () => viewAppraisalSetup(a)))),
     R('appraisals/:id/sections', 'appraisal', a => apvGate(a, () => viewAppraisalSections(a))),
     R('appraisals/:id/comps', 'appraisal', a => apvGate(a, () => viewAppraisalComps(a))),
-    R('appraisals/:id/send', 'appraisal', a => apvGate(a, () => viewAppraisalSend(a))),      // LW3 phase E (037): send it to the vendor
+    R('appraisals/:id/send', 'appraisal', a => apvGate(a, () => QKU.basic(a, () => viewAppraisalSend(a)))),      // LW3 phase E (037): send it to the vendor
     R('appraisals/:id/copy', 'appraisal', a => viewAppraisalCopy(a)),      // LW3 phase E (037): the copy they were sent, as they see it (a sent one is never in Removed)
     R('appraisals/:id/plan', 'appraisal', a => PLU.check(a)),   // 118: the marketing the sellers chose, for him to check
     R('appraisals/:id/withdraw','appraisal', a => viewAppraisalWithdraw(a)),   // 092
@@ -12874,6 +12903,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ((m = new RegExp(`^properties/${id}/offers/${id}/signing/${id}/turn/${id}$`).exec(path))) return [`properties/${m[1]}/offers/${m[2]}/signing/${m[3]}`, 'Signing'];
     if ((m = new RegExp(`^properties/${id}/offers/${id}/(draft/${id}|draft/${id}/sign|correct|signing/${id}|present)$`).exec(path))) return [`properties/${m[1]}/offers/${m[2]}`, 'Offer'];
     if ((m = new RegExp(`^properties/${id}/agreement/${id}/edit`).exec(path))) return [`properties/${m[1]}/agreement/${m[2]}`, 'Agreement'];
+    if ((m = new RegExp(`^properties/${id}/quick/${id}/`).exec(path))) return ['agreements', 'Agency agreements'];
     if ((m = new RegExp(`^properties/${id}/offers/(clauses|blank/${id})$`).exec(path))) return [`properties/${m[1]}/offers`, 'Property file'];
     if ((m = new RegExp(`^properties/${id}/.+$`).exec(path))) return [`properties/${m[1]}`, 'Property file'];
     if (new RegExp(`^properties/${id}$`).test(path)) return ['properties', 'Properties'];
@@ -12885,7 +12915,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ((m = new RegExp(`^(appraisals/(?:templates/)?${id})/(step/[1-7]|check)$`).exec(path))) return [`${m[1]}/steps`, 'All the steps'];
     if (new RegExp(`^appraisals/templates/${id}(/steps)?$`).test(path)) return ['appraisals/templates', 'Templates'];
     if (new RegExp(`^appraisals/${id}/steps$`).test(path)) return ['appraisals', 'Appraisals'];
-    if ((m = new RegExp(`^appraisals/${id}/(present|setup|comps|sections|send|copy|withdraw)$`).exec(path))) return [`appraisals/${m[1]}`, 'Appraisal'];
+    if ((m = new RegExp(`^appraisals/${id}/(present|setup|basic|comps|sections|send|copy|withdraw)$`).exec(path))) return [`appraisals/${m[1]}`, 'Appraisal'];
     if (new RegExp(`^appraisals/${id}$`).test(path)) return ['appraisals', 'Appraisals'];
     if (/^processes\/.+/.test(path)) return ['', 'Home'];   // 059: the process pages go up to Home, where their steps now are
     if ((m = new RegExp(`^diary/${id}/(tags|gaps|account)$`).exec(path))) return [`diary/${m[1]}`, 'Diary entry'];   // 100 (the add screen has its own Close)
@@ -12903,7 +12933,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^directory(\/|$)/.test(path)) return ['', 'Home'];
     if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
-    if (path === 'area-reports') return null;   // beside Appraisals, by the tabs at the top of Reports
+    if (path === 'area-reports' || path === 'agreements') return null;   // beside Appraisals, by the tabs at the top of Documents
     if (/^area-reports\/.+/.test(path)) return ['area-reports', 'Area reports'];
     return null;
   }
@@ -12969,7 +12999,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (nav) {
       nav.hidden = !on || inp || stepBar;
       const sec = CUR == null ? null : CUR.split('/')[0];
-      $$('a', nav).forEach(a => { const here = sec !== null && a.dataset.plink === (sec === 'translations' ? '-' : sec === 'leads' ? 'prospecting' : sec === 'area-reports' ? 'appraisals' : sec === 'diary' ? '' : sec); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+      $$('a', nav).forEach(a => { const here = sec !== null && a.dataset.plink === (sec === 'translations' ? '-' : sec === 'leads' ? 'prospecting' : ['area-reports', 'agreements'].includes(sec) ? 'appraisals' : sec === 'diary' ? '' : sec); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     }
     const u = on && !inp ? upOf(CUR) : null;
     if (upRow && up) { upRow.hidden = !u; if (u) { up.href = PORTAL_BASE + u[0]; up.dataset.plink = u[0]; up.querySelector('span').textContent = u[1]; } }
@@ -12998,7 +13028,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     hb.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>';
     $('#actions .actions-in').prepend(hb); hb.addEventListener('click', () => portalNav(''));
     const nav = document.createElement('nav'); nav.className = 'pnav no-print'; nav.id = 'pNav'; nav.setAttribute('aria-label', 'Portal menu'); nav.hidden = true;
-    nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['properties', 'Properties'], ['people', 'People'], ['prospecting', 'Prospecting'], ['appraisals', 'Reports']].map(([p, t]) => plink(p, t)).join('')}</div>`;   // 059: Leads took the Processes place; it is now a tab of Prospecting. The Diary is part of Home. Reports holds Appraisals and Area reports
+    nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['properties', 'Properties'], ['people', 'People'], ['prospecting', 'Prospecting'], ['appraisals', 'Documents']].map(([p, t]) => plink(p, t)).join('')}</div>`;   // 059: Leads took the Processes place; it is now a tab of Prospecting. The Diary is part of Home. Documents holds Appraisals, Area reports and Agency agreements
     document.body.appendChild(nav);
     acctMount();
     // any portal link: a plain click moves within the portal (with the unsaved-work check); a new tab or window opens the address itself
@@ -13167,6 +13197,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h1 class="sr">${h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening'}, Tim</h1>
       ${SRCH.barHTML()}<div id="phRest">
       ${OFF.on ? `<div class="toolbar" id="pOffNew">${plink('leads/new', '+ New lead', 'btn primary')}${plink('diary/new', 'Write a note', 'btn ghost')}</div><div data-capbox="line"></div><div data-dykept="line"></div>` : ''}
+      ${OFF.on ? '' : `<div class="toolbar" id="phList">${plink('processes/list', 'List a home', 'btn primary')}</div>`}
       ${homeTilesHTML()}
       <div class="ph-seg" role="group" aria-label="Show"><button type="button" ${press('feed')}>Feed<span class="ph-n" data-phn></span></button><button type="button" ${press('diary')}>Diary</button></div>
       <div class="ph-cols">${dyColHTML()}
@@ -13594,6 +13625,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // quietly: he may be presenting, so a read that fails is only ever said in the card's own words, never in a red line in front of the sellers
   const hush = async q => { const { data, error } = await q; if (error) throw error; return data; };
   const WAY = window.SELLUI({ sb, esc, netErr, sentData: id => apSentData(id, true, hush), who: (s, em) => apWho(s, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), keep: async (id, s) => { try { return await apsKeepSend(id, s, false, hush); } catch (e) { return { error: e }; } }, setupOf: async id => { const d = await hush(sb.from('appraisal_views').select('id,setup').eq('id', id)); return ((Array.isArray(d) ? d[0] : d) || {}).setup || null; } });
+  // 122: the quick listing (quick-ui.js; quick-core.js for the rules): List a home, the basic appraisal, the appointment's two short pages, and the list of agreements
+  const QKU = window.QUICKUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, toast, atBtn, fmtDT, sendBad: apSendBad, sendNow: apSendNow, sendMail: apSendMail, shareMail: apShareMail, crFetch, apsRaw, apsPut, addrPicker, markLeadProps, portalPF, setAddr, portalOpen, limAmt, adminAmt, siteReady: () => siteReady(), site: () => SITE,
+    shortDay: t => shortDay(t), longDay: d => apValidWords(d), nzDay: t => nzDayOf(t), now: () => AP_NOW(), addDays: (d, n) => OF.addDays(d, n), plink: (p, t, c) => plink(p, t, c), pill: (a, l) => ADDER.pill(a, l), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), portalNav: p => portalNav(p), pickBlock: st => addrPickerBlock(st), clean: () => { JDIRTY = false; }, keep: () => KEEP,
+    sentData: id => apSentData(id, true), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), expired: s => apExpired(s), versionUrl: (c, v) => apVersionUrl(c, v), shareLive: n => apShareLive(n), apsKeep: (id, s) => apsKeepSend(id, s, false), agKeep: (id, s) => agKeepSend(id, s), agentLoad: () => mlAgentLoad(), agentDetail: (...a) => viewAgentDetail(...a), viewTable: (...a) => viewTable(...a), propsGone: () => propsGoneQuick(), repTabs: on => repTabs(on),
+    // the appointment itself (T): its boxes, its checks, its saving, and its signing page's parts
+    TF, ID_PHOTO, chattels: CHATTELS_DEFAULT, front: () => tFront(), feePart: () => tFeePart(), feeShape: f => tFeeShape(f), collect: () => tCollect(), save: () => tSave(), show: p => tShow(p), validate: p => tValidate(p), filled: t => tFilled(t), err: m => tErr(m), reveals: () => tReveals(), tKeep: () => tKeep(), page3: () => tPage3(), bind3: () => tBind3(), counterDraw: (b, o) => counterDraw(b, o),
+    steer: (b, n) => { onBack = b; onNext = n; }, at: p => portalAt(p), inPerson: on => { INPERSON_VIEW = on; } });
   // the marketing plan sellers build on page two of their appraisal, Tim's check of it, and the example pictures (plan-ui.js, and plan-core.js for the rules)
   const PLU = window.PLANUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, okId, toast, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, when: t => fmtDT(t), look: o => window.LBX && LBX.open(o), pubUrl: p => sitePublicUrl(p), image: (f, edge) => rqImage(f, edge),
     rand: () => crypto.randomUUID().replace(/-/g, '').slice(0, 20), sentData: id => apSentData(id, true), campTotal: k => Math.round((computeCampaign(k).total + LIM_IN_PACKAGE) * 100) / 100,who: (snap, em) => apWho(snap, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s),
@@ -13635,6 +13673,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         FIG = ['c:ask', 'c:flat', 'c:thr', 'c:pct', 'c:aboveAmt', 'c:thr2', 'c:pct2', 'c:min', 'c:apprUrl', 'c:start', 'c:title', 'c:owners', 'a:pLove', 'a:chatOther'].concat(DESC_FIELDS.map(([k]) => 'a:' + k));
       const field = f => ({ label: N[f] || 'An answer in the agreement', say: v => typeof v === 'boolean' ? (v ? 'Ticked' : 'Not ticked') : KEEP_SAY(v), type: FIG.includes(f) ? 'fig' : 'words', both: /^a:.*(Detail|Other|pLove)$/.test(f) });
       KEEP.kind('agr', { field, send: (id, s) => agKeepSend(id, s) }); KEEP.kind('agl', { local: true, field }); }
+    KEEP.kind('qlist', { local: true, fields: { address: AF('The address'), people: AF('The owners'), pid: AF('The home'), key: AF('Its own number'), sig: AF('Its own number') } });   // 122: List a home, kept on this device until Next
     // the Sales library and the for-sale list feed the public report, the sale texts and his appraisals, so a correction is still his tap
     KEEP.kind('sale', { local: true, field: f => ({ label: { why: 'Why', ad: 'The advert', note: 'A new note' }[f] || SL_LABEL[f] }) });
     KEEP.kind('fsale', { local: true, field: f => ({ label: (FS_BOXES.find(x => x[0] === f) || [])[2] }) });
@@ -15819,16 +15858,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function arStart(b, from, id, kind) { const r = await leadCall(b, 'agent_area_report_new', { p: { from, id, kind: kind || 'seller' } }, 'Starting...'); if (r && okId(r.id)) { AR_SAVED = null; await portalNav(arGo(r.id, 'setup')); return r; } return null; }
 
-  // Reports (Tim, 29 December 2026: "instead of a header appraisals, make the header reports. And then have a couple of tabs"): the Appraisals
-  // list and the Area reports list are its two tabs, each at the address it had. The same switch as People and Professionals
-  const repTabs = on => `<nav class="pros-seg no-print" id="repTabs" aria-label="Appraisals or area reports">${[['appraisals', 'Appraisals'], ['area-reports', 'Area reports']].map(([to, t]) => to === on ? plink(to, t).replace('<a ', '<a aria-current="page" ') : plink(to, t)).join('')}</nav>`;
+  // Documents (Reports until Tim's drawing of 30 December 2026: "Reports becomes Documents"): its lists are its tabs, each at its own address, in this
+  // order. Two by two on a phone, one row from 640 px
+  const REP_TABS = [['appraisals', 'Appraisals'], ['area-reports', 'Area reports'], ['agreements', 'Agency agreements']];
+  const repTabs = on => `<nav class="pros-seg rep-tabs no-print" id="repTabs" aria-label="Documents">${REP_TABS.map(([to, t]) => to === on ? plink(to, t).replace('<a ', '<a aria-current="page" ') : plink(to, t)).join('')}</nav>`;
 
   // the list: every report, the newest first, with New, "Update it" where sales have come in since, and the visits
   async function viewAreaReports() {
-    header('Reports', '', 0); actions(false); main().innerHTML = '<div class="loading">Loading...</div>';
+    header('Documents', '', 0); actions(false); main().innerHTML = '<div class="loading">Loading...</div>';
     const rows = await arList(); if (CUR !== 'area-reports') return;
     main().innerHTML = `<div class="view-pad" id="arList"><span class="agent-flag af-plain">Only you see this</span>
-      <div class="p-head"><h1>Reports</h1><button class="btn primary" type="button" id="arNew" aria-expanded="false" aria-controls="arNewBox">+ New</button></div>
+      <div class="p-head"><h1>Documents</h1><button class="btn primary" type="button" id="arNew" aria-expanded="false" aria-controls="arNewBox">+ New</button></div>
       ${repTabs('area-reports')}
       <div class="card tight" id="arNewBox" hidden><label class="f" for="arNewQ" style="margin-top:0">Who is it for?</label><input type="text" id="arNewQ" maxlength="120" autocomplete="off" placeholder="Part of their name" data-nodirty><ul class="needs" id="arNewHits" aria-live="polite"></ul>
         <p class="small" style="margin:8px 0 0">Or open the ${plink('leads', 'lead')} or the ${plink('properties', 'property')} and tap "Make an area report" there.</p></div>
@@ -16326,7 +16366,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // Appraisals: picture tiles under the chips Drafts, Sent and Archived, one "more" button a tile; Removed as plain rows; the libraries in one fold
   let APV_TAB = 'drafts';
   async function viewPortalAppraisals(keep) {
-    header('Reports', '', 0); actions(false);
+    header('Documents', '', 0); actions(false);
     if (keep !== true) main().innerHTML = '<div class="loading">Loading...</div>';
     let rows = []; try { rows = (await must(sb.from('appraisal_views').select('id,property_id,title,address,status,updated_at,prepared_for').order('updated_at', { ascending: false }))) || []; } catch (_) { rows = []; }
     const shelf = await shelfRows('appraisal');
@@ -16363,7 +16403,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <td style="text-align:right">${withFile ? plink('properties', 'Its file', 'btn link') : `<button class="btn ghost" type="button" style="white-space:nowrap" data-apvdo="restore" data-id="${esc(s.record_id)}">Bring back</button>`}</td></tr>`; };
     const cur = lists[APV_TAB], body = APV_TAB === 'removed' ? cur.map(gone).join('') : cur.map(row).join('');
     main().innerHTML = `<div class="view-pad" id="apvList"><span class="agent-flag af-plain">Only you see this</span>
-      <div class="p-head" id="apvNewRow"><h1>Reports</h1>${plink('appraisals/new', '+ New', 'btn primary')}</div>
+      <div class="p-head" id="apvNewRow"><h1>Documents</h1>${plink('appraisals/new', '+ New', 'btn primary')}</div>
       ${repTabs('appraisals')}
       <div class="chip-row" role="tablist" style="margin-top:12px">${TABS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${APV_TAB === k}" data-apvtab="${k}" style="${APV_TAB === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${lists[k].length}</span></button>`).join('')}</div>
       ${cur.length ? APV_TAB === 'removed' ? `<div class="card tight" style="margin-top:10px"><table class="tbl" style="width:100%" id="apvRows"><tbody>${body}</tbody></table></div>` : `<ul class="lt-grid" id="apvRows">${body}</ul>`
@@ -16587,7 +16627,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // 113: the set-up saves as he types. Its boxes, as the record holds them (nothing kept: null), and a record with his values put in
   function KEEP_SAY(v) { const out = []; const walk = x => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === 'object') Object.keys(x).forEach(k => { if (!['key', 'id', 'kind', 'std', 'doc', 'lib', 'type', 'counts', 'tag'].includes(k)) walk(x[k]); }); else if (typeof x === 'string' && x.trim() || typeof x === 'number') out.push(String(x).trim()); }; walk(v); return out.join('\n').slice(0, 1500); }
-  const APS_BOTH = ['note', 'priceWording', 'method', 'basis', 'plan', 'plansOff', 'header', 'prep', 'order', 'off', 'words', 'dalmore', 'docs', 'closer', 'priorities'], APS_OWN = ['tabs', 'preparedFor', 'suburb', 'suburbLink', 'campaign', 'methodFigure', 'methodText', 'startDate', 'fee'];
+  const APS_BOTH = ['note', 'priceWording', 'method', 'basis', 'plan', 'plansOff', 'header', 'prep', 'order', 'off', 'words', 'dalmore', 'docs', 'closer', 'priorities'], APS_OWN = ['tabs', 'preparedFor', 'suburb', 'suburbLink', 'campaign', 'methodFigure', 'methodText', 'startDate', 'fee', 'basic', 'inspected', 'noSales'];
   function apsRaw(row, tpl) { const s = row.setup || {}, o = {}; APS_BOTH.concat(tpl ? [] : APS_OWN).forEach(k => { o[k] = s[k] == null ? null : s[k]; }); o.clip = (s.headerOpt || {}).clip || null;
     if (tpl) { o.name = row.name || null; o.suburbs = row.suburbs || null; } else { const l = (row.fields || {}).ranges; o.ranges = Array.isArray(l) && l.length ? l.map(r => ({ key: r.key, option: r.option || '', low: r.low, high: r.high })) : null; o.private_notes = row.private_notes || null; }
     return JSON.parse(JSON.stringify(o)); }
@@ -16599,6 +16639,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // why one box can't be used yet: the page's own checks, with every other box in order
   function apsKeepCheck(tpl) { return (k, v) => { if (k === 'private_notes' || k === 'clip') return ''; const s = { v: 1, campaign: { kind: 'standard' }, method: 'deadline', basis: 'comparables', plan: 'custom', note: '' };
     if (tpl) return APPR.checkTemplate(k === 'name' ? v : 'A template', k === 'suburbs' ? v || [] : [], k === 'name' || k === 'suburbs' ? s : Object.assign(s, { [k]: v })) || (k === 'prep' ? apsPrepBad(v) : '');
+    if (['basic', 'inspected', 'noSales'].includes(k)) return APPR.checkSetup(Object.assign({ v: 1, basic: true }, { [k]: v }, { basic: true }), [{ key: 'A', option: 'Your home', low: 1, high: 2 }], { draft: true });
     return APPR.checkSetup(k === 'ranges' ? s : Object.assign(s, k === 'methodFigure' ? { method: 'over' } : {}, { [k]: v }), k === 'ranges' ? apsRanges(v) : [{ key: 'A', option: 'Your home', low: 1, high: 2 }]); }; }
   const apsPrepBad = l => (l || []).some(x => !String(x.what || '').trim() && [x.why, x.cost, x.who].some(t => String(t || '').trim())) ? 'Each recommendation in Before you sell needs what to do.' : '';
   // what he changed goes into the record as it is now, so a change made elsewhere to another part of it is never lost; a part changed on both
@@ -16613,10 +16654,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const nx = apsPut(row, p, tpl); let r, w = null;
       if (tpl) r = await sb.rpc('agent_appraisal_template_keep', { p_id: id, p_seen: row.updated_at, p_name: nx.name, p_suburbs: nx.suburbs, p_setup: nx.setup });
       else {
-        const ranges = apsRanges((nx.fields || {}).ranges); let bad = APPR.checkSetup(nx.setup, ranges);
+        const ranges = apsRanges((nx.fields || {}).ranges); let bad = APPR.checkSetup(nx.setup, ranges, { draft: true });   // (draft: a basic one is kept before he has said everything it needs)
         if (!bad) { w = APPR.writeStandard(nx.setup, ranges, { address: row.address, preparedOn: row.prepared_on, cat: apsCat() }); bad = APPR.sectionsProblem([w.sections, w.title, nx.setup.preparedFor]); }
-        if (bad) { if ((row.sections || []).length) return { error: { message: bad } }; w = null; }
-        r = await sb.rpc('agent_appraisal_keep', { p_id: id, p_seen: row.updated_at, p_setup: nx.setup, p_fields: w ? w.fields : 'ranges' in p ? nx.fields : null, p_sections: w ? w.sections : null, p_title: w ? w.title : null, p_prepared_for: 'preparedFor' in p ? nx.setup.preparedFor || '' : null, p_private_notes: 'private_notes' in p ? nx.private_notes : null });
+        const full = 'basic' in p && !p.basic; if (bad) { if ((row.sections || []).length && !full) return { error: { message: bad } }; w = null; }
+        r = await sb.rpc('agent_appraisal_keep', { p_id: id, p_seen: row.updated_at, p_setup: nx.setup, p_fields: w ? w.fields : 'ranges' in p ? nx.fields : null, p_sections: w ? w.sections : full ? [] : null, p_title: w ? w.title : null, p_prepared_for: 'preparedFor' in p ? nx.setup.preparedFor || '' : null, p_private_notes: 'private_notes' in p ? nx.private_notes : null });
       }
       if (r.error) return r; if (!r.data) return { error: { message: 'try again.' } }; if (r.data.moved) continue;
       const now = apsRaw(r.data.row, tpl); return { data: { ok: true, now: Object.fromEntries(Object.keys(s.p).map(k => [k, now[k]])), row: r.data.row, written: !!w } };
@@ -17326,10 +17367,34 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const { data, error } = await sb.rpc('agent_appraisal_new_version', { p_id: rec.id });
     if (error || !data) { btn.disabled = false; atBtn(btn, netErr(error) ? 'No signal. Try again when you have signal; nothing was made.' : (error && error.message) || 'Not made. Try again.', 'err'); return; }
     // the copying is the same step "Finish copying photos and videos" runs, so a copy cut short carries on from where it stopped
+    const open = id => APPR.isBasic(rec.setup) ? portalOpen(`appraisals/${id}/basic`) : apsOpenSetup(id);   // a basic one opens on its own page
     const nid = data.appraisal_id, wayOk = data.existing || await WAY.carry(rec, nid), r = await apFinishCopy(nid);
-    if (!r.left && !wayOk) { atBtn(btn, 'The updated version is made. Check its way of selling in step 5.', 'err'); setTimeout(() => apsOpenSetup(nid), 3500); return; }
+    if (!r.left && !wayOk) { atBtn(btn, 'The updated version is made. Check its way of selling in step 5.', 'err'); setTimeout(() => open(nid), 3500); return; }
     atBtn(btn, r.left ?`The updated version is made, but ${apPendingWords(r.q)} didn't copy yet. Its page offers "Finish copying photos and videos".` : 'The updated version is made. Opening its set-up...', r.left ? 'err' : 'ok');
-    setTimeout(() => apsOpenSetup(nid), r.left ? 2500 : 600);
+    setTimeout(() => open(nid), r.left ? 2500 : 600);
+  }
+
+  // why the email, or what's changed, can't go as it is; '' when it can
+  function apSendBad(sub, body, chg) {
+    if (!sub) return 'Add a subject.';
+    if (!body.includes(AP_LINK)) return `Keep ${AP_LINK} in the email: it becomes their link when it goes.`;
+    if ((body.match(MAIL.BLANK_RE) || []).length) return 'Fill or delete the marked blanks first.';
+    const w = APPR.wordingProblem(sub + '\n' + body); if (w) return 'The email: ' + (w === APPR.FEE_WHERE ? 'fees and commission aren\'t mentioned in the appraisal email. Talk about them in person, or in the closing panel\'s blurb.' : w);
+    const no = chg ? APPR.wordingProblem(chg) : ''; return no ? 'What\'s changed: ' + (no === APPR.FEE_WHERE ? 'fees and commission aren\'t mentioned in the appraisal. Talk about them in person, or in the closing panel\'s blurb.' : no) : '';
+  }
+  // the one way an appraisal goes to its sellers, for the Send page and the quick listing: what it draws from elsewhere is frozen with it, it is sealed, then its
+  // email goes. { data, mail } once it is sealed (mail: whether the email went), or { bad }: nothing was sent, and nothing has changed
+  async function apSendNow(rec, { to, sub, body, day, chg, shares }) {
+    const extras = { validUntil: day }; if (chg) extras.whatChanged = chg; if ((shares || []).length) extras.shares = shares;   // 092
+    try { if (okId(rec.property_id)) extras.subject = await apvSubject(rec); } catch (_) { }
+    extras.stdDocs = await apStdDocs();   // 049: the very REA guide files the live page offered
+    await apCopySiteImages(rec);
+    await hlCopyForSend(rec);   // 041: the header library clip, copied byte for byte into the appraisal's own header folder
+    await apLibCopyForSend(rec);   // 051: each standard document's newest version, copied into the property's own docs folder
+    const { data, error } = await sb.rpc('agent_appraisal_send', { p_id: rec.id, p_recipients: to, p_subject: sub, p_body: body, p_extras: extras });
+    if (error || !data) return { bad: netErr(error) ? 'Not sent: no signal. Nothing has changed. Try again when you have signal.' : 'Not sent: ' + ((error && error.message) || 'try again.') };
+    JDIRTY = false;
+    return { data, mail: await apSendMail(data.mail_id) };
   }
 
   // the Send page: who it goes to (the property's owners and contacts with an email, and the contact of its open Questions before we
@@ -17417,12 +17482,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const to = chosen().map(c => c.email), sub = $('#apSub').value.trim(), body = $('#apBody').value, day = validDay;
       if (!to.length) return atBtn(sb_, 'Choose who it goes to.', 'err');
       { const no = apValidProblem(day); if (no) return atBtn(sb_, no + '.', 'err'); }
-      if (!sub) return atBtn(sb_, 'Add a subject.', 'err');
-      if (!body.includes(AP_LINK)) return atBtn(sb_, `Keep ${AP_LINK} in the email: it becomes their link when it goes.`, 'err');
-      if ((body.match(MAIL.BLANK_RE) || []).length) return atBtn(sb_, 'Fill or delete the marked blanks first.', 'err');
-      const w = APPR.wordingProblem(sub + '\n' + body); if (w) return atBtn(sb_, 'The email: ' + (w === APPR.FEE_WHERE ? 'fees and commission aren\'t mentioned in the appraisal email. Talk about them in person, or in the closing panel\'s blurb.' : w), 'err');
       const chg = isUpdate ? $('#apChanged').value.trim() : '', shs = $$('[data-apsendshare]').filter(x => x.checked);
-      { const no = chg ? APPR.wordingProblem(chg) : ''; if (no) return atBtn(sb_, 'What\'s changed: ' + (no === APPR.FEE_WHERE ? 'fees and commission aren\'t mentioned in the appraisal. Talk about them in person, or in the closing panel\'s blurb.' : no), 'err'); }
+      { const no = apSendBad(sub, body, chg); if (no) return atBtn(sb_, no, 'err'); }
       if (!$('#apRead').checked) return atBtn(sb_, 'Tick that you\'ve read the appraisal and the email first.', 'err');
       // 085: what is sent is what he read. If buyer development has moved on since, the draft takes it now and he reads it again
       { sb_.disabled = true; const bd = await buyFollow(rec); sb_.disabled = false; if (!bd.ok) return atBtn(sb_, 'Not sent. The appraisal uses buyer development, and ' + bd.why, 'err'); if (bd.changed) { $('#apRead').checked = false; return atBtn(sb_, 'Buyer development has changed, so the appraisal now shows the newest. Read it again, tick that you have, then send.', 'err'); } }
@@ -17441,16 +17502,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // what the look draws beyond the appraisal's own record, frozen with it: their "Yours" figures (worked out as this page does) and
       // copies of Tim's picture and About images in the appraisal's own folder (the database adds the suburb's sales and his About and
       // contact as they are now, and seals the lot)
-      const extras = { validUntil: day }; if (chg) extras.whatChanged = chg; if (shs.length) extras.shares = shs.map(x => x.dataset.apsendshare);   // 092
-      try { if (okId(rec.property_id)) extras.subject = await apvSubject(rec); } catch (_) { }
-      extras.stdDocs = await apStdDocs();   // 049: the very REA guide files the live page offered
-      await apCopySiteImages(rec);
-      await hlCopyForSend(rec);   // 041: the header library clip, copied byte for byte into the appraisal's own header folder
-      await apLibCopyForSend(rec);   // 051: each standard document's newest version, copied into the property's own docs folder
-      const { data, error } = await sb.rpc('agent_appraisal_send', { p_id: rec.id, p_recipients: to, p_subject: sub, p_body: body, p_extras: extras });
-      if (error || !data) { sb_.disabled = false; atBtn(sb_, netErr(error) ? 'Not sent: no signal. Nothing has changed. Try again when you have signal.' : 'Not sent: ' + ((error && error.message) || 'try again.'), 'err'); return; }
-      JDIRTY = false;
-      const r = await apSendMail(data.mail_id), sm = data.share_mail_ids && data.share_mail_ids.length ? await apShareMail(data.share_mail_ids) : null;   // 092
+      const { data, bad, mail: r } = await apSendNow(rec, { to, sub, body, day, chg, shares: shs.map(x => x.dataset.apsendshare) });
+      if (bad) { sb_.disabled = false; atBtn(sb_, bad, 'err'); return; }
+      const sm = data.share_mail_ids && data.share_mail_ids.length ? await apShareMail(data.share_mail_ids) : null;   // 092
       const lo = (data.left_out || []);
       $('#apSendDone').innerHTML = `<div class="card ${r.ok ? 'okc' : 'warnc'} tight" id="apSentNote"><p style="margin:0"><strong>${r.ok ? `Sent: version ${esc(data.version)}` : `Saved as sent (version ${esc(data.version)}), but the email didn't go`}</strong></p><p class="small" style="margin:6px 0 0">${esc(r.msg)}</p>
         ${sm ? `<p class="small" style="margin:6px 0 0" id="apSentShares">${sm.ok ? `${data.share_mail_ids.length === 1 ? 'The person' : 'The people'} it is shared with can open it too, and ${data.share_mail_ids.length === 1 ? 'has' : 'have'} been emailed.` : 'The email to a person it is shared with didn\'t go. Send it again from the appraisal.'}</p>` : ''}

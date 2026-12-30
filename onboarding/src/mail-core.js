@@ -504,10 +504,11 @@
     const reach = ph && (cf.call || cf.text) ? (cf.call && cf.text ? 'call or text me on ' : cf.call ? 'call me on ' : 'text me on ') + ph : em ? 'email me at ' + em : '';
     const body = [`Hello ${names(firsts) || 'there'},`,
       up ? `I've updated my appraisal of ${addr}. The new version is ready for you to look at, in the same private place as before:`
+        : i.basic ? `Thank you for showing me ${addr}. My written appraisal is ready: where I think buyers will land today, and what that rests on. It's private to you:`   // a basic one (122) says nothing of how he'd sell it, and has no button to press
         : `Thank you for having me through ${addr}. As promised, my appraisal is ready: where I think buyers will land, how I would sell it, and the marketing I would suggest. It's private to you:`,
       APPRAISAL_LINK,
       'Open the link and sign in with this email address. You\'ll get a sign-in email straight away, with no password needed. You can come back to it any time with the same link.',
-      up ? 'If anything in it raises a question, or you are ready to talk about next steps, press the button at the end of page two.'
+      i.basic ? '' : up ? 'If anything in it raises a question, or you are ready to talk about next steps, press the button at the end of page two.'
         : 'Take your time with it. When you\'re ready, press the button at the end of page two and answer four quick questions, so we can work out the right next step. There\'s no obligation.',
       reach ? `Any questions at all, just ${reach}.` : '', 'Tim'].filter(Boolean).join('\n\n');
     return { subject, body };
