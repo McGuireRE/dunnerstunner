@@ -1533,8 +1533,10 @@
   // either way, so the next look is at what there is now
   async function stillSame() {
     const sorted = v => JSON.stringify(v, (_, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, k) => Object.assign(o, { [k]: x[k] }), {}) : x), filled = a => Object.keys(a || {}).filter(k => k[0] !== '_' && a[k] != null && a[k] !== '').reduce((o, k) => Object.assign(o, { [k]: a[k] }), {});
-    const shown = () => sorted([filled(ANS), (A.legal || {}).choice || '', filled(CFG), P.map(p => [p.id, p.legal_name])]), was = shown(), had = P.filter(p => p.signed_at).length;
-    A = await must(sb.from('agreements').select('*').eq('id', A.id).single()); P = await must(sb.from('agreement_people').select('*').eq('agreement_id', A.id).order('position')); ME = P.find(p => p.user_id === SESSION.user.id) || null; CFG = A.config || {}; ANS = Object.assign({}, A.answers || {});
+    // Tim's private notes are nothing they can see
+    const shown = () => sorted([A.address, filled(ANS), (A.legal || {}).choice || '', Object.assign(filled(CFG), { agent_notes: null }), P.map(p => [p.id, p.legal_name])]), was = shown(), had = P.filter(p => p.signed_at).length;
+    const a = await must(sb.from('agreements').select('*').eq('id', A.id).single()), l = await must(sb.from('agreement_people').select('*').eq('agreement_id', A.id).order('position'));   // both, or neither
+    A = a; P = l; ME = P.find(p => p.user_id === SESSION.user.id) || null; CFG = A.config || {}; ANS = Object.assign({}, A.answers || {});
     if (shown() === was) return true; showStep(9); err(P.filter(p => p.signed_at).length > had ? 'Someone has just signed this agreement, and it has changed since you opened this page. Read it again, then sign.' : 'This agreement has changed since you opened this page. Read it again, then sign.'); return false; }
   NEXT[9] = async () => {
     if (!$('#sig0')) return true;

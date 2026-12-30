@@ -322,15 +322,15 @@ create function public.doc_out(p_offer uuid) returns boolean language sql stable
   select exists (select 1 from public.offer_signings g where g.offer_id = p_offer and g.status in ('ready', 'signing', 'held', 'complete') and not exists (select 1 from public.offer_rounds r where r.signing_id = g.id)) $$;
 -- the document as he has it now: what he has changed since it went out, over what went out
 create function public.doc_as_changed(p_doc jsonb) returns jsonb language sql immutable set search_path = public as $$ select (p_doc - 'next') || coalesce(p_doc->'next', '{}'::jsonb) $$;
--- a round is being sealed. What he changed while it was out and hadn't sent stays for whoever hasn't signed yet, and so does every email; what somebody has signed is as
--- they signed it. left: some of it couldn't stay, so his page says so, until he sends the next round if there is one
+-- a round is being sealed. What he changed while it was out and hadn't sent stays for whoever hasn't signed yet, and so does every email put right; what somebody has signed is as
+-- they signed it. Another name on their row is somebody else, so the address typed with it is never used for them. left: some of it couldn't stay, so his page says so, until he sends the next round if there is one
 create function public.doc_settled(p_doc jsonb, p_offer uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare n jsonb := p_doc->'next'; live jsonb := p_doc - 'next'; c int := jsonb_array_length(p_doc->'sides'); sides jsonb := '[]'; one jsonb; boxes jsonb; mine text[] := '{}'; i int;
 begin
   if n is null then return p_doc; end if;
   for i in 0..c - 1 loop
     if n->'sides'->i is null or exists (select 1 from public.offer_rounds r where r.offer_id = p_offer and r.side = case i when 0 then 'purchaser' else 'vendor' end) then
-      select jsonb_agg(t.x || jsonb_build_object('email', coalesce((select y->>'email' from jsonb_array_elements(n->'sides') s, jsonb_array_elements(s) y where y->>'id' = t.x->>'id'), t.x->>'email')) order by t.k) into one
+      select jsonb_agg(t.x || jsonb_build_object('email', coalesce((select y->>'email' from jsonb_array_elements(n->'sides') s, jsonb_array_elements(s) y where y->>'id' = t.x->>'id' and y->'name' = t.x->'name'), t.x->>'email')) order by t.k) into one
         from jsonb_array_elements(live->'sides'->i) with ordinality t(x, k);
       mine := mine || array(select x->>'id' from jsonb_array_elements(one) x);
     else one := n->'sides'->i; end if;

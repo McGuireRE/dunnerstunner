@@ -5325,9 +5325,9 @@ function docAnyFinal(r){ const o=PO().find(x=>x.id===r.offer_id); if(!docAny(o.i
   OE().push({id:OE().length+1,property_id:o.property_id,offer_id:o.id,at,actor:'system',kind:'agreement_formed',detail:{doc:o.doc.name,document:doc.number,round:r.doc_round,number:r.number,date:t,accepted_at:at,sha256:r.sha256,path:r.path}});
   OAG().push({id:uid(),offer_id:o.id,property_id:o.property_id,document_id:doc.id,round_id:r.id,path:r.path,sha256:r.sha256,size_bytes:r.size_bytes,agreement_date:nzDate(at),date_text:t,accepted_at:at,record:{doc:o.doc.name,base:{round:r.doc_round,sha256:r.sha256}},chain_last:OE()[OE().length-1].hash,confirmed_by:'system',locked_at:at,round_sha256:r.sha256,draw_version:(r.execution||{}).draw_version||'sign-draw-1',terms:{}});
   Object.assign(doc,{status:'agreed',agreed_at:at}); Object.assign(o,{status:'accepted',status_at:at,status_by:'system'}); }
-// doc_settled: as a round is sealed, what he hadn't sent stays for whoever hasn't signed, with every email
+// doc_settled: as a round is sealed, what he hadn't sent stays for whoever hasn't signed, with every email (of the same name: another name is somebody else)
 function docSettled(d,oid){ const {next:n,...live}=JSON.parse(JSON.stringify(d)); if(!n) return live; const mine=[], all=n.sides.flat();
-  const sides=live.sides.map((s,i)=>{ if(n.sides[i]&&!ORN().some(r=>r.offer_id===oid&&r.side===['purchaser','vendor'][i])) return n.sides[i]; s.forEach(x=>mine.push(x.id)); return s.map(x=>Object.assign({},x,{email:(all.find(y=>y.id===x.id)||x).email})); }), ids=sides.flat().map(x=>x.id);
+  const sides=live.sides.map((s,i)=>{ if(n.sides[i]&&!ORN().some(r=>r.offer_id===oid&&r.side===['purchaser','vendor'][i])) return n.sides[i]; s.forEach(x=>mine.push(x.id)); return s.map(x=>Object.assign({},x,{email:(all.find(y=>y.id===x.id&&y.name===x.name)||x).email})); }), ids=sides.flat().map(x=>x.id);
   if(new Set(ids).size<ids.length) return Object.assign(live,{left:true}); const at=(b,i)=>{ const k=n.boxes.findIndex(x=>x.id===b.id); return k<0?1000+i:k; };
   const boxes=live.boxes.map((b,i)=>[b,at(b,i)]).filter(([b])=>mine.includes(b.who)).concat(n.boxes.map((b,i)=>[b,i]).filter(([b])=>!mine.includes(b.who)&&ids.includes(b.who)&&!live.boxes.some(x=>x.id===b.id&&mine.includes(x.who)))).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);
   Object.assign(live,{sides,boxes}); return same({name:live.name,sides,boxes},{name:n.name,sides:n.sides,boxes:n.boxes})?live:Object.assign(live,{left:true}); }
@@ -5993,7 +5993,7 @@ function vendorOwnE(offerId){ const o=PO().find(x=>x.id===offerId)||{}; return l
 function purchaserOwnE(offerId){ const d=(PO().find(x=>x.id===offerId)||{}).details||{}, law=String((d.lawyer||{}).email||'').trim().toLowerCase();
   return lowAll([d.email,...(d.purchasers||[]).map(q=>q.email)]).filter(e=>e!==law&&!agentOwnE().includes(e)); }
 function mailAllowed(offerId,kind,signerId){ const o=PO().find(x=>x.id===offerId); if(!o) return [];
-  // 123: any other document's signed copy goes to each person who signed it, and to nobody else
+  // 123: any other document's signed copy goes to each person who signed it, at the address he has for them now, and to nobody else
   if(docAny(offerId)&&!['sign_link','reopened'].includes(kind)){ const s=OSR().find(x=>x.id===signerId), g=s&&OSG().find(x=>x.id===s.signing_id); return s&&g.offer_id===offerId&&s.finished_at&&!s.void_at&&kind===(g.side==='vendor'?'agreed_vendors':'agreed_purchasers')?lowAll([((o.doc.sides[g.side==='vendor'?1:0]||[])[s.position-1]||{}).email||s.email]):[]; }
   if(kind==='sign_link'||kind==='reopened'){ const sr=OSR().find(x=>x.id===signerId), g=sr&&OSG().find(x=>x.id===sr.signing_id); return sr&&g&&g.offer_id===offerId?lowAll([sr.email]):[]; }
   const d=o.details||{};

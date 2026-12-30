@@ -290,7 +290,7 @@ begin
   if n is null then return p_doc; end if;
   for i in 0..c - 1 loop
     if n->'sides'->i is null or exists (select 1 from public.offer_rounds r where r.offer_id = p_offer and r.side = case i when 0 then 'purchaser' else 'vendor' end) then
-      select jsonb_agg(t.x || jsonb_build_object('email', coalesce((select y->>'email' from jsonb_array_elements(n->'sides') s, jsonb_array_elements(s) y where y->>'id' = t.x->>'id'), t.x->>'email')) order by t.k) into one
+      select jsonb_agg(t.x || jsonb_build_object('email', coalesce((select y->>'email' from jsonb_array_elements(n->'sides') s, jsonb_array_elements(s) y where y->>'id' = t.x->>'id' and y->'name' = t.x->'name'), t.x->>'email')) order by t.k) into one
         from jsonb_array_elements(live->'sides'->i) with ordinality t(x, k);
       mine := mine || array(select x->>'id' from jsonb_array_elements(one) x);
     else one := n->'sides'->i; end if;
