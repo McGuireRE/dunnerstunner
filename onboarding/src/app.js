@@ -9538,7 +9538,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = '<div class="loading">Loading...</div>';
     const props = ((await ofSafe(sb.from('properties').select('id,address,stage,profile_only').order('updated_at', { ascending: false }))) || []).filter(p => !p.profile_only);   // 059: never a lead's property
     const offs = (await ofSafe(sb.from('property_offers').select('property_id,read_at,source,suspected_spam,doc'))) || [];
-    const count = pid => offs.filter(o => o.property_id === pid && !DOC.isAny(o) &&o.source && o.source !== 'manual' && !o.suspected_spam);
+    const count = pid => offs.filter(o => o.property_id === pid && !DOC.isAny(o) && o.source && o.source !== 'manual' && !o.suspected_spam);
     const stageName = st => (STAGES.find(x => x[0] === st) || [st, st || 'No stage'])[1];
     const ready = props.filter(p => OFFER_STAGES.includes(p.stage)), other = props.filter(p => !OFFER_STAGES.includes(p.stage) && !['sold', 'settled', 'withdrawn'].includes(p.stage));
     const row = p => { const c = count(p.id), n = c.filter(o => !o.read_at).length;
@@ -9788,7 +9788,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // an offer still waiting to be dealt with: from the form or entered by Tim (not the old 'manual' rows), not spam, and not
   // withdrawn, lapsed or declined. The Offers tile and "Needs you" both use this, so they agree.
   const DR_DONE_STAGES = ['sold', 'settled', 'withdrawn'];   // no warning for a property that has sold, settled or been withdrawn
-  function drLiveOffer(o) { return !!(o && o.source && o.source !== 'manual' && !o.suspected_spam && !DOC.isAny(o) &&!['withdrawn', 'lapsed', 'declined'].includes(o.status)); }
+  function drLiveOffer(o) { return !!(o && o.source && o.source !== 'manual' && !o.suspected_spam && !DOC.isAny(o) && !['withdrawn', 'lapsed', 'declined'].includes(o.status)); }
   function drBlankState(blanks) { blanks = blanks || []; return !blanks.length ? 'none' : drUsable(blanks) ? 'ok' : blanks.some(b => b.edition_checked) ? 'unapproved' : 'unchecked'; }
   // the warning card, for the offer entry ('entry'), the Offers tile ('tile') and the offer page ('offer'); '' when a blank is ready
   function drBlankWarnHTML(blanks, where, id, to) {   // to: the page that holds the form, for an agreement made in Doc signer

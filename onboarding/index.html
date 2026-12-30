@@ -17709,12 +17709,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     }
 
     /* ── its name and who signs: on Start, and on its own page ── */
-    const nameHTML = v => `<label class="f" for="daName" style="margin-top:0">What it's called</label><input type="text" id="daName" autocomplete="off" maxlength="120" value="${esc(v)}">`;
+    const nameHTML = (v, saves) => `<label class="f" for="daName" style="margin-top:0">What it's called</label><input type="text" id="daName"${saves ? ' data-nodirty' : ''} autocomplete="off" maxlength="120" value="${esc(v)}">`;
     // locked: the sides that have signed, whose names stay as they are
     function who(box, sides, locked, changed) {
-      const S = copy(sides).map(s => s.length ? s : [{ id: rid(), name: '', email: '' }]), no = i => (locked || []).includes(i);
+      const S = copy(sides).map(s => s.length ? s : [{ id: rid(), name: '', email: '' }]), no = i => (locked || []).includes(i), own = changed ? ' data-nodirty' : '';   // his page here saves as he goes
       const pull = () => { $$('[data-dap]', box).forEach(c => { const [i, j] = c.dataset.dap.split('.'), p = S[i][j]; p.name = no(+i) ? p.name : $('[data-k=name]', c).value; p.email = $('[data-k=email]', c).value; }); return S; };
-      const row = (p, i, j) => `<div class="qk-owner" data-dap="${i}.${j}">${no(i) ? `<p style="margin:8px 0 0" translate="no"><b>${esc(p.name)}</b></p>` : `<label class="f" for="daN${i}${j}">Name</label><input type="text" id="daN${i}${j}" data-k="name" autocomplete="off" maxlength="200" value="${esc(p.name)}">`}<label class="f" for="daE${i}${j}">Email, to sign on their own phone</label><input type="email" id="daE${i}${j}" data-k="email" autocomplete="off" maxlength="254" value="${esc(p.email)}">${!no(i) && (S[i].length > 1 || i) ? `<button class="btn link" type="button" data-darm="${i}.${j}">Take them off</button>` : ''}</div>`;
+      const row = (p, i, j) => `<div class="qk-owner" data-dap="${i}.${j}">${no(i) ? `<p style="margin:8px 0 0" translate="no"><b>${esc(p.name)}</b></p>` : `<label class="f" for="daN${i}${j}">Name</label><input type="text" id="daN${i}${j}"${own} data-k="name" autocomplete="off" maxlength="200" value="${esc(p.name)}">`}<label class="f" for="daE${i}${j}">Email, to sign on their own phone</label><input type="email" id="daE${i}${j}"${own} data-k="email" autocomplete="off" maxlength="254" value="${esc(p.email)}">${!no(i) && (S[i].length > 1 || i) ? `<button class="btn link" type="button" data-darm="${i}.${j}">Take them off</button>` : ''}</div>`;
       const draw = at => { box.innerHTML = S.map((s, i) => `<div data-daside="${i}"><p class="qk-h"${i ? ' style="margin-top:16px"' : ''}>${S.length < 2 ? 'Who signs' : i ? 'Who signs after them' : 'Who signs first'}</p>${s.map((p, j) => row(p, i, j)).join('')}${no(i) || s.length > 11 ? '' : `<button class="btn link" type="button" data-daadd="${i}">+ Someone who signs with them</button>`}</div>`).join('') + (S.length < 2 && !(locked || []).length ? '<button class="btn link" type="button" id="daTwo">+ Someone who signs after them</button>' : '');
         const add = (i, fresh) => { pull(); if (fresh) S.push([]); S[i].push({ id: rid(), name: '', email: '' }); draw(`#daN${i}${S[i].length - 1}`); if (changed) changed(); };
         $$('[data-daadd]', box).forEach(b => b.addEventListener('click', () => add(+b.dataset.daadd))); const t = $('#daTwo', box); if (t) t.addEventListener('click', () => add(1, true));
@@ -17724,7 +17724,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     }
     // empty rows nobody filled in are left out; a second side with nobody in it isn't a side
     const cleanSides = s => s.map(l => l.filter(p => p.name || p.email)).filter((l, i) => !i || l.length);
-    const askHTML = P => `<div class="card tight" id="daAsk">${nameHTML(P.name)}${P.known ? '<p class="small" id="daKnown">You\'ve used this form before, so its places are ready.</p>' : ''}<div id="daWho" style="margin-top:14px"></div></div>`;
+    const askHTML = P => `<div class="card tight" id="daAsk">${nameHTML(P.name)}${P.known ? '<p class="small" id="daKnown">You\'ve used this form before, so its places are ready.</p>' : ''}<div id="daWho" style="margin-top:14px"></div><div id="dsOwners"></div></div>`;
     const askWire = P => { const W = who($('#daWho'), P.sides); return { fill: W.fill, read: () => ({ name: tidy($('#daName').value), sides: cleanSides(W.all()) }), bad: () => { const n = tidy($('#daName').value); if (!n) return ['#daName', 'Add what it\'s called.']; const t = D.whoBad(cleanSides(W.all())); return t ? ['#daWho input', t] : null; } }; };
 
     /* ── its page ── */
@@ -17799,10 +17799,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         <div class="dr-nav"${sizes.length < 2 ? ' data-one' : ''}><label class="sr" for="daPage">Page</label><select id="daPage"${sizes.length < 2 ? ' hidden' : ''}></select><span class="dr-zoom"><button class="btn link" type="button" id="daOut" aria-label="Zoom out">&minus;</button><span id="daZoom">100%</span><button class="btn link" type="button" id="daIn" aria-label="Zoom in">+</button></span></div>
         <div id="daCanvas" class="dr-holder"></div>
         ${fixed ? '' : `<div class="da-tools" id="daTools"><div id="daPeople" class="da-people" role="group" aria-label="Who the box is for"></div><div class="da-two"><button class="btn ghost" type="button" id="daSig">+ Signature</button><button class="btn ghost" type="button" id="daInit">+ Initials</button></div><p class="small" id="daSay" role="status" aria-live="polite"></p><button class="btn link" type="button" id="daOff" hidden>Take this box off</button></div>`}
-        ${doc.print && !R.length ? `<label class="choice cb" id="daRem"><input type="checkbox" id="daRemember"${doc.remember ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Remember these places for this form</span></span></label>` : ''}
-        ${R.length ? `<label class="choice cb"><input type="checkbox" id="daChanges"${X.changes ? ' checked' : ''}><span class="mark"></span><span><span class="ct">They can change it from their link</span></span></label>` : ''}
+        ${doc.print && !R.length ? `<label class="choice cb" id="daRem"><input type="checkbox" id="daRemember" data-nodirty${doc.remember ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Remember these places for this form</span></span></label>` : ''}
+        ${R.length ? `<label class="choice cb"><input type="checkbox" id="daChanges" data-nodirty${X.changes ? ' checked' : ''}><span class="mark"></span><span><span class="ct">They can change it from their link</span></span></label>` : ''}
         <p class="small err" id="daSaved" role="alert"></p><div class="toolbar" id="daBar"><button class="btn primary" type="button" id="daSend">Send to sign</button><button class="btn ghost" type="button" id="daHere">Sign on this device</button></div>
-        <details class="card tight" id="daNames"><summary>Its name and who signs</summary>${R.length ? '' : nameHTML(doc.name)}<div id="daWho" style="margin-top:14px"></div></details>${R.length ? cards(X) : ''}
+        <details class="card tight" id="daNames"><summary>Its name and who signs</summary>${R.length ? '' : nameHTML(doc.name, true)}<div id="daWho" style="margin-top:14px"></div></details>${R.length ? cards(X) : ''}
         <div class="toolbar">${X.live ? '<button class="btn ghost" type="button" id="daLeave">Leave it as it went out</button>' : ''}${foot(X, true)}</div></div>`;
       H.top(); footWire(X); const lv = $('#daLeave'); if (lv) lv.addEventListener('click', () => X.again()); const pageEl = $('#daPlaces'), here = () => pageEl.isConnected && X.here(), say = t => { const e = $('#daSay'); if (e) e.textContent = t; };
 
@@ -29726,7 +29726,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = '<div class="loading">Loading...</div>';
     const props = ((await ofSafe(sb.from('properties').select('id,address,stage,profile_only').order('updated_at', { ascending: false }))) || []).filter(p => !p.profile_only);   // 059: never a lead's property
     const offs = (await ofSafe(sb.from('property_offers').select('property_id,read_at,source,suspected_spam,doc'))) || [];
-    const count = pid => offs.filter(o => o.property_id === pid && !DOC.isAny(o) &&o.source && o.source !== 'manual' && !o.suspected_spam);
+    const count = pid => offs.filter(o => o.property_id === pid && !DOC.isAny(o) && o.source && o.source !== 'manual' && !o.suspected_spam);
     const stageName = st => (STAGES.find(x => x[0] === st) || [st, st || 'No stage'])[1];
     const ready = props.filter(p => OFFER_STAGES.includes(p.stage)), other = props.filter(p => !OFFER_STAGES.includes(p.stage) && !['sold', 'settled', 'withdrawn'].includes(p.stage));
     const row = p => { const c = count(p.id), n = c.filter(o => !o.read_at).length;
@@ -29976,7 +29976,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // an offer still waiting to be dealt with: from the form or entered by Tim (not the old 'manual' rows), not spam, and not
   // withdrawn, lapsed or declined. The Offers tile and "Needs you" both use this, so they agree.
   const DR_DONE_STAGES = ['sold', 'settled', 'withdrawn'];   // no warning for a property that has sold, settled or been withdrawn
-  function drLiveOffer(o) { return !!(o && o.source && o.source !== 'manual' && !o.suspected_spam && !DOC.isAny(o) &&!['withdrawn', 'lapsed', 'declined'].includes(o.status)); }
+  function drLiveOffer(o) { return !!(o && o.source && o.source !== 'manual' && !o.suspected_spam && !DOC.isAny(o) && !['withdrawn', 'lapsed', 'declined'].includes(o.status)); }
   function drBlankState(blanks) { blanks = blanks || []; return !blanks.length ? 'none' : drUsable(blanks) ? 'ok' : blanks.some(b => b.edition_checked) ? 'unapproved' : 'unchecked'; }
   // the warning card, for the offer entry ('entry'), the Offers tile ('tile') and the offer page ('offer'); '' when a blank is ready
   function drBlankWarnHTML(blanks, where, id, to) {   // to: the page that holds the form, for an agreement made in Doc signer
