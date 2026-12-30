@@ -9677,7 +9677,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // draft it again with what he typed on the newest draft; { sameDraft } is that draft
   // the chattels are changed on the offer's page, so when they are all that changed there, everything else he typed on the draft stays
   async function drLastCarry(oid) {
-    const l = ((await must(sb.from('offer_drafts').select('id,number,edits,details').eq('offer_id', oid).order('number', { ascending: false }).limit(1))) || [])[0] || {}, E = l.edits || {}, c = drCarry(E); if (!(E.items || {}).doc_print) return c;
+    const l = ((await must(sb.from('offer_drafts').select('id,number,edits,details,needs').eq('offer_id', oid).order('number', { ascending: false }).limit(1))) || [])[0] || {}, c = drCarry(l.edits); if (!((l.edits || {}).items || {}).doc_print) return c;
+    // never what that draft refused to print, or he could only get it again
+    const no = (l.needs || []).map(n => (/^(?:font|privacy)_(.+)$/.exec(n.id) || [])[1]).filter(Boolean), E = { items: {} }; Object.entries(l.edits.items).forEach(([k, v]) => { if (!no.includes(k) && !(no.includes('further_terms') && /^ft_/.test(k))) E.items[k] = v; });
+    ['items', 'typed'].forEach(w => Object.keys(c[w] || {}).forEach(k => { if (no.includes(k)) delete c[w][k]; }));
     const o = await must(sb.from('property_offers').select('id,property_id,details').eq('id', oid).single()), but = x => { const y = Object.assign({}, x); delete y.chattels_add; delete y.chattels_exclude; return JSON.stringify(drCanon(y)); };
     if (!l.details || but(l.details) !== but(o.details)) return c;
     // his own words for the home and the sellers stay as well, as long as Home and sellers is as it was
@@ -10412,7 +10415,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const docF = o.doc ? await must(sb.rpc('agent_doc_read', { p_property: o.property_id, p_offer: o.id })) : null, moved = !!docF && docF.print !== (E.items || {}).doc_print, doc = !!docF && newest; DOCS.mark(o);
     const stale = changed || newerMap || newerBlank || moved;
     // a place left empty on the blank: typed here, on the line that asks for it
-    const fillBox = n => n.fill && newest && !ap ? `<div class="toolbar ds-fill"><label class="sr" for="drFill_${esc(n.fill)}">${esc(DR.LABELS[n.fill] || n.fill)}</label><input type="text" id="drFill_${esc(n.fill)}" data-edit="${esc(n.fill)}" data-orig="" maxlength="1000" autocomplete="off"><button class="btn ghost" type="button" data-fillgo="${esc(n.fill)}">Put it on</button></div>`
+    const fillBox = n => n.fill && newest && !ap ? `<div class="toolbar ds-fill"><label class="sr" for="drFill_${esc(n.fill)}">${esc(DR.LABELS[n.fill] || n.text.split(':')[0])}</label><input type="text" id="drFill_${esc(n.fill)}" data-edit="${esc(n.fill)}" data-orig="" maxlength="1000" autocomplete="off"><button class="btn ghost" type="button" data-fillgo="${esc(n.fill)}">Put it on</button></div>`
       : /^(home_places|deposit_place|chattels_place)$/.test(n.id) && newest && !ap ? '<div class="toolbar"><button class="btn ghost" type="button" data-placesgo>Put its place on the form</button></div>'
       : o.doc && /^((font|privacy)_chattels_add|chattels_(check|new|unread))$/.test(n.id) && newest && !ap ? ` ${plink(`properties/${o.property_id}/offers/${o.id}/correct`, 'Change the chattels', 'btn link')}` : '';
     const items = d.placed.filter(x => x.kind !== 'strike' && x.kind !== 'lines' && x.id !== 'further_terms'), strikes = d.placed.filter(x => x.kind === 'strike' || x.kind === 'lines'), ft = d.placed.find(x => x.id === 'further_terms');

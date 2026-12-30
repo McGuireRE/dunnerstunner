@@ -7809,7 +7809,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // the first amount of money written in some words, or 0: "$1.2 million plus GST", "$1 200 000", "655k". marked: only one with a dollar sign, or the word dollars
   const MONEY_RE = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?(?!\\d)|\\d{1,3}(?: \\d{3})+(?!\\d)|\\d[\\d,]*(?:\\.\\d+)?)\\s*(?:(k|m|mill?|thousand|million)\\b)?';
   function moneyIn(t, marked) {
-    t = String(t || ''); const m = new RegExp('\\$\\s*' + MONEY_RE, 'i').exec(t) || new RegExp('(?:^|[^\\d.,])' + MONEY_RE + '\\s*dollars\\b', 'i').exec(t) || (marked ? null : new RegExp('(?:^|[^\\d.,])' + MONEY_RE, 'i').exec(t));
+    t = String(t || '').replace(/[\u00a0\u2007\u2009\u202f]/g, ' '); const m = new RegExp('\\$\\s*' + MONEY_RE, 'i').exec(t) || new RegExp('(?:^|[^\\d.,])' + MONEY_RE + '\\s*dollars\\b', 'i').exec(t) || (marked ? null : new RegExp('(?:^|[^\\d.,])' + MONEY_RE, 'i').exec(t));
     return m ? Math.round(+m[1].replace(/[, ]/g, '') * (/^(k|thousand)$/i.test(m[2] || '') ? 1e3 : m[2] ? 1e6 : 1) * 100) / 100 : 0;
   }
   function depositAmount(t) {
@@ -8777,10 +8777,10 @@ window.JOURNEY_MEDIA_HINTS = {
     (d.purchasers || []).forEach(p => own.push({ who: 'a purchaser', email: p.email, phone: p.phone })); own.push({ who: 'the buyer', email: d.email, phone: d.phone });
     (input.parties || []).forEach(p => own.push({ who: p.who || 'a vendor', email: p.email, phone: p.phone }));
     const O = ownContacts(own);
-    for (let i = items.length - 1; i >= 0; i--) { const hit = holdsOwn(items[i].text, O); if (!hit) continue;
+    for (let i = items.length - 1; i >= 0; i--) { const hit = holdsOwn(items[i].text, O) || (items[i].term_texts || []).map(t => holdsOwn(t, O)).find(Boolean); if (!hit) continue;
       need('privacy_' + items[i].id, `${items[i].label}: left off, because it holds ${hit}'s own phone or email. Only the lawyers' details go on the agreement.`, true); items.splice(i, 1); }
     // words that couldn't go on (letters the font lacks, someone's own phone) are typed again beside the line that says so: with nothing on the page there is no other box for them
-    needs.forEach(n => { const k = (/^(?:font|privacy)_(.+)$/.exec(n.id) || [])[1]; if (n.blocking && k && k !== 'chattels_add' && Object.prototype.hasOwnProperty.call(LABELS, k) && (input.property || k === 'deposit')) n.fill = k; });
+    needs.forEach(n => { const k = (/^(?:font|privacy)_(.+)$/.exec(n.id) || [])[1]; if (n.blocking && k && !/^(chattels_add|further_terms)$/.test(k) && (Object.prototype.hasOwnProperty.call(LABELS, k) || /^name_(vendor|purchaser)_\d+$/.test(k)) && (input.property || k === 'deposit')) n.fill = k; });
     if (!needs.find(n => n.id === 'privacy_check')) need('privacy_check', "Only the lawyers' contact details are on the agreement, never the purchasers' or vendors' own.", false);
     // the highest further term number used or retired: later terms (a re-draft, a counteroffer) carry on from it
     const term_last = Math.max(base, ftn, ...[...retired]);
@@ -30235,7 +30235,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // draft it again with what he typed on the newest draft; { sameDraft } is that draft
   // the chattels are changed on the offer's page, so when they are all that changed there, everything else he typed on the draft stays
   async function drLastCarry(oid) {
-    const l = ((await must(sb.from('offer_drafts').select('id,number,edits,details').eq('offer_id', oid).order('number', { ascending: false }).limit(1))) || [])[0] || {}, E = l.edits || {}, c = drCarry(E); if (!(E.items || {}).doc_print) return c;
+    const l = ((await must(sb.from('offer_drafts').select('id,number,edits,details,needs').eq('offer_id', oid).order('number', { ascending: false }).limit(1))) || [])[0] || {}, c = drCarry(l.edits); if (!((l.edits || {}).items || {}).doc_print) return c;
+    // never what that draft refused to print, or he could only get it again
+    const no = (l.needs || []).map(n => (/^(?:font|privacy)_(.+)$/.exec(n.id) || [])[1]).filter(Boolean), E = { items: {} }; Object.entries(l.edits.items).forEach(([k, v]) => { if (!no.includes(k) && !(no.includes('further_terms') && /^ft_/.test(k))) E.items[k] = v; });
+    ['items', 'typed'].forEach(w => Object.keys(c[w] || {}).forEach(k => { if (no.includes(k)) delete c[w][k]; }));
     const o = await must(sb.from('property_offers').select('id,property_id,details').eq('id', oid).single()), but = x => { const y = Object.assign({}, x); delete y.chattels_add; delete y.chattels_exclude; return JSON.stringify(drCanon(y)); };
     if (!l.details || but(l.details) !== but(o.details)) return c;
     // his own words for the home and the sellers stay as well, as long as Home and sellers is as it was
@@ -30970,7 +30973,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const docF = o.doc ? await must(sb.rpc('agent_doc_read', { p_property: o.property_id, p_offer: o.id })) : null, moved = !!docF && docF.print !== (E.items || {}).doc_print, doc = !!docF && newest; DOCS.mark(o);
     const stale = changed || newerMap || newerBlank || moved;
     // a place left empty on the blank: typed here, on the line that asks for it
-    const fillBox = n => n.fill && newest && !ap ? `<div class="toolbar ds-fill"><label class="sr" for="drFill_${esc(n.fill)}">${esc(DR.LABELS[n.fill] || n.fill)}</label><input type="text" id="drFill_${esc(n.fill)}" data-edit="${esc(n.fill)}" data-orig="" maxlength="1000" autocomplete="off"><button class="btn ghost" type="button" data-fillgo="${esc(n.fill)}">Put it on</button></div>`
+    const fillBox = n => n.fill && newest && !ap ? `<div class="toolbar ds-fill"><label class="sr" for="drFill_${esc(n.fill)}">${esc(DR.LABELS[n.fill] || n.text.split(':')[0])}</label><input type="text" id="drFill_${esc(n.fill)}" data-edit="${esc(n.fill)}" data-orig="" maxlength="1000" autocomplete="off"><button class="btn ghost" type="button" data-fillgo="${esc(n.fill)}">Put it on</button></div>`
       : /^(home_places|deposit_place|chattels_place)$/.test(n.id) && newest && !ap ? '<div class="toolbar"><button class="btn ghost" type="button" data-placesgo>Put its place on the form</button></div>'
       : o.doc && /^((font|privacy)_chattels_add|chattels_(check|new|unread))$/.test(n.id) && newest && !ap ? ` ${plink(`properties/${o.property_id}/offers/${o.id}/correct`, 'Change the chattels', 'btn link')}` : '';
     const items = d.placed.filter(x => x.kind !== 'strike' && x.kind !== 'lines' && x.id !== 'further_terms'), strikes = d.placed.filter(x => x.kind === 'strike' || x.kind === 'lines'), ft = d.placed.find(x => x.id === 'further_terms');

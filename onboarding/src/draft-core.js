@@ -842,10 +842,10 @@
     (d.purchasers || []).forEach(p => own.push({ who: 'a purchaser', email: p.email, phone: p.phone })); own.push({ who: 'the buyer', email: d.email, phone: d.phone });
     (input.parties || []).forEach(p => own.push({ who: p.who || 'a vendor', email: p.email, phone: p.phone }));
     const O = ownContacts(own);
-    for (let i = items.length - 1; i >= 0; i--) { const hit = holdsOwn(items[i].text, O); if (!hit) continue;
+    for (let i = items.length - 1; i >= 0; i--) { const hit = holdsOwn(items[i].text, O) || (items[i].term_texts || []).map(t => holdsOwn(t, O)).find(Boolean); if (!hit) continue;
       need('privacy_' + items[i].id, `${items[i].label}: left off, because it holds ${hit}'s own phone or email. Only the lawyers' details go on the agreement.`, true); items.splice(i, 1); }
     // words that couldn't go on (letters the font lacks, someone's own phone) are typed again beside the line that says so: with nothing on the page there is no other box for them
-    needs.forEach(n => { const k = (/^(?:font|privacy)_(.+)$/.exec(n.id) || [])[1]; if (n.blocking && k && k !== 'chattels_add' && Object.prototype.hasOwnProperty.call(LABELS, k) && (input.property || k === 'deposit')) n.fill = k; });
+    needs.forEach(n => { const k = (/^(?:font|privacy)_(.+)$/.exec(n.id) || [])[1]; if (n.blocking && k && !/^(chattels_add|further_terms)$/.test(k) && (Object.prototype.hasOwnProperty.call(LABELS, k) || /^name_(vendor|purchaser)_\d+$/.test(k)) && (input.property || k === 'deposit')) n.fill = k; });
     if (!needs.find(n => n.id === 'privacy_check')) need('privacy_check', "Only the lawyers' contact details are on the agreement, never the purchasers' or vendors' own.", false);
     // the highest further term number used or retired: later terms (a re-draft, a counteroffer) carry on from it
     const term_last = Math.max(base, ftn, ...[...retired]);

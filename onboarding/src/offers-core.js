@@ -484,7 +484,7 @@
   // the first amount of money written in some words, or 0: "$1.2 million plus GST", "$1 200 000", "655k". marked: only one with a dollar sign, or the word dollars
   const MONEY_RE = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?(?!\\d)|\\d{1,3}(?: \\d{3})+(?!\\d)|\\d[\\d,]*(?:\\.\\d+)?)\\s*(?:(k|m|mill?|thousand|million)\\b)?';
   function moneyIn(t, marked) {
-    t = String(t || ''); const m = new RegExp('\\$\\s*' + MONEY_RE, 'i').exec(t) || new RegExp('(?:^|[^\\d.,])' + MONEY_RE + '\\s*dollars\\b', 'i').exec(t) || (marked ? null : new RegExp('(?:^|[^\\d.,])' + MONEY_RE, 'i').exec(t));
+    t = String(t || '').replace(/[\u00a0\u2007\u2009\u202f]/g, ' '); const m = new RegExp('\\$\\s*' + MONEY_RE, 'i').exec(t) || new RegExp('(?:^|[^\\d.,])' + MONEY_RE + '\\s*dollars\\b', 'i').exec(t) || (marked ? null : new RegExp('(?:^|[^\\d.,])' + MONEY_RE, 'i').exec(t));
     return m ? Math.round(+m[1].replace(/[, ]/g, '') * (/^(k|thousand)$/i.test(m[2] || '') ? 1e3 : m[2] ? 1e6 : 1) * 100) / 100 : 0;
   }
   function depositAmount(t) {
