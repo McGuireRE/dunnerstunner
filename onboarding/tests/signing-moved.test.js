@@ -88,5 +88,18 @@ const K = require('./quick-kit.js'), { P } = K, sellers = require('fs').readFile
     await change(`a.status = 'parked'; a.legal = Object.assign({}, a.legal, { lawyer: 'Rb Lawyer' });`, g.id); await p.click('label:has(> input[name="legal"][value="have"])'); await p.click('#next'); await k.wait(1500); expect((await ag()).status === 'parked' && /Paused while your lawyer/.test(await h1()), 'still on hold: ' + (await ag()).status + ' ' + await h1());
     await p.click('#next'); await k.wait(500); await X.toSign(); expect((await ag()).status === 'sent', 'heard back, the same answer as before takes it off hold: ' + (await ag()).status); await Q.sign('#sig0'); await p.click('#next'); await k.wait(3500); expect((await sigs()).length === 1, 'signed: ' + await Q.errText()); });
 
+  await step('while it saves', false, async X => {
+    const { p, k, expect, change, signHere, sigs, ag, Q } = X, g = await out(X);
+    // his page has looked, and is saving the owners, when the answer changes on a phone: written as the second owner's name is
+    await change(`let n = w[1].legal_name; Object.defineProperty(w[1], 'legal_name', { enumerable: true, configurable: true, get: () => n, set: v => { n = v; a.legal = Object.assign({}, a.legal, { choice: 'have' }); } });`, g.id);
+    await signHere(); await k.wait(3000); expect(!(await sigs()).length && STOP.test(await Q.errText()) && await p.locator('[name="tLegal"][value="have"]').isChecked(), 'stopped, and shown it: ' + await Q.errText()); await signHere(); await k.wait(3500); const s = await sigs(); expect(s.length === 1 && s[0].snapshot.front_page.legal === 'Received' && (await ag()).legal.choice === 'have', 'then signed to it'); });
+
+  await step('further on, on their phone', false, async X => {
+    const { k, expect, change, signHere, sigs, Q } = X, g = await out(X); await change(`a.answers = Object.assign({}, a.answers, { _step: 8 }); w[0].signed_at = new Date().toISOString();`, g.id); await signHere(); await k.wait(3500); expect((await sigs()).length === 1, 'how far they had got is no change, and is not written again: ' + await Q.errText()); });
+
+  await step('opened while on hold', false, async X => {
+    const { p, k, expect, change, ag, Q } = X, g = await out(X); await change(`a.status = 'parked'; a.legal = Object.assign({}, a.legal, { lawyer: 'Rb Lawyer' });`, g.id); await k.go('properties/' + P.FILE, 900); await k.go(`properties/${P.FILE}/agreement/${g.id}/edit/3`, 1500); await p.waitForSelector('[data-signnow]', { timeout: 15000 });
+    await p.click('#tSendPhones'); await k.wait(2000); expect((await ag()).status === 'parked' && /with their lawyer/.test(await Q.errText()), 'not sent, and he is told why: ' + await Q.errText()); await X.pick('[name="tLegal"][value="waive"]'); await p.click('#tSendPhones'); await k.wait(2500); expect((await ag()).status === 'sent', 'with the answer, it goes: ' + (await ag()).status); });
+
   await b.close(); console.log(JSON.stringify({ errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })().catch(e => { console.log(JSON.stringify({ errs: [String(e.stack || e)] })); process.exit(1); });

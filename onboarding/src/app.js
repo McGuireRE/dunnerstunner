@@ -5176,6 +5176,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           T.ag.legal = g.legal || {}; T.legalPick = T.law ? T.law.says : T.legalPick; T.people =T.people.map(p => L.find(x => x.id === p.id && x.signed_at) || p); }
         // what the page filled in by itself (the usual answers) was never typed, so never saved: the first to sign here signs it, so it goes on the agreement now. Once someone has signed the terms are fixed,
         // so what is the same is not written again. A box empty here and not there at all in the database is no change
+        // and how far they had got on their phone is no part of the terms: once signed it stays as it is there
+        if (signed) { const at = (g.answers || {})._step; row.answers = Object.assign({}, row.answers); if (at === undefined) delete row.answers._step; else row.answers._step = at; }
         ['config', 'answers'].forEach(f => { if (tSame(g[f], row[f])) delete row[f]; }); }
       if (T.id) await must(sb.from('agreements').update(row).eq('id', T.id));
       else {
@@ -5753,7 +5755,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // recording it is also what takes the agreement off hold, so with a lawyer it is recorded even when it is the answer they gave before
   async function tRecordLegal() {
     const pick = tLawSet() || T.legalPick, held = T.ag.status === 'parked';
-    if (['have', 'waive'].includes(pick) && (held || (T.ag.legal || {}).choice !== pick)) { await must(sb.rpc('agent_set_legal', { a: T.id, choice: pick })); T.ag.legal = Object.assign({}, T.ag.legal, { choice: pick }); if (held) { T.ag.status = 'sent'; T.law = Object.assign({}, T.law, { choice: pick, status: 'sent' }); } }
+    if (['have', 'waive'].includes(pick) && (held || (T.ag.legal || {}).choice !== pick)) { await must(sb.rpc('agent_set_legal', { a: T.id, choice: pick })); T.ag.legal = Object.assign({}, T.ag.legal, { choice: pick }); if (held) T.ag.status = 'sent'; T.law = Object.assign({}, T.law, { choice: pick }, held ? { status: 'sent' } : {}); }
   }
   function tBind3() {
     const feeSeen = JSON.stringify(window.FEE.pick(T.c)), whoNow = () => JSON.stringify(T.people.map(p => p.legal_name || '').filter(Boolean).sort()), whoSeen = whoNow();   // the fee and the names on this page as they read it: nobody signs to another
@@ -5798,7 +5800,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const blob = await new Promise(res => $('#pad_' + pid).toBlob(res, 'image/png'));
         if (!(await tSave(true))) { b.disabled = false; return; }
         if (JSON.stringify(window.FEE.pick(T.c)) !== feeSeen) { tShow(2); return tErr('The fee has changed since this page was opened. Go through it again before anyone signs.'); }
-        if (whoNow() !== whoSeen) { tShow(2); return tErr(T_CHANGED); }
+        // changed on a phone while that was saving: the page is drawn again, and nobody signs to what they haven't seen
+        { const held = tHeld(T.ag.status); if (held || whoNow() !== whoSeen || tLawNow() !== T.law.says) { tShow(2); return tErr(held ? T_HELD : T_CHANGED); } }
         await tRecordLegal();
         const path = `agreements/${T.id}/signatures/${pid}-${Date.now()}.png`;
         await must(sb.storage.from('private').upload(path, blob, { contentType: 'image/png' }));
@@ -5829,7 +5832,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // signing at a distance: each person needs their own email (Tim, 26 November 2026); the database refuses a shared one too (029)
       { const named_ = T.people.filter(p => (p.legal_name || '').trim()), ems = named_.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);
         if (new Set(ems).size !== ems.length) { const m = 'Two people share an email. Each person needs their own email to sign on their own phone, or they can sign here with you.'; atBtn(sp, m, 'err'); return tErr(m); } }
-      const guideDone = (T.an.guide || []).length >= GUIDE.length, acksDone = (T.an.acks || []).length >= acksList(T.c).length, legal = ['have', 'waive'].includes(tLawNow());
+      const guideDone = (T.an.guide || []).length >= GUIDE.length, acksDone = (T.an.acks || []).length >= acksList(T.c).length, legal = ['have', 'waive'].includes(tLawNow()); if (T.ag.status === 'parked' && !legal) return tErr('It is with their lawyer. Record the legal advice choice first, then send it.');
       // who owns it and the property questions are theirs to answer: with any still to come, they start at the page that asks, and go on from there.
       // Once one of them has signed here nothing more is written on it, and the next one opens at Before you sign (loadVendor)
       if (unsigned.length === T.people.filter(p => (p.legal_name || '').trim()).length) T.an._step = agAsks(T.an) || (!guideDone ? 6 : (!acksDone || !legal) ? 7 : 9);
