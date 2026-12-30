@@ -66,8 +66,8 @@
 
     // ── the row of views, the colour key ──
     // time (108): Timeline is one of them, except while Buyer-safe is on over the Map or Suburbs, which doesn't cover it
-    const viewsHTML = (st, time) => `<div class="pv-views" role="group" aria-label="How they show">${[['tiles', 'Tiles'], ['list', 'List'], ['map', 'Map'], ['suburbs', 'Suburbs']].concat(time && !(SAFE && ['map', 'suburbs'].includes(st.view)) ? [['timeline', 'Timeline']] : []).map(([k, t]) => H.tfChip(st, 'view', k, t)).join('')}</div>
-      <div class="pv-key" role="group" aria-label="Tap a kind to hide it, and again to show it">${P.KINDS.map(([k, t]) => H.tfChip(st, 'off', k, dot(k) + t)).join('')}</div>`;
+    const viewsHTML = (st, time, noKey) => `<div class="pv-views" role="group" aria-label="How they show">${[['tiles', 'Tiles'], ['list', 'List'], ['map', 'Map'], ['suburbs', 'Suburbs']].concat(time && !(SAFE && ['map', 'suburbs'].includes(st.view)) ? [['timeline', 'Timeline']] : []).map(([k, t]) => H.tfChip(st, 'view', k, t)).join('')}</div>${noKey ? '' : `
+      <div class="pv-key" role="group" aria-label="Tap a kind to hide it, and again to show it">${P.KINDS.map(([k, t]) => H.tfChip(st, 'off', k, dot(k) + t)).join('')}</div>`}`;   // noKey (121): the kinds are the homes', so not on Timeline's People
 
     // takes parts of a page out of the page, and puts them back where they were
     const veil = nodes => { let marks = null; return on => { if (on === !!marks) return; if (on) marks = nodes.map(x => { const c = document.createComment(''); x.replaceWith(c); return c; }); else { marks.forEach((c, i) => c.replaceWith(nodes[i])); marks = null; } }; };

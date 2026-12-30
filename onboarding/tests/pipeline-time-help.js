@@ -18,4 +18,5 @@ const seed = () => { const s = H.seed(), ls = [
   s.crm_communications = [{ id: 'CM1', channel: 'call', direction: 'out', occurred_at: ago(6), summary: 'Talked the range through', created_at: ago(6) }, { id: 'CM2', channel: 'note', direction: 'internal', occurred_at: ago(5), summary: 'Only a note', created_at: ago(5) }];
   s.crm_communication_links = [{ id: 'CL1', communication_id: 'CM1', contact_id: 'C2', property_id: 'P1', lead_id: 'L10', role: 'about', created_at: ago(6) }, { id: 'CL2', communication_id: 'CM2', contact_id: 'C2', property_id: 'P1', lead_id: null, role: 'about', created_at: ago(5) }];
   return s; };
-module.exports = Object.assign({}, H, { seed, line, stp, open: (b, o) => H.open(b, Object.assign({ seed }, o)) });
+// the timeline's tests are about Property, which is what Timeline was before 121 put People beside it: they open on it. people: true opens as a new phone does
+module.exports = Object.assign({}, H, { seed, line, stp, open: async (b, o) => { const T = await H.open(b, Object.assign({ seed }, o)); if (!o.people) await T.p.evaluate(() => localStorage.setItem('mreLeadsView', '{"rows":"property"}')); return T; } });
