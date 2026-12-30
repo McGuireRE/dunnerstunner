@@ -43,6 +43,7 @@ apst, stepui = read('steps-core.js'), read('steps-ui.js')   # the appraisal's se
 shic, shiui = read('sharein-core.js'), read('sharein-ui.js')   # Share to Portal: a listing's link or photos from the phone's Share button (rules, then the page)
 clu = read('claude-ui.js')   # 111: Tell Claude, Tim's side: Home's part, the pages' part, the page "Claude", the photo link
 ptime = read('pipeline-time.js')   # 108: touch points and ties on a home's timeline, and every home's timeline on Leads
+ptc, pptime = read('people-time-core.js'), read('people-time.js')   # 121: Leads, Timeline, one row a person (rules, then the drawing)
 tlc = read('timeline-core.js')   # 073: the shared timeline engine (stages, dates, plan from a date, the one-home Gantt, the seller's words)
 srch, srchui = read('search-core.js'), read('search-ui.js')   # 114: one search bar: its rules, and the bar itself
 dyc = read('diary-core.js')   # 100: the Diary's shared rules (days and times, headings, who and where from his words)
@@ -223,6 +224,12 @@ html = f'''<!doctype html>
 {ptime}
 </script>
 <script>
+{ptc}
+</script>
+<script>
+{pptime}
+</script>
+<script>
 {srch}
 </script>
 <script>
@@ -244,7 +251,7 @@ print('built', os.path.normpath(out), len(html), 'bytes')
 
 # The portal bundle: the styles and page markup go in first, then each script runs as its own script element, in the same
 # order as index.html, so the app behaves the same. It runs only after the shell has said it is the portal (window.MRE_PORTAL).
-parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, addr, stp, uns, qa, mkt, appr, plists, fvcore, tlc, tiles, shp, byd, arc, cpn, pipe, pipeui, ltag, apst, stepui, aplc, planui, feec, feeg, sgnc, sgnui, wayui, qkc, qkui, docc, docui, boxui, docany, profui, prosc, prosui, shic, shiui, clu, keepc, keepui, ptime, srch, srchui, lck, dyc, js]   # every script of index.html, in its order (the signing and negotiation cores too)
+parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, addr, stp, uns, qa, mkt, appr, plists, fvcore, tlc, tiles, shp, byd, arc, cpn, pipe, pipeui, ltag, apst, stepui, aplc, planui, feec, feeg, sgnc, sgnui, wayui, qkc, qkui, docc, docui, boxui, docany, profui, prosc, prosui, shic, shiui, clu, keepc, keepui, ptime, ptc, pptime, srch, srchui, lck, dyc, js]   # every script of index.html, in its order (the signing and negotiation cores too)
 bundle = ('/* McGuire Real Estate portal: built by onboarding/src/build.py from onboarding/src. Do not edit by hand. */\n'
           '(function () {\n'
           '  if (!window.MRE_PORTAL) return;\n'

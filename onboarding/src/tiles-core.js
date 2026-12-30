@@ -15,10 +15,10 @@
   const word = (list, k) => (list.find(x => x[0] === k) || ['', ''])[1];
 
   // what the filters say when nothing is chosen; view and by are how it is shown, the rest is what is kept
-  const leadNone = () => ({ view: 'tiles', src: '', tab: 'all', show: 'open', start: '', signs: [], todo: [], added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'due', off: [] });
+  const leadNone = () => ({ view: 'tiles', src: '', tab: 'all', show: 'open', start: '', signs: [], todo: [], added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'due', off: [], rows: 'people', order: 'urgency' });   // rows and order (121): Timeline's switch, and the order on People
   const peopleNone = () => ({ who: 'all', how: '', added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'name' });
   // a stored choice read back: only what is known, so an older or damaged one never breaks the page
-  const KNOWN = { view: ['tiles', 'list', 'map', 'suburbs', 'timeline'], off: ['lead', 'appr', 'list'], src: SOURCES, how: SOURCES, tab: ['all', 'seller', 'buyer', 'report'], show: ['open', 'closed', 'all'], start: STARTS, signs: SIGNS, todo: TODO, added: ADDED, who: ['all', 'lead', 'contact', 'client'] };
+  const KNOWN = { view: ['tiles', 'list', 'map', 'suburbs', 'timeline'], rows: ['people', 'property'], order: ['urgency', 'progress'], off: ['lead', 'appr', 'list'], src: SOURCES, how: SOURCES, tab: ['all', 'seller', 'buyer', 'report'], show: ['open', 'closed', 'all'], start: STARTS, signs: SIGNS, todo: TODO, added: ADDED, who: ['all', 'lead', 'contact', 'client'] };
   const keyIn = (list, v) => list.some(x => (Array.isArray(x) ? x[0] : x) === v);
   const readBack = (none, raw) => { const out = none(), n0 = none(); let j = null; try { j = JSON.parse(raw || 'null'); } catch (_) { }
     if (j && typeof j === 'object') Object.keys(out).forEach(k => { const v = j[k]; if (Array.isArray(out[k])) { if (Array.isArray(v)) out[k] = v.filter(x => typeof x === 'string').slice(0, 40); } else if (typeof v === 'string') out[k] = v.slice(0, 120);
@@ -26,7 +26,7 @@
       if (Array.isArray(out[k])) out[k] = out[k].filter(x => keyIn(ok, x)); else if (out[k] && !keyIn(ok, out[k])) out[k] = n0[k]; });
     return out; };
   // the filters in the panel that are not as they start (the dot on the Filter button); the source row, chips and view are on the page itself
-  const panelOn = (st, none) => { const n = none(); return Object.keys(n).filter(k => !['view', 'src', 'tab', 'who', 'from', 'to', 'off'].includes(k)).filter(k => JSON.stringify(st[k]) !== JSON.stringify(n[k])); };
+  const panelOn = (st, none) => { const n = none(); return Object.keys(n).filter(k => !['view', 'src', 'tab', 'who', 'from', 'to', 'off', 'rows', 'order'].includes(k)).filter(k => JSON.stringify(st[k]) !== JSON.stringify(n[k])); };
 
   // a goal starts from a person once there is one, else from its address, else it is only a description
   const hasAddress = l => !!String((l && l.address) || '').trim();

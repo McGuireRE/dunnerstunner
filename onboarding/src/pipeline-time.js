@@ -12,7 +12,11 @@
 
     // ── what was read. null: a database without 108. Everything here is then left out and the pages are as they were. false: it didn't load ──
     const none = e => e && (e.code === 'PGRST202' || /could not find the function/i.test(e.message || '')) ? null : false;
-    async function load() { try { const { data, error } = await sb.rpc('agent_home_timelines'); if (error || !data || !Array.isArray(data.homes)) return none(error); data.by = new Map(data.homes.map(h => [h.property_id, h])); return data; } catch (e) { return none(e); } }
+    // tracks (121): what the People chart needs, or null on a database without it, or false when it didn't load. It comes by itself, so the homes never wait for it:
+    // undefined until then, and tracksIn says when
+    async function load() { const t = tracksLoad(), D = await homesLoad(); if (D) D.tracksIn = t.then(x => { D.tracks = x; return x; }); return D; }
+    async function tracksLoad() { try { const { data, error } = await sb.rpc('agent_lead_tracks'); return error || !data || typeof data.leads !== 'object' || !data.leads ? none(error) : data.leads; } catch (e) { return none(e); } }
+    async function homesLoad() { try { const { data, error } = await sb.rpc('agent_home_timelines'); if (error || !data || !Array.isArray(data.homes)) return none(error); data.by = new Map(data.homes.map(h => [h.property_id, h])); return data; } catch (e) { return none(e); } }
     async function ask(pid) { try { const { data, error } = await sb.rpc('agent_home_ties', { p_property: pid }); return error || !data || !Array.isArray(data.ties) ? none(error) : data; } catch (e) { return none(e); } }
     // one home. When another record is at the same address (a lead beside its file), what is noted on that one shows with it, each thing once. Its
     // ties stay its own. part: what is on one of the others didn't load
@@ -115,39 +119,44 @@
       return { y: Math.round(scrollY), row: li.dataset.ht, top: Math.round(li.getBoundingClientRect().top), from: W.r.from, day: Math.round(b.scrollLeft / W.w * W.r.days * 100) / 100 }; }
     function back(at) { const a = $('#htAll'); if (!at || !a) return false; const li = $$('.ht-row', a).find(x => x.dataset.ht === at.row); window.scrollTo(0, li ? scrollY + li.getBoundingClientRect().top - (+at.top || 0) : +at.y || 0); return true; }
 
-    // o: { homes (PUI.groups), D (load), empty, place }. D undefined: it is still loading. false: it didn't load
+    // the chart itself, the homes' and the people's (121): the zoom, Today, the months along the top, the box that scrolls sideways and the panel beside it.
+    // o: { r (its days), today, rows (html), label, side, legend, place; cls, top and foot (html), lanes, back (how much of the box is before Today, 0 to 1) }. Gives { all, side }
+    function chart(host, o) { const r = o.r, pc = d => C.diff(r.from, d) / r.days * 100, was = host.querySelector('.ht-box'), keep = was && host._ht && host._ht.zoom ? { left: was.scrollLeft, from: host._ht.r.from } : null;
+      ZOOMED = ZOOMED || zoomKept();
+      host.innerHTML = `<div class="ht-all${o.cls ? ' ' + o.cls : ''}" id="htAll"><div class="ht-main">${o.top || ''}<div class="ht-bar"><div class="ht-zoom" role="group" aria-label="How much time fits across">${ZOOM.map(([k, t]) => `<button type="button" class="chip lt-chip" data-htzoom="${k}">${t}</button>`).join('')}</div><button type="button" class="btn link" data-httoday>Today</button></div>
+        <div class="ht-axis" aria-hidden="true"><div class="ht-in"><span class="ht-nm"></span><div class="ht-ticks"></div></div></div>
+        <div class="ht-box" tabindex="0" role="region" aria-label="${esc(o.label)}"><div class="ht-in"><div class="ht-lines" aria-hidden="true"></div>${o.rows}</div></div>${o.legend}${o.foot || ''}</div><aside class="ht-side" id="htSide" aria-label="${esc(o.side)}"></aside></div>`;
+      const all = $('#htAll', host), box = $('.ht-box', all), ax = $('.ht-axis', all), W = { r, w: 0, zoom: null }; host._ht = W; all.style.setProperty('--gt', o.lanes ? o.lanes * 7 + 3 + 'px' : '0px');
+      const hd = document.querySelector('header.top'); all.style.setProperty('--hd', (hd ? hd.offsetHeight : 0) + 'px');
+      // how wide a day is: never less than fills the box. Today stays where it is while it can be seen, else the middle does
+      function zoom(z, first) { const nm = $('.ht-box .ht-nm', all).offsetWidth, room = box.clientWidth - nm, now = pc(o.today) / 100, seen = first ? 0 : now * W.w - box.scrollLeft, pin = seen >= 0 && seen <= room ? [now, seen] : [first ? 0 : (box.scrollLeft + room / 2) / W.w, room / 2]; W.zoom = z; W.w = Math.max(room, Math.round(r.days * DAYW[z])); all.style.setProperty('--w', W.w + 'px');
+        $$('[data-htzoom]', all).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.htzoom === z)));
+        const tk = C.ticks(r, z), step = W.w / tk.length < 34 ? 3 : W.w / tk.length < 60 ? 2 : 1, on = tk.filter((t, i) => z === 'week' || step === 1 || (+t.day.slice(5, 7) - 1) % step === 0);
+        $('.ht-ticks', all).innerHTML = on.map(t => `<b style="left:${t.left.toFixed(3)}%">${esc(t.label)}</b>`).join('');
+        $('.ht-lines', all).innerHTML = on.map(t => `<i${t.big ? ' class="big"' : ''} style="left:${t.left.toFixed(3)}%"></i>`).join('') + `<i class="now" style="left:${pc(o.today).toFixed(3)}%"></i>`;
+        if (!first) box.scrollLeft = pin[0] * W.w - pin[1]; ax.scrollLeft = box.scrollLeft; }
+      const today = () => { box.scrollLeft = Math.max(0, pc(o.today) / 100 * W.w - (o.back ? (box.clientWidth - $('.ht-box .ht-nm', all).offsetWidth) * o.back : Math.min(60, (box.clientWidth - 130) / 5))); };
+      zoom(ZOOMED, true); if (keep) box.scrollLeft = keep.left + C.diff(r.from, keep.from) / r.days * W.w; else if (o.place && C.ok(o.place.from)) box.scrollLeft = (C.diff(r.from, o.place.from) + (+o.place.day || 0)) / r.days * W.w; else today(); ax.scrollLeft = box.scrollLeft;
+      box.addEventListener('scroll', () => { ax.scrollLeft = box.scrollLeft; }, { passive: true });
+      all.addEventListener('click', e => { const b = e.target.closest('[data-htzoom]'); if (b) { ZOOMED = b.dataset.htzoom; zoomKept(ZOOMED); return zoom(ZOOMED); } if (e.target.closest('[data-httoday]')) today(); });
+      return { all, side: $('#htSide', all) }; }
+
+    // o: { homes (PUI.groups), D (load), empty, place, top (the People and Property switch, 121) }. D undefined: it is still loading. false: it didn't load
     function draw(host, o) {
-      if (!o.D) { host.innerHTML = `<div class="card note tight" id="htWait"><p class="small" style="margin:0" role="status">${o.D === undefined ? 'Loading the timelines...' : 'The timelines didn\'t load. Check you have signal, then try again.'}</p>${o.D === undefined ? '' : '<div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div>'}</div>`; return; }
+      if (!o.D) { host.innerHTML = `${o.top || ''}<div class="card note tight" id="htWait"><p class="small" style="margin:0" role="status">${o.D === undefined ? 'Loading the timelines...' : 'The timelines didn\'t load. Check you have signal, then try again.'}</p>${o.D === undefined ? '' : '<div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div>'}</div>`; return; }
       const D = o.D, rs = o.homes.map(g => { const pids = [...new Set(g.ls.map(l => l.property_id).filter(okId))], pid = pids.find(p => (D.by.get(p) || {}).stage) || pids[0], h = D.by.get(pid) || null, m = h && h.stage ? model(h, D) : null, a = H.tileAddr(g.addr) || H.whose(g.l);
         return { g, pids, pid, h, m, name: a, short: P.parts(g.addr).street ? a.split(',')[0] : a, tp: ahead(pids, D), go: C.goLive(m && m.stages, h && h.stage, D.today) }; }).filter(r => r.pid);
-      if (!rs.length) { host.innerHTML = `<div class="card note tight"><p class="small" style="margin:0">${o.empty || 'No homes to show here.'}</p></div>`; return; }
-      const nl = lanes(rs, D), r = span(rs, D), pc = d => C.diff(r.from, d) / r.days * 100, was = host.querySelector('.ht-box'), keep = was && host._ht && host._ht.zoom ? { left: was.scrollLeft, from: host._ht.r.from } : null;
-      ZOOMED = ZOOMED || zoomKept();
+      if (!rs.length) { host.innerHTML = `${o.top || ''}<div class="card note tight"><p class="small" style="margin:0">${o.empty || 'No homes to show here.'}</p></div>`; return; }
+      const nl = lanes(rs, D), r = span(rs, D), pc = d => C.diff(r.from, d) / r.days * 100;
       const track = x => !x.m ? '<span class="small ht-nil">No timeline yet</span>' : C.line(x.m, r).map(b => b.kind === 'dot' ? `<i class="ht-n${b.ghost ? ' gh' : ''}" style="left:${b.left.toFixed(3)}%"></i>` : `<i class="ht-b${b.kind === 'ghost' ? ' gh' : b.kind === 'open' ? ' op' : ''}${b.est ? ' est' : ''}${b.now ? ' now' : ''}${b.past ? ' past' : ''}" style="left:${b.left.toFixed(3)}%;width:${b.width.toFixed(3)}%"></i>`).join('')
           + (x.m.target_date && x.m.target_date < r.to && x.m.target_date >= r.from ? `<i class="ht-tg" style="left:${pc(C.add(x.m.target_date, 1)).toFixed(3)}%"></i>` : '') + x.tp.filter(k => k.day < r.to).map(k => `<i class="tlg-mark ${k.kind === 'step' ? 'step' : 'task'}" style="left:${pc(k.day).toFixed(3)}%"></i>`).join('');
       const said = x => { const k = x.tp[0]; return [P.KINDS.find(z => z[0] === x.g.pk)[1], x.m && 'at ' + C.name(x.m.current), x.m && x.m.target_date && `${x.m.target_kind === 'settled' ? 'settled' : 'sold'} by ${C.short(x.m.target_date)}`, k && `next touch point ${C.short(k.day)}: ${k.title}`, x.with.length && `tied in with ${x.with.map(i => rs[i].short).join(', ')}`].filter(Boolean).join('. '); };
       const row = (x, i) => `<li class="ht-row pl-${x.g.pk}" data-ht="${esc(x.pid)}"><div class="ht-nm">${x.lane.map(([n, me, a, z]) => `<i class="ht-l${me ? ' me' : ''}${a ? ' a' : ''}${z ? ' z' : ''}" style="left:${n * 7 + 3}px"></i>`).join('')}${x.m ? link(x.pid, `<strong translate="no">${esc(x.short)}</strong><span class="ht-go${gone(x.go) ? ' was' : ''}">${dot(x.g.pk)}<span>${esc(liveWords(x.go))}${x.more ? ' · tied' : ''}</span></span><span class="tl-sr">${esc(said(x))}</span>`, 'ht-a')
           : plink(x.g.l.home ? 'properties/' + x.g.l.home : 'leads/' + x.g.l.id, `<strong translate="no">${esc(x.short)}</strong><span class="ht-go">${dot(x.g.pk)}<span>No date yet</span></span>`, 'ht-a')}</div><div class="ht-tr" aria-hidden="true">${track(x)}</div></li>`;
-      host.innerHTML = `<div class="ht-all" id="htAll"><div class="ht-main"><div class="ht-bar"><div class="ht-zoom" role="group" aria-label="How much time fits across">${ZOOM.map(([k, t]) => `<button type="button" class="chip lt-chip" data-htzoom="${k}">${t}</button>`).join('')}</div><button type="button" class="btn link" data-httoday>Today</button></div>
-        <div class="ht-axis" aria-hidden="true"><div class="ht-in"><span class="ht-nm"></span><div class="ht-ticks"></div></div></div>
-        <div class="ht-box" tabindex="0" role="region" aria-label="Every home's timeline. It scrolls sideways."><div class="ht-in"><div class="ht-lines" aria-hidden="true"></div><ul class="ht-rows">${rs.map(row).join('')}</ul></div></div>${legend}</div><aside class="ht-side" id="htSide" aria-label="The home picked"></aside></div>`;
-      const all = $('#htAll', host), box = $('.ht-box', all), ax = $('.ht-axis', all), W = { r, w: 0, zoom: null }; host._ht = W; all.style.setProperty('--gt', nl ? nl * 7 + 3 + 'px' : '0px');
-      const hd = document.querySelector('header.top'); all.style.setProperty('--hd', (hd ? hd.offsetHeight : 0) + 'px');
-      // how wide a day is: never less than fills the box. Today stays where it is while it can be seen, else the middle does
-      function zoom(z, first) { const nm = $('.ht-box .ht-nm', all).offsetWidth, room = box.clientWidth - nm, now = pc(D.today) / 100, seen = first ? 0 : now * W.w - box.scrollLeft, pin = seen >= 0 && seen <= room ? [now, seen] : [first ? 0 : (box.scrollLeft + room / 2) / W.w, room / 2]; W.zoom = z; W.w = Math.max(room, Math.round(r.days * DAYW[z])); all.style.setProperty('--w', W.w + 'px');
-        $$('[data-htzoom]', all).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.htzoom === z)));
-        const tk = C.ticks(r, z), step = W.w / tk.length < 34 ? 3 : W.w / tk.length < 60 ? 2 : 1, on = tk.filter((t, i) => z === 'week' || step === 1 || (+t.day.slice(5, 7) - 1) % step === 0);
-        $('.ht-ticks', all).innerHTML = on.map(t => `<b style="left:${t.left.toFixed(3)}%">${esc(t.label)}</b>`).join('');
-        $('.ht-lines', all).innerHTML = on.map(t => `<i${t.big ? ' class="big"' : ''} style="left:${t.left.toFixed(3)}%"></i>`).join('') + `<i class="now" style="left:${pc(D.today).toFixed(3)}%"></i>`;
-        if (!first) box.scrollLeft = pin[0] * W.w - pin[1]; ax.scrollLeft = box.scrollLeft; }
-      const today = () => { box.scrollLeft = Math.max(0, pc(D.today) / 100 * W.w - Math.min(60, (box.clientWidth - 130) / 5)); };
-      zoom(ZOOMED, true); if (keep) box.scrollLeft = keep.left + C.diff(r.from, keep.from) / r.days * W.w; else if (o.place && C.ok(o.place.from)) box.scrollLeft = (C.diff(r.from, o.place.from) + (+o.place.day || 0)) / r.days * W.w; else today(); ax.scrollLeft = box.scrollLeft;
-      box.addEventListener('scroll', () => { ax.scrollLeft = box.scrollLeft; }, { passive: true });
-      all.addEventListener('click', e => { let b; if ((b = e.target.closest('[data-htzoom]'))) { ZOOMED = b.dataset.htzoom; zoomKept(ZOOMED); return zoom(ZOOMED); } if (e.target.closest('[data-httoday]')) return today();
-        const li = e.target.closest('.ht-row'), a = li && $('.ht-a', li); if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const { all, side } = chart(host, { r, today: D.today, top: o.top, legend, place: o.place, lanes: nl, label: 'Every home\'s timeline. It scrolls sideways.', side: 'The home picked', rows: `<ul class="ht-rows">${rs.map(row).join('')}</ul>` });
+      all.addEventListener('click', e => { const li = e.target.closest('.ht-row'), a = li && $('.ht-a', li); if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         // on a laptop a tap shows the home beside the list; on a phone, and from the panel, it opens the home's own page
         const x = rs.find(z => z.pid === li.dataset.ht); if (wide() && x && x.m) { e.preventDefault(); return pick(x); } if (!e.target.closest('a')) a.click(); });
-      const side = $('#htSide', all);
       async function pick(x) { PICKED = x.pid; $$('.ht-row', all).forEach(li => { const on = li.dataset.ht === x.pid; li.classList.toggle('on', on); const a = $('.ht-a', li); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
         const top = `<div class="ht-sh">${window.PIPE.KIND_TAG[x.g.pk] ? `<span class="pl-tag pl-${x.g.pk}">${P.KIND_TAG[x.g.pk]}</span>` : ''}<h2 translate="no">${esc(x.name)}</h2><p class="small">${esc(`${H.whose(x.g.l)} · ${x.go.say}`)}</p></div>`, foot = `<div class="toolbar">${link(x.pid, 'Its timeline', 'btn primary')}${plink(x.g.l.home ? 'properties/' + x.g.l.home : 'leads/' + x.g.l.id, x.g.l.home ? 'Property file' : 'Its lead', 'btn ghost')}</div>`;
         side.innerHTML = `<div class="card tight">${top}<div data-htg><p class="small">Loading...</p>${foot}</div></div>`; const mine = () => side.isConnected && PICKED === x.pid;
@@ -157,6 +166,6 @@
         C.gantt.wire(g, { stages: () => T.stages, current: +T.timeline.stage, onTap: () => H.portalNav(`properties/${x.pid}/timeline/chart`) }); }
       if (wide()) { const x = rs.find(z => z.pid === PICKED && z.m) || rs.find(z => z.m); if (x) pick(x); else side.innerHTML = ''; }
     }
-    return { load, home, took, place, back, goLives, link, marks, keyHTML, pageHTML, pageWire, draw };
+    return { load, chart, wide, home, took, place, back, goLives, link, marks, keyHTML, pageHTML, pageWire, draw };
   };
 })();

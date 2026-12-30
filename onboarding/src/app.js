@@ -3599,7 +3599,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   /* the sheets: one at a time, inside the page (a new page takes it away) */
   function tlSheet(title, body, wire) {
     if (TLV && !$('#tlSheet')) { const s = tlSel(document.activeElement); if (s) TLV.foc = s; }   // closing gives the keyboard back to what opened it
-    tlSheetClose(true); const host = $('#tlPage'); if (!host) return null;
+    tlSheetClose(true); const host = $('#tlPage') || $('#ldList'); if (!host) return null;   // 121: and on Leads, a person's card over the chart
     const d = document.createElement('div'); d.className = 'tl-sheet'; d.id = 'tlSheet'; d.dataset.kpfor = String(title).replace(/<[^>]*>/g, '');   // 113: every stage uses the same boxes
     d.innerHTML = `<div class="tl-sheet-in" role="dialog" aria-modal="true" aria-labelledby="tlSheetH"><div class="tl-sheet-top"><h2 id="tlSheetH" tabindex="-1">${title}</h2><button class="btn ghost" type="button" data-tlclose>Close</button></div><div class="tl-sheet-b">${body}</div></div>`;
     host.appendChild(d);
@@ -3610,7 +3610,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return d;
   }
   // closed for good, what was typed in it is put away with it: nothing is left to ask about on leaving. keep: another sheet takes its place
-  function tlSheetClose(keep) { const d = $('#tlSheet'); if (d && !keep) TYPED.gone(d); if (d) d.remove(); if (!keep && TLV) { TLV.sheet = null; TLV.calSel = null; if (d) tlFocus(TLV.foc); } }
+  function tlSheetClose(keep) { const d = $('#tlSheet'); if (d && !keep) TYPED.gone(d); if (d) d.remove(); if (!keep && TLV) { TLV.sheet = null; TLV.calSel = null; if (d) tlFocus(TLV.foc); } if (d && !keep) d.dispatchEvent(new Event('tlclosed')); }
 
   /* the timeline page: properties/<id>/timeline (and /templates, /plan to open with that sheet) */
   // the records the road's stops are read from (the same ones the sellers' Journey panel reads); null when they don't all load
@@ -13764,7 +13764,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const KEEP = window.KEEPUI({ $, $$, esc, netErr, me: () => fvMe(), uid: () => fvUid(), on: () => IS_AGENT && !!SESSION, offline: () => fvOffline(), refused: e => lkRefused(e), locked: () => LK.locked(), lineAt: () => $('#pKeepLine'),
     apTime: t => apTime(t), nzDay: t => nzDayOf(t), shortDay: t => shortDay(t), plink: (p, t, c) => plink(p, t, c), counted: () => homeCount(),
     // every other page's words, kept until its own Save. Not where the page has a store of its own (the diary, offers), nor sign-in codes, identity checks, or a form sellers fill in here
-    root: () => main(), path: () => CUR, dirty: () => !!JDIRTY, letGo: () => { if (JDIRTY === 'page') JDIRTY = 'typed'; },
+    root: () => main(), path: () => CUR, hushed: () => mapQuiet(), dirty: () => !!JDIRTY, letGo: () => { if (JDIRTY === 'page') JDIRTY = 'typed'; },
     // every run of doors and events shares one address: a door in one street is never put on another
     sub: p => { if (p !== 'leads/met') return ''; const r = metRun(); return r ? `:${r.kind}:${r.name}` : ''; },
     typed: t => TYPED.list(t), title: () => { const h = $('#main h1'), q = h && h.cloneNode(true); if (q) $$('button, .qm, .gx', q).forEach(x => x.remove()); return q ? q.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) : ''; },
@@ -13824,6 +13824,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     visitCtx: async v => { if (!v.pid) { v.pid = fvUid(); await fvPut(v); } return { pid: v.pid, hold: v.server ? null : v.id }; } });
   // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
   const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
+  // 121: the same chart, one row a person (people-time.js). callTo: how to ring them, as their page would, or '' when they mustn't or can't be
+  // Buyer-safe is on over a map, or over Leads while it is read again to show one: nobody is named anywhere on the page. mapHush: the card with his words, and the line that
+  // says what has just been sent, are put out of sight or back
+  const mapQuiet = () => PUI.quiet() || !!$('#main .loading[data-quiet]'), mapHush = () => { KEEP.wordsHush(); const c = $('#capSent'); if (c) c.hidden = mapQuiet(); };
+  const PEO = window.PEOPLETIME({ $, $$, esc, atBtn, toast, note: (m, how) => toastOnly(m, how), why: () => { const e = leadCall.last; return e && !netErr(e) && e.message ? String(e.message).replace(/\.$/, '') : ''; }, PT, quiet: () => mapQuiet(), plink: (p, t, c) => plink(p, t, c), leadCall: async (b, n, a, w) => { const was = JDIRTY, r = await leadCall(b, n, a, w); if (TYPED.any()) JDIRTY = was || 'typed'; return r; }, tileAddr: a => tileAddr(a), dncTag: id => dncTag(id), nzDay: t => nzDayOf(t), tfChip: (...a) => tfChip(...a), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose(), gone: el => TYPED.gone(el),
+    callTo: async cid => { try { const [c, r] = await Promise.all([sb.rpc('agent_person_get', { p_contact: cid }), sb.rpc('agent_person_reach', { p_contact: cid })]); return c.error || r.error || !c.data ? null : ppReachWays(Object.assign({}, c.data, { reach: r.data })).call || ''; } catch (_) { return null; } } });
   // 114: one search bar (search-ui.js): Home's, and the magnifier's beside his picture
   const SRCH = window.SEARCHUI({ $, $$, netErr, ask: (n, a) => dyAsk(n, a), off: () => dyOff(), at: () => CUR, nav: p => portalNav(p), over: o => pageOver(o), kept: async () => (await dyAll()).concat(await capAll()), how: c => DY.how(c), day: t => shortDay(t),
     stage: k => (STAGES.find(s => s[0] === k) || ['', ''])[1], quiet: () => PUI.quiet(), link: (p, h, c) => plink(p, h, c), openLetters: q => { PR.q = q; PR.found = null; },
@@ -13857,9 +13863,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (was && !a.isConnected) { const b = $$('[data-tf]', box).find(x => x.dataset.tf === was[0] && x.dataset.v === was[1]); if (b) b.focus({ preventScroll: true }); } };
     box.addEventListener('click', e => { const t = s => { const b = e.target.closest(s); return b && box.contains(b) ? b : null; }; let b;
       if ((b = t('[data-tf]'))) { const k = b.dataset.tf, v = b.dataset.v, now = P.st[k];
-        set(k, Array.isArray(now) ? (!v ? [] : now.includes(v) ? now.filter(x => x !== v) : now.concat(v)) : now === v && k !== 'view' ? P.none()[k] : v); return done(); }
+        set(k, Array.isArray(now) ? (!v ? [] : now.includes(v) ? now.filter(x => x !== v) : now.concat(v)) : now === v && !['view', 'rows', 'order'].includes(k) ? P.none()[k] : v); return done(); }
       if ((b = t('[data-tfx]'))) { const k = b.dataset.tfx, now = P.st[k]; set(k, Array.isArray(now) ? now.filter(x => x !== b.dataset.v) : P.none()[k]); return done(true); }
-      if (t('[data-tfclear]')) { const view = P.st.view; Object.assign(P.st, P.none()); if (view) P.st.view = view; P.q(''); const s = $('[data-tfq]', box); if (s) s.value = ''; return done(true); }
+      if (t('[data-tfclear]')) { const { view, rows, order } = P.st; Object.assign(P.st, P.none()); if (view) Object.assign(P.st, { view, rows, order }); P.q(''); const s = $('[data-tfq]', box); if (s) s.value = ''; return done(true); }
       if (t('[data-tffilter]') || t('[data-tfdone]')) { const p = $('.lt-fp', box), f = $('[data-tffilter]', box), open = p.hidden; p.hidden = !open; f.setAttribute('aria-expanded', String(open)); if (!open) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'nearest' }); } } });
     box.addEventListener('input', e => { const i = e.target;
       if (i.matches('[data-tfq]')) { P.q(i.value); return P.draw(false, true); }   // only the search words changed
@@ -13975,10 +13981,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 069: the sales report's follow-up beside the leads (Tim only): Lives in and looking at for each sales report lead, the sign-ups
     // waiting to open, and, on the Sales report chip, where people look from
     const rsGet = async (fn) => { try { const { data, error } = await sb.rpc(fn); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } };
-    const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView')); if (st.view === 'map' || st.view === 'suburbs') hushAll();
+    const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView')); if (st.view === 'map' || st.view === 'suburbs') { hushAll(); $('#main .loading').dataset.quiet = ''; mapHush(); }   // 121: and so it stays while the page is read (mapQuiet)
     // 108: the timelines are asked for now, but waited for only when what he looks at needs them: Timeline, or Tiles or List arranged by Likely
     // go-live. TX: undefined while they are on their way, null on a database without them, false when they didn't load
-    let TX; const wantsTime = () => st.view === 'timeline' || st.by === 'golive' && (st.view === 'tiles' || st.view === 'list'), timeP = PT.load();
+    let TX, folkSeen = false; const wantsTime = () => st.view === 'timeline' || st.by === 'golive' && (st.view === 'tiles' || st.view === 'list'), timeP = PT.load();
     const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined, dncLoad()]); TX = early;
     if (!$('#main .loading')) return;
     // 107: the property files at Appraisal or Coming to market sit with the leads. Without 107, Leads is only the leads
@@ -13994,6 +14000,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a place's suburb is in its address; a buyer or a description speaks of one when its words name a suburb the other leads are in
     const adSub = l => { const a = TL.hasAddress(l) ? l.address : looksLikeAddress(l.place) ? l.place : ''; return a ? String(APPR.suburbOf(a) || '').trim() : ''; };
     const subs = [...new Set(all.map(adSub).filter(Boolean))], subBy = new Map(all.map(l => { const s = adSub(l), f = ' ' + String(l.find || l.place || '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ') + ' '; return [l.id, s ? [s] : TL.hasAddress(l) ? [] : subs.filter(x => f.includes(' ' + x.toLowerCase() + ' '))]; }));
+    // 121: Timeline's People: every open selling goal, whoever carries the Lead tag, since someone stays on it once he has connected. off and what the tiles leave out
+    // are Property's. A row is there when any of its goals is what he is looking for
+    const sellers = all1.filter(l => !l.home && l.kind === 'seller' && l.status === 'open'), homePk = new Map(all1.filter(l => l.home).flatMap(l => [[l.property_id, l.pk], [l.key, l.pk]]).filter(x => x[0]));
+    sellers.forEach(l => { if (!subBy.has(l.id)) subBy.set(l.id, [adSub(l)].filter(Boolean)); });
+    const folk = () => { const o = { today: TX.today, tracks: TX.tracks, dnc: id => DNC.has(id), nzDay: nzDayOf, homePk: l => homePk.get(l.property_id) || homePk.get(l.key) }, x = window.PTC.rows(sellers, o), s = Object.assign({}, st, { off: [], show: 'open' });
+      const fits = r => st.show !== 'closed' && r.goals.some(l => TL.leadFits(Object.assign({}, l, { dup: false, held: true }), s, Object.assign({}, L.ctx, { q: L.q }))); return { of: x.rows.length, rows: x.rows.filter(fits), dnc: x.dnc.filter(fits).length }; };
     const rsTyped = rsTypedBy(rsFollow);   // 110: the emails typed on the report and not confirmed yet
     const L = LEADS = { st, all, rsBy, rsTyped, tl: TX, docs: null, fresh: new Map(), q: q0, moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
     const only = part => Object.assign(TL.leadNone(), part), any = only({ show: 'all' }), keepOf = s => all.filter(l => TL.leadFits(l, s, L.ctx));   // without the search words (L.ctx.q stays empty)
@@ -14013,12 +14025,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // its words, the filters, the sources, the captures) is taken out of the page in both, and comes back as it was when it is off. Going between
     // the two keeps it as it is; coming from Tiles or List turns it on
     const topAt = $('#ldTop'), panelAt = $('#ldFp'), suggestAt = $('#ldSugAt'), veil = PUI.veil([$('#ldHd'), $('#ldMiss'), topAt, suggestAt, $('#ldFoot')].filter(Boolean));
-    const inMap = () => !!PX && (st.view === 'map' || st.view === 'suburbs'), inTime = () => timed && st.view === 'timeline'; let map = null, homes = [], goals = [], homesOf_ = 0, focus = null;
+    const inMap = () => !!PX && (st.view === 'map' || st.view === 'suburbs'), inTime = () => timed && st.view === 'timeline', inFolk = () => inTime() && st.rows === 'people' && !!TX && !!TX.tracks; let map = null, homes = [], goals = [], homesOf_ = 0, focus = null;
     const narrowed = () => !!L.q.trim() || TL.panelOn(st, TL.leadNone).length > 0 || !!st.src || st.tab !== 'all';
     const mapLine = safe => { const onMap = st.view === 'map'; return [st.show === 'closed' ? (onMap ? 'Closed leads are not on the map.' : 'Closed leads are not counted here.') : st.tab === 'buyer' ? (onMap ? 'Buyers are never on the map. Suburbs counts them.' : 'Only buyers, by the suburbs they are looking in.') : homes.length === homesOf_ && homes.length ? `${homes.length} home${homes.length === 1 ? '' : 's'}.` : `Showing ${homes.length} of ${homesOf_} homes.`, narrowed() && safe ? 'Your filters still apply.' : ''].filter(Boolean).join(' '); };
     const mapOut = shown => { goals = shown.flatMap(c => c.goals); homes = PUI.groups(goals, PX);
       if (map && map.kind === st.view && map.host.isConnected) return map.redraw(true);
-      const o = { X: PX, all: () => homes, goals: () => goals, dots: () => homes, docs: () => L.docs, line: mapLine, onSafe: on => { veil(on); if (on) drawViews(); else { capPaint(); drawTop(); } } }, onMap = st.view === 'map';
+      const o = { X: PX, all: () => homes, goals: () => goals, dots: () => homes, docs: () => L.docs, line: mapLine, onSafe: on => { veil(on); mapHush(); if (on) drawViews(); else { capPaint(); drawTop(); } } }, onMap = st.view === 'map';
       $('#ldOut').innerHTML = `<div class="pm" id="${onMap ? 'ldMap' : 'ldSubs'}"></div>`; map = onMap ? PUI.mount($('#ldMap'), Object.assign(o, { focus })) : PUI.suburbs($('#ldSubs'), o); focus = null; };
     box.addEventListener('click', e => { const b = e.target.closest('[data-ps]'); if (!b) return; focus = { key: b.dataset.ps, name: b.querySelector('strong').textContent }; const m = $('[data-tf="view"][data-v="map"]', box); if (m) m.click(); top(); });
     // the source row, the kind chips with the Tiles or List switch, and what is on. A source's count is its tiles under the kind chosen,
@@ -14028,8 +14040,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const drawTyped = () => { const shown = tilesOf(st, L.q.trim() ? kept.filter(l => TL.leadFits(l, any, { q: L.q })) : kept), on = narrowed() || st.off.length > 0;
       if (PX) homesOf_ = PUI.groups(all.filter(l => TL.leadFits(l, only({}), L.ctx)), PX).length;
       const nh = inMap() || inTime() ? PUI.groups(shown.flatMap(c => c.goals), PX).length : 0;   // the map, the suburbs and the timeline count homes
+      if (inFolk()) { const f = folk(); $('#ldSaid', topAt).innerHTML = tileSaidHTML(f.rows.length, f.of, 'person', 'people', tfActive(st), narrowed()); return Object.assign(shown, { folk: f }); }   // 121
       $('#ldSaid', topAt).innerHTML = inMap() || inTime() ? tileSaidHTML(nh, homesOf_, 'home', 'homes', tfActive(st), on) : tileSaidHTML(shown.length, base, 'lead', 'leads', tfActive(st), on); return shown; };
-    const drawViews = () => { if (PX) $('#ldPv').innerHTML = PUI.viewsHTML(st, timed); };
+    const drawViews = () => { if (PX) $('#ldPv').innerHTML = PUI.viewsHTML(st, timed, inFolk()); };
     const drawTop = () => { drawViews();
       const row = $('#ldSrc', topAt), left = row ? row.scrollLeft : 0, count = part => tilesOf(only(Object.assign({ show: st.show }, part))).length;
       const inSrc = k => count({ tab: st.tab, src: k }), inTab = k => count({ src: st.src, tab: k }) + (k === 'report' && (!st.src || st.src === 'sales_report') ? rsWait.length : 0);
@@ -14043,8 +14056,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${tfRow('Show', tfPick(st, 'show', [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']]))}${tfRow('Starts from', tfPick(st, 'start', [['', 'Any']].concat(TL.STARTS)))}${tfRow('Tipped off by', tfPick(st, 'signs', [['', 'Any sign']].concat(TL.SIGNS)))}
       ${tfRow('Still to find', tfPick(st, 'todo', TL.TODO))}${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Tags', tfTags(st, all.flatMap(l => (l.tags || []).map(t => t.name))))}
       ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY.filter(x => timed || x[0] !== 'golive')))}`; };
-    const drawOut = (shown, typed) => { placeLater(); if (!inTime()) at = null; if (inMap()) return mapOut(shown); if (map) { PUI.stop(); PUI.safeOn(); map = null; veil(false); capPaint(); }
-      if (inTime()) return PT.draw($('#ldOut'), { D: TX, place: at, homes: PUI.groups(shown.flatMap(c => c.goals), PX), empty: st.tab === 'buyer' ? 'Buyers have no timeline here.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() || st.off.length ? 'No homes match.' : 'No homes yet. Capture a lead with + New.' });
+    const drawOut = (shown, typed) => { placeLater(); if (!inTime()) at = null; if (inMap()) return mapOut(shown); if (map) { PUI.stop(); PUI.safeOn(); map = null; veil(false); capPaint(); } mapHush(); if (TX) folkSeen = TX.tracks !== null;
+      if (shown.folk) return PEO.draw($('#ldOut'), { st, D: TX, place: at, rows: shown.folk.rows, dnc: shown.folk.dnc, stepped, empty: st.tab === 'buyer' ? 'Buyers are not on this chart.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() ? 'No people match.' : 'Nobody here yet. Capture a lead with + New.' });
+      if (inTime() && TX && TX.tracks === undefined && st.rows === 'people') return PT.draw($('#ldOut'), { D: undefined, top: PEO.top(st) });
+      if (inTime() && TX && TX.tracks === false && st.rows === 'people') { $('#ldOut').innerHTML = `${PEO.top(st)}<div class="card note tight" id="htWait"><p class="small" style="margin:0" role="status">Your people didn't load. Check you have signal, then try again.</p><div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div></div>`; return; }
+      if (inTime()) return PT.draw($('#ldOut'), { D: TX, top: (TX ? TX.tracks !== null : folkSeen) ? PEO.top(st) : '', place: at, homes: PUI.groups(shown.flatMap(c => c.goals), PX), empty: st.tab === 'buyer' ? 'Buyers have no timeline here.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() || st.off.length ? 'No homes match.' : 'No homes yet. Capture a lead with + New.' });
       const none = !all.length || (!L.q.trim() && !st.src && !st.off.length && !TL.panelOn(st, TL.leadNone).length), out = [], pics = st.view === 'tiles';
       const open = pics ? shown : shown.map(c => Object.assign({}, c, { goals: c.goals.filter(TL.isOpen) })).filter(c => c.goals.length), done = pics ? [] : shown.flatMap(c => c.goals.filter(g => !TL.isOpen(g)));
       const fill = () => { if (open.length) (pics ? tiles : rows).put($('#ldRows'), open); if (pics) tileThumbs(); else leadPicsPaint(typed && L.docs); };
@@ -14058,8 +14074,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (st.tab === 'report') { out.push(rsReportPartHTML(rsWait, L.moves || []));
         if (!L.moves) { L.moves = []; rsGet('agent_report_moves').then(m => { L.moves = m; if (LEADS === L && st.tab === 'report' && box.isConnected) draw(); }); } }
       $('#ldOut').innerHTML = out.join(''); fill(); };
+    // 121: a next step saved on the People chart: the goal has it on every view, and the chart is drawn again where it stands. The homes' own touch points come after
+    const stepped = (l, step) => { if (LEADS !== L || !box.isConnected) return; const td = nzDayOf(Date.now()), old = l.step && l.step.id;
+      // a home's tile shows the sooner of this and a job of its own
+      all1.filter(x => x.id === l.id || x.lead === l.id || x.home && !x.lead && x.home === l.property_id).forEach(x => { const ids = [...new Set((x.task_ids || []).concat(step.id || []))], late = (x.task_late_ids || []).filter(y => y !== step.id).concat(nzDayOf(step.due_at) < td ? step.id : []), own = x !== l && x.step && ![old, step.id].includes(x.step.id) && x.step.due_at && Date.parse(x.step.due_at) < Date.parse(step.due_at);
+        Object.assign(x, { step: own ? x.step : step, task_ids: ids, tasks_open: ids.length, task_late_ids: late, tasks_overdue: late.length }); }); draw();
+      // a home with other jobs open may have one sooner than a step just moved later: which it is, is read
+      if (all1.some(x => x.home && x.home === l.property_id && x.tasks_open > 1)) PUI.load().then(X => { const h = X && X.homes.find(k => k.property_id === l.property_id), r = h && all1.find(x => x.home === h.property_id); if (!r || LEADS !== L || !box.isConnected) return; ['step', 'tasks_open', 'tasks_overdue', 'task_ids', 'task_late_ids'].forEach(k => { r[k] = h[k] == null && k === 'step' ? null : h[k]; }); if (!inTime() && !inMap()) draw(); });
+      PT.load().then(async x => { if (x) await x.tracksIn; if (!x || LEADS !== L || !box.isConnected) return; if (!x.tracks) x.tracks = TX && TX.tracks; TX = L.tl = x; PT.goLives(all, x); if (inTime() && !inFolk()) draw(); }); };
     const draw = (panel, typed) => { if (!timed) timeIs(TX); if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
-    const docsIn = async () => { const [by, byC, circles] = await Promise.all([leadPicsLoad([...new Set(all.map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.flatMap(leadCids))], 'contact_id'), PFU.circles()]);
+    const docsIn = async () => { const [by, byC, circles] = await Promise.all([leadPicsLoad([...new Set(all.concat(timed ? sellers : []).map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.concat(timed ? sellers : []).flatMap(leadCids))], 'contact_id'), PFU.circles()]);   // 121: and those only on Timeline's People, for "Still to find: Photo"
       if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC, circles }; if (st.view === 'tiles' || st.todo.length) draw(); if (map && map.pics) map.pics(); };   // the List view reads its own small pictures
     tileWire({ box, st, none: TL.leadNone, key: 'mreLeadsView', q: v => { L.q = v; }, draw });
     leadSuggestWire(viewLeads);
@@ -14077,8 +14101,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const timeIn = (x, again) => { if (LEADS !== L || !box.isConnected) return; if (down || moving()) { held = () => timeIn(x, again); if (!down) rest(); return; } const on = wantsTime(); timeIs(x); L.tl = TX;
       if (!on) { if (PX && !timed && !inMap()) { if (panelAt.hidden) drawPanel(); if (!$('#ldPv').contains(document.activeElement)) drawViews(); } return; }   // a database without 108: neither is offered after all
       const back = spot(); draw(!timed); placed(); back(); const b = again && document.activeElement === document.body && $('#ldOut .ht-box, #ldOut [data-htagain], #ldRows a'); if (b) b.focus({ preventScroll: true }); };
-    if (TX === undefined) timeP.then(x => timeIn(x));
-    box.addEventListener('click', async e => { if (!e.target.closest('[data-htagain]')) return; TX = L.tl = undefined; draw(); timeIn(await PT.load(), true); });
+    // 121: the people come by themselves, and only a Timeline in sight is drawn again for them
+    const folkIn = (x, again) => { if (x && x.tracks === undefined) x.tracksIn.then(() => { if (TX === x && inTime()) timeIn(x, again); }); };
+    if (TX === undefined) timeP.then(x => { timeIn(x); folkIn(x); }); else folkIn(TX);
+    box.addEventListener('click', async e => { if (!e.target.closest('[data-htagain]')) return; TX = L.tl = undefined; draw(); const x = await PT.load(); timeIn(x, true); folkIn(x, true); });
     // 069: where people look from: a tap on a line shows who
     box.addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return; const w = b.nextElementSibling, on = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); if (w) w.hidden = !on; });
     // the camera square on a goal with no picture: the photo goes through the one uploader onto the lead's place (063: or with a buyer), and shows at once
@@ -14387,7 +14413,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!PORTAL) return;
     let box = $('#capSent');
     if (!box) { box = document.createElement('div'); box.id = 'capSent'; box.className = 'cap-sent no-print'; box.setAttribute('role', 'status'); main().parentNode.insertBefore(box, main()); }
-    box.dataset.at = CUR || '';
+    box.dataset.at = CUR || ''; box.hidden = mapQuiet();
     // 101: people he met are one line however many there were, with the way to the person when it is one
     if (capMet(c)) { let p = $('[data-capmet]', box); const n = p ? +p.dataset.capmet + 1 : 1; if (!p) { p = document.createElement('p'); box.appendChild(p); } p.dataset.capmet = n;
       p.innerHTML = n > 1 ? `${n} people you met saved.` : `Saved: ${okId(d.lead_id) || okId(d.contact_id) ? plink(okId(d.lead_id) ? 'leads/' + d.lead_id : 'people/' + d.contact_id, `<span translate="no">${esc(metWords(c.p, c.place))}</span>`) : esc(metWords(c.p, c.place))}`; return; }
@@ -15801,15 +15827,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     PFU.again(); toast(docId ? 'This picture is in their circle and on their tile now.' : 'Taken off. Their circle and tile show the newest picture.'); }
   // 105: the quick ways to reach them, one of each: their main one first, never one that is opted out, and for a lead never an email he only found
   function ppReachHTML(c, pro) {
+    const w = ppReachWays(c, pro), b = (href, t) => `<a class="btn ghost" href="${esc(href)}">${t}</a>`, out = [w.call && b(w.call, 'Call'), w.text && b(w.text, 'Text'), w.mail && b(w.mail, 'Email')].filter(Boolean);
+    return out.length ? `<div class="toolbar pf-reach no-print" id="pfReach">${out.join('')}</div>` : '';
+  }
+  // the same ways as links, for a page with its own buttons (121): { call, text, mail }, each '' or left out when there is none
+  function ppReachWays(c, pro) {
     // R: agent_person_reach, which knows of a do-not-contact, a no to emails, and a number that asked the texts to stop. No answer, no buttons
-    const R = c.reach || {}, noText = Array.isArray(R.text_no) ? R.text_no : []; if (R.ok !== true) return '';
+    const R = c.reach || {}, noText = Array.isArray(R.text_no) ? R.text_no : []; if (R.ok !== true) return {};
     // 115: a lawyer's, agent's or trade's number and email from their register or their agency's website, after anything on their own record
     const plain = t => String(t).replace(/[^0-9+]/g, '').replace(/^\+?64/, '0'), had = v => (c.methods || []).some(m => String(m.value).toLowerCase() === v.toLowerCase() || (m.kind !== 'email' && !!plain(v) && plain(m.value) === plain(v))), ph = pro && !pro.no_contact && pro.phone ? dirDial(pro.phone) : '';
     const more = [ph && !had(ph) && { kind: /^\+642/.test(ph) ? 'mobile' : 'phone', value: ph, no_text: !!pro.no_text }, pro && !pro.no_contact && pro.email && !had(pro.email) && { kind: 'email', value: pro.email }].filter(Boolean);
     const pick = kinds => (c.methods || []).concat(more).filter(m => kinds.includes(m.kind) && !m.opted_out && !(kinds.length === 1 && (noText.includes(m.id) || m.no_text)) && (m.kind !== 'email' || R.email === true) &&String(m.value || '').trim() && !(m.kind === 'email' && m.got === 'found' && c.relationship === 'lead')).sort((a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0))[0];
     const tel = m => String(m.value).replace(/[^0-9+]/g, ''), call = pick(['mobile', 'phone']), text = pick(['mobile']), mail = pick(['email']);
-    const b = (href, t) => `<a class="btn ghost" href="${esc(href)}">${t}</a>`, out = [call && tel(call) && b('tel:' + tel(call), 'Call'), text && tel(text) && b('sms:' + tel(text), 'Text'), mail && b('mailto:' + String(mail.value).trim(), 'Email')].filter(Boolean);
-    return out.length ? `<div class="toolbar pf-reach no-print" id="pfReach">${out.join('')}</div>` : '';
+    return { call: call && tel(call) ? 'tel:' + tel(call) : '', text: text && tel(text) ? 'sms:' + tel(text) : '', mail: mail ? 'mailto:' + String(mail.value).trim() : '' };
   }
   // the buttons go when a mark is put on, and when the page can't be read again after a save: the save may have closed one of them
   const ppReachOff = () => { const r = $('#pfReach'); if (r) r.remove(); };
