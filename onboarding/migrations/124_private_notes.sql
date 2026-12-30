@@ -23,8 +23,10 @@ begin
   -- a new agreement has no row to hang a note on yet, and no page writes one there: his notes start once everyone has signed
   if new.config ? 'agent_notes' then
     if tg_op = 'UPDATE' and btrim(coalesce(new.config->>'agent_notes', '')) <> '' then
-      insert into public.agreement_notes (agreement_id, notes) values (new.id, left(new.config->>'agent_notes', 50000))
-        on conflict (agreement_id) do update set notes = excluded.notes, updated_at = now(); end if;
+      -- an old page shows an empty box even when there is a note, so what it sends goes under the note that is there, never over it
+      insert into public.agreement_notes as n (agreement_id, notes) values (new.id, left(new.config->>'agent_notes', 50000))
+        on conflict (agreement_id) do update set updated_at = now(), notes = case when btrim(n.notes) = '' or position(n.notes in excluded.notes) > 0 then excluded.notes
+          when position(excluded.notes in n.notes) > 0 then n.notes else left(n.notes || E'\n\n' || excluded.notes, 50000) end; end if;
     new.config := new.config - 'agent_notes';
   end if;
   return new;

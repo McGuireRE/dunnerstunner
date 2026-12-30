@@ -1,5 +1,6 @@
 -- Undo of 124. Put the old page back first. His notes go back into config, where the old page looks for them AND an owner's own page is sent them again: so only if the
--- new table itself is the trouble. Notes about requests to cancel stay in the history, where they always were.
+-- new table itself is the trouble. As any save of his notes always did, it also copies those agreements'
+-- address and title onto their property files again. Notes about requests to cancel stay in the history, where they always were.
 set local lock_timeout = '5s';
 drop trigger agreement_notes_apart on public.agreements;
 drop function public.agreement_notes_apart();

@@ -34,8 +34,9 @@ create function public.agreement_notes_apart() returns trigger language plpgsql 
 begin
   if new.config ? 'agent_notes' then
     if tg_op = 'UPDATE' and btrim(coalesce(new.config->>'agent_notes', '')) <> '' then
-      insert into public.agreement_notes (agreement_id, notes) values (new.id, left(new.config->>'agent_notes', 50000))
-        on conflict (agreement_id) do update set notes = excluded.notes, updated_at = now(); end if;
+      insert into public.agreement_notes as n (agreement_id, notes) values (new.id, left(new.config->>'agent_notes', 50000))
+        on conflict (agreement_id) do update set updated_at = now(), notes = case when btrim(n.notes) = '' or position(n.notes in excluded.notes) > 0 then excluded.notes
+          when position(excluded.notes in n.notes) > 0 then n.notes else left(n.notes || E'\n\n' || excluded.notes, 50000) end; end if;
     new.config := new.config - 'agent_notes';
   end if;
   return new;
@@ -66,7 +67,10 @@ end $x$;
   insert into public.agreement_notes (agreement_id, notes, updated_at) values (a1, 'RB new', now()) on conflict (agreement_id) do update set notes = excluded.notes, updated_at = excluded.updated_at;
   if coalesce(( (select notes = 'RB new' from public.agreement_notes where agreement_id = a1) and (select config = '{"flat":"1"}' from public.agreements where id = a1)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('he saves and reads them'); end if;
   -- a page opened before this, still saving them the old way, on a signed agreement
-  update public.agreements set config = config || '{"agent_notes":"RB old page"}' where id = a1; if coalesce(( (select config = '{"flat":"1"}' from public.agreements where id = a1) and (select notes = 'RB old page' from public.agreement_notes where agreement_id = a1)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an old page''s notes land in the right place'); end if;
+  update public.agreements set config = config || '{"agent_notes":"RB old page"}' where id = a1; if coalesce(( (select config = '{"flat":"1"}' from public.agreements where id = a1) and (select notes = E'RB new\n\nRB old page' from public.agreement_notes where agreement_id = a1)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an old page''s notes land in the right place, under what was there'); end if;
+  update public.agreements set config = config || '{"agent_notes":"RB old page"}' where id = a1; if coalesce(( (select notes = E'RB new\n\nRB old page' from public.agreement_notes where agreement_id = a1)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('sent twice: there once'); end if;
+  update public.agreements set config = config || jsonb_build_object('agent_notes', E'RB new\n\nRB old page, and more') where id = a1; if coalesce(( (select notes = E'RB new\n\nRB old page, and more' from public.agreement_notes where agreement_id = a1)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same with more on the end is that'); end if;
+  update public.agreement_notes set notes = 'RB old page' where agreement_id = a1;
   update public.agreements set config = config || '{"agent_notes":""}' where id = a1; if coalesce(( (select config = '{"flat":"1"}' from public.agreements where id = a1) and (select notes = 'RB old page' from public.agreement_notes where agreement_id = a1)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an old page''s empty box takes nothing away'); end if;
   begin execute  format('update public.agreements set config = config || ''{"agent_notes":"x","flat":"9"}'' where id = %L', a1); bad := bad || E'\n' || upper('its terms are still fixed') || ' WAS ALLOWED'; exception when others then if position('has been signed' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('its terms are still fixed') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; if coalesce(( (select notes = 'RB old page' from public.agreement_notes where agreement_id = a1)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and that left his notes alone'); end if;
   update public.agreements set config = config || '{"flat":"3"}' where id = a2; if coalesce(( (select config = '{"flat":"3"}' from public.agreements where id = a2)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a draft saves as before'); end if;

@@ -27,7 +27,7 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
     expect(await p.evaluate(async () => !!(await window.supabase.createClient().from('agreement_notes').insert({ agreement_id: 'A1', notes: 'x' })).error), 'an owner can\'t write one');
     // a page opened before this one still saves them the old way
     await tim(); await p.evaluate(async () => { const sb = window.supabase.createClient(), g = (await sb.from('agreements').select('*').eq('id', 'A1').single()).data; await sb.from('agreements').update({ config: Object.assign({}, g.config, { agent_notes: 'RB private: old page' }) }).eq('id', 'A1'); });
-    d = await db(); expect(JSON.stringify(d.agreements[0].config) === terms && d.agreement_notes[0].notes === 'RB private: old page', 'an old page\'s notes are moved');
+    d = await db(); expect(JSON.stringify(d.agreements[0].config) === terms && d.agreement_notes[0].notes === 'RB private: ring before nine\n\nRB private: old page', 'an old page\'s notes go under what was there: ' + JSON.stringify(d.agreement_notes));
     // not read: the page says so, and never shows an empty box that would be saved over them
     down = true; await p.evaluate(() => localStorage.setItem('mockFailTable', 'agreement_notes')); await go(); await open(); expect(!(await p.$('#agNotes')), 'an unread note isn\'t shown as none'); await p.evaluate(() => localStorage.removeItem('mockFailTable'));
     await go(); down = false; await open(); await p.fill('#agNotes', ''); await p.click('#saveAdj'); await p.waitForTimeout(600); expect((await db()).agreement_notes[0].notes === '' && await p.inputValue('#agNotes') === '', 'and cleared');
