@@ -21928,8 +21928,10 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     if (a.acks.length < acksList(CFG).length) return err('Tick each item, or text Tim about anything that didn\'t happen.');
     if (GUIDES.agency) a._reaAgencyAt = ANS._reaAgencyAt || new Date().toISOString();
     if (GUIDES.sale_purchase) a._reaSaleAt = ANS._reaSaleAt || new Date().toISOString();
+    // another owner has just sent it to their lawyer: signing waits, and an answer given here would take it off hold. Once they say they've heard back, the answer does that, the same one as before too
+    if (A.status !== 'parked') { const g = await must(sb.from('agreements').select('id,status,legal').eq('id', A.id).single()); if (g.status === 'parked') { A.status = g.status; A.legal = g.legal; vendorParked(); return false; } }
     await saveAns(a);
-    if ((A.legal || {}).choice !== c.value) { await must(sb.rpc('vendor_set_legal', { a: A.id, choice: c.value })); A.legal = Object.assign({}, A.legal, { choice: c.value }); }
+    if ((A.legal || {}).choice !== c.value || A.status === 'parked') { await must(sb.rpc('vendor_set_legal', { a: A.id, choice: c.value })); A.legal = Object.assign({}, A.legal, { choice: c.value }); A.status = 'sent'; }
     return true;
   };
   function vendorParked() {
@@ -22018,10 +22020,10 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   async function stillSame() {
     const sorted = v => JSON.stringify(v, (_, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, k) => Object.assign(o, { [k]: x[k] }), {}) : x), filled = a => Object.keys(a || {}).filter(k => k[0] !== '_' && a[k] != null && a[k] !== '').reduce((o, k) => Object.assign(o, { [k]: a[k] }), {});
     // Tim's private notes are nothing they can see
-    const shown = () => sorted([A.address, filled(ANS), (A.legal || {}).choice || '', Object.assign(filled(CFG), { agent_notes: null }), P.map(p => [p.id, p.legal_name])]), was = shown(), had = P.filter(p => p.signed_at).length, parked = A.status === 'parked';
+    const shown = () => sorted([A.address, filled(ANS), (A.legal || {}).choice || '', Object.assign(filled(CFG), { agent_notes: null }), P.map(p => [p.id, p.legal_name])]), was = shown(), had = P.filter(p => p.signed_at).length;
     const a = await must(sb.from('agreements').select('*').eq('id', A.id).single()), l = await must(sb.from('agreement_people').select('*').eq('agreement_id', A.id).order('position'));   // both, or neither
     A = a; P = l; ME = P.find(p => p.user_id === SESSION.user.id) || null; CFG = A.config || {}; ANS = Object.assign({}, A.answers || {});
-    if (A.status === 'parked' && !parked) { vendorParked(); return false; }   // another owner has just sent it to their lawyer: signing waits
+    if (A.status === 'parked') { vendorParked(); return false; }   // another owner has just sent it to their lawyer: signing waits
     if (shown() === was) return true; showStep(9); err(P.filter(p => p.signed_at).length > had ? 'Someone has just signed this agreement, and it has changed since you opened this page. Read it again, then sign.' : 'This agreement has changed since you opened this page. Read it again, then sign.'); return false; }
   NEXT[9] = async () => {
     if (!$('#sig0')) return true;
@@ -25545,7 +25547,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (any) Object.assign(T.an, multi);
     if ($('#tAddr')) T.ag.address = $('#tAddr').value.trim();
     if ($('#tBuyers')) T.an.interested = $$('#tBuyers .buyer').map(cd => ({ name: $('[data-b=name]', cd).value.trim(), phone: $('[data-b=phone]', cd).value.trim(), email: $('[data-b=email]', cd).value.trim(), exclude: $('[data-b=exclude]', cd).checked })).filter(b => b.name || b.phone || b.email);
-    const lg = $('input[name="tLegal"]:checked'); if (lg) T.legalPick = lg.value;
     if ($('#tPrior')) T.an.priorAgencies = readPrior($('#tPrior')).filter(x => x.agency || x.agent || x.email || x.dated);
   }
 
@@ -25615,17 +25616,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const S = T.seen, pg = (a, b) => tSame({ v: a }, { v: b }), off = (a, b, d) => !pg(a, b) && (signed || !pg(a, d)), skip = ['agent_notes', 'pkg', 'custom', 'sign', 'guide', 'acks', '_step'], low = (o, f) => f === 'email' ? String((o || {})[f] || '').toLowerCase() : (o || {})[f];
     if (off(g.address, T.ag.address, S.address)) return true;
     // the answer about legal advice is on the front page, and so is the name of anyone who has signed: an owner may have changed either on their own phone
-    const law = (g.legal || {}).choice, was = (T.ag.legal || {}).choice; if (law && off(law, tLawSet() || T.legalPick || was, was)) return true;
+    // T.law is what the page was drawn on and says: an ordinary save since may have read the agreement again without drawing it
+    const law = (g.legal || {}).choice, on = T.law || {}; if (law && off(law, on.says, on.choice) || tHeld(g.status)) return true;
     if (L.some(x => { if (!x.signed_at) return false; const p = T.people.find(y => y.id === x.id); return !p || T.del.includes(x.id) || !pg(x.legal_name, p.legal_name); })) return true;
     if (['config', 'answers'].some(f => { const a = g[f] || {}, b = row[f] || {}, d = S[f] || {}; return Object.keys(Object.assign({}, a, b, d)).some(k => !skip.includes(k) && off(a[k], b[k], d[k])); })) return true;
     if (T.people.some(p => p.id && !L.some(x => x.id === p.id))) return true;
     return L.some(x => { if (x.signed_at || T.del.includes(x.id)) return false; const p = T.people.find(y => y.id === x.id), s = S.people.find(y => y.id === x.id); return !p || ['legal_name', 'pref_name', 'email', 'phone'].some(f => !pg(low(x, f), low(p, f)) && !pg(low(x, f), low(s, f))); });
   }
+  // sent to a lawyer since this page was drawn: signing waits, and nothing here takes it off hold until he has seen that
+  const tHeld = st => st === 'parked' && (T.law || {}).status !== 'parked';
+  const T_CHANGED = 'The agreement has changed since this page was opened. Go through it again before anyone signs.', T_HELD = 'This agreement has just gone to a lawyer, so signing waits. Once they\'ve heard back, record it here and carry on.';
+  // the agreement's own answer about legal advice, read again. One picked here goes when that has changed, someone has signed to it, or it has just gone to a lawyer
+  function tLawIs(legal, status) { const was = (T.ag.legal || {}).choice, held = tHeld(status); T.ag.legal = legal; T.ag.status = status; if (held || (legal.choice && legal.choice !== was) || tLawSet()) T.legalPick = ''; }
   // the page takes the agreement as it is now. The ticks made here stay
   function tTake(g, L) {
     const cp = x => JSON.parse(JSON.stringify(x)), kept = {}; ['guide', 'acks', '_step'].forEach(k => { if (T.an[k] !== undefined) kept[k] = T.an[k]; });
     T.c = cp(g.config || {}); T.an = Object.assign(cp(g.answers || {}), kept); T.ag.address = g.address || ''; T.people = cp(L); T.del = []; T.dbPeople = cp(L);
-    { const was = (T.ag.legal || {}).choice, l = cp(g.legal || {}); T.ag.legal = l; if (l.choice && (l.choice !== was || L.some(p => p.signed_at))) T.legalPick = ''; }   // their answer now, over the one picked here before it
+    tLawIs(cp(g.legal || {}), g.status);
     if (T.c.campaign) { T.CAMP = cp(T.c.campaign); delete T.CAMP.snapshot; } if (T.c.schedule) T.SCH = cp(T.c.schedule);
     T.db = Object.assign({}, T.db, cp({ config: g.config || {}, answers: g.answers || {}, address: T.ag.address })); T.seen = cp({ config: g.config || {}, answers: g.answers || {}, address: T.ag.address, people: L });
     if (PORTAL) KEEP.put('agl', T.id, cp(tHere()));
@@ -25645,12 +25652,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const was = tLocalId();
       { const had = T.offered; await tOffers(seal); if ((had || T.offered) && row.config) tFeeAs(T.c, [row.config]); }
       if (T.id && (seal || (row.config && T.people.some(p => p.signed_at)))) {
-        const g = await must(sb.from('agreements').select('id,address,config,answers,legal').eq('id', T.id).single()), L =await must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position')), signed = L.some(p => p.signed_at);
+        const g = await must(sb.from('agreements').select('id,address,config,answers,legal,status').eq('id', T.id).single()), L = await must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position')), signed = L.some(p => p.signed_at);
         row = { address: T.ag.address, config: tConfig(), answers: T.an };
         if ((g.config || {}).agent_notes === undefined) delete row.config.agent_notes; else row.config.agent_notes = g.config.agent_notes;   // his private notes are changed on the agreement's own page, never here
         if (seal) {   // nobody signs to anything but what the agreement says now. Changed elsewhere since this page opened, or someone has signed to other terms: the page is drawn again with the agreement's own
-          if (tMoved(g, L, row, signed)) { tTake(g, L); tShow(2); return tErr('The agreement has changed since this page was opened. Go through it again before anyone signs.'); }
-          T.ag.legal = g.legal || {}; T.people = T.people.map(p => L.find(x => x.id === p.id && x.signed_at) || p); }
+          if (tMoved(g, L, row, signed)) { const m = tHeld(g.status) ? T_HELD : T_CHANGED; tTake(g, L); tShow(2); return tErr(m); }
+          T.ag.legal = g.legal || {}; T.legalPick = T.law ? T.law.says : T.legalPick; T.people =T.people.map(p => L.find(x => x.id === p.id && x.signed_at) || p); }
         // what the page filled in by itself (the usual answers) was never typed, so never saved: the first to sign here signs it, so it goes on the agreement now. Once someone has signed the terms are fixed,
         // so what is the same is not written again. A box empty here and not there at all in the database is no change
         ['config', 'answers'].forEach(f => { if (tSame(g[f], row[f])) delete row[f]; }); }
@@ -25662,16 +25669,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       }
       for (const d of T.del) await must(sb.from('agreement_people').delete().eq('id', d));
       T.del = [];
-      let pos = 1;
+      let pos = 1; const done = T.people.some(p => p.id && !p.signed_at) ? (await must(sb.from('agreement_people').select('id,signed_at').eq('agreement_id', T.id))).filter(p => p.signed_at).map(p => p.id) : [];   // signed on their own phone since: who they are is theirs now
       for (const p of T.people) {
-        if (p.signed_at) { pos++; continue; }
+        if (p.signed_at || done.includes(p.id)) { pos++; continue; }
         if (!p.legal_name && !p.email) continue;
         const pr = { agreement_id: T.id, position: pos++, legal_name: p.legal_name || '', pref_name: p.pref_name || '', email: (p.email || '').trim().toLowerCase(), phone: p.phone || '' };
         if (p.id) await must(sb.from('agreement_people').update(pr).eq('id', p.id)); else await must(sb.from('agreement_people').insert(pr));
       }
       const fresh = await must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position'));
       T.people = fresh.length ? fresh : [{ legal_name: '', pref_name: '', email: '', phone: '' }];
-      T.ag = Object.assign(T.ag, await must(sb.from('agreements').select('id,ref,status,legal,sent_at,property_id').eq('id', T.id).single()));
+      { const g = await must(sb.from('agreements').select('id,ref,status,legal,sent_at,property_id').eq('id', T.id).single()); tLawIs(g.legal || {}, g.status); T.ag = Object.assign(T.ag, g); }
       T.seen = JSON.parse(JSON.stringify(Object.assign({ config: {}, answers: {} }, T.seen, row, { people: T.people.filter(p => p.id) })));
       if (T.offered) await tFeeIn([T.c, (T.db || {}).config, row.config, T.seen.config]);   // 119: an owner added, changed or taken off can put the fee they chose on the agreement, or take it off
       if (PORTAL) { if (was !== T.id) KEEP.drop('agl', was); T.db = JSON.parse(JSON.stringify(Object.assign({}, T.db, row))); T.dbPeople = T.people.filter(p => p.id).map(p => Object.assign({}, p)); KEEP.put('agl', T.id, JSON.parse(JSON.stringify(tHere()))); KEEP.put('agr', T.id, {}); }
@@ -25679,7 +25686,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // can never open a blank and make a second draft
       if (PORTAL && okId(T.ag.property_id) && isCreation(CUR) && portalPath() === CUR) setAddr(`properties/${T.ag.property_id}/agreement/${T.id}/edit${T.page ? '/' + (T.page + 1) : ''}`, 'replace');
       return true;
-    } catch (e) { if (PORTAL) tErr(/has been signed/.test((e || {}).message || '') ? 'Not saved. Someone has signed, so the terms can\'t change now.' : 'Not saved yet. Everything you typed is still here. Check you have signal, then tap Save and close again.'); return false; }
+    } catch (e) { if (PORTAL) tErr(/has been signed|has signed/.test((e || {}).message || '') ? 'Not saved. Someone has signed, so the terms can\'t change now.' : 'Not saved yet. Everything you typed is still here. Check you have signal, then tap Save and close again.'); return false; }
   }
 
   function tValidate(p, t) {
@@ -25713,7 +25720,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (window.FEE.missing(T.c)) return 'The owners haven\'t all chosen the same fee yet.';
     if ((an.guide || []).length < GUIDE.length) return 'Tick each section of the plain-English guide once you\'ve been through it together.';
     if ((an.acks || []).length < acksList(T.c).length) return 'Tick each item under "Before signing", or stop and fix anything that didn\'t happen.';
-    if (!['have', 'waive'].includes(T.legalPick || (T.ag.legal || {}).choice)) return 'Record the legal advice choice.';
+    if (!['have', 'waive'].includes(tLawNow())) return 'Record the legal advice choice.';
     return '';
   }
 
@@ -26146,7 +26153,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   /* page 3 */
   const agClient = (people, an) => people.filter(p => p.legal_name).map(p => p.legal_name).join(' and ') + (an.capacity && an.capacity !== 'Owners' && an.entity ? `, as ${an.capacity.toLowerCase()} for ${an.entity}` : '');
-  const tFront = () => Object.assign(frontOf({ c: tConfig(), an: T.an, people: T.people, address: T.ag.address, legal: T.legalPick || (T.ag.legal || {}).choice }), window.FEE.missing(T.c) ? { commission: T.offered ? 'Still being chosen' : 'Not filled in yet', example: '' } : {});
+  const tFront = () => Object.assign(frontOf({ c: tConfig(), an: T.an, people: T.people, address: T.ag.address, legal: tLawNow() }), window.FEE.missing(T.c) ? { commission: T.offered ? 'Still being chosen' : 'Not filled in yet', example: '' } : {});
   // the front page's words for any agreement: Tim's own page, and the appraisal's last page (119)
   function frontOf({ c, an, people, address, legal }) {
     const pk = pkgOf(c), later = c.mktMode === 'later', pend = c.appr === 'pending';
@@ -26165,6 +26172,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   function tPage3() {
     const fp = tFront(), L = T.ag.legal || {}, parked = T.ag.status === 'parked';
+    T.law = { choice: L.choice || '', status: T.ag.status, says: tLawNow() };
     const guide = ta('guide', []), acks = ta('acks', []), acksL = acksList(T.c);
     const rows = [['A', 'Client', `${esc(fp.client || '(names to come)')}<br><span class="small">GST registered: ${esc(fp.gst)}</span>`], ['B', 'Property', esc(fp.property)], ['C', 'Starts', esc(fp.starts)], ['C', 'Review date', esc(fp.review)],
       ['D', 'Commission', `${esc(fp.commission)}<br><span class="small">${esc(fp.example)}</span>`], ['E', 'Costs', `${esc(fp.costs)}<br><span class="small">Invoiced through List Now</span>`]];
@@ -26175,7 +26183,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const front = docViewer(`<div class="card" data-dv-page><table class="sum">${rows.map(r => `<tr><td>${r[0] ? `<span class="clause">${r[0]}</span> ` : ''}${r[1]}</td><td style="white-space:normal">${r[2]}</td></tr>`).join('')}</table></div>`, { id: 'tFrontDv', places: named.length > 1 }),
       guideRows = GUIDE.map((g, i) => `<details class="acc tguide"><summary><label class="choice cb" style="margin:0;border:0;padding:0;background:none" onclick="event.stopPropagation()"><input type="checkbox" data-tmulti="guide" value="${i}" ${guide.includes(String(i)) ? 'checked' : ''}><span class="mark"></span><span class="ct">${esc(g[0])}</span></label> <span class="clause">${esc(g[1])}</span></summary><div class="in"><ul>${g[2].map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></details>`).join(''),
       ackRows = acksL.map((a, i) => `<div class="ack"><input type="checkbox" id="tak${i}" data-tmulti="acks" value="${i}" ${acks.includes(String(i)) ? 'checked' : ''}><label for="tak${i}"><span class="what">${esc(a[0])}</span>${a[1] ? `<div class="how">${a[1]}</div>` : ''}</label>${a[2] ? `<div class="ack-more">${a[2]}</div>` : ''}</div>`).join(''),
-      lawPick = tLawSet() ? `<div class="card tight" id="tLawSet"><p style="margin:0">${tLawSet() === 'have' ? 'They\'ve had legal advice.' : 'They\'re going ahead without it.'}</p><p class="small" style="margin:6px 0 0">Someone has signed with that answer, so it can't change here.</p></div>` : `<div class="choices">${[['have', 'They\'ve had legal advice', ''], ['waive', 'They\'re happy to go ahead without it', 'They can still talk to a lawyer before cooling-off ends'], ['send', 'Send it to their lawyer first', 'Their lawyer gets a read-only link, and signing pauses']].map(([v, t, d]) => `<label class="choice"><input type="radio" name="tLegal" value="${v}" ${(T.legalPick || L.choice) === v ? 'checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span>${d ? `<span class="cd">${d}</span>` : ''}</span></label>`).join('')}</div>
+      lawPick = tLawSet() ? `<div class="card tight" id="tLawSet"><p style="margin:0">${tLawSet() === 'have' ? 'They\'ve had legal advice.' : 'They\'re going ahead without it.'}</p><p class="small" style="margin:6px 0 0">Someone has signed with that answer, so it can't change here.</p></div>` : `<div class="choices">${[['have', 'They\'ve had legal advice', ''], ['waive', 'They\'re happy to go ahead without it', 'They can still talk to a lawyer before cooling-off ends'], ['send', 'Send it to their lawyer first', 'Their lawyer gets a read-only link, and signing pauses']].map(([v, t, d]) => `<label class="choice"><input type="radio" name="tLegal" value="${v}" ${T.law.says === v ? 'checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span>${d ? `<span class="cd">${d}</span>` : ''}</span></label>`).join('')}</div>
       <div id="tLawWrap" hidden><div class="row2 stack"><div><label class="f">Lawyer's name</label><input type="text" id="tLawN"></div><div><label class="f">Firm <span class="opt">(optional)</span></label><input type="text" id="tLawF"></div></div>
         <label class="f">Lawyer's email</label><input type="email" id="tLawE"><label class="f">Lawyer's phone <span class="opt">(optional)</span></label><input type="tel" id="tLawP" autocomplete="off"><div class="toolbar"><button class="btn primary" type="button" id="tLawGo">Send to lawyer and pause</button></div></div>`,
       cancels = priorList(T.an).length ? `<h2>Cancelling the previous agency</h2><p class="small">Each seller also signs ${priorList(T.an).length > 1 ? 'these notices' : 'this notice'} with the same signature. You check and send ${priorList(T.an).length > 1 ? 'them' : 'it'} from the agreement page.</p>${docViewer(priorList(T.an).map(x => noticeHTML(T.ag.address, fp.client || '(names to come)', x)).join(''), { id: 'tNoticeDv' })}` : '',
@@ -26224,12 +26232,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // signed by one of them on this device already: the answer about legal advice is the one they signed under
   const tLawSet = () => T.people.some(p => p.signed_at) && ['have', 'waive'].includes((T.ag.legal || {}).choice) ? T.ag.legal.choice : '';
+  // the answer the page gives and the front page says: the one signed to, the one picked here, or the agreement's own. While a lawyer has it, it is asked again
+  const tLawNow = () => tLawSet() || T.legalPick || (T.ag.status === 'parked' ? '' : (T.ag.legal || {}).choice) || '';
+  // recording it is also what takes the agreement off hold, so with a lawyer it is recorded even when it is the answer they gave before
   async function tRecordLegal() {
-    const pick = tLawSet() || T.legalPick;
-    if (['have', 'waive'].includes(pick) && (T.ag.legal || {}).choice !== pick) { await must(sb.rpc('agent_set_legal', { a: T.id, choice: pick })); T.ag.legal = Object.assign({}, T.ag.legal, { choice: pick }); }
+    const pick = tLawSet() || T.legalPick, held = T.ag.status === 'parked';
+    if (['have', 'waive'].includes(pick) && (held || (T.ag.legal || {}).choice !== pick)) { await must(sb.rpc('agent_set_legal', { a: T.id, choice: pick })); T.ag.legal = Object.assign({}, T.ag.legal, { choice: pick }); if (held) { T.ag.status = 'sent'; T.law = Object.assign({}, T.law, { choice: pick, status: 'sent' }); } }
   }
   function tBind3() {
-    const feeSeen = JSON.stringify(window.FEE.pick(T.c));   // the fee on this page as they read it: nobody signs to another
+    const feeSeen = JSON.stringify(window.FEE.pick(T.c)), whoNow = () => JSON.stringify(T.people.map(p => p.legal_name || '').filter(Boolean).sort()), whoSeen = whoNow();   // the fee and the names on this page as they read it: nobody signs to another
     const FV = dvWire({ id: 'tFrontDv' }); dvWire({ id: 'tNoticeDv' });
     // a signer with no email: whether Tim has handed them their signed copy, or a tick to say he has
     { const rows = $$('[data-tcopyrow]'); if (rows.length && T.id) (async () => { const ev = (await ofSafe(sb.from('agreement_events').select('kind,detail,at').eq('agreement_id', T.id).eq('kind', 'copy_handed_over'))) || [];
@@ -26244,7 +26255,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const tak2 = $('#tak2'); if (tak2 && GUIDES.sale_purchase) tak2.addEventListener('change', () => { if (tak2.checked) T.an._reaSaleAt = new Date().toISOString(); });
     $$('[data-tmulti="guide"]').forEach(cb => cb.addEventListener('change', () => { $('#tGuideCount').textContent = `${$$('[data-tmulti="guide"]:checked').length} of ${GUIDE.length}`; })); wireTickAll();
     const lu = () => { const ch = $('input[name="tLegal"]:checked'), w = $('#tLawWrap'); if (w) w.hidden = !(ch && ch.value === 'send'); };
-    $$('input[name="tLegal"]').forEach(r => r.addEventListener('change', lu)); lu();
+    $$('input[name="tLegal"]').forEach(r => r.addEventListener('change', () => { if (r.checked) { T.legalPick = r.value; T.law.says = r.value; } lu(); })); lu();   // only an answer he taps is a pick
     if ($('#tLawGo')) $('#tLawGo').addEventListener('click', async () => {
       const n = $('#tLawN').value.trim(), fm = $('#tLawF').value.trim(), e = $('#tLawE').value.trim(), ph = $('#tLawP').value.trim();
       if (!n || !EMAIL_RE.test(e)) return tErr('Add the lawyer\'s name and email.');
@@ -26271,6 +26282,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const blob = await new Promise(res => $('#pad_' + pid).toBlob(res, 'image/png'));
         if (!(await tSave(true))) { b.disabled = false; return; }
         if (JSON.stringify(window.FEE.pick(T.c)) !== feeSeen) { tShow(2); return tErr('The fee has changed since this page was opened. Go through it again before anyone signs.'); }
+        if (whoNow() !== whoSeen) { tShow(2); return tErr(T_CHANGED); }
         await tRecordLegal();
         const path = `agreements/${T.id}/signatures/${pid}-${Date.now()}.png`;
         await must(sb.storage.from('private').upload(path, blob, { contentType: 'image/png' }));
@@ -26301,11 +26313,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // signing at a distance: each person needs their own email (Tim, 26 November 2026); the database refuses a shared one too (029)
       { const named_ = T.people.filter(p => (p.legal_name || '').trim()), ems = named_.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);
         if (new Set(ems).size !== ems.length) { const m = 'Two people share an email. Each person needs their own email to sign on their own phone, or they can sign here with you.'; atBtn(sp, m, 'err'); return tErr(m); } }
-      const guideDone = (T.an.guide || []).length >= GUIDE.length, acksDone = (T.an.acks || []).length >= acksList(T.c).length, legal = ['have', 'waive'].includes(T.legalPick || (T.ag.legal || {}).choice);
+      const guideDone = (T.an.guide || []).length >= GUIDE.length, acksDone = (T.an.acks || []).length >= acksList(T.c).length, legal = ['have', 'waive'].includes(tLawNow());
       // who owns it and the property questions are theirs to answer: with any still to come, they start at the page that asks, and go on from there.
       // Once one of them has signed here nothing more is written on it, and the next one opens at Before you sign (loadVendor)
       if (unsigned.length === T.people.filter(p => (p.legal_name || '').trim()).length) T.an._step = agAsks(T.an) || (!guideDone ? 6 : (!acksDone || !legal) ? 7 : 9);
       if (!(await tSave())) return;
+      if (tHeld(T.ag.status)) { tShow(2); return tErr(T_HELD); }
       if (legal) await tRecordLegal();
       await must(sb.from('agreements').update({ status: 'sent', sent_at: T.ag.sent_at || new Date().toISOString() }).eq('id', T.id).in('status', ['draft', 'sent']));
       await must(sb.from('agreement_events').insert({ agreement_id: T.id, actor: SESSION.user.email, kind: 'sent_to_vendor', detail: { from: 'appointment' } }));
