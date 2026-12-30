@@ -2808,3 +2808,11 @@ No new table. `site_profile.example_pictures` (jsonb, `{kind: {path, at}}`) is T
 - `agent_appraisal_plan_settle(snapshot, plan, seen, package, package_was, checked)`: keeps the settled plan and writes the same thing to the home's marketing package (`agent_campaign_package`). `{ok: false, stale: 'plans' | 'package'}` when something is newer than he saw. Refused for an appraisal sent before this round of owners.
 
 Undo: `118_seller_plans_undo.sql`, before 117's. Practice run: `tests/seller-plans-practice.sql`.
+
+## 124: Tim's private notes on an agency agreement, kept apart (not applied when written)
+
+`agreement_notes` (agreement_id uuid primary key, notes text, updated_at): what "Private notes (only you see these)" says on an agreement. `is_agent()` only. It was `agreements.config.agent_notes`, which an owner could
+read, because a party may read their agreement's row. Trigger `agreement_notes_apart` on `agreements` moves any `agent_notes` that still arrives in `config` to the table and takes it out, so it can never be there.
+`cancellation_requests.agent_notes` is no longer written: what Tim wrote about the talk is in `agreement_events` (`cancelled` or `cancellation_withdrawn`, `detail.notes`, the same moment as `processed_at`), which only he reads.
+
+Undo: `124_private_notes_undo.sql`, after the old page is back. Practice run: `tests/private-notes-practice.sql`. Local: `node onboarding/tests/private-notes-local.js`.
