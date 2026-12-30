@@ -66,13 +66,16 @@ Standing rules for this build
 - A quiet link "Give it later": today's "Not yet" (the agreement is conditional on it). Tim said NOT to hold signing for the portal's own appraisal.
 - "Make it the full appraisal" (link): takes `basic` off and opens the seven steps, nothing lost.
 - If the agreement was signed while the appraisal was pending, giving it later leads into the existing "appraisal given" step (see where `appraisal_given` is recorded).
+  An owner with no email: the same step ("Written appraisal given", with its day) is on this page.
+- After an update the page is the newest version sent and not withdrawn; an update begun and not sent is a link on it. The agreement never goes back to an older version, and his own example price
+  stays when the version is already on it. A sent basic appraisal has no fee, last page, plan or way of selling cards.
 
 ### A4. At the table (`.../table`)
 One page over `T`, saving with `tSave` and the same autosave (KEEP, kinds `agr`/`agl`):
 - Rows: Appraisal; Your fee (words from FEE.words, with the dollar example); Costs on signing (LIM and administration fee as they stand: the sellers sign these, so
   they must be seen); Marketing (Agree later); Another agent (None); How it came about (They contacted you). Each has Change. Your fee opens the existing fee
   boxes in place; the others open the existing full page at that part, with a way back here. No usual fee kept in settings: the fee boxes are open.
-- What stays with the house: his usual list in one line, with Change.
+- What stays with the house: his usual list in one line, with Change. Then Hazards for visitors and Visits to the home, in the words the agreement prints (`QL.hazards`, `QL.visits`).
 - "<Names> own it and can sell it" (`titleOk`, with today's clause 9.1.1 words beneath). A fold beside it: a trust or company, someone acting for them, GST.
 - The four questions, No / Yes, never preset; Yes opens its details box, required.
 - "Can wait" fold: links to the full pages. Next runs `tValidate` for both pages plus `tFilled`, and says what is missing in words that fit this page (no "page 1").

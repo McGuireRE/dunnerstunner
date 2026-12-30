@@ -32,6 +32,11 @@ end $x$;
 create function public.appraisal_basic_ready() returns trigger language plpgsql security definer set search_path = public as $$
 declare saw text := new.setup->>'inspected'; none text := btrim(regexp_replace(coalesce(new.setup->>'noSales', ''), '\s+', ' ', 'g')); said jsonb := case when jsonb_typeof(new.sections) = 'array' then new.sections else '[]'::jsonb end;
 begin
+  if tg_op = 'INSERT' and new.status is distinct from 'sent' and new.setup->'basic' = 'true'::jsonb and saw is not null then
+    new.setup := new.setup - 'inspected';
+    if jsonb_typeof(new.sections) = 'array' then
+      new.sections := (select coalesce(jsonb_agg(s order by n), '[]'::jsonb) from jsonb_array_elements(said) with ordinality t(s, n) where not (s->>'type' = 'para' and s->>'text' in ('Inspected in person.', 'Inspected by video link.'))); end if;
+    return new; end if;
   if new.status is distinct from 'sent' or new.setup->'basic' is distinct from 'true'::jsonb then return new; end if;
   if tg_op = 'UPDATE' and old.status = 'sent' then return new; end if;
   if saw is null or saw not in ('person', 'video') then raise exception 'Say how you inspected the home first'; end if;
@@ -47,7 +52,7 @@ create trigger appraisal_views_basic before insert or update of status on public
 
 create function public.agent_quick_list(p_key uuid, p_property uuid, p_address text, p_different boolean, p_people jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me text := lower(coalesce(auth.jwt()->>'email', 'agent')); addr text := btrim(regexp_replace(coalesce(p_address, ''), '\s+', ' ', 'g')); pid uuid := p_property; pr public.properties; ag public.agreements; x jsonb; r public.agreement_people;
-  who jsonb := '[]'::jsonb; nm text; em text; j jsonb; aid uuid; snap public.appraisal_snapshots; sent jsonb; fee jsonb := '{}'::jsonb; ans jsonb; made boolean := false; pos int; today date := (now() at time zone 'Pacific/Auckland')::date;
+  who jsonb := '[]'::jsonb; nm text; em text; j jsonb; aid uuid; snap public.appraisal_snapshots; sent jsonb; gid uuid; fee jsonb := '{}'::jsonb; ans jsonb; made boolean := false; pos int; today date := (now() at time zone 'Pacific/Auckland')::date;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_key is null then raise exception 'That couldn''t be read. Open List a home again'; end if;
@@ -72,6 +77,8 @@ begin
 
   if pid is null then perform pg_advisory_xact_lock(hashtext('quick list home ' || lower(addr)));   -- the same new address from two places at once
   else
+    select a.id into gid from public.agreements a where a.property_id = pid and a.status = 'draft' and public.timeline_in_cycle(pid, a.created_at) order by a.created_at desc limit 1;
+    if gid is not null then perform 1 from public.agreements where id = gid for update; perform 1 from public.agreement_people where agreement_id = gid order by id for update; end if;
     select * into pr from public.properties where id = pid for update; if not found then raise exception 'That home isn''t on file any more. Choose it again'; end if;
     select * into ag from public.agreements a where a.property_id = pid and a.status not in ('ended', 'cancelled') and public.timeline_in_cycle(pid, a.created_at)
         and (a.status <> 'draft' or a.signed_at is not null or exists (select 1 from public.agreement_people p where p.agreement_id = a.id and p.signed_at is not null)) order by a.created_at desc limit 1;
@@ -79,7 +86,11 @@ begin
       raise exception '%', case ag.status when 'sent' then 'An agreement for this home is already with them to sign' when 'parked' then 'An agreement for this home is with their lawyer'
         when 'signed' then 'The agreement for this home is signed, and waiting for you to countersign' when 'countersigned' then 'This home is already listed. Its agreement is signed'
         else 'Someone has already signed the agreement for this home' end using detail = 'agreement ' || ag.id::text; end if;
-    select * into ag from public.agreements a where a.property_id = pid and a.status = 'draft' and public.timeline_in_cycle(pid, a.created_at) order by a.created_at desc limit 1 for update;
+    select * into ag from public.agreements a where a.property_id = pid and a.status = 'draft' and public.timeline_in_cycle(pid, a.created_at) order by a.created_at desc limit 1;
+    if ag.id is not null and ag.id is distinct from gid then
+      begin select * into ag from public.agreements where id = ag.id for update nowait; exception when lock_not_available then ag.status := null; end;
+      if ag.status is distinct from 'draft' or ag.property_id is distinct from pid or exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and p.signed_at is not null) then
+        raise exception 'This home''s agreement is being changed just now. Try again'; end if; end if;
     select s.* into snap from public.appraisal_snapshots s where s.property_id = pid and public.timeline_in_cycle(pid, s.sent_at) and not public.appraisal_withdrawn(s.id)
         and not exists (select 1 from public.record_shelf h where h.kind = 'appraisal' and h.record_id = s.appraisal_id) order by s.sent_at desc limit 1;
     if snap.id is not null and (snap.content->>'valid_until') is not null and snap.content->>'valid_until' >= to_char(today, 'YYYY-MM-DD') then
@@ -110,7 +121,11 @@ begin
   select coalesce(max(p.position), 0) into pos from public.agreement_people p where p.agreement_id = ag.id;
   for x in select value from jsonb_array_elements(who) loop
     r := null; em := x->>'email';
-    select * into r from public.agreement_people p where p.agreement_id = ag.id and (public.norm_name(p.legal_name) = public.norm_name(x->>'legal_name') or (em <> '' and lower(btrim(p.email)) = em)) order by (public.norm_name(p.legal_name) = public.norm_name(x->>'legal_name')) desc, p.position limit 1;
+    select * into r from public.agreement_people p where p.agreement_id = ag.id and public.norm_name(p.legal_name) = public.norm_name(x->>'legal_name') order by p.position limit 1;
+    if r.id is null and em <> '' then
+      select * into r from public.agreement_people p where p.agreement_id = ag.id and lower(btrim(p.email)) = em order by p.position limit 1;
+      if r.id is not null then
+        raise exception '% is already on this agreement with that email. Check the owners', coalesce(nullif(btrim(r.legal_name), ''), 'Someone with no name yet') using detail = 'agreement ' || ag.id::text; end if; end if;
     if r.id is null then pos := pos + 1;
       insert into public.agreement_people (agreement_id, position, legal_name, pref_name, email, phone) values (ag.id, pos, x->>'legal_name', x->>'pref_name', em, x->>'phone');
     elsif em <> '' and btrim(coalesce(r.email, '')) = '' then update public.agreement_people set email = em where id = r.id;
@@ -186,6 +201,13 @@ end $x$;
   if coalesce(( (select string_agg(position || legal_name || email, '|' order by position) from public.agreement_people where agreement_id = ag) = '1Robin Rbownerrb-owner@example.com|2Casey Rbotherrb-other@example.com|3Alex Rbfourth'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nobody twice, an empty email filled, the new one last'); end if;
   begin execute  format('select public.agent_quick_list(%L, %L, null, false, %L)', gen_random_uuid(), pid, '[{"legal_name":"Robin Rbowner","email":"rb-new@example.com"}]'); bad := bad || E'\n' || upper('a different email for someone there') || ' WAS ALLOWED'; exception when others then if position('different email for Robin' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a different email for someone there') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
 
+  select count(*) into n from public.agreement_people where agreement_id = ag;
+  begin execute  format('select public.agent_quick_list(%L, %L, null, false, %L)', gen_random_uuid(), pid, '[{"legal_name":"Robin Rbowner"},{"legal_name":"Jo Rbnew"},{"legal_name":"Sam Rbdifferent","email":"RB-Other@example.com"}]'); bad := bad || E'\n' || upper('another name with an email somebody there has') || ' WAS ALLOWED'; exception when others then if position('Casey Rbother is already on this agreement with that email. Check the owners' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('another name with an email somebody there has') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  begin perform public.agent_quick_list(gen_random_uuid(), pid, null, false, '[{"legal_name":"Sam Rbdifferent","email":"rb-other@example.com"}]'); exception when others then get stacked diagnostics k0 = pg_exception_detail; if coalesce(( k0 = 'agreement ' || ag::text), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and it says which agreement, to open'); end if; end;
+  if coalesce(( n = (select count(*) from public.agreement_people where agreement_id = ag) and (select legal_name = 'Casey Rbother' from public.agreement_people where agreement_id = ag and email = 'rb-other@example.com')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nobody added, nobody changed'); end if;
+  begin update public.agreement_people set legal_name = '' where agreement_id = ag and email = 'rb-other@example.com';
+    begin execute  format('select public.agent_quick_list(%L, %L, null, false, %L)', gen_random_uuid(), pid, '[{"legal_name":"Sam Rbdifferent","email":"rb-other@example.com"}]'); bad := bad || E'\n' || upper('the same when that person has no name yet') || ' WAS ALLOWED'; exception when others then if position('Someone with no name yet is already on this agreement with that email' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same when that person has no name yet') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nNO NAME: ' || sqlerrm; end if; end;
+
   -- ── no usual fee in his settings ──
   update public.signup_settings set usual = '{"aboveType":"whole","min":"1111"}' where id; j2 := public.agent_quick_list(gen_random_uuid(), null, '2 Rbquick Street, Rbvale', false, '[{"legal_name":"Robin Rbowner"}]');
   if coalesce(( (select not (config ?| array['pct', 'min', 'flat', 'aboveType']) from public.agreements where id = (j2->>'agreement_id')::uuid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no fee is made up'); end if;
@@ -215,11 +237,21 @@ end $x$;
   if coalesce(( (select exists (select 1 from jsonb_array_elements(content->'sections') s where s->>'text' = 'Inspected by video link.') from public.appraisal_snapshots where id = sid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('it says how he saw it'); end if;
   begin execute  format('update public.appraisal_views set setup = setup - ''basic'' where id = %L', aid); bad := bad || E'\n' || upper('sent, so it never changes') || ' WAS ALLOWED'; exception when others then if position('never changes' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('sent, so it never changes') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
 
+  -- ── an updated version: how he inspected the home is said again ──
+  j2 := public.agent_appraisal_new_version(aid); k := (j2->>'appraisal_id')::uuid;
+  if coalesce(( (select setup->'basic' = 'true'::jsonb and not (setup ? 'inspected') and status = 'draft' from public.appraisal_views where id = k)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the update is basic, and doesn''t say how he saw it'); end if;
+  if coalesce(( (select not exists (select 1 from jsonb_array_elements(sections) s where s->>'text' like 'Inspected%') and sections->0->>'text' = 'Hello' and jsonb_array_length(sections) = 2 from public.appraisal_views where id = k)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nor do its words, and the rest of them are there'); end if;
+  if coalesce(( (select setup->>'inspected' = 'video' from public.appraisal_views where id = aid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the one sent still says it'); end if;
+  if coalesce(( (select count(*) = 2 and bool_and(sale_id is null) from public.appraisal_comps where appraisal_id = k)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('its sale came without its link to the library, as live does it'); end if;
+  begin execute  format('select public.agent_appraisal_send(%L, %L, %L, %L)', k, array['rb-owner@example.com'], 'Your appraisal: RB', 'Hello [the appraisal link]'); bad := bad || E'\n' || upper('sent as it is') || ' WAS ALLOWED'; exception when others then if position('how you inspected' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('sent as it is') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+
   -- ── an ordinary appraisal is as it was ──
   insert into public.properties (address) values ('4 Rbquick Street, Rbvale') returning id into k; insert into public.property_people (property_id, position, legal_name, email, role) values (k, 1, 'Robin Rbowner', 'rb-owner@example.com', 'owner');
-  insert into public.appraisal_views (property_id, title, address, setup, fields, sections) values (k, 'RB', '4 Rbquick Street, Rbvale', '{"v":1,"method":"deadline"}', '{"ranges":[{"key":"A","option":"Your home","low":520000,"high":575000}]}', '[]') returning id into aid;
+  insert into public.appraisal_views (property_id, title, address, setup, fields, sections) values (k, 'RB', '4 Rbquick Street, Rbvale', '{"v":1,"method":"deadline","inspected":"person"}', '{"ranges":[{"key":"A","option":"Your home","low":520000,"high":575000}]}', '[]') returning id into aid;
   j2 := public.agent_appraisal_send(aid, array['rb-owner@example.com'], 'Your appraisal: RB', 'Hello [the appraisal link]');
   if coalesce(( (select exists (select 1 from jsonb_array_elements(content->'sections') s where s->>'type' = 'closer') from public.appraisal_snapshots where id = (j2->>'snapshot_id')::uuid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('sent with nothing asked of it, and its closing panel'); end if;
+
+  begin j := public.agent_appraisal_new_version(aid); if coalesce(( (select setup->>'inspected' = 'person' from public.appraisal_views where id = (j->>'appraisal_id')::uuid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an update of an ordinary one is a copy, as it was'); end if; raise exception 'back'; exception when others then if sqlerrm <> 'back' then bad := bad || E'\nORDINARY UPDATE: ' || sqlerrm; end if; end;
 
   -- ── a home whose appraisal they already have ──
   j2 := public.agent_quick_list(gen_random_uuid(), k, null, false, '[{"legal_name":"Robin Rbowner","email":"rb-owner@example.com"}]');
