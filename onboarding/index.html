@@ -18113,7 +18113,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const left = W.left.join(), { L, no, held } = merge(), qs = Object.keys(L).sort((a, b) => L[b].when - L[a].when);
       if (!W.mine.size && !W.left.length) { if (ON.delete(W.key)) { const c = cutCard(W.key); if (c) c.remove(); paint(''); } return !no && held > 0; }
       const M = ON.get(W.key) || wordsOn(); if (qs.length) { M.lastBox = qs[0]; M.typedAt = Math.max(M.typedAt, L[qs[0]].when); }
-      const card = cutCard(W.key); if (left !== W.left.join() || (W.left.length && (!card || !$('[data-kpold]', card) !== !W.mine.size))) banner(W.key);   // (drawn before he typed: its Let it go would now take these too) paint(W.key); return !no && !MEM[full(W.key)];
+      // a card drawn before he typed is drawn again: its Let it go would now take the newer words too
+      const card = cutCard(W.key); if (left !== W.left.join() || (W.left.length && (!card || !$('[data-kpold]', card) !== !W.mine.size))) banner(W.key); paint(W.key); return !no && !MEM[full(W.key)];
     }
     const keyOf = path => 'page:' + path.replace(/^(people\/[^/]+)\/goals\/.*$/, '$1') + H.sub(path), begin = path => { W = { key: keyOf(path), path, mine: new Map(), was: new Map(), wrote: new Map(), unk: new Set(), left: [], done: new Map(), turned: false, paused: false, not: null }; };
     function wordsOpen(path) {
@@ -24016,7 +24017,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // package has none. Anything else kept is an old copy of what the page works out for itself
       const gone = (T.put || []).concat(!id && (T.fromCamp || !(had.brought || campMade(had.campaign))) ? ['campaign', 'brought'] : []).filter(k => k in had);
       gone.forEach(k => { delete had[k]; }); if (gone.length) KEEP.forget('agl', tLocalId(), gone);   // (what is put here in their place is kept as the page is drawn)
-      tPut(had);
+      tPut(had); if (!id && had.campaign && !had.brought) T.brought = T.ag.property_id ? T.ag.address : had.address || 'an earlier home';   // kept before the address was
       // the price for the example sets the Trade Me listing, as it does when it is typed on this page
       if (!id && HAS_CAT && !blankV(T.c.ask)) setBand(T.CAMP, bandFor(T.c.ask)); }
     if (id) { const seq = PORTAL ? NAV_SEQ : 0; await tOffers(); if (PORTAL && seq !== NAV_SEQ) return; }   // a new agreement has nothing on offer: it is drawn at once, with no wait
@@ -24125,7 +24126,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
     if (!T.id && !T.ag.property_id && T.pick) { const blk = addrPickerBlock(T.pick.state()); if (blk) return tErr(blk); }
     // a campaign put together for one home never goes on another's without his yes
-    if (!T.id && T.brought && !campFor(T.brought, T.ag.address)) { if (!confirm(`The campaign here was put together for ${T.brought}. Use it for ${T.ag.address} too? Cancel starts this one from the usual package.`)) T.CAMP = campStart(T.c); T.brought = ANY_HOME; }
+    if (!T.id && HAS_CAT && T.brought && !campFor(T.brought, T.ag.address)) { if (!confirm(`The campaign here was put together for ${T.brought}. Use it for ${T.ag.address} too? Cancel starts this one from the usual package.`)) T.CAMP = campStart(T.c); T.brought = T.ag.address; }
     let row = { address: T.ag.address, config: tConfig(), answers: T.an };
     if (!T.id && T.ag.property_id) row.property_id = T.ag.property_id;
     try {

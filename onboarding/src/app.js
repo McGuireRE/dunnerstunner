@@ -5024,7 +5024,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // package has none. Anything else kept is an old copy of what the page works out for itself
       const gone = (T.put || []).concat(!id && (T.fromCamp || !(had.brought || campMade(had.campaign))) ? ['campaign', 'brought'] : []).filter(k => k in had);
       gone.forEach(k => { delete had[k]; }); if (gone.length) KEEP.forget('agl', tLocalId(), gone);   // (what is put here in their place is kept as the page is drawn)
-      tPut(had);
+      tPut(had); if (!id && had.campaign && !had.brought) T.brought = T.ag.property_id ? T.ag.address : had.address || 'an earlier home';   // kept before the address was
       // the price for the example sets the Trade Me listing, as it does when it is typed on this page
       if (!id && HAS_CAT && !blankV(T.c.ask)) setBand(T.CAMP, bandFor(T.c.ask)); }
     if (id) { const seq = PORTAL ? NAV_SEQ : 0; await tOffers(); if (PORTAL && seq !== NAV_SEQ) return; }   // a new agreement has nothing on offer: it is drawn at once, with no wait
@@ -5133,7 +5133,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
     if (!T.id && !T.ag.property_id && T.pick) { const blk = addrPickerBlock(T.pick.state()); if (blk) return tErr(blk); }
     // a campaign put together for one home never goes on another's without his yes
-    if (!T.id && T.brought && !campFor(T.brought, T.ag.address)) { if (!confirm(`The campaign here was put together for ${T.brought}. Use it for ${T.ag.address} too? Cancel starts this one from the usual package.`)) T.CAMP = campStart(T.c); T.brought = ANY_HOME; }
+    if (!T.id && HAS_CAT && T.brought && !campFor(T.brought, T.ag.address)) { if (!confirm(`The campaign here was put together for ${T.brought}. Use it for ${T.ag.address} too? Cancel starts this one from the usual package.`)) T.CAMP = campStart(T.c); T.brought = T.ag.address; }
     let row = { address: T.ag.address, config: tConfig(), answers: T.an };
     if (!T.id && T.ag.property_id) row.property_id = T.ag.property_id;
     try {
