@@ -5248,11 +5248,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const tSaved = () => T && T.say ? toast('Saved. ' + T.say, 'ok', 6000) : toast('Saved');
   // one Save at a time for an agreement: a second tap waits for the first. leaving: the page is on its way out, so it isn't drawn again
   async function tSave(seal, leaving) {
-    const t = T; if (!seal && t.signing) return leaving ? false : tErr('A signature is being saved. Try again in a moment.');   // someone is signing what the page says: nothing is brought onto it meanwhile
+    const t = T; t.went = false;   // went: this Save is on the agreement, whatever page he is on by then
+    if (!seal && t.signing) return leaving ? false : tErr('A signature is being saved. Try again in a moment.');   // someone is signing what the page says: nothing is brought onto it meanwhile
     const waited = !!t.saving; while (t.saving) { try { await tSoon(t.saving, leaving ? 3000 : 8000); } catch (_) { return leaving || T !== t || !tOn() ? false : tErr('Still saving. Give it a moment, then try again.'); } } if (T !== t) return false;
     if (seal && waited) { if (!tOn()) return false; tShow(2); return tErr('This page was still saving. Go through it again, then sign.'); }
     let done; t.saving = new Promise(r => { done = r; }); t.took = { took: [], who: [] }; t.say = '';
-    try { const ok = await tSaveNow(seal, leaving, 0); return ok && (leaving || tOn()); }   // gone to another page meanwhile: it is saved, and whoever asked for it draws nothing over that page
+    try { const ok = await tSaveNow(seal, leaving, 0); if (ok) t.went = true; return ok && (leaving || tOn()); }   // gone to another page meanwhile: it is saved, and whoever asked for it draws nothing over that page
     finally { if (T === t) tTyped(); t.boxes = null; t.saving = null; done(); }
   }
   async function tSaveNow(seal, leaving, n1) {
@@ -5308,7 +5309,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const fresh = await must(sb.from('agreement_people').select('*').eq('agreement_id', t.id).order('position')), g = await must(sb.from('agreements').select('id,ref,status,legal,sent_at,property_id').eq('id', t.id).single());
       if (T === t && T.offered) await tSoon(tFeeIn([T.c, (T.db || {}).config, row.config, T.seen.config]));   // 119: an owner added, changed or taken off can put the fee they chose on the agreement, or take it off
       if (PORTAL && was !== t.id) { KEEP.drop('agl', was); t.newKey = null; }
-      if (T !== t) { if (PORTAL) KEEP.put('agl', t.id, cp(Object.assign({ address: row.address || '', people: agPeople(fresh) }, part || fresh1 ? {} : agRaw(row)))); return false; }
+      if (T !== t) { if (PORTAL) KEEP.put('agl', t.id, cp(Object.assign({ address: row.address || '', people: agPeople(fresh) }, part || fresh1 ? {} : agRaw(row)))); t.went = true; return false; }
       // from here to the page drawn again nothing waits, so nothing typed can fall in between. What came from elsewhere goes on the page, but never over a box
       // he has typed in since this Save read it (or one that goes with it): that one is still his, and still to go
       tTyped(); T.boxes = null; const rows = T.people, seen0 = T.seen, W = window.TWOH, cur = tFlat(), late = new Set((part ? [] : Object.keys(Object.assign({}, cur, sent.flat))).filter(k => !W.same(cur[k], sent.flat[k]) && !(T.offered && window.FEE.KEYS.includes(k.slice(2)))));
@@ -5330,7 +5331,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (seal && (more || M.took.length)) { if (!tOn()) return false; tShow(2); return tErr(T_CHANGED); }   // changed here or on a phone while that was saving: nobody signs to what they haven't been through
       T.took.who = T.took.who.concat(M.took);
       if (more && n1 < 3) { if (tOn() && (got.length || M.took.length || rows.length !== T.people.length || rows.some((p, i) => (p.id || p) !== (T.people[i].id || T.people[i])))) { T.undone = true; tShow(T.page); } return tSaveNow(seal, leaving, n1 + 1); }   // typed while it was saving: that goes too, before he moves on. Drawn first if an answer or a row on it has moved, so what he types next goes where it says
-      if (more) throw new Error('changing elsewhere');
+      if (more) { if (tOn()) { T.undone = true; tShow(T.page); } throw new Error('changing elsewhere'); }
       tTookSay(T.took, leaving); return true;
     } catch (e) { if (T !== t || !tOn()) return false; if (PORTAL) tErr(/has been signed|has signed/.test((e || {}).message || '') ? 'Not saved. Someone has signed, so the terms can\'t change now.' : (e || {}).message === 'changing elsewhere' ? 'Not saved yet. It is being changed on another device right now. Try again in a moment.' : 'Not saved yet. Everything you typed is still here. Check you have signal, then tap Save and close again.'); return false; }
   }
@@ -5552,9 +5553,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       imp.files = imp.files.concat(IMP.files);
       const seen = new Set(imp.flags.map(f => f.text)); (IMP.flags || []).forEach(f => { if (!seen.has(f.text)) imp.flags.push(f); });
       imp.at = new Date().toISOString();
-      T.c.import = imp; const read = IMP; IMP = null; tShow(0);   // in their boxes before they are saved: a box still empty is never read as his answer
-      if (T.ag.address && await tSave()) { await saveReadDocs(T.ag.property_id, read, ticked); toast('Filled in and saved. Check each one.'); } else toast('Filled in. Check each one, then save.');
-      tShow(0);
+      T.c.import = imp; const read = IMP, me = T; IMP = null; tShow(0);   // in their boxes before they are saved: a box still empty is never read as his answer
+      if (me.ag.address) await tSave(); const went = !!me.ag.address && me.went, here = () => T === me && tOn();
+      if (went) await saveReadDocs(me.ag.property_id, read, ticked);   // the document goes on the property's file, whatever page he is on by now
+      if (!here()) return toast(went ? 'The document\'s facts are filled in and saved.' : 'The document\'s facts aren\'t saved: you left the page first. Open the agreement and check them.', went ? 'ok' : 'err', 6000);
+      toast(went ? 'Filled in and saved. Check each one.' + (T.say ? ' ' + T.say : '') : 'Filled in. Check each one, then save.'); tShow(0);
     });
   }
   function impBadges() {
@@ -5947,7 +5950,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const n = $('#tLawN').value.trim(), fm = $('#tLawF').value.trim(), e = $('#tLawE').value.trim(), ph = $('#tLawP').value.trim();
       if (!n || !EMAIL_RE.test(e)) return tErr('Add the lawyer\'s name and email.');
       if (ph && !LAW_PHONE_RE.test(ph)) return tErr('Check the lawyer\'s phone number (digits, spaces and + only).');
-      tCollect(); if (!(await tSave())) return;
+      tCollect(); { const me = T; if (!(await tSave())) return T === me && tOn() ? undefined : toast('Not sent to the lawyer: you left the page first. Open the agreement and send it again.', 'err', 6000); }
       await must(sb.rpc('agent_send_to_lawyer', lawArgs({ a: T.id, l_name: n, l_firm: fm, l_email: e }, ph)));
       const { data, error } = await sb.functions.invoke('notify', { body: { type: 'lawyer', agreement_id: T.id } });
       toast(error || (data && data.ok === false) ? 'Saved, but the lawyer email didn\'t send. Try again from the agreement page.' : 'Sent to ' + n, error || (data && data.ok === false) ? 'err' : 'ok');
@@ -6005,7 +6008,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // who owns it and the property questions are theirs to answer: with any still to come, they start at the page that asks, and go on from there.
       // Once one of them has signed here nothing more is written on it, and the next one opens at Before you sign (loadVendor)
       if (unsigned.length === T.people.filter(p => (p.legal_name || '').trim()).length) T.an._step = agAsks(T.an) || (!guideDone ? 6 : (!acksDone || !legal) ? 7 : 9);
-      if (!(await tSave())) return;
+      { const me = T; if (!(await tSave())) return T === me && tOn() ? undefined : toast('Not sent to their phones: you left the page first. Open the agreement and send it again.', 'err', 6000); }
       if (tHeld(T.ag.status)) { tShow(2); return tErr(T_HELD); }
       if (legal) await tRecordLegal();
       await must(sb.from('agreements').update({ status: 'sent', sent_at: T.ag.sent_at || new Date().toISOString() }).eq('id', T.id).in('status', ['draft', 'sent']));
