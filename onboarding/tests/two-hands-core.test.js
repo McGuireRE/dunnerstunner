@@ -31,5 +31,8 @@ t('one he took off, who has changed since: his choice', () => { const r = W.peop
 t('one he took off, who has signed since, stays on', () => { const r = W.people([A, B], [A], [A, w(B, { signed_at: 'x' })], ['2']); eq([r.list.length, r.del], [2, []]); });
 t('who has signed is as they signed', () => { const r = W.people([A], [w(A, { legal_name: 'Other' })], [w(A, { legal_name: 'Samuel Rbtest', signed_at: 'x' })], []); eq(r.list[0].legal_name, 'Samuel Rbtest'); eq(r.two, []); });
 t('taken off on his other device: gone here too', () => { const r = W.people([A, B], [A, B], [A], []); eq([r.list.length, r.took[0].what], [1, 'off']); });
+t('one he has just added is the very same one, so the id the database gives them reaches the page', () => { const n = { legal_name: 'New Rbtest' }, r = W.people([A], [A, n], [A], []); assert(r.list[1] === n); });
+t('one he has just added, who is on it already by the same name and email, is not added twice', () => { const r = W.people([A], [A, { legal_name: 'Pat Rbtest', email: 'PAT@example.com', phone: '2' }], [A, B], []); eq(r.list.map(p => p.id), ['1', '2']); eq([r.took, r.two], [[], []]); });
+t('the same name with another email, or none, is somebody else', () => { const n = { legal_name: 'Pat Rbtest', email: '' }, r = W.people([A], [A, n, { legal_name: 'Pat Rbtest', email: 'other@example.com' }], [A, B], []); eq(r.list.length, 4); });
 t('moved between two reads', () => { assert(!W.moved([A, B], [B, A])); assert(W.moved([A], [w(A, { phone: '3' })])); assert(W.moved([A], [w(A, { signed_at: 'x' })])); assert(W.moved([A], [A, B])); });
 console.log(JSON.stringify({ out, errs }, null, 1)); if (errs.length) process.exit(1);

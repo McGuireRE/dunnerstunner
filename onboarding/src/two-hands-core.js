@@ -36,6 +36,8 @@
   const FIELDS = ['legal_name', 'pref_name', 'email', 'phone'], val = (p, f) => { const v = String((p || {})[f] || '').trim(); return f === 'email' ? v.toLowerCase() : v; }, who = p => val(p, 'legal_name') || val(p, 'email') || 'An owner';
   function people(base, mine, theirs, del) {
     base = base || []; const by = (l, id) => (l || []).find(p => p.id === id), out = [], took = [], two = [], off = [], left = new Set(), gone = del || [];
+    // one he has just added, who is there already by the same name and email: his own Save whose answer never came back, or an owner added them too. The same person, never two
+    (mine || []).filter(p => !p.id && val(p, 'legal_name')).forEach(p => { const t = (theirs || []).find(x => !by(base, x.id) && !by(mine, x.id) && !gone.includes(x.id) && val(x, 'legal_name') === val(p, 'legal_name') && val(x, 'email') === val(p, 'email')); if (t) p.id = t.id; });
     (mine || []).filter(p => p.id).forEach(p => {
       const t = by(theirs, p.id), b = by(base, p.id) || t; if (!t) { took.push({ id: p.id, name: who(p), what: 'off' }); return; } left.add(p.id);
       if (t.signed_at) { if (!p.signed_at && FIELDS.some(f => val(p, f) !== val(t, f))) took.push({ id: p.id, name: who(t), what: 'signed' }); out.push(Object.assign({}, t)); return; }   // who they are is theirs now
@@ -46,7 +48,7 @@
       if (t.signed_at) { out.push(Object.assign({}, t)); took.push({ id: t.id, name: who(t), what: 'signed' }); return; }
       off.push(t.id); if (b && FIELDS.some(f => val(b, f) !== val(t, f))) two.push({ id: t.id, f: 'off', name: who(t), mine: '', theirs: FIELDS.map(f => t[f]).filter(Boolean).join(', ') }); });
     // one he has just added stays after everyone who has a place already. The empty row a page starts with is nobody
-    (mine || []).filter(p => !p.id && FIELDS.some(f => val(p, f))).forEach(p => out.push(Object.assign({}, p)));
+    (mine || []).filter(p => !p.id && FIELDS.some(f => val(p, f))).forEach(p => out.push(p));   // itself, so the id the database gives them reaches the page
     return { list: out, del: off, took, two };
   }
   // has anyone's name, email, phone or signature moved between two reads
