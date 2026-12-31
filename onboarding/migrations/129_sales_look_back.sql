@@ -6,7 +6,8 @@
 -- With it, so a longer look-back never sends old news: a sale more than five weeks old is left out of the sale texts (Tim, 1 January 2027,
 -- 11:11am, "yes, good on both", to "shall I leave sales more than five weeks old out of the sale texts?"). Counted from the sale's date, the one
 -- the text gives, to the NZ day it was filed in the library: 35 days is texted, 36 is not. The day it was filed, not the day of the text, so a
--- text held up a day or two loses nothing. Any sale, REINZ's or one added by hand. It is still in the library and in every report.
+-- text held up (the daily limit, or texts paused) still goes when it can. A sale filed with a wrong old date and corrected after that morning's
+-- texts isn't texted later. Any sale, REINZ's or one added by hand. It is still in the library and in every report.
 --
 -- Three functions replaced, same arguments and grants: agent_sales_run_start (095's text), agent_sales_run_finish (062's text) and
 -- report_texts_run (078's text), each with only the lines marked 129 changed. It stops if any has changed on live since. No new table, column

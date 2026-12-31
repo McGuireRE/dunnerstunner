@@ -2,6 +2,7 @@
 -- the block, so one statement applies them, runs the checks and then raises, which undoes it all. A line in CAPITALS means something was wrong. It only counts
 -- what is already there and prints nothing from a real row. Every row it adds is invented (an agent, update runs, sales in Rbvale and Rbhill and two readers
 -- on 029 9999 numbers) and undone with the rest. No email, and nothing is texted: the database only hands texts to the door, which never sees these.
+-- Written for a run in January or February 2027: from March, 129 no longer opens November again, and two checks in piece 2 would say so in capitals.
 -- On live, keep away from 9:45 to 10:30am (the day's texts) and from each quarter hour (the replies are read then): five minutes past one is a good time.
 -- The two functions' "today" is read from a setting inside the test, so every day of the month can be tried on any day.
 set local statement_timeout = '20s';
@@ -38,7 +39,8 @@ begin
 -- With it, so a longer look-back never sends old news: a sale more than five weeks old is left out of the sale texts (Tim, 1 January 2027,
 -- 11:11am, "yes, good on both", to "shall I leave sales more than five weeks old out of the sale texts?"). Counted from the sale's date, the one
 -- the text gives, to the NZ day it was filed in the library: 35 days is texted, 36 is not. The day it was filed, not the day of the text, so a
--- text held up a day or two loses nothing. Any sale, REINZ's or one added by hand. It is still in the library and in every report.
+-- text held up (the daily limit, or texts paused) still goes when it can. A sale filed with a wrong old date and corrected after that morning's
+-- texts isn't texted later. Any sale, REINZ's or one added by hand. It is still in the library and in every report.
 --
 -- Three functions replaced, same arguments and grants: agent_sales_run_start (095's text), agent_sales_run_finish (062's text) and
 -- report_texts_run (078's text), each with only the lines marked 129 changed. It stops if any has changed on live since. No new table, column
@@ -216,7 +218,7 @@ update public.sales_runs set closed_month = null, closed_at = null
     select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('agent_sales_run_start', 'agent_sales_run_finish', 'report_texts_run');
     if x is distinct from g0 then bad := bad || 'ANOTHER FUNCTION CHANGED; '; else n_ok := n_ok + 1; end if;
     if has_function_privilege('anon', 'public.agent_sales_run_start(text)', 'execute') or has_function_privilege('anon', 'public.agent_sales_run_finish(uuid,jsonb)', 'execute')
-       or not has_function_privilege('authenticated', 'public.agent_sales_run_start(text)', 'execute') or not has_function_privilege('authenticated', 'public.agent_sales_run_finish(uuid,jsonb)', 'execute') 
+       or not has_function_privilege('authenticated', 'public.agent_sales_run_start(text)', 'execute') or not has_function_privilege('authenticated', 'public.agent_sales_run_finish(uuid,jsonb)', 'execute')
        or has_function_privilege('anon', 'public.report_texts_run()', 'execute') or has_function_privilege('authenticated', 'public.report_texts_run()', 'execute') or not has_function_privilege('service_role', 'public.report_texts_run()', 'execute') then bad := bad || 'WHO MAY RUN THEM CHANGED; '; else n_ok := n_ok + 1; end if;
     begin execute $mig$-- 129: the Sales library update looks back three months (Tim, 1 January 2027, 9:28am: "Look back 3 months"). REINZ keeps adding late sales:
 -- 20 from October and November were missing on 1 January. Every update now re-reads this month and the three before it (it was this month and
@@ -226,7 +228,8 @@ update public.sales_runs set closed_month = null, closed_at = null
 -- With it, so a longer look-back never sends old news: a sale more than five weeks old is left out of the sale texts (Tim, 1 January 2027,
 -- 11:11am, "yes, good on both", to "shall I leave sales more than five weeks old out of the sale texts?"). Counted from the sale's date, the one
 -- the text gives, to the NZ day it was filed in the library: 35 days is texted, 36 is not. The day it was filed, not the day of the text, so a
--- text held up a day or two loses nothing. Any sale, REINZ's or one added by hand. It is still in the library and in every report.
+-- text held up (the daily limit, or texts paused) still goes when it can. A sale filed with a wrong old date and corrected after that morning's
+-- texts isn't texted later. Any sale, REINZ's or one added by hand. It is still in the library and in every report.
 --
 -- Three functions replaced, same arguments and grants: agent_sales_run_start (095's text), agent_sales_run_finish (062's text) and
 -- report_texts_run (078's text), each with only the lines marked 129 changed. It stops if any has changed on live since. No new table, column
@@ -762,7 +765,8 @@ end $x$;$und$; bad := bad || 'IT CAME OFF TWICE; '; exception when others then i
 -- With it, so a longer look-back never sends old news: a sale more than five weeks old is left out of the sale texts (Tim, 1 January 2027,
 -- 11:11am, "yes, good on both", to "shall I leave sales more than five weeks old out of the sale texts?"). Counted from the sale's date, the one
 -- the text gives, to the NZ day it was filed in the library: 35 days is texted, 36 is not. The day it was filed, not the day of the text, so a
--- text held up a day or two loses nothing. Any sale, REINZ's or one added by hand. It is still in the library and in every report.
+-- text held up (the daily limit, or texts paused) still goes when it can. A sale filed with a wrong old date and corrected after that morning's
+-- texts isn't texted later. Any sale, REINZ's or one added by hand. It is still in the library and in every report.
 --
 -- Three functions replaced, same arguments and grants: agent_sales_run_start (095's text), agent_sales_run_finish (062's text) and
 -- report_texts_run (078's text), each with only the lines marked 129 changed. It stops if any has changed on live since. No new table, column
@@ -990,7 +994,8 @@ update public.sales_runs set closed_month = null, closed_at = null
 -- With it, so a longer look-back never sends old news: a sale more than five weeks old is left out of the sale texts (Tim, 1 January 2027,
 -- 11:11am, "yes, good on both", to "shall I leave sales more than five weeks old out of the sale texts?"). Counted from the sale's date, the one
 -- the text gives, to the NZ day it was filed in the library: 35 days is texted, 36 is not. The day it was filed, not the day of the text, so a
--- text held up a day or two loses nothing. Any sale, REINZ's or one added by hand. It is still in the library and in every report.
+-- text held up (the daily limit, or texts paused) still goes when it can. A sale filed with a wrong old date and corrected after that morning's
+-- texts isn't texted later. Any sale, REINZ's or one added by hand. It is still in the library and in every report.
 --
 -- Three functions replaced, same arguments and grants: agent_sales_run_start (095's text), agent_sales_run_finish (062's text) and
 -- report_texts_run (078's text), each with only the lines marked 129 changed. It stops if any has changed on live since. No new table, column

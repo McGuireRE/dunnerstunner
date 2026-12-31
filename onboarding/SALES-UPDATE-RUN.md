@@ -261,7 +261,9 @@ JSON.stringify({ ...__heldOut, changes: __heldOut.changes.length, first: __heldO
 ```
 If the browser gives up on the call before it answers, the script is still sending: never run it again (in step 5a that would file twice, and
 the second answer would say nothing changed). Wait 30 seconds and read `__heldOut` as its last line does; `null` means not finished yet.
-Still `null` after 5 minutes: count it as failed, say so in the message, and leave out step 5a.
+Still `null` after 5 minutes: look at `window.__heldBusy`. `true` means it is still sending (a batch can take 2 minutes), so keep waiting, up to
+10 minutes in all. After that, or if it is `false`, count it as failed and say so in the message: in the dry run, leave out step 5a; in step 5a
+itself, don't run it again, and finish the run (step 6) with the counts you have.
 `error` must be null and `sent` equal `of`. Read `notes` too: "REINZ now writes this sale's address or suburb another way" goes in the message for Tim. `dry` must read true here and `added` must be 0 (both times). `__heldOut.changes` holds them all: read the rest a few at a time.
 
 ## 5. New sales only: their pages, photos and filing
@@ -270,7 +272,7 @@ hold one, newest first. For each: do BACK TO THE TABLE, then set the range to th
 any table row's "View" (the page turns into a list of cards beside a property panel; take no screenshots from here on); then run NEW SALES
 for the first month and NEXT MONTH for each one after it, and wait until `__state.finished` before changing the month (about 3 seconds a sale,
 poll with a short script). NEW SALES is run once only: again, and what it has read is lost. When the last month is done, `__left()` must be empty (a sale in it was never opened: do
-BACK TO THE TABLE, SEARCH AND READ, "View" and NEXT MONTH for its month again, once, then go on and name it in the message). Then wait until every record has
+BACK TO THE TABLE, set the range to its month (step 2), SEARCH AND READ, "View" and NEXT MONTH for its month again, once, then go on and name it in the message). Then wait until every record has
 `tried >= u.length`, then FILE.
 
 From migration 091 each sale also carries how it was advertised (`ad_text`). Do "Where the advert sits" once, before NEW SALES, and keep

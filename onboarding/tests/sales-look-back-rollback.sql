@@ -2,6 +2,7 @@
 -- the block, so one statement applies them, runs the checks and then raises, which undoes it all. A line in CAPITALS means something was wrong. It only counts
 -- what is already there and prints nothing from a real row. Every row it adds is invented (an agent, update runs, sales in Rbvale and Rbhill and two readers
 -- on 029 9999 numbers) and undone with the rest. No email, and nothing is texted: the database only hands texts to the door, which never sees these.
+-- Written for a run in January or February 2027: from March, 129 no longer opens November again, and two checks in piece 2 would say so in capitals.
 -- On live, keep away from 9:45 to 10:30am (the day's texts) and from each quarter hour (the replies are read then): five minutes past one is a good time.
 -- The two functions' "today" is read from a setting inside the test, so every day of the month can be tried on any day.
 set local statement_timeout = '20s';
@@ -37,7 +38,7 @@ begin
     select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('agent_sales_run_start', 'agent_sales_run_finish', 'report_texts_run');
     if x is distinct from g0 then bad := bad || 'ANOTHER FUNCTION CHANGED; '; else n_ok := n_ok + 1; end if;
     if has_function_privilege('anon', 'public.agent_sales_run_start(text)', 'execute') or has_function_privilege('anon', 'public.agent_sales_run_finish(uuid,jsonb)', 'execute')
-       or not has_function_privilege('authenticated', 'public.agent_sales_run_start(text)', 'execute') or not has_function_privilege('authenticated', 'public.agent_sales_run_finish(uuid,jsonb)', 'execute') 
+       or not has_function_privilege('authenticated', 'public.agent_sales_run_start(text)', 'execute') or not has_function_privilege('authenticated', 'public.agent_sales_run_finish(uuid,jsonb)', 'execute')
        or has_function_privilege('anon', 'public.report_texts_run()', 'execute') or has_function_privilege('authenticated', 'public.report_texts_run()', 'execute') or not has_function_privilege('service_role', 'public.report_texts_run()', 'execute') then bad := bad || 'WHO MAY RUN THEM CHANGED; '; else n_ok := n_ok + 1; end if;
     begin execute $mig$__MIGRATION__$mig$; bad := bad || 'IT WENT ON TWICE; '; exception when others then if sqlerrm like '%Nothing was changed%' then n_ok := n_ok + 1; else bad := bad || 'TWICE: ' || sqlerrm || '; '; end if; end;
     execute $und$__UNDO__$und$;
