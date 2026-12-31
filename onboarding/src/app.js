@@ -13198,7 +13198,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/sales', 'salesLibrary', () => viewSalesLibrary()),   // 054: the Sales library (before appraisals/:id too)
     R('appraisals/sales/:id', 'saleDetail', x => viewSaleDetail(x)),   // before appraisals/:id, which would take "market" as an id
     R('appraisals/for-sale', 'forSaleList', () => viewForSaleList()),   // 067: the For-sale list (before appraisals/:id too)
-    R('appraisals/reviews', 'appraisalReviews', () => viewReviews()),     // LW3 phase B (036): Tim's Google reviews (before appraisals/:id too)
+    R('appraisals/questions', 'appraisalQuestions', () => AKU.defaults()),   // 128: his default questions (before appraisals/:id too)
+    R('appraisals/:id/questions', 'appraisal', a => apvGate(a, () => AKU.set(a))),
+    R('appraisals/reviews', 'appraisalReviews', () => viewReviews()),    // LW3 phase B (036): Tim's Google reviews (before appraisals/:id too)
     // 048: appraisal templates, edited on the same set-up and sections screens as an appraisal (before appraisals/:id too)
     R('appraisals/templates', 'appraisalTemplates', () => viewTemplates()),
     R('appraisals/templates/:id', 'appraisalTemplate', t => viewAppraisalSetup(t, true)),
@@ -14031,6 +14033,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     signed: (id, sid) => copiesGo(id, sid),
     // an owner's own sign-in on Tim's device: never kept, and apart from his, so he stays signed in and the database hears from them
     second: () => window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'signup-tap' } }) });
+  // 128: the questions that pop up from an appraisal's buttons, and where Tim prepares them (asks-ui.js; asks-core.js for the rules)
+  const ASK = window.ASK, AKU = window.ASKUI({ $, esc, sb, netErr, main, top, header, actions, plink: (p, t, c) => plink(p, t, c), pill: (a, l) => ADDER.pill(a, l), now: () => apTime(new Date()), openPage: (d, n, go) => APPR.openPage(d, n, go) });
   // 120: the way of selling a seller picks on page two, and Tim's "Use this" (sell-ui.js)
   // quietly: he may be presenting, so a read that fails is only ever said in the card's own words, never in a red line in front of the sellers
   const hush = async q => { const { data, error } = await q; if (error) throw error; return data; };
@@ -17629,19 +17633,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const doc = $('#apvDoc');   // only ever this page's own: he may be on another appraisal by the time it is drawn, or drawn again
     if (sd && sd.snaps.length) { ev.docOpens = await apDocOpens(sd.chain, sd.snaps); if (!doc.isConnected) return; }
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    const wayAt = {}, paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); planBox(); lastPage(); if (present) { WAY.present(rec, { doc, at: wayAt }); apvFinish(rec.id); } };
+    const wayAt = {}, paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); apPriOff(); planBox(); lastPage(); if (present) { WAY.present(rec, { doc, at: wayAt }); apvFinish(rec.id); } };
     // 119: presenting, the last page itself and its questions; on his own page, only the way into Your campaign, under the drawing and never in it
     function lastPage() {
       if (!present) { if (okId(rec.property_id) && !basic && !$('#apOwnPlan')) { doc.insertAdjacentHTML('afterend', '<p class="no-print"><button type="button" class="btn ghost" id="apOwnPlan">Open Your campaign</button></p>'); $('#apOwnPlan').addEventListener('click', () => cpGo(rec.property_id)); } return; }
       const names = String((rec.setup || {}).preparedFor || rec.prepared_for || '').split(/\s*(?:,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean).slice(0, 6), pg = SGU.present(rec, { doc });
-      SGU.ask({ doc, tim: true, names: async () => { const ns = okId(rec.property_id) ? ((await must(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, send: async p => ({ yes: p.everyone && p.choice && p.ready }), open: () => { if (pg) pg.open(); } });
+      // 128: every question pops up from the button to the next page. What they say here is for all of them together. An appraisal with no home on it yet has nowhere to keep an answer, so nothing is asked
+      const call = async (fn, p) => { const { data, error } = await sb.rpc(fn, Object.assign({ p_appraisal: rec.id }, p)); if (error) throw error; return data; }, kept = (fn, p) => call(fn, p).then(() => ({ ok: true }), e => priSaid(e, 'The'));
+      if (!basic) SGU.campaign(doc);
+      AKU.attach({ doc, mode: 'tim', keep: 'p|' + rec.id, read: async () => okId(rec.property_id) ? call('agent_ask_read').catch(e => { if (e && e.code === 'PGRST202') return {}; throw e; }) : {}, save: (k, v) => kept('agent_ask_answer', { p_key: k, p_value: v }), gate: p => kept('agent_ask_gate', { p }),
+        names: async () => { const ns = okId(rec.property_id) ? ((await hush(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, open: () => { if (pg) pg.open(); } });
     }
     // presenting a basic appraisal: it ends on the way to the agreement, once one is started for that home (Tim, 31 December 2026). Until then it ends at the documents
     if (present && basic) QKU.onward(rec).then(to => { const d = to && doc.isConnected && $('.apv-doc', doc); if (d) d.insertAdjacentHTML('beforeend', `<section class="apv-next no-print" data-last><h3>When you're ready</h3>${plink(to, 'On to the agreement', 'apv-cp-btn')}</section>`); }, () => null);
     // 118: the marketing plan, chosen here with them: kept for the campaign, and on a sent appraisal settled for its sellers to see
     const planBox = () => PLU.attach(Object.assign(apPlanParts(rec), { doc, mode: 'tim', key: 'own:' + rec.id, pics: PLU.examplesNow }, PLU.own(rec)));
-    // 050: the closing panel's button, and 098 the question boxes. Presenting, he says once who is answering and every box saves for them, as
-    // answered with Tim in person; on his own page there are no boxes (the set-up previews the questions)
+    // 050: the closing panel's buttons. There are no question boxes from look 20: they pop up from the buttons (128)
     AP_PRI = present ? { mode: 'present', aid: rec.id, pid: rec.property_id, set: (rec.setup || {}).priorities, boxes: true } : { mode: 'own', pid: rec.property_id, set: (rec.setup || {}).priorities }; paint();
     // 085: buyer development opens over this page and closes back to the same place; a draft that uses it shows the change at once
     $$('#apvPage [data-bdopen]').forEach(b => b.addEventListener('click', () => buyOver(rec.property_id, { onClose: async () => { const f = await buyFollow(rec); if (doc.isConnected && f.changed) { const y = window.scrollY; paint(); window.scrollTo(0, y); } if (!f.ok) toast('The appraisal keeps the buyers it had: ' + f.why, 'err'); } })));
@@ -18082,14 +18089,15 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     if (!$('#main .loading')) return;
     AP_DOCS = { mode: 'agent', files: apSealedFiles(s.content) };
     // 050: on Tim's look at what was sent, the button previews the questions as they are on that appraisal (saving nothing)
-    { let st = null; try { const d0 = await must(sb.from('appraisal_views').select('setup').eq('id', s.appraisal_id)); st = ((Array.isArray(d0) ? d0[0] : d0) || {}).setup || null; } catch (_) { st = null; } AP_PRI = { mode: 'preview', set: (st || {}).priorities }; }
+    let asks = null; { let st = null; try { const d0 = await must(sb.from('appraisal_views').select('*').eq('id', s.appraisal_id)), r0 = (Array.isArray(d0) ? d0[0] : d0) || {}; st = r0.setup || null; asks = r0.asks || null; } catch (_) { st = null; } AP_PRI = { mode: 'preview', set: (st || {}).priorities }; }
     main().innerHTML = `<div class="view-pad apv" id="apvCopy"><span class="agent-flag af-plain no-print">Only you see this</span><p class="small no-print">Version ${esc(s.version)}, sent ${esc(fmtDT(s.sent_at))}. ${wd ? '<strong>You have withdrawn it</strong>, so they no longer see it. This is what they saw, frozen when it was sent.' : 'This is exactly what they see, frozen when it was sent.'}</p>
       <p class="small no-print" id="apvPermLink">The permanent link to this version: <span translate="no" style="overflow-wrap:anywhere">${esc(link)}</span></p>
       <div class="toolbar no-print">${plink(`appraisals/${id}`, 'Back to the appraisal', 'btn ghost')}<button class="btn ghost" type="button" id="apvSealCheck">Check the seal</button><button class="btn ghost" type="button" id="apvSealDown">Download the sealed copy</button></div>
       ${apExpiryBar(s, { button: false })}${apExpired(s) ? '' : apValidLine(s)}${apSealLine(s)}${apChangedHTML(s.content)}<div id="apvDoc"></div></div>`;
     AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(s.content, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(s.content), ev);
     if (APPR.sealedLook(s.content) >= 16) PLU.attach(Object.assign(apPlanParts(s.content), { doc: $('#apvDoc'), mode: 'read', key: 'copy', pics: apPlanPics(s.content, apAgentLink), st: {} }));   // 118: a look only; his check is on its own page
-    if (APPR.sealedLook(s.content) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: with the questions as they see them, saving nothing
+    if (APPR.sealedLook(s.content) >= 20) { AP_PRI.boxes = true; apPriOff(); AKU.attach({ doc: $('#apvDoc'), mode: 'preview', read: async () => ({ face: ASK.face(asks, false) }), names: async () => (s.recipients || []).map(r => r.name || r.email), fee: async p => ({ yes: p.everyone === true && p.ready === true }) }); }   // 128: the popups as they see them, saving nothing
+    else if (APPR.sealedLook(s.content) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: with the questions as they see them, saving nothing
     const ck = $('#apvSealCheck');
     ck.addEventListener('click', async () => { ck.disabled = true; atBtn(ck, 'Checking...', 'busy');
       const { data, error } = await sb.rpc('agent_appraisal_seal_check', { p_snapshot: s.id }); ck.disabled = false;
@@ -18267,15 +18275,21 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   }
 
   // 119: a seller's last page, on the newest version only: locked until Tim opens it for them, and the questions before a fee discussion
-  function apVendorLast(d, site, seller, ranges) {
+  function apVendorLast(d, site, seller, ranges, pops) {
     const doc = $('#apvDoc'); if (!seller || (d.newest && d.newest.snapshot_id !== d.snapshot_id)) return;
-    const sid = d.snapshot_id, last = SGU.vendor({ doc, sid, ranges: ranges || [], email: (SESSION && SESSION.user && SESSION.user.email) || '' });
-    SGU.ask({ doc, names: last.names, reach: apTimReach(site, true),
+    const sid = d.snapshot_id, em = (SESSION && SESSION.user && SESSION.user.email) || '', last = SGU.vendor({ doc, sid, ranges: ranges || [], email: em });
+    const way = { names: last.names, reach: apTimReach(site, true),
+      proceed: async (b, say) => { b.disabled = true; let r = null, e = null; try { const x = await sb.rpc('vendor_appraisal_proceed', { p_snapshot: sid }); r = x.data; e = x.error; } catch (x) { e = x; }
+        if (e || !r || !r.prelisting_id) { b.disabled = false; return say(netErr(e) ? 'No signal. Try again when you have signal.' : apTryAgain(site, 'That didn\'t open.')); } apNotify(r.event_id); return viewPrelisting(r.prelisting_id, true); } };
+    // 128: from look 20 every question pops up from the button to the next page, and their answers save as they go
+    if (pops) { const mine = apPriMine({ sid }), P = AP_PRI; apPriOff();
+      return AKU.attach(Object.assign({ doc, mode: 'vendor', keep: `${sid}|${em.toLowerCase()}`, save: mine.save, fee: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); return data; },
+        read: async () => { const x = await mine.load(); if (P) { P.boxes = true; P.campaign = x.campaign; } if (okId(x.campaign) && doc.isConnected) SGU.campaign(doc); return { face: x.asks, answers: Object.assign({}, x.answers, x.shared), gates: x.gates }; },
+        gate: async p => { let e = null; try { e = (await sb.rpc('vendor_ask_gate', { p_snapshot: sid, p })).error; } catch (x) { e = x; } return priSaid(e, 'Your'); } }, way)); }
+    SGU.ask(Object.assign({ doc,
       send: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); apPriMine({ sid }).finish(); return data; },
       // Your campaign, once he has shared it with them (their answers' boxes know)
-      plan: async () => { for (let n = 0; n < 20; n++) { if (!doc.isConnected) return false; const X = AP_BOX; if (X && X.data) return okId(X.data.campaign); await new Promise(r => setTimeout(r, 500)); } return false; },
-      proceed: async (b, say) => { b.disabled = true; let r = null, e = null; try { const x = await sb.rpc('vendor_appraisal_proceed', { p_snapshot: sid }); r = x.data; e = x.error; } catch (x) { e = x; }
-        if (e || !r || !r.prelisting_id) { b.disabled = false; return say(netErr(e) ? 'No signal. Try again when you have signal.' : apTryAgain(site, 'That didn\'t open.')); } apNotify(r.event_id); return viewPrelisting(r.prelisting_id, true); } });
+      plan: async () => { for (let n = 0; n < 20; n++) { if (!doc.isConnected) return false; const X = AP_BOX; if (X && X.data) return okId(X.data.campaign); await new Promise(r => setTimeout(r, 500)); } return false; } }, way));
   }
 
   // the vendor's own page: the newest copy sent to them, behind their email sign-in
@@ -18309,8 +18323,9 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     AP_PRI = seller ? { mode: 'vendor', sid: d.snapshot_id } : null;   // 050: their own answers, saved as they go
     apDocMail(d.snapshot_id);   // 051: anything of theirs still to tell Tim
     AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(c), ev);
-    if (AP_PRI && APPR.sealedLook(c) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: the questions beside the part each is about; a person it is shared with (092) reads only
-    apVendorExtrasWire(d, ps, c, id, rsite); apVendorPlan(d, c, rsite); if (seller && !(d.newest && d.newest.snapshot_id !== d.snapshot_id) && APPR.sealedLook(c) >= 18) WAY.vendor({ doc: $('#apvDoc'), sid: d.snapshot_id }); apVendorLast(d, rsite, seller, (c.fields || {}).ranges);
+    const pops = APPR.sealedLook(c) >= 20; if (AP_PRI && pops) AP_PRI.boxes = true;
+    if (AP_PRI && !pops && APPR.sealedLook(c) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: the questions beside the part each is about; a person it is shared with (092) reads only
+    apVendorExtrasWire(d, ps, c, id, rsite); apVendorPlan(d, c, rsite); if (seller && !(d.newest && d.newest.snapshot_id !== d.snapshot_id) && APPR.sealedLook(c) >= 18) WAY.vendor({ doc: $('#apvDoc'), sid: d.snapshot_id }); apVendorLast(d, rsite, seller, (c.fields || {}).ranges, pops);
     const pb = $('#apvProceed');
     if (pb) pb.addEventListener('click', async () => {
       if (d.prelisting_id) return viewPrelisting(d.prelisting_id, true);
@@ -18594,20 +18609,20 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
      seller's own link it does once he has shared it, and until then they get his thank-you (a copy he looks at says which) */
   async function apPlan(btn, c) {
     if (btn._busy) return; btn._busy = true; try {
-      if ('feeAsk' in btn.dataset && ['own', 'preview'].includes(c.mode)) return atBtn(btn, 'They answer four quick questions here. Present it to go through them together.', 'ok');   // 119
+      if ('feeAsk' in btn.dataset && ['own', 'preview'].includes(c.mode)) return atBtn(btn, 'Their questions pop up here. Present it to go through them together.', 'ok');   // 119
       if (c.mode === 'own') return okId(c.pid) ? cpGo(c.pid) : apPriOpen(btn, c);
       const X = AP_BOX, set = QA.priSet((X && X.set) || c.set);
       if (c.mode === 'preview') return atBtn(btn, `They see "${set.thanks}" here, or Your campaign once you've shared it with them.`, 'ok');
       if (X && !(await X.flush())) { const f = $('.qa-box .qb-s[data-kind="err"]'); if (f) f.closest('[data-qb]').scrollIntoView({ block: 'center' }); return atBtn(btn, 'An answer above hasn\'t saved yet. Check it, then tap here again.', 'err'); }
       if (c.mode === 'present') { if (X && X.whoId) await apPriThem(c).finish(X.whoId); return okId(c.pid) ? cpOver(c.pid, null, null, (X && X.whoId) || '') : atBtn(btn, set.thanks, 'ok'); }
-      await apPriMine(c).finish(); const pid = X && X.data && X.data.campaign; if (okId(pid)) return viewVendorCampaign(pid); atBtn(btn, set.thanks, 'ok');
+      await apPriMine(c).finish(); const pid = (X && X.data && X.data.campaign) || c.campaign; if (okId(pid)) return viewVendorCampaign(pid); atBtn(btn, set.thanks, 'ok');
     } finally { btn._busy = false; }
   }
   function apPriOpen(opener, c) {
     if (c.mode !== 'vendor') return QA.open({ set: c.set, preview: true, opener });
     return QA.open(Object.assign({ opener, set: null }, apPriMine(c)));
   }
-  const priFail = (e, what) => new Error(netErr(e) ? 'This didn\'t ' + what + ': there\'s no signal. Try again when you have signal.' : 'This didn\'t ' + what + '. Please try again.');
+  const priFail = (e, what) => new Error(netErr(e) ? 'This didn\'t ' + what + ': there\'s no signal. Try again when you have signal.' : 'This didn\'t ' + what + ': ' + String((e && e.message) || 'please try again').replace(/\.?$/, '.'));
   const priSaid = (e, whose) => e ? { ok: false, offline: netErr(e), message: netErr(e) ? 'That didn\'t save: there\'s no signal. ' + whose + ' answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true };
   // the seller's own answers on a copy sent to them: the one-at-a-time screen (a copy sealed at look 13 or below) and the boxes share it
   const apPriMine = c => ({
@@ -18617,8 +18632,9 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   /* 098: the same questions, each in a box beside the part of the appraisal it is about. Put on the page around the drawing, never in it: not
      in the sealed copy, not in its fingerprint, not in print. A copy sealed at look 13 or below has none, and keeps its button. */
   let AP_BOX = null;
+  const apPriOff = () => { if (AP_BOX) { AP_BOX.flush(); AP_BOX.stop(); AP_BOX = null; } };
   function apPriBoxes(c) {
-    if (AP_BOX) { AP_BOX.flush(); AP_BOX.stop(); AP_BOX = null; }
+    apPriOff();
     const doc = $('#apvDoc .apv-doc') || $('#apvDoc'), cp = doc && $('.apv-cp', doc); if (!cp) return;
     const last = q => { const a = $$(q, doc); return a[a.length - 1] || null; }, wave = last('.apv-wave'), way = last('.apv-mcard, .apv-mcs'), hosts = {};
     const put = (p, el, where) => { if (!el) return; const h = document.createElement('aside'); h.className = 'qa-box no-print'; h.dataset.qaBox = p; h.dataset.nodirty = '1'; h.hidden = true; h.setAttribute('aria-label', 'A question for you'); el.insertAdjacentElement(where, h); hosts[p] = h; };
