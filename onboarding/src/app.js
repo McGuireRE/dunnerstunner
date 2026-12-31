@@ -21291,7 +21291,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   }
   /* ───────── 062 SL2: the Sales library update run (Tim's storyboard, 10 December 2026) ─────────
      Every Saturday at 7pm, and whenever Tim asks, Claude reads the newest Dunedin sales from REINZ in Tim's own Chrome (a skill outside
-     this code: the portal cannot reach REINZ) and files them through agent_sales_import, re-reading this month and all of last month.
+     this code: the portal cannot reach REINZ) and files them through agent_sales_import, re-reading this month and the three before it (129).
      The portal keeps the record of each run (sales_runs): the button, the last-update line, the closed-off months and three Needs you
      rules. The button works only on a computer (Tim, 8 December 2026: "It should only work on a desktop asking me to open a claude
      accessible instance"); on a phone it shows as unavailable with its reason. */
@@ -21321,7 +21321,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     const comp = slrComputer(), last = R && R.last, open = R && R.open, closed = (R && R.closed) || [];
     const running = open && open.status === 'running', asked = open && open.status === 'requested';
     const lastLine = last ? `Last update ${slrWhen(last.finished_at)}. ${slrCounts(last)}${last.closed_month ? ' ' + slrMonthName(String(last.closed_month).slice(0, 7)) + ' closed off.' : ''}` : 'No update has run yet.';
-    const btn = `<button class="btn ${comp && !open ? 'primary' : 'ghost'}" type="button" id="slRunAsk"${!comp || running || asked ? ' disabled' : ''}${!comp ? ' aria-describedby="slRunPhone"' : ''}>Request an update</button>${qm('Reads the newest Dunedin sales from REINZ into your Sales library. It re-reads this month and all of last month. It also runs by itself every Saturday at 7pm. Your corrections, notes and removed sales are never touched.')}`;
+    const btn = `<button class="btn ${comp && !open ? 'primary' : 'ghost'}" type="button" id="slRunAsk"${!comp || running || asked ? ' disabled' : ''}${!comp ? ' aria-describedby="slRunPhone"' : ''}>Request an update</button>${qm('Reads the newest Dunedin sales from REINZ into your Sales library. It re-reads this month and the three before it. It also runs by itself every Saturday at 7pm. Your corrections, notes and removed sales are never touched.')}`;
     const panel = running ? `<p class="small sl-run-state" id="slRunState">An update has been running since ${esc(slrWhen(open.started_at, true))}.</p>`
       : asked ? (comp ? `<div class="sl-run-panel" id="slRunPanel"><p class="small" style="margin:0">Asked for at ${esc(slrWhen(open.requested_at, true))}. Open Claude on this computer, with Chrome open and REINZ signed in, and paste this line:</p>
           <div class="sl-run-copy"><code id="slRunLine" translate="no">${esc(SLR_LINE)}</code><button class="btn ghost" type="button" id="slRunCopy">Copy</button></div>

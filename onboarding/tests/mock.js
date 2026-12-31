@@ -3752,8 +3752,8 @@ function slrRpc(name,a,who){ const C=x=>JSON.parse(JSON.stringify(x));
   if(name==='agent_sales_run_cancel'){ const r=SLR().find(x=>x.id===a.p_id&&x.status==='requested'); if(!r) throw new Error("Only a request that hasn't started can be cancelled"); r.status='cancelled'; r.finished_at=slrIso(); save(); return C(r); }
   if(name==='agent_sales_run_start'){ if(!['saturday','request','hand'].includes(a.p_trigger)) throw new Error('Say how the update started: saturday, request or hand'); slrSweep();
     if(SLR().some(r=>r.status==='running')){ save(); throw new Error('An update is already running. Let it finish first (one left running for 3 hours is stopped by itself).'); }
-    // 095: from last month, or from the month the last finished update reached when that is longer ago
-    const tm=slrMonth(slrToday()), lm=[slrMonth(slrToday(),1),SLR().filter(x=>x.status==='finished'&&x.to_month).map(x=>x.to_month).sort().pop()||'9'].sort()[0]; let r=SLR().filter(x=>x.status==='requested').sort((x,y)=>x.created_at<y.created_at?-1:1)[0];
+    // 129: from three months back, or (095) from the month the last finished update reached when that is longer ago
+    const tm=slrMonth(slrToday()), lm=[slrMonth(slrToday(),3),SLR().filter(x=>x.status==='finished'&&x.to_month).map(x=>x.to_month).sort().pop()||'9'].sort()[0]; let r=SLR().filter(x=>x.status==='requested').sort((x,y)=>x.created_at<y.created_at?-1:1)[0];
     if(r) Object.assign(r,{status:'running',started_at:slrIso(),from_month:lm,to_month:tm}); else { r=slrNew({trigger:a.p_trigger,status:'running',started_at:slrIso(),from_month:lm,to_month:tm}); SLR().push(r); }
     save(); return C(r); }
   if(name==='agent_sales_run_finish'){ const r=SLR().find(x=>x.id===a.p_id); if(!r) throw new Error("That update isn't on record"); if(!(r.status==='running'||(r.status==='failed'&&r.swept&&!r.seen_at&&!SLR().some(o=>o.id!==r.id&&o.started_at&&o.started_at>r.started_at)))) throw new Error("That update isn't running, so it can't be finished");   // a swept run may still finish
@@ -3765,7 +3765,8 @@ function slrRpc(name,a,who){ const C=x=>JSON.parse(JSON.stringify(x));
       const lib=MSL().filter(s=>!s.from_comps&&((s.source||'reinz')==='reinz'||((s.field_sources||{}).price||{}).source==='reinz')&&inM(s.sold_on)).length, rem=(DB.sale_removals||[]).filter(x=>!x.restored_at&&inM(x.sold_on)).length;
       return {month:m.month,reinz_total:tot,left_out:lo,left_out_why:why,removed:rem,library_count:lib,agrees:lib===tot-lo-rem}; });
     const cnt={}; [['added',100000],['updated',100000],['unchanged',100000],['skipped',100000],['photos',1000000]].forEach(([k,hi])=>{ cnt[k]=slrInt(P[k],k,hi,false)||0; });
-    const td=slrToday(), lm=slrMonth(td,1), closes=+td.slice(8,10)>7&&got.includes(lm)&&!SLR().some(o=>o.status==='finished'&&o.closed_month===lm);
+    const td=slrToday(), lm=slrMonth(td,3), closes=   // 129: the oldest month re-read
++td.slice(8,10)>7&&got.includes(lm)&&!SLR().some(o=>o.status==='finished'&&o.closed_month===lm);
     Object.assign(r,cnt,{status:'finished',finished_at:slrIso(),error:'',months:mj,closed_month:closes?lm:null,closed_at:closes?slrIso():null}); save(); return C(r); }
   if(name==='agent_sales_run_fail'){ const r=SLR().find(x=>x.id===a.p_id&&['running','requested'].includes(x.status)); if(!r) throw new Error('Only a running or requested update can be marked as failed');
     const w=String(a.p_why||'').replace(/\s+/g,' ').trim().slice(0,500); r.status='failed'; r.finished_at=slrIso(); r.error=w||'No reason was given.'; save(); return C(r); }

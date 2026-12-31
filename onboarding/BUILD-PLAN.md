@@ -314,7 +314,8 @@ Tests: `sales-library.test.js`; database: `sales-library-rollback.sql` (via `sal
 
 ## Added 10 December 2026: SL2, the Sales library update run
 Tim's storyboard (10 December 2026): every Saturday at 7pm, and whenever he asks, the newest Dunedin sales are read from REINZ into the
-Sales library, re-reading this month and all of last month. The run is done by Claude driving Tim's own Chrome on his computer (the portal
+Sales library, re-reading this month and all of last month (129, 1 January 2027: this month and the three before it, and the month three
+back is the one that closes off). The run is done by Claude driving Tim's own Chrome on his computer (the portal
 cannot reach REINZ). The run's steps live in a skill outside this repository; this build gives the portal its side. Migration 062.
 - `sales_runs`: one row per run (trigger saturday, request or hand; status requested, running, finished, failed or cancelled; months
   re-read; added, updated, unchanged, skipped, photos; `months` with each month's REINZ total, what was left out by rule and why, Tim's

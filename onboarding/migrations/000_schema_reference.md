@@ -2594,7 +2594,7 @@ No new table or column. `DATA-CARE-PLAN.md` is the brief, with how to undo it.
   the old date, with your corrections on it, so nothing was changed on this one".
 - `agent_sales_gaps(p_limit default 200)` (is_agent): `{left: {sales, bathrooms, photos}, months, sales: [{id, address, suburb, sold_on, price, needs}]}`,
   newest first: homes with no bathroom count, any sale with no photos, less what was looked at.
-- `agent_sales_run_start`: `from_month` is the earlier of last month and the last month a finished update reached, so failed updates leave no gap.
+- `agent_sales_run_start`: `from_month` is the earlier of last month and the last month a finished update reached, so failed updates leave no gap. (129: three months back, not last month.)
 - `agent_appraisal_send` refuses an advertisement (the sealed `home` section's `ad`) that holds `{{reach}}`, in the page's own words.
 - `appraisal_media_library_once`: a unique index on (`comp_id`, `file_name`) for a Sales library photo's name (`reinz_<number>_<hex>.jpg`) only. The
   refusal is code 23505, `duplicate key value violates unique constraint "appraisal_media_library_once"`; the page reads the index's name
@@ -2871,3 +2871,11 @@ read, because a party may read their agreement's row. Trigger `agreement_notes_a
 `cancellation_requests.agent_notes` is no longer written: what Tim wrote about the talk is in `agreement_events` (`cancelled` or `cancellation_withdrawn`, `detail.notes`, the same moment as `processed_at`), which only he reads.
 
 Undo: `124_private_notes_undo.sql`, after the old page is back. Practice run: `tests/private-notes-practice.sql`. Local: `node onboarding/tests/private-notes-local.js`.
+
+## 129 The Sales library update looks back three months (NOT APPLIED)
+No new table, column or function. `agent_sales_run_start`: `from_month` is three months before this month (or, 095, the last month a finished
+update reached when that is longer ago). `agent_sales_run_finish`: after the 7th, the month three back closes off, once, if the run read it.
+Going on, it opens again any month closed under the old rule that is still being re-read (one row of `sales_runs`: November 2026); no sale is
+touched. It stops if either function has changed. Undo: 129_sales_look_back_undo.sql (closes those months again as the old rule had).
+Tests: tests/sales-look-back-rollback.js/.sql (the practice run reads sales-look-back-practice.sql, built from it), sales-look-back.test.js
+(the run's scripts on a pretend REINZ page), sales-runs.test.js.

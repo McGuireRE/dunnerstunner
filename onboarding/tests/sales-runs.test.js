@@ -72,7 +72,7 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
   // the question mark's balloon (the shell's own)
   await p.click('#slRun .qm'); await wait(p, 300);
   out.tip = await p.evaluate(() => (document.querySelector('.qm-tip') || {}).textContent || '');
-  expect(out.tip === 'Reads the newest Dunedin sales from REINZ into your Sales library. It re-reads this month and all of last month. It also runs by itself every Saturday at 7pm. Your corrections, notes and removed sales are never touched.', 'the balloon: ' + out.tip);
+  expect(out.tip === 'Reads the newest Dunedin sales from REINZ into your Sales library. It re-reads this month and the three before it. It also runs by itself every Saturday at 7pm. Your corrections, notes and removed sales are never touched.', 'the balloon: ' + out.tip);
   await p.keyboard.press('Escape'); await p.mouse.click(5, 5); await wait(p, 200);
   // ask: the request is recorded, and the line to paste shows at the button
   await p.click('#slRunAsk'); await wait(p, 900);
@@ -103,17 +103,17 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
   out.cancelNote = await p.evaluate(() => (document.getElementById('bn-slRunAsk') || {}).textContent || '');
   expect(/Request cancelled/.test(out.cancelNote), 'the cancel is said at the button: ' + out.cancelNote);
   // a run in progress (the skill takes up the request): the page says so and the button is off
-  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2026-12-12T06:02:00Z'));   // Sat 12 Dec 2026, 7:02pm in New Zealand
+  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-02-13T06:02:00Z'));   // Sat 13 Feb 2027, 7:02pm in New Zealand
   const rq = (await rpc(p, 'agent_sales_run_request', {})).data;
   const st = (await rpc(p, 'agent_sales_run_start', { p_trigger: 'saturday' })).data;
-  expect(st.id === rq.id && st.status === 'running' && st.trigger === 'request' && st.from_month === '2026-11-01' && st.to_month === '2026-12-01', 'start takes up the request: ' + JSON.stringify(st));
+  expect(st.id === rq.id && st.status === 'running' && st.trigger === 'request' && st.from_month === '2026-11-01' && st.to_month === '2027-02-01', 'start takes up the request: ' + JSON.stringify(st));
   out.twice = await rpc(p, 'agent_sales_run_start', { p_trigger: 'hand' });
   expect(out.twice.error && /already running/.test(out.twice.error.message), 'a second start is refused');
   await p.goto(PB + 'appraisals/sales'); await wait(p, 1200);
   out.running = await block(p);
-  expect(out.running.btn.disabled && /^An update has been running since (Sat 12 Dec, )?7:02pm\.$/.test(out.running.state) && !out.running.panel, 'running: ' + JSON.stringify(out.running));
-  // it finishes on Saturday 12 December at 7:40pm: November closes off (3 farm sales left out by rule, 1 removed by Tim); December is short
-  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2026-12-12T06:40:00Z'));
+  expect(out.running.btn.disabled && /^An update has been running since (Sat 13 Feb, )?7:02pm\.$/.test(out.running.state) && !out.running.panel, 'running: ' + JSON.stringify(out.running));
+  // it finishes on Saturday 13 February at 7:40pm: November, the oldest month it re-reads, closes off (3 farm sales left out by rule, 1 removed by Tim); December is short
+  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-02-13T06:40:00Z'));
   out.compReinz = (await rpc(p, 'agent_sales_import', { p_batch: { format: 'mre.sales/1', source: 'reinz', sales: [{ address: '4 Rbcomp Street', suburb: 'Rbhill', sold_on: '2026-11-21', price: 630000 }] } })).data;
   const cr = (await db(p)).market_sales.find(x => x.id === 'MS4');
   expect(out.compReinz.updated === 1 && cr.source === 'relab' && !cr.from_comps && cr.field_sources.price.source === 'reinz', 'a sale from a comparable, confirmed by REINZ: ' + JSON.stringify(cr));
@@ -127,22 +127,22 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
     { month: '2026-12', reinz_total: 3, left_out: 0, left_out_why: '', removed: 0, library_count: 1, agrees: false }]), 'finish: the database counts (the comparable confirmed by REINZ counted), November closes off: ' + JSON.stringify(fin));
   await p.goto(PB + 'appraisals/sales'); await wait(p, 1200);
   out.finished = await block(p);
-  expect(out.finished.last === 'Last update Sat 12 Dec, 7:40pm. 23 new, 4 changed. November closed off.' && !out.finished.btn.disabled && !out.finished.state && !out.finished.panel,
+  expect(out.finished.last === 'Last update Sat 13 Feb, 7:40pm. 23 new, 4 changed. November closed off.' && !out.finished.btn.disabled && !out.finished.state && !out.finished.panel,
     'the storyboard line beside the button: ' + JSON.stringify(out.finished));
-  expect(out.finished.monthsTag === 'P' && out.finished.months === 'November closed off 12 Dec: 4 here, 8 on REINZ (3 farm sales left out, 1 you removed)' && !out.finished.failed, 'one closed-off month, shown as it is: ' + out.finished.months);
+  expect(out.finished.monthsTag === 'P' && out.finished.months === 'November closed off 13 Feb: 4 here, 8 on REINZ (3 farm sales left out, 1 you removed)' && !out.finished.failed, 'one closed-off month, shown as it is: ' + out.finished.months);
   await shot(p, 'finished_1280_light');
   // a second run the same month never closes November twice
   const r2 = (await rpc(p, 'agent_sales_run_start', { p_trigger: 'hand' })).data;
   const f2 = (await rpc(p, 'agent_sales_run_finish', { p_id: r2.id, p_result: { added: 0, updated: 0, months: [{ month: '2026-11', reinz_total: 7, left_out: 3, left_out_why: 'farm sales' }] } })).data;
   expect(r2.trigger === 'hand' && f2.closed_month === null, 'a second run does not close November again');
   // a run on the 1st to the 7th closes nothing
-  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-01-05T06:40:00Z'));
+  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-03-05T06:40:00Z'));
   const r3 = (await rpc(p, 'agent_sales_run_start', { p_trigger: 'saturday' })).data;
   const f3 = (await rpc(p, 'agent_sales_run_finish', { p_id: r3.id, p_result: { months: [{ month: '2026-12', reinz_total: 1 }] } })).data;
-  expect(r3.from_month === '2026-12-01' && r3.to_month === '2027-01-01' && f3.closed_month === null && f3.months[0].agrees === true, 'on the 5th: December not closed off yet: ' + JSON.stringify(f3));
+  expect(r3.from_month === '2026-12-01' && r3.to_month === '2027-03-01' && f3.closed_month === null && f3.months[0].agrees === true, 'on the 5th: December not closed off yet: ' + JSON.stringify(f3));
   // a stale running run (over 3 hours) is failed by the next start; fail keeps a trimmed reason
   const r4 = (await rpc(p, 'agent_sales_run_start', { p_trigger: 'saturday' })).data;
-  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-01-05T10:00:00Z'));
+  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-03-05T10:00:00Z'));
   const r5 = (await rpc(p, 'agent_sales_run_start', { p_trigger: 'hand' })).data;
   const D3 = await db(p);
   expect(D3.sales_runs.find(x => x.id === r4.id).status === 'failed' && /^Did not finish/.test(D3.sales_runs.find(x => x.id === r4.id).error) && r5.status === 'running', 'a run left running for 3 hours is marked failed');
@@ -150,21 +150,21 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
   expect(fl.status === 'failed' && fl.error === 'REINZ asked to sign in again.', 'fail keeps the reason, trimmed');
   expect((await rpc(p, 'agent_sales_run_cancel', { p_id: r5.id })).error, 'only a request can be cancelled');
   // the sweep's failure doesn't lose an honest slow run: its own finish is taken while no newer run has started and it isn't ticked
-  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-01-09T06:00:00Z'));
+  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-03-09T06:00:00Z'));
   const s1 = (await rpc(p, 'agent_sales_run_start', { p_trigger: 'saturday' })).data;
-  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-01-09T09:30:00Z'));
+  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-03-09T09:30:00Z'));
   const sw = (await rpc(p, 'agent_sales_runs', {})).data;
   expect(sw.failed && sw.failed.id === s1.id && sw.failed.swept === true, 'over 3 hours: marked failed by the sweep');
   const sf = (await rpc(p, 'agent_sales_run_finish', { p_id: s1.id, p_result: { added: 5, months: [] } })).data;
   expect(sf && sf.status === 'finished' && sf.error === '' && sf.added === 5, 'its own finish is still taken, the error cleared: ' + JSON.stringify(sf));
   const s2 = (await rpc(p, 'agent_sales_run_start', { p_trigger: 'saturday' })).data;
-  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-01-09T13:00:00Z'));
+  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-03-09T13:00:00Z'));
   const s3 = (await rpc(p, 'agent_sales_run_start', { p_trigger: 'hand' })).data;
   expect((await rpc(p, 'agent_sales_run_finish', { p_id: s2.id, p_result: { months: [] } })).error, 'not once a newer run has started');
   await rpc(p, 'agent_sales_run_fail', { p_id: s3.id, p_why: 'x' });
   // a request never taken up is cancelled after 24 hours
   const q1 = (await rpc(p, 'agent_sales_run_request', {})).data;
-  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-01-10T14:00:00Z'));
+  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-03-10T14:00:00Z'));
   const q2 = (await rpc(p, 'agent_sales_runs', {})).data;
   expect(q2.open === null && (await db(p)).sales_runs.find(x => x.id === q1.id).status === 'cancelled', 'a request not taken up in 24 hours is cancelled');
   await p.evaluate(() => localStorage.removeItem('mockSalesNow'));
