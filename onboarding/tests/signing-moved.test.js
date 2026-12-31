@@ -19,7 +19,7 @@ const K = require('./quick-kit.js'), { P } = K, sellers = require('fs').readFile
       await p.click('[data-tickall="guide"]'); await p.click('[data-tickall="acks"]'); await pick('[name="tLegal"][value="waive"]');
       await f({ Q, p, k, expect, pick, ag, sigs, change, signHere, onPhone, h1, toSign });
     } catch (e) { mine.push(name + ' stopped: ' + String(e.stack || e).slice(0, 700) + ' | ' + (await k.text('#main').catch(() => '')).slice(0, 300) + ' | ' + await Q.errText().catch(() => '')); }
-    errs.push(...mine.map(m => m.startsWith(name) ? m : name + ': ' + m)); await k.ctx.close();
+    errs.push(...mine.filter(m => !/console: .*agreement_moved/.test(m)).map(m => m.startsWith(name) ? m : name + ': ' + m)); await k.ctx.close();
   };
   // sent to their phones, then opened again on his device at the signing page
   const out = async (X) => { await X.p.click('#tSendPhones'); await X.k.wait(2000); const g = await X.ag(); X.expect(g.status === 'sent' && g.legal.choice === 'waive', 'out on their phones: ' + JSON.stringify([g.status, g.legal])); await X.k.go(`properties/${P.FILE}/agreement/${g.id}/edit/3`, 1500); await X.p.waitForSelector('[data-signnow]', { timeout: 15000 }); X.expect(await X.p.locator('[data-signnow]').count() === 2, 'both to sign'); return g; };
@@ -100,6 +100,42 @@ const K = require('./quick-kit.js'), { P } = K, sellers = require('fs').readFile
   await step('opened while on hold', false, async X => {
     const { p, k, expect, change, ag, Q } = X, g = await out(X); await change(`a.status = 'parked'; a.legal = Object.assign({}, a.legal, { lawyer: 'Rb Lawyer' });`, g.id); await k.go('properties/' + P.FILE, 900); await k.go(`properties/${P.FILE}/agreement/${g.id}/edit/3`, 1500); await p.waitForSelector('[data-signnow]', { timeout: 15000 });
     await p.click('#tSendPhones'); await k.wait(2000); expect((await ag()).status === 'parked' && /with their lawyer/.test(await Q.errText()), 'not sent, and he is told why: ' + await Q.errText()); await X.pick('[name="tLegal"][value="waive"]'); await p.click('#tSendPhones'); await k.wait(2500); expect((await ag()).status === 'sent', 'with the answer, it goes: ' + (await ag()).status); });
+
+  // 126: the very last moment. The page has looked, and the signature is on its way, when another device changes the agreement: the database compares the two and refuses it
+  const last = (X, id, js) => X.p.evaluate(([i, c]) => { window.__asSigning = D => { const a = D.agreements.find(x => x.id === i), w = D.agreement_people.filter(x => x.agreement_id === i); new Function('a', 'w', 'D', c)(a, w, D); }; }, [id, js]);
+  // what was signed is what the agreement says, exactly, but for what is no part of it
+  const exact = async (X, s) => { const g = await X.ag(), sort = v => JSON.stringify(v, (_, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, k) => Object.assign(o, { [k]: x[k] }), {}) : x), t = o => sort(Object.fromEntries(Object.entries(o).filter(([k]) => k !== '_step' && k !== 'agent_notes'))), w = (await X.k.db()).agreement_people.filter(x => x.agreement_id === g.id);
+    X.expect(!!s && t(s.snapshot.config) === t(g.config) && t(s.snapshot.answers) === t(g.answers) && s.snapshot.address === g.address && s.snapshot.legal_choice === g.legal.choice && sort(s.snapshot.people.map(x => [x.legal_name, x.email])) === sort(w.map(x => [x.legal_name, x.email])), 'the signed copy is the agreement: ' + JSON.stringify([s && s.snapshot.address, g.address, s && s.snapshot.legal_choice, g.legal])); };
+  const LAST = { 'an answer': `a.answers = Object.assign({}, a.answers, { pBed: '9' });`, 'a term': `a.config = Object.assign({}, a.config, { pct: '1.23' });`, 'the address': `a.address = '9 Rbtest Moved Street, Dunedin';`, 'legal advice': `a.legal = Object.assign({}, a.legal, { choice: 'have' });`,
+    'a name': `w[1].legal_name = 'Patricia Rbtest Sample';`, 'an email': `w[1].email = 'pat.other@example.com';`, 'an owner added': `D.agreement_people.push(Object.assign({}, w[1], { id: 'rb-third', legal_name: 'Third Rbtest', email: 'third@example.com', position: 3 }));` };
+  for (const n of Object.keys(LAST)) await step('last moment here, ' + n, false, async X => {
+    const { p, k, expect, signHere, sigs, Q } = X, g = await out(X); await last(X, g.id, LAST[n]); await signHere(); await p.waitForFunction(() => /has changed since/.test(document.querySelector('#main .err') && document.querySelector('#main .err').textContent), null, { timeout: 15000 }).catch(() => null);
+    expect(STOP.test(await Q.errText()) && !(await sigs()).length && !(await k.db()).agreement_people.some(x => x.agreement_id === g.id && x.signed_at), 'refused, and nothing signed: ' + await Q.errText());
+    if (n === 'the address') expect(/9 Rbtest Moved Street/.test(await k.text('#tFrontDv')), 'the page says it as it is now'); if (n === 'a term') expect(/1\.23/.test(await k.text('#tFrontDv')), 'and the fee'); if (n === 'a name') expect(/Patricia Rbtest Sample/.test(await k.text('#tFrontDv')), 'and the name'); if (n === 'legal advice') expect(await p.locator('[name="tLegal"][value="have"]').isChecked(), 'and the answer');
+    if (process.env.SHOTS && n === 'a term') await p.screenshot({ path: process.env.SHOTS + '/here.png' });
+    await signHere(); await k.wait(3500); const s = await sigs(); expect(s.length === 1, 'then signed: ' + await Q.errText()); await exact(X, s[0]); });
+
+  await step('last moment here, nothing that counts', false, async X => {
+    const { k, expect, signHere, sigs, Q } = X, g = await out(X); await last(X, g.id, `a.answers = Object.assign({}, a.answers, { _step: 3, pLove: '' }); a.config = Object.assign({}, a.config, { agent_notes: 'x', methodDate: null });`); await signHere(); await k.wait(3500); expect((await sigs()).length === 1, 'how far someone has got, an empty box and his own notes stop nobody: ' + await Q.errText()); });
+
+  await step('last moment here, a lawyer', false, async X => {
+    const { p, k, expect, signHere, sigs, ag, Q } = X, g = await out(X); await last(X, g.id, `a.status = 'parked'; a.answers = Object.assign({}, a.answers, { pBed: '9' });`); await signHere(); await k.wait(3000);
+    expect(!(await sigs()).length && /just gone to a lawyer/.test(await Q.errText()) && (await ag()).status === 'parked', 'refused, and told why: ' + await Q.errText()); });
+
+  await step('last moment, no signal to read it again', false, async X => {
+    const { p, k, expect, signHere, sigs, Q } = X, g = await out(X); await last(X, g.id, `a.answers = Object.assign({}, a.answers, { pBed: '9' }); localStorage.setItem('mockFailTable', 'agreements');`); await signHere(); await k.wait(3000); await p.evaluate(() => localStorage.removeItem('mockFailTable'));
+    expect(!(await sigs()).length && /so nothing was signed/.test(await Q.errText()), 'told that nothing was signed: ' + await Q.errText()); await signHere(); await k.wait(3000); expect(!(await sigs()).length && STOP.test(await Q.errText()), 'the next try finds it, and shows it: ' + await Q.errText()); await signHere(); await k.wait(3500); expect((await sigs()).length === 1, 'then signed: ' + await Q.errText()); });
+
+  for (const n of Object.keys(LAST)) await step('last moment on their phone, ' + n, false, async X => {
+    const { p, k, expect, sigs, ag, onPhone, h1, toSign, Q } = X; await p.click('#tSendPhones'); await k.wait(2000); const g = await ag(); await onPhone(); await toSign(); await Q.sign('#sig0'); await last(X, g.id, n === 'an email' ? `w[0].email = 'sam.other@example.com';` : n === 'a name' ? `w[0].legal_name = 'Samuel Rbtest Corrected';` : LAST[n]); await p.click('#next'); await k.wait(2500);
+    const said = await k.text('#main .err'); expect(!(await sigs()).length && /Read it again, then sign/.test(said) && /Review and sign/.test(await h1()), 'refused, and shown it again: ' + said + ' | ' + await h1());
+    if (n === 'the address') expect(/9 Rbtest Moved Street/.test(await k.text('#main')), 'as it is now'); if (n === 'a name') expect(/Samuel Rbtest Corrected/.test(await k.text('#main')), 'with the name');
+    if (process.env.SHOTS && n === 'the address') await p.screenshot({ path: process.env.SHOTS + '/phone.png' });
+    await Q.sign('#sig0'); await p.click('#next'); await k.wait(3500); const s = await sigs(); expect(s.length === 1, 'then signed: ' + await k.text('#main .err').catch(() => '')); await exact(X, s[0]); });
+
+  await step('both, one after the other', true, async X => {
+    const { p, k, expect, signHere, sigs, ag, Q } = X; await signHere(); await k.wait(3500); const one = await sigs(); expect(one.length === 1, 'the first signs a draft with the usual answers: ' + await Q.errText()); await exact(X, one[0]);
+    await signHere(); await k.wait(3500); const s = await sigs(); expect(s.length === 2 && (await ag()).status === 'signed', 'and the second: ' + await Q.errText()); await exact(X, s[1]); });
 
   await b.close(); console.log(JSON.stringify({ errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })().catch(e => { console.log(JSON.stringify({ errs: [String(e.stack || e)] })); process.exit(1); });

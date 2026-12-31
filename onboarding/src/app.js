@@ -380,7 +380,7 @@
   function top() { if (document.body.classList.contains('tl-showing')) return;   // a page finishing late behind Show the campaign: leave the sellers where they are
     window.scrollTo({ top: 0 }); if (document.activeElement && document.activeElement.matches('#prTop [role="tab"]')) return;   // Prospecting: moving along the tabs with the arrow keys stays on the tabs
     const h = $('h1', main()); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } }
-  async function must(p) { const c = busyTrack(true); let r; try { r = await p; } finally { busyTrack(false, c); } const { data, error } = r; if (error) { console.error(error); toast(error.message || 'Something went wrong', 'err'); throw error; } return data; }
+  async function must(p) { const c = busyTrack(true); let r; try { r = await p; } finally { busyTrack(false, c); } const { data, error } = r; if (error) { console.error(error); if (!agMoved(error)) toast(error.message || 'Something went wrong', 'err'); throw error; } return data; }   // 126: the page says that one itself, beside where they sign
   async function sha256(text) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join(''); }
   const callName = p => (p.pref_name || '').trim() || (p.legal_name || '').trim().split(/\s+/)[0] || '';
   const joinNames = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
@@ -643,6 +643,8 @@
     ],
     close: 'Remember, you can still make a complaint to the Real Estate Authority in the first instance, and even if you use these procedures, you can still make a complaint to the Real Estate Authority at any time. The Real Estate Authority, C/O P.O. Box 25-371, Wellington 6146, New Zealand, 0800 367 7322 or 04 471 8930.',
   };
+  // 126: as a signature lands, the database compares what was signed with what the agreement says at that moment, and refuses it if they differ
+  const agMoved = e => (e || {}).hint === 'agreement_moved';
   const APPENDIX_SET = 'P2-2026-11', VENDOR_GUIDE_ID = 'VG-2026-11';
   const complaintsHTML = () => `<details class="inline-doc" data-signed><summary>Read our complaints procedure</summary><h4>${esc(COMPLAINTS.title)}</h4>${COMPLAINTS.intro.map(t => `<p>${esc(t)}</p>`).join('')}${COMPLAINTS.steps.map(([h, ls]) => `<p><strong>${esc(h)}</strong><br>${ls.map(esc).join('<br>')}</p>`).join('')}<p>${esc(COMPLAINTS.close)}</p></details>`;
   // What goes into each client signature from phase 2: which documents are appended to the agreement, and the
@@ -1554,9 +1556,10 @@
     const blob = await new Promise(res => $('#sig0').toBlob(res, 'image/png'));
     const path = `agreements/${A.id}/signatures/${ME.id}-${Date.now()}.png`;
     await must(sb.storage.from('private').upload(path, blob, { contentType: 'image/png' }));
-    const snapshot = { agreement_version: AGREEMENT_VERSION, agreement_ref: A.ref, front_page: frontPage(), config: CFG, answers: ANS, people: P.map(p => ({ legal_name: p.legal_name, email: p.email })), signer: { name: ME.legal_name, email: SESSION.user.email }, notices: noticeSnapshot(A.address, frontPage().client, ANS), signed_at_client: new Date().toISOString() };
+    const snapshot = { agreement_version: AGREEMENT_VERSION, agreement_ref: A.ref, address: A.address || '', legal_choice: (A.legal || {}).choice || '', front_page: frontPage(), config: CFG, answers: ANS, people: P.map(p => ({ legal_name: p.legal_name, email: p.email })), signer: { name: ME.legal_name, email: SESSION.user.email }, notices: noticeSnapshot(A.address, frontPage().client, ANS), signed_at_client: new Date().toISOString() };
     Object.assign(snapshot, await signExtras(A.id, ANS));
-    const res = await must(sb.rpc('vendor_sign', { a: A.id, p_image_path: path, p_snapshot: snapshot, p_user_agent: navigator.userAgent }));
+    let res; try { res = await must(sb.rpc('vendor_sign', { a: A.id, p_image_path: path, p_snapshot: snapshot, p_user_agent: navigator.userAgent })); }
+    catch (e) { if (!agMoved(e)) throw e; if (await stillSame()) { showStep(9); err(e.message); } return false; }   // changed while that was saving: shown as it is now, and nothing is signed
     await sigSaved($('#sig0'), 'Signature saved', 'You\'ve signed the agreement');
     // their copy: their own while others are still to sign, everyone's once they all have (fn/agreement_copies.ts works out which)
     if (res && res.remaining === 0) { const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: A.id } }); if (fe) console.warn('copy email', fe); } else if (res) copiesGo(A.id);
@@ -5977,10 +5980,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         await tRecordLegal();
         const path = `agreements/${T.id}/signatures/${pid}-${Date.now()}.png`;
         await must(sb.storage.from('private').upload(path, blob, { contentType: 'image/png' }));
-        const cfg = tConfig(); delete cfg.agent_notes;   // his private notes are no part of what they sign
-        const snapshot = { agreement_version: AGREEMENT_VERSION, agreement_ref: T.ag.ref, front_page: tFront(), config: cfg, answers: T.an, people: T.people.map(p => ({ legal_name: p.legal_name, email: p.email })), signer: { name: person.legal_name, email: person.email }, notices: noticeSnapshot(T.ag.address, tFront().client, T.an), signed_at_client: new Date().toISOString() };
+        const cfg = Object.assign({}, T.seen.config), an = Object.assign({}, T.seen.answers); delete cfg.agent_notes;   // the terms and answers as that Save left them on the agreement, so what is signed is what it says. His private notes are no part of it
+        const snapshot = { agreement_version: AGREEMENT_VERSION, agreement_ref: T.ag.ref, address: T.seen.address || '', legal_choice: (T.ag.legal || {}).choice || '', front_page: tFront(), config: cfg, answers: an, people: T.people.map(p => ({ legal_name: p.legal_name, email: p.email })), signer: { name: person.legal_name, email: person.email }, notices: noticeSnapshot(T.ag.address, tFront().client, T.an), signed_at_client: new Date().toISOString() };
         Object.assign(snapshot, await signExtras(T.id, T.an), { id_check: idc.check });
-        const res = await must(sb.rpc('agent_sign_in_person', { a: T.id, pid, p_image_path: path, p_snapshot: snapshot, p_user_agent: navigator.userAgent }));
+        let res; try { res = await must(sb.rpc('agent_sign_in_person', { a: T.id, pid, p_image_path: path, p_snapshot: snapshot, p_user_agent: navigator.userAgent })); }
+        catch (x) { if (!agMoved(x)) throw x; tErr(x.message);   // changed while that was saving: the page is drawn again as the agreement is now, and nothing is signed
+          const g = await must(sb.from('agreements').select('id,address,config,answers,legal,status,updated_at').eq('id', me.id).single()), L = await must(sb.from('agreement_people').select('*').eq('agreement_id', me.id).order('position')); if (T !== me) return;
+          const held = tHeld(g.status), on = tOn(); tTake(g, L); if (!on) return; tShow(2); return tErr(held ? T_HELD : T_CHANGED); }
         await sigSaved($('#pad_' + pid), `${person.legal_name} has signed`, 'Signature saved');
         if (($(`[data-tcopy="${pid}"]`) || {}).checked) await copyHanded(T.id, pid, person.legal_name, 'agency agreement');
         T.people = await must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position'));
