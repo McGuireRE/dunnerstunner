@@ -285,13 +285,18 @@ begin
     if p->'ready' = 'false'::jsonb or p->'quote' = 'true'::jsonb or p->'changed' = 'false'::jsonb then g := g || jsonb_build_object('changed', jsonb_build_object('at', greatest(t, was), 'no', true));
     elsif p->'changed' = 'true'::jsonb then g := g || jsonb_build_object('changed', jsonb_build_object('at', greatest(t, was))); end if;
   end if;
-  -- a quote promised before he ticked it off, or before they last said where they are, is not owed again
-  quote := coalesce(p->'quote' = 'true'::jsonb, false) and t + slack >= greatest(coalesce(r.quote_done_at, '-infinity'), coalesce((g->'fee'->>'at')::timestamptz, '-infinity'), coalesce((g->'changed'->>'at')::timestamptz, '-infinity'));
+  -- a quote promised before he ticked it off, or before everyone was there and ready, is not owed again. An owner's email added later starts another row for the
+  -- room (a set of answers belongs to the owners it was given by), so the room's rows count together
+  quote := coalesce(p->'quote' = 'true'::jsonb, false) and not exists (select 1 from public.appraisal_priorities x where (x.id = rid or (r.together and x.together and x.chain_id = r.chain_id))
+    and (x.quote_done_at > t + slack or (x.gates->'fee'->'ready' = 'true'::jsonb and x.gates->'fee'->'everyone' = 'true'::jsonb and (x.gates->'fee'->>'at')::timestamptz > t + slack)));
   update public.appraisal_priorities set gates = g, updated_at = now(),
     finished_at = case when done or quote then coalesce(finished_at, now()) else finished_at end,
     quote_at = case when quote and (quote_at is null or quote_done_at is not null) then t else quote_at end,
     quote_done_at = case when quote then null when done and gt = 'fee' and quote_at <= t + slack and p->'ready' = 'true'::jsonb and p->'everyone' = 'true'::jsonb then coalesce(quote_done_at, now()) else quote_done_at end
    where id = rid;
+  -- everyone there, and ready: nobody is waiting for a quote, whichever row it was promised on
+  if r.together and done and gt = 'fee' and p->'ready' = 'true'::jsonb and p->'everyone' = 'true'::jsonb then
+    update public.appraisal_priorities set quote_done_at = now() where chain_id = r.chain_id and id <> rid and quote_at <= t + slack and quote_done_at is null; end if;
 end $f$;
 
 -- presenting: the questions, what was said in the room (nobody is asked twice), and where they are, as said there too.
@@ -479,6 +484,9 @@ end $x$;
   perform public.agent_ask_gate(aid, '{"gate":"fee","ready":true,"everyone":true}'); perform public.agent_ask_gate(aid, '{"changed":true}'); update public.appraisal_priorities set quote_done_at = clock_timestamp() where id = rid; select gates into f from public.appraisal_priorities where id = rid;
   perform public.agent_ask_gate(aid, '{"gate":"fee","ready":false,"everyone":true,"ago":600000}'); perform public.agent_ask_gate(aid, '{"quote":true,"ago":600000}'); if coalesce(( (select gates = f and quote_done_at is not null from public.appraisal_priorities where id = rid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a late one never goes over a newer one'); end if;
   perform public.agent_ask_gate(aid, '{"gate":"fee","ready":false,"ago":1500}'); perform public.agent_ask_gate(aid, '{"quote":true,"ago":3000}'); if coalesce(( (select gates->'fee'->'ready' = 'false' and gates->'changed' ? 'no' and quote_done_at is null and (gates->'fee'->>'at')::timestamptz >= (f->'fee'->>'at')::timestamptz from public.appraisal_priorities where id = rid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('two said together, a moment out of step, both count'); end if; perform public.agent_ask_gate(aid, '{"gate":"fee","ready":false,"ago":-900000}'); if coalesce(( (select (gates->'fee'->>'at')::timestamptz <= clock_timestamp() from public.appraisal_priorities where id = rid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('never later than now'); end if;
+  perform public.agent_ask_gate(aid, '{"gate":"fee","everyone":false}'); update public.appraisal_priorities set quote_at = null, quote_done_at = null, gates = jsonb_set(gates, '{changed,at}', to_jsonb(clock_timestamp() - interval '1 day')) where id = rid; perform public.agent_ask_gate(aid, '{"quote":true,"ago":600000}'); if coalesce(( (select quote_at is not null and quote_done_at is null from public.appraisal_priorities where id = rid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a promise that arrives late still stands, when all that came after is that someone was away'); end if;
+  insert into public.property_people (property_id, position, legal_name, email, role) values (pid, 3, 'Drew Rbthird', 'rb-third@example.com', 'owner'); perform public.agent_ask_gate(aid, '{"gate":"fee","ready":true,"everyone":true}'); if coalesce(( not exists (select 1 from public.appraisal_priorities where property_id = pid and quote_at is not null and quote_done_at is null)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an owner''s email added since: everyone ready, so nothing is owed on the room''s earlier record either'); end if;
+  perform public.agent_ask_gate(aid, '{"quote":true,"ago":600000}'); if coalesce(( not exists (select 1 from public.appraisal_priorities where property_id = pid and quote_at is not null and quote_done_at is null)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nor owed again by one that comes late'); end if; delete from public.property_people where property_id = pid and position = 3; perform public.agent_ask_gate(aid, '{"gate":"fee","ready":false,"everyone":true,"here":["Robin","A friend"]}');
   begin execute  format('select public.agent_ask_gate(%L, %L)', aid, '[]'); bad := bad || E'\n' || upper('not a popup''s record') || ' WAS ALLOWED'; exception when others then if position('couldn''t be read' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('not a popup''s record') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
 
   -- ── sent ──

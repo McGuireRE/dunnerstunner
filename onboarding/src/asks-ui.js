@@ -15,7 +15,8 @@
       write: (k, v) => { try { if (Object.keys(v.a || {}).length || (v.g || []).length) localStorage.setItem(KEEP + k, JSON.stringify(v)); else localStorage.removeItem(KEEP + k); } catch (_) { } } };
     let NOW = null;   // the one appraisal on the screen
     // an answer said here and not sent, when a different one has been saved since: theirs to settle, never written over
-    const clash = (p, has) => !A.same(p.was, has) && !A.same(p.v, has), saves = async f => { try { return await f(); } catch (e) { return { ok: false, offline: H.netErr(e), refused: A.refused(e), why: said(e) }; } };
+    // tried: what this device had already sent for it, its answer lost on the way, so its own first answer is never taken for somebody else's
+    const clash = (p, has) => ![p.was, p.v].concat(p.tried || []).some(x => A.same(x, has)), saves = async f => { try { return await f(); } catch (e) { return { ok: false, offline: H.netErr(e), refused: A.refused(e), why: said(e) }; } };
     // what a read says is saved, for the person or the room it is for. One owner's own, given on their own link, is never on Tim's screen in front of the
     // others (alone: only which they are): it isn't asked again there and isn't shown. The two that decide what is asked next are asked again, as acting on them would tell
     const ALONE = { alone: true }, TELLS = ['pri_spoke', 'pri_met_all'];
@@ -47,7 +48,7 @@
       const tim = o.mode === 'tim', look = o.mode === 'preview', live = () => doc.isConnected, pages = () => [...doc.querySelectorAll('.apv-pagetab')].map(b => b.dataset.apvPage);
       // F: what is asked. ans: their answers. G: where they are. draft: something older they typed, put back in its box when a newer answer has come in since
       let F = null, ans = {}, G = {}, draft = {}, names = [], through = false, pop = null, going = null, signal = true, timer = null, dead = false, tries = 0, pend = look ? { a: {}, g: [] } : Object.assign({ a: {}, g: [] }, kept.read(o.keep)), told = null;
-      const stash = () => { if (!look) kept.write(o.keep, pend); }, waiting = () => Object.keys(pend.a).length + pend.g.length;
+      const stash = () => { if (!look) kept.write(o.keep, pend); }, toGo = () => Object.keys(pend.a).filter(k => !pend.a[k].stuck), waiting = () => toGo().length + pend.g.length;
 
       /* saving: one thing at a time, in the order it was said, behind the page. Nothing waits for it but the fee on a seller's own link */
       const note = () => { const t = told ? told.t : waiting() && going === 'off' ? `Not saved yet. It's kept on this device, and ${signal ? 'saves when there\'s signal' : 'tries again by itself'}.` : ''; const in1 = pop && pop.el.querySelector('[data-ask-note]'); let n = doc.querySelector('[data-ask-saved]'); if (in1 && in1.textContent !== t) in1.textContent = t;
@@ -57,16 +58,16 @@
         if (look) { pend = { a: {}, g: [] }; return true; } if (going && going !== 'off') return going; clearTimeout(timer);
         going = (async () => {
           // tried before: something newer may have been saved since, by them or by someone else, so look first
-          if (tries && Object.keys(pend.a).length) { try { had = (await o.read()).answers || {}; newer(); } catch (e) { signal = H.netErr(e); return false; } }
-          while (waiting()) { const k = Object.keys(pend.a)[0], at = k ? pend.a[k] : pend.g[0]; const r = await saves(() => k ? o.save(k, at.v) : o.gate(wire(at)));
-          // only a plain no from the database lets go of an answer, and then it is asked again. Anything else is kept, and tried again
-          if (r.ok || r.refused) { if (k) { if (r.ok) had[k] = at.v; if (pend.a[k] === at) delete pend.a[k]; else if (r.ok && pend.a[k]) pend.a[k].was = at.v; } else pend.g.shift(); if (!r.ok) lost(k, at, r.why); stash(); } else { signal = !!r.offline; return false; } } return true; })();
+          if (tries && toGo().length) { try { had = (await o.read()).answers || {}; newer(); } catch (e) { signal = H.netErr(e); return false; } }
+          while (waiting()) { const k = toGo()[0], at = k ? pend.a[k] : pend.g[0]; const r = await saves(() => k ? o.save(k, at.v) : o.gate(wire(at)));
+          // after a plain no from the database it is asked again, and stays here, unsent, until it is answered or he clears it. Anything else is tried again
+          if (r.ok || r.refused) { if (k) { if (r.ok) had[k] = at.v; if (pend.a[k] === at) { if (r.ok) delete pend.a[k]; else at.stuck = 'no'; } else if (r.ok && pend.a[k]) { pend.a[k].was = at.v; delete pend.a[k].tried; } } else pend.g.shift(); if (!r.ok) lost(k, at, r.why); stash(); } else { signal = !!r.offline; return false; } } return true; })();
         const ok = await going; going = ok ? null : 'off'; tries = ok ? 0 : tries + 1; if (!dead) { note(); if (!ok) timer = setTimeout(send, Math.min(15000 * Math.pow(2, tries - 1), 240000)); } return ok;
       }
       function lost(k, at, why) { const off = /isn.t on this appraisal/.test(why); told = { k: off ? '' : k || '', t: 'One answer didn\'t save: ' + said({ message: why }) }; if (!k || off || !ans[k] || !A.same(ans[k], at.v)) return; draft[k] = at.v; if (had[k]) ans[k] = had[k]; else delete ans[k]; ready(); }
-      // kept here, and a different answer saved since: that one stands until this is asked again, with what was typed still in its box
-      function newer() { let n = 0; Object.keys(pend.a).forEach(k => { const p = pend.a[k]; if (clash(p, had[k])) { draft[k] = p.v; delete pend.a[k]; delete ans[k]; n++; } }); if (n) { stash(); ready(); } }
-      const back = () => { if (waiting()) send(); }, put = (k, v) => { ans[k] = v; delete draft[k]; if (told && (!told.k || told.k === k)) told = null; if (!look) { pend.a[k] = { v, was: (pend.a[k] || {}).was !== undefined ? pend.a[k].was : had[k] || null }; stash(); } if (G.changed && ['pri_close', 'pri_o_sign'].includes(k) && v.choice === 'Not today') mark({ changed: false }); else send(); };
+      // kept here, and a different answer saved since: that one stands, and this is asked again with what was typed still in its box. It stays here, unsent, until it is answered or he clears it
+      function newer() { let n = 0; Object.keys(pend.a).forEach(k => { const p = pend.a[k]; if (p.stuck === 'no') { draft[k] = p.v; return; } if (clash(p, had[k])) { if (p.stuck !== 'old') n++; p.stuck = 'old'; draft[k] = p.v; delete ans[k]; } else delete p.stuck; }); if (n) { stash(); ready(); } }
+      const back = () => { if (waiting()) send(); }, put = (k, v) => { ans[k] = v; delete draft[k]; if (told && (!told.k || told.k === k)) told = null; if (!look) { const p = pend.a[k] && !pend.a[k].stuck ? pend.a[k] : null; pend.a[k] = { v, was: p ? p.was : had[k] || null }; if (p) pend.a[k].tried = (p.tried || []).concat(p.v).slice(-6); stash(); } if (G.changed && ['pri_close', 'pri_o_sign'].includes(k) && v.choice === 'Not today') mark({ changed: false }); else send(); };
       // the last word counts: not ready, or a quote promised, takes back a change of mind
       const at = p => { if (p.gate) { G[p.gate] = Object.assign({}, p); delete G[p.gate].gate; } if (p.ready === false || p.quote || p.changed === false) delete G.changed; else if (p.changed) G.changed = true; };
       const mark = p => { p = Object.assign({ t: Date.now() }, p); at(p); if (!look) { pend.g.push(p); stash(); } send(); };
@@ -74,7 +75,7 @@
       /* reading: the set, and what is known. An answer kept here and not sent goes over the saved one, unless a newer one has come in since */
       let had = {}, reading = null;
       const load = () => reading = reading || (async () => { let d; try { d = await o.read(); names = ((await o.names()) || []).map(n => n || 'The other owner'); } catch (e) { reading = null; throw e; } F = d.face || { mode: 'none', still: false, qs: [] }; had = d.answers || {}; ans = Object.assign({}, had); if (tim) (d.alone || []).forEach(k => { if (!TELLS.includes(k)) ans[k] = ALONE; }); G = A.joinGates([d.gates || {}].concat(pend.g.map(asGates)));
-        newer(); Object.keys(pend.a).forEach(k => { delete pend.a[k].stuck; ans[k] = pend.a[k].v; }); stash(); if (waiting()) send();
+        newer(); toGo().forEach(k => { ans[k] = pend.a[k].v; }); stash(); if (waiting()) send();
         if (basic && !A.waiting(F, 'price', ans, G).length) delete doc.dataset.on; ready(); return true; })();
       // a basic appraisal is one page, unless something is asked before its price: that is read first
       const basic = !look && !doc.dataset.on && doc.dataset.priced !== undefined; if (basic) doc.dataset.on = '1'; load().catch(() => null);

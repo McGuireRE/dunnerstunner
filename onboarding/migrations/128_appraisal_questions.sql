@@ -246,13 +246,18 @@ begin
     if p->'ready' = 'false'::jsonb or p->'quote' = 'true'::jsonb or p->'changed' = 'false'::jsonb then g := g || jsonb_build_object('changed', jsonb_build_object('at', greatest(t, was), 'no', true));
     elsif p->'changed' = 'true'::jsonb then g := g || jsonb_build_object('changed', jsonb_build_object('at', greatest(t, was))); end if;
   end if;
-  -- a quote promised before he ticked it off, or before they last said where they are, is not owed again
-  quote := coalesce(p->'quote' = 'true'::jsonb, false) and t + slack >= greatest(coalesce(r.quote_done_at, '-infinity'), coalesce((g->'fee'->>'at')::timestamptz, '-infinity'), coalesce((g->'changed'->>'at')::timestamptz, '-infinity'));
+  -- a quote promised before he ticked it off, or before everyone was there and ready, is not owed again. An owner's email added later starts another row for the
+  -- room (a set of answers belongs to the owners it was given by), so the room's rows count together
+  quote := coalesce(p->'quote' = 'true'::jsonb, false) and not exists (select 1 from public.appraisal_priorities x where (x.id = rid or (r.together and x.together and x.chain_id = r.chain_id))
+    and (x.quote_done_at > t + slack or (x.gates->'fee'->'ready' = 'true'::jsonb and x.gates->'fee'->'everyone' = 'true'::jsonb and (x.gates->'fee'->>'at')::timestamptz > t + slack)));
   update public.appraisal_priorities set gates = g, updated_at = now(),
     finished_at = case when done or quote then coalesce(finished_at, now()) else finished_at end,
     quote_at = case when quote and (quote_at is null or quote_done_at is not null) then t else quote_at end,
     quote_done_at = case when quote then null when done and gt = 'fee' and quote_at <= t + slack and p->'ready' = 'true'::jsonb and p->'everyone' = 'true'::jsonb then coalesce(quote_done_at, now()) else quote_done_at end
    where id = rid;
+  -- everyone there, and ready: nobody is waiting for a quote, whichever row it was promised on
+  if r.together and done and gt = 'fee' and p->'ready' = 'true'::jsonb and p->'everyone' = 'true'::jsonb then
+    update public.appraisal_priorities set quote_done_at = now() where chain_id = r.chain_id and id <> rid and quote_at <= t + slack and quote_done_at is null; end if;
 end $f$;
 
 -- presenting: the questions, what was said in the room (nobody is asked twice), and where they are, as said there too.
