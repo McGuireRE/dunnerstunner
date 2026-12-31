@@ -401,7 +401,7 @@
   // the button to the next page (asks-ui.js puts them on the page: none is in the drawing). A copy sealed at 19 or below keeps the price on page one
   const LOOK = 20;
   let OLD_LOOK = LOOK;
-  const SELL_HEADING = 'Your campaign', SELL_HEADING_OLD = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
+  const SELL_HEADING = 'Your campaign', SELL_HEADING_OLD = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price estimate', PRICE_HEADING_OLD = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING, 'recommended marketing method': SELL_HEADING };
   // "Before you sell" (047, Tim, 1 December 2026): recommendations to improve or present the home, drawn directly above the price. Each
   // has what to do, why it matters to buyers, a rough cost and who can do it (both optional), and a tag: "Your plan" (the seller raised
@@ -566,7 +566,7 @@
   // REWORDED: stored text the set-up wrote, matched with spaces round it and case ignored, by section type (heading text, para text,
   // list item, the mockup's stored label)
   const REWORDED = {
-    heading: { 'my opinion of price': PRICE_HEADING },
+    heading: { 'my opinion of price': PRICE_HEADING, 'the price opinion': PRICE_HEADING },   // the second: Tim, 1 January 2027, from look 20
     para: { 'whichever way you choose, you should know how each one works. my recommendation is marked.': 'Whichever way you choose, you should know how each one works. The recommended method is marked.' },
     item: { 'offers any time: i bring every one to you': 'Offers any time: every one is brought to you' },
     label: { 'a mockup of how your listing could look, to show you how i would present your home. it is not live, and nothing has been advertised.': 'A mockup of how your listing could look, to show how your home could be presented. It is not live, and nothing has been advertised.' },
@@ -670,7 +670,7 @@
   // the blocks of an appraisal, in the order they are written today (the byline, the video address and the header are always first)
   const TPL_ORDER = ['letter', 'intro', 'heard', 'home', 'buyers', 'prep', 'price', 'sell', 'methods', 'plans', 'panel', 'reviews', 'closing', 'docs'];
   const TPL_BLOCKS = { letter: 'Your note to them', intro: 'Your video introduction', heard: 'What I heard from you', home: 'Their home as a mockup listing', buyers: 'The ideal buyers',
-    prep: 'Before you sell', price: 'The price opinion', sell: 'Your campaign', methods: 'How they\'d like to sell', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Extra paragraph before the closing panel (optional)', docs: 'Key documents' };
+    prep: 'Before you sell', price: PRICE_HEADING, sell: 'Your campaign', methods: 'How they\'d like to sell', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Extra paragraph before the closing panel (optional)', docs: 'Key documents' };
   // the blocks a template can switch off (the price is always there; the rest show only when they have something in them)
   const TPL_OFFABLE = ['sell', 'methods', 'plans', 'panel'];
   // the standard wording, as written before templates (each one Tim can change in a template or an appraisal's set-up)
@@ -685,6 +685,7 @@
     ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { o[k] = oneStr(w[k], '') || d[k]; });
     // the standard words from before look 18 read as today's: nothing is recommended any more
     if (o.sell === SELL_HEADING_OLD) o.sell = d.sell;
+    if (o.price === PRICE_HEADING_OLD) o.price = d.price;   // Tim, 1 January 2027
     if (o.methods === METHODS_HEADING_OLD) o.methods = d.methods;
     // the blurb and the closing may be cleared on purpose (then none is written); the panel's lines likewise
     o.methodsBlurb = typeof w.methodsBlurb === 'string' && oneStr(w.methodsBlurb) !== METHODS_BLURB_OLD ? oneStr(w.methodsBlurb) : d.methodsBlurb;
@@ -1234,12 +1235,12 @@
   // the chips' short names for the headings the appraisal writes; any other heading keeps its own words
   const NAV = [[/^what i heard/i, 'What I heard'], [/^a short video from (me|tim)$/i, 'Video'], [/^your home, as buyers would see it$/i, 'Your home'], [/^(the buyers i have in mind|which buyers would be attracted to your property)$/i, 'Your buyers'],
     [/^the price evidence at a glance$/i, 'Price evidence'], [/^sales and current listings$/i, 'Sales and listings'], [/^the (.+) market$/i, m => m[1] + ' market'],
-    [/^(my opinion of price|the price opinion)$/i, () => OLD_LOOK < 5 ? 'My opinion' : 'Price opinion'], [/^(how i would sell it|recommended marketing method)$/i, 'Campaign'], [/^your campaign$/i, m => OLD_LOOK < 18 ? m[0] : 'Campaign'], [/^what (my )?clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
+    [/^(my opinion of price|the price opinion)$/i, () => OLD_LOOK < 5 ? 'My opinion' : 'Price opinion'], [/^the price estimate$/i, 'Price estimate'], [/^(how i would sell it|recommended marketing method)$/i, 'Campaign'], [/^your campaign$/i, m => OLD_LOOK < 18 ? m[0] : 'Campaign'], [/^what (my )?clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
     [/^every home sold in .+ in the past year$/i, 'The past year\'s sales'], [/^before you sell$/i, 'Before you sell'], [/^key documents$/i, 'Documents'], [/^when you're ready, so is tim$/i, 'Next step']];
   const navLabel = t => { for (const [re, l] of NAV) { const m = re.exec(t); if (m) return typeof l === 'function' ? l(m) : l; } return t; };
   const NOTE_HEADING = 'A note from Tim';
   /* ───────── look 16 (Tim, 28 December 2026): the sellers' pages. "each next page should logically be attractive to them" ───────── */
-  const PAGE_NAMES = ['Where it sits in the market', 'What it takes to get it seen', 'The finer details'], PRICE_PAGE = 'The price opinion';
+  const PAGE_NAMES = ['Where it sits in the market', 'What it takes to get it seen', 'The finer details'], PRICE_PAGE = PRICE_HEADING;
   // page three (look 17, 119): the sign-up page. Locked here, always: signup-ui.js fills it when Tim presents, or has opened it for the seller reading it
   const LOCKED_PAGE = '<div class="apv-page no-print" data-page="3"><h2 class="apv-page-h">' + PAGE_NAMES[2] + '</h2><div data-signup-box><div class="apv-card"><h3 class="apv-h3">Tim will open this with you</h3><p>This page is for when you\'re talking it through together, in person or on a call.</p></div></div></div>';
   const PAGE_OF = { byline: 1, intro: 1, pvideo: 1, heard: 1, prep: 1, opinion: 1, ranges: 1, home: 2, buyers: 2, method: 2, wave: 2, campaign: 2, methods: 2, methodcards: 2, plans: 2, panel: 2, reviews: 2, closer: 2, docs: 0 }, PRICED = ['prep', 'opinion', 'ranges'], placeOf = t => OLD_LOOK >= 20 && PRICED.includes(t) ? 'price' : PAGE_OF[t];
@@ -1288,7 +1289,9 @@
     const written = !!(rec && rec.setup && rec.setup.v), live = !(rec && rec.look), now = written && live && OLD_LOOK >= 5;
     const f0 = (rec && rec.fields) || {};
     const f = now && f0.method && typeof f0.method === 'object' && remethod(f0.method.text) !== f0.method.text ? Object.assign({}, f0, { method: Object.assign({}, f0.method, { text: remethod(f0.method.text) }) }) : f0;
-    const secs = ((rec && rec.sections) || []).filter(s => s && typeof s === 'object').map(s => now ? reword(s) : s);
+    const secs = ((rec && rec.sections) || []).filter(s => s && typeof s === 'object').map(s => now ? reword(s)
+      // look 20: Send still seals the heading as his draft stored it, and it is drawn in today's words, as "Recommended marketing method" is from look 18
+      : written && OLD_LOOK >= 20 && s.type === 'heading' && reKey(s.text) === reKey(PRICE_HEADING_OLD) ? Object.assign({}, s, { text: PRICE_HEADING }) : s);
     // 049: a live appraisal written from its set-up with no list of its own draws the standard list at the end, as Send seals it
     if (written && live && OLD_LOOK >= 7 && !secs.some(s => s.type === 'docs')) secs.push({ type: 'docs', items: docsDefault() });
     // 050: likewise the closing panel with the standard words, as Send seals it
@@ -1346,7 +1349,7 @@
     const extra = written && ev ? evidence(ev, f, rec) : '';
     if (extra) {
       // the evidence goes in before the opinion of price: find where that heading landed among the parts
-      let at = parts.findIndex(p => /^<h2>(my opinion of price|the price opinion)<\/h2>$/i.test(p));
+      let at = parts.findIndex(p => /^<h2>(my opinion of price|the price opinion|the price estimate)<\/h2>$/i.test(p));
       // 047: "Before you sell" stays directly above the price, so the evidence goes in above it
       if (at > 0 && /^<section class="apv-prep">/.test(parts[at - 1])) at--;
       // 048: a price heading a template renamed: the heading just above the opinion (the evidence goes above it, as above the standard one)
