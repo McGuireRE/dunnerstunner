@@ -25956,7 +25956,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (x.f !== 'off') { kept.forEach(l => { if (!f(l)) l.push({ id: x.id }); put(f(l), x.f); }); if (theirs) put(n, x.f); }
       else { kept.forEach(l => { const o = f(l); if (o) Object.assign(o, x.person); else l.push(Object.assign({}, x.person)); }); if (theirs) { T.del = T.del.filter(d => d !== x.id); if (!n) T.people.push(Object.assign({}, x.person)); } } }
     if (PORTAL) { const raw = Object.assign({ address: T.db.address || '', people: agPeople(T.dbPeople) }, agRaw(T.db)); KEEP.put('agl', T.id, Object.fromEntries(ks.map(k => [k, raw[k] === undefined ? null : raw[k]]))); T.put = ks; }
-    T.undone = true; tShow(T.page); const c = $('#tTwo'); if (c) c.scrollIntoView({ block: 'center' });
+    T.undone = true; tShow(T.page); const c = $('#tTwo [data-two]'); if (c) c.scrollIntoView({ block: 'center' });
   }
   // the page's own boxes, read without changing T. While a Save runs, only a box that has moved since T.boxes was read is his: one drawn before something came from
   // elsewhere (or from a document, or before the owners were given a choice of fee) still shows the older answer, and that is nobody's change
@@ -26003,7 +26003,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function tSave(seal, leaving) {
     const t = T; t.went = false;   // went: this Save is on the agreement, whatever page he is on by then
     if (!seal && t.signing) return leaving ? false : tErr('A signature is being saved. Try again in a moment.');   // someone is signing what the page says: nothing is brought onto it meanwhile
-    const waited = !!t.saving; while (t.saving) { try { await tSoon(t.saving, leaving ? 3000 : 8000); } catch (_) { return leaving || T !== t || !tOn() ? false : tErr('Still saving. Give it a moment, then try again.'); } } if (T !== t) return false;
+    const waited = !!t.saving; while (t.saving) { try { await tSoon(t.saving, leaving ? 3000 : 8000); } catch (_) { t.went = false; return leaving || T !== t || !tOn() ? false : tErr('Still saving. Give it a moment, then try again.'); } } t.went = false; if (T !== t) return false;   // (the one before this may have gone: that says nothing about this one)
     if (seal && waited) { if (!tOn()) return false; tShow(2); return tErr('This page was still saving. Go through it again, then sign.'); }
     let done; t.saving = new Promise(r => { done = r; }); t.took = { took: [], who: [] }; t.say = '';
     try { const ok = await tSaveNow(seal, leaving, 0); if (ok) t.went = true; return ok && (leaving || tOn()); }   // gone to another page meanwhile: it is saved, and whoever asked for it draws nothing over that page
@@ -26047,7 +26047,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           // what the page filled in by itself (the usual answers) was never typed, so never saved: the first to sign here signs it, so it goes on the agreement now. Once someone has signed the terms are fixed,
           // so what is the same is not written again. A box empty here and not there at all in the database is no change
           ['config', 'answers'].forEach(f => { if (tSame(g[f], row[f])) delete row[f]; });
-        } else { const m = tMerge(g, L, part); if (m.two.length) { if (!tOn()) return false; T.two = m.two; tTwo(); $('#tTwo').scrollIntoView({ block: 'center' }); return false; } row = m.row; off = m.del; took = m; }
+        } else { const m = tMerge(g, L, part); if (m.two.length) { if (!tOn()) return false; T.two = m.two; tTwo(); $('#tTwo [data-two]').scrollIntoView({ block: 'center' }); return false; } row = m.row; off = m.del; took = m; }
         if (Object.keys(row).length && !(await must(sb.from('agreements').update(row).eq('id', t.id).eq('updated_at', g.updated_at).select('id'))).length) continue;
         if (took) took.his.forEach(([k, v]) => tPart(t.seen, k, v));   // on the agreement now, whatever becomes of the rest: never taken for somebody else's
         go = tPeopleGo(seal ? t.people : took.people, L);
@@ -26309,7 +26309,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       T.c.import = imp; const read = IMP, me = T; IMP = null; tShow(0);   // in their boxes before they are saved: a box still empty is never read as his answer
       if (me.ag.address) await tSave(); const went = !!me.ag.address && me.went, here = () => T === me && tOn();
       if (went) await saveReadDocs(me.ag.property_id, read, ticked);   // the document goes on the property's file, whatever page he is on by now
-      if (!here()) return toast(went ? 'The document\'s facts are filled in and saved.' : 'The document\'s facts aren\'t saved: you left the page first. Open the agreement and check them.', went ? 'ok' : 'err', 6000);
+      if (!here()) return toast(went ? 'The document\'s facts are filled in and saved.' : 'The document\'s facts aren\'t saved: you left the page first. Open the agreement and drop the document in again.', went ? 'ok' : 'err', 6000);
       toast(went ? 'Filled in and saved. Check each one.' + (T.say ? ' ' + T.say : '') : 'Filled in. Check each one, then save.'); tShow(0);
     });
   }
