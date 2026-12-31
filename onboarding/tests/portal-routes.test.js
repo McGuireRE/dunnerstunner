@@ -320,7 +320,9 @@ const out = {}; const errs = [];
     expect(ok, `appointment page ${tp + 1}: "${txt}" is visible (${sel})`);
   }
   // no signal: Save and close fails with a plain message, and Tim stays on the page with his work
-  await p.click('.ttab[data-tp="1"]'); await wait(p, 600);
+  // (out with its sellers, and a note typed: a Save with nothing to save writes nothing, so it can't fail)
+  const a2 = st => p.evaluate(st => { const a = window.__mockDB.agreements.find(x => x.id === 'A2'), was = a.status; a.status = st; localStorage.setItem('mockdb', JSON.stringify(window.__mockDB)); return was; }, st), a2was = await a2('sent');
+  await open(p, 'properties/P2/agreement/A2/edit/2'); await p.fill('#t_vNotes', 'Side gate');
   await p.evaluate(() => localStorage.setItem('mockFailWrite', 'agreements'));
   const errsBefore = errs.length; await p.click('#tSaveClose'); await wait(p, 600);
   errs.splice(errsBefore, errs.length - errsBefore, ...errs.slice(errsBefore).filter(e => !/Failed to fetch/.test(e)));   // the failed save itself is expected
@@ -330,6 +332,7 @@ const out = {}; const errs = [];
   await p.click('#tSaveClose'); await wait(p, 800);
   out.savedClose = await at(p); c = await chrome(p);
   expect(out.savedClose === '/portal/properties/P2/agreement/A2' && c.nav, 'Save and close on page 2 goes to the agreement, menu back: ' + out.savedClose);
+  expect((await db(p)).agreements.find(x => x.id === 'A2').answers.vNotes === 'Side gate', 'and what he typed is on it'); await a2(a2was);
   // read-only review of a signed agreement: not in person, so the menu and up link show
   await open(p, 'properties/P1/agreement/A1/edit'); c = await chrome(p);
   // Screen economy (3 December 2026): a step-by-step page, so one bar at the foot: the step bar with Home, and the up link
