@@ -97,7 +97,7 @@
   const day = d => { const x = new Date(String(d) + 'T12:00:00'); return isNaN(x) ? '' : x.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric' }); };
   // what an answer may hold (the database's ask_answer), or null when there is nothing in it
   function answerOf(q, v) {
-    if (!q || !isObj(v)) return null; const o = { q: q.text, type: q.type }, text = String(v.text == null ? '' : v.text).trim().slice(0, LEN.answer), has = t => q.choices.some(x => x.t === t);
+    if (!q || !isObj(v)) return null; const o = { q: q.text, type: q.type }, text = (typeof v.text === 'string' ? v.text : '').trim().slice(0, LEN.answer), has = t => q.choices.some(x => x.t === t);
     if (q.type === 'text' && text) o.text = text;
     if (q.type === 'choice') { if (has(v.choice)) o.choice = v.choice; else if (q.other && text) o.text = text; }
     if (q.type === 'many' && Array.isArray(v.choices)) { const L = q.choices.map(x => x.t).filter(t => v.choices.includes(t)); if (L.length) { o.choices = L; o.choice = L.join(', '); } }
