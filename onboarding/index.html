@@ -19402,6 +19402,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       if (TICKS.includes(k)) { v = same(at(theirs, k), at(base, k)) ? at(mine, k) : same(at(mine, k), at(base, k)) ? at(theirs, k) : ticks(at(base, k), at(mine, k), at(theirs, k)); if (!same(v, at(mine, k))) took.push(k); if (!same(v, at(theirs, k))) his.push(k); }
       else if (never.includes(k) || (quiet(k) && !byMe(k)) || (them.has(k) && !me.has(k) && !both.has(k))) { v = at(theirs, k); if (off(k)) took.push(k); }
       else if (quiet(k) ? off(k) : me.has(k)) his.push(k);
+      else if (has(auto, k) && off(k) && !both.has(k) && !K.blank(at(theirs, k))) v = at(theirs, k);   // the page's own wording of an answer that is there already (a line break its box can't hold): left as it was
       if (v !== null) put[k] = v; });
     return { put, took, his, two };
   }
@@ -19411,10 +19412,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   const FIELDS = ['legal_name', 'pref_name', 'email', 'phone'], val = (p, f) => { const v = String((p || {})[f] || '').trim(); return f === 'email' ? v.toLowerCase() : v; }, who = p => val(p, 'legal_name') || val(p, 'email') || 'An owner';
   function people(base, mine, theirs, del) {
     base = base || []; const by = (l, id) => (l || []).find(p => p.id === id), out = [], took = [], two = [], off = [], left = new Set(), gone = del || [];
-    // one he has just added, who is there already by the same name and email: his own Save whose answer never came back, or an owner added them too. The same person, never two
-    (mine || []).filter(p => !p.id && val(p, 'legal_name')).forEach(p => { const t = (theirs || []).find(x => !by(base, x.id) && !by(mine, x.id) && !gone.includes(x.id) && val(x, 'legal_name') === val(p, 'legal_name') && val(x, 'email') === val(p, 'email')); if (t) p.id = t.id; });
+    // one he has just added, who is there already by the same name and email: his own Save whose answer never came back, or an owner added them too. The same person, never two.
+    // With no email on either they must have the same phone as well. Neither page began from the other's, so what he left empty is filled, and what differs is asked
+    (mine || []).filter(p => !p.id && val(p, 'legal_name')).forEach(p => { const t = (theirs || []).find(x => !by(base, x.id) && !by(mine, x.id) && !gone.includes(x.id) && val(x, 'legal_name') === val(p, 'legal_name') && val(x, 'email') === val(p, 'email') && (val(p, 'email') || val(x, 'phone') === val(p, 'phone'))); if (t) p.id = t.id; });
     (mine || []).filter(p => p.id).forEach(p => {
-      const t = by(theirs, p.id), b = by(base, p.id) || t; if (!t) { took.push({ id: p.id, name: who(p), what: 'off' }); return; } left.add(p.id);
+      const t = by(theirs, p.id), b = by(base, p.id) || {}; if (!t) { took.push({ id: p.id, name: who(p), what: 'off' }); return; } left.add(p.id);
       if (t.signed_at) { if (!p.signed_at && FIELDS.some(f => val(p, f) !== val(t, f))) took.push({ id: p.id, name: who(t), what: 'signed' }); out.push(Object.assign({}, t)); return; }   // who they are is theirs now
       const n = Object.assign({}, t); FIELDS.forEach(f => { const m = val(p, f), h = val(t, f), w = val(b, f); if (m === h) return; if (m === w) { took.push({ id: p.id, name: who(t), what: f }); return; }
         n[f] = p[f]; if (h !== w) two.push({ id: p.id, f, name: who(t), mine: p[f] || '', theirs: t[f] || '' }); }); out.push(n); });
@@ -25830,7 +25832,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tCollect() {
     const root = main();
     $$('[data-c],[data-an]', root).forEach(el => {
-      const src = el.hasAttribute('data-c') ? 'c' : 'an', k = el.getAttribute('data-' + src), tgt = src === 'c' ? T.c : T.an;
+      const src = el.hasAttribute('data-c') ? 'c' : 'an', k = el.getAttribute('data-' + src), tgt = src === 'c' ? T.c : T.an; if (src === 'c' && T.offered && window.FEE.KEYS.includes(k)) return;   // the owners are choosing: a fee box drawn before that is no fee
       if (el.type === 'radio') { if (el.checked) tgt[k] = el.value; }
       else if (el.type === 'checkbox') tgt[k] = el.checked;
       else tgt[k] = el.value.trim();
@@ -25951,11 +25953,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (x.keys) { ks = x.keys; x.take.forEach(([k, v]) => { tPart(S, k, v); if (PORTAL) tPart(T.db, k, v); if (theirs) tTake1(k, v); }); }
     else { const f = l => l.find(p => p.id === x.id), n = f(T.people), put = (o, k) => { if (o) o[k] = x.person[k]; };
       const kept = PORTAL ? [S.people, T.dbPeople] : [S.people];
-      if (x.f !== 'off') { kept.forEach(l => put(f(l), x.f)); if (theirs) put(n, x.f); }
+      if (x.f !== 'off') { kept.forEach(l => { if (!f(l)) l.push({ id: x.id }); put(f(l), x.f); }); if (theirs) put(n, x.f); }
       else { kept.forEach(l => { const o = f(l); if (o) Object.assign(o, x.person); else l.push(Object.assign({}, x.person)); }); if (theirs) { T.del = T.del.filter(d => d !== x.id); if (!n) T.people.push(Object.assign({}, x.person)); } } }
     if (PORTAL) { const raw = Object.assign({ address: T.db.address || '', people: agPeople(T.dbPeople) }, agRaw(T.db)); KEEP.put('agl', T.id, Object.fromEntries(ks.map(k => [k, raw[k] === undefined ? null : raw[k]]))); T.put = ks; }
     T.undone = true; tShow(T.page); const c = $('#tTwo'); if (c) c.scrollIntoView({ block: 'center' });
   }
+  // the page's own boxes, read without changing T. While a Save runs, only a box that has moved since T.boxes was read is his: one drawn before something came from
+  // elsewhere (or from a document, or before the owners were given a choice of fee) still shows the older answer, and that is nobody's change
+  const tOn = () => !!$('.ttabs, #qkPage', main());
+  function tRead() { if (!tOn()) return null; const { c, an } = T, at = T.ag.address; T.c = Object.assign({}, c); T.an = Object.assign({}, an); try { tCollect(); return Object.assign(tFlat(), { address: T.ag.address || '' }); } finally { T.c = c; T.an = an; T.ag.address = at; } }
+  function tTyped() { const was = T.boxes, now = was && tRead(); if (!now) return; T.boxes = now; Object.keys(Object.assign({}, was, now)).forEach(k => { if (!['campaign', 'schedule'].includes(k) && !window.TWOH.same(was[k], now[k])) tPut({ [k]: now[k] === undefined ? null : now[k] }); }); }
+  // a request that never answers must not hold everything up behind it
+  const tSoon = (q, ms) => new Promise((ok, no) => { const w = setTimeout(() => no(new Error('no answer')), ms || 20000); Promise.resolve(q).then(ok, no).finally(() => clearTimeout(w)); }), mustNow = q => must(q);
   const tTake1 = (k, v) => { tPut({ [k]: v }); delete T.auto[k]; };
   // is the agreement g, with these people, something other than this page has? signed: someone has signed it, so nothing at all may differ
   function tMoved(g, L, row, signed) {
@@ -25986,19 +25995,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // what a Save brought onto the page from another device: the page is drawn with it, and it is named once
   function tTookSay(m, leaving) {
     const names = m.took.map(([k]) => k).filter(k => !/^[ac]:_|^a:(guide|acks)$/.test(k)).map(twoName).concat(m.who.map(w => w.name + (w.what === 'new' ? ' added' : w.what === 'off' ? ' taken off' : w.what === 'signed' ? '' : ': ' + TWO_SAYS[w.what]))), l = [...new Set(names)];
-    if (leaving || (!m.took.some(([k]) => !/^[ac]:_/.test(k)) && !m.who.length)) return; if (!tHeld(T.ag.status)) { T.undone = true; tShow(T.page); }   // just gone to a lawyer: whoever asked for this Save draws the page, and says so
+    if (leaving || !tOn() || (!m.took.some(([k]) => !/^[ac]:_/.test(k)) && !m.who.length)) return; if (!tHeld(T.ag.status)) { T.undone = true; tShow(T.page); }   // just gone to a lawyer: whoever asked for this Save draws the page, and says so
     if (l.length) { T.say = `Changed on another device, and kept: ${l.slice(0, 3).join(', ')}${l.length > 3 ? ` and ${l.length - 3} more` : ''}.`; toast(T.say, 'ok', 6000); }
   }
   const tSaved = () => T && T.say ? toast('Saved. ' + T.say, 'ok', 6000) : toast('Saved');
   // one Save at a time for an agreement: a second tap waits for the first. leaving: the page is on its way out, so it isn't drawn again
   async function tSave(seal, leaving) {
-    const t = T; if (!seal && t.signing) return false;   // someone is signing what the page says: nothing is brought onto it meanwhile
-    const waited = !!t.saving; while (t.saving) await t.saving; if (T !== t) return false;
-    if (seal && waited) { tShow(2); return tErr('This page was still saving. Go through it again, then sign.'); }
-    let done; t.saving = new Promise(r => { done = r; }); t.took = { took: [], who: [] }; t.say = ''; try { return await tSaveNow(seal, leaving, 0); } finally { t.saving = null; done(); }
+    const t = T; if (!seal && t.signing) return leaving ? false : tErr('A signature is being saved. Try again in a moment.');   // someone is signing what the page says: nothing is brought onto it meanwhile
+    const waited = !!t.saving; while (t.saving) { try { await tSoon(t.saving, leaving ? 3000 : 8000); } catch (_) { return leaving || T !== t || !tOn() ? false : tErr('Still saving. Give it a moment, then try again.'); } } if (T !== t) return false;
+    if (seal && waited) { if (!tOn()) return false; tShow(2); return tErr('This page was still saving. Go through it again, then sign.'); }
+    let done; t.saving = new Promise(r => { done = r; }); t.took = { took: [], who: [] }; t.say = '';
+    try { const ok = await tSaveNow(seal, leaving, 0); return ok && (leaving || tOn()); }   // gone to another page meanwhile: it is saved, and whoever asked for it draws nothing over that page
+    finally { if (T === t) tTyped(); t.boxes = null; t.saving = null; done(); }
   }
   async function tSaveNow(seal, leaving, n1) {
-    if (T.picking) return tErr('The file you chose is opening.');   // it takes this page's place
+    const must = q => tSoon(mustNow(q)); if (T.picking) return tErr('The file you chose is opening.');   // it takes this page's place
     if (!T.ag.address) return tErr('Add the property address first.');
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
     if (!T.id && !T.ag.property_id && T.pick) { const blk = addrPickerBlock(T.pick.state()); if (blk) return tErr(blk); }
@@ -26006,16 +26017,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!T.id && T.brought && !HAS_CAT) return tErr(NO_CAT);
     if (!T.id && T.brought && !campFor(T.brought, T.ag.address)) { const yes = confirm(`The campaign here was put together for ${T.brought}. Use it for ${T.ag.address} too? Cancel starts this one from the usual package.`); if (!yes) T.CAMP = campStart(T.c); T.brought = yes ? T.ag.address : ANY_HOME; }
     const t = T, cp = x => JSON.parse(JSON.stringify(x)), now = () => ({ flat: tFlat(), address: T.ag.address || '', folk: T.people.map(p => ({ p, was: cp(p) })) });
-    let row = cp({ address: T.ag.address, config: tConfig(), answers: T.an }), took = null, sent = now(); T.two = []; tTwo();
+    let row = cp({ address: T.ag.address, config: tConfig(), answers: T.an }), took = null, sent = now(); T.two = []; tTwo(); T.boxes = tRead();
     if (!T.id && T.ag.property_id) row.property_id = T.ag.property_id;
     try {
       // 113: a draft's terms have saved as he typed: what is left of them goes now, and only the address is written here
-      if (T.id && tAuto() && KEEP.has('agr', T.id)) { await KEEP.flushAll(); if (T !== t) return false; if (KEEP.clash('agr', T.id)) return tErr('You changed something here on two devices. Choose which to keep first.'); 
+      if (T.id && tAuto() && KEEP.has('agr', T.id)) { await tSoon(KEEP.flushAll(), 30000); if (T !== t) return false; if (KEEP.clash('agr', T.id)) return tErr('You changed something here on two devices. Choose which to keep first.'); 
         let mine = true; if (KEEP.peek('agr', T.id)) {   // refused: a lawyer was given it, or it was sent, while it was open here. Then his Save sends the terms, as it does for any agreement someone else can see
           const g = await must(sb.from('agreements').select('id,status').eq('id', T.id).single()), ll = await must(sb.from('lawyer_links').select('id').eq('agreement_id', T.id)); if (T !== t) return false; T.ag.status = g.status; T.lawyer = (ll || []).length > 0; mine = tAuto(); if (mine) throw new Error('kept'); KEEP.hand('agr', 'agl', T.id); }
         if (mine) row = { address: T.ag.address }; }
       const was = T.newKey || tLocalId();
-      { const had = T.offered; await tOffers(seal); if (T !== t) return false; if ((had || T.offered) && row.config) tFeeAs(T.c, [row.config]); }
+      { const had = T.offered; await tSoon(tOffers(seal)); if (T !== t) return false; if ((had || T.offered) && row.config) tFeeAs(T.c, [row.config]); }
       const fresh1 = !T.id, part = !fresh1 && !row.config && !seal; let go = tPeopleGo(T.people, []), off = [];
       if (fresh1) {
         const r = await must(sb.from('agreements').insert(row).select('*').single()); t.newKey = was; t.id = r.id;
@@ -26024,18 +26035,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       } else for (let n = 0; ; n++) {   // read, put together, written only if nothing has moved in between. Moved: from the start again
         if (n > 5) throw new Error('changing elsewhere');
         const g = await must(sb.from('agreements').select('id,address,config,answers,legal,status,updated_at').eq('id', t.id).single()), L = await must(sb.from('agreement_people').select('*').eq('agreement_id', t.id).order('position')), signed = L.some(p => p.signed_at); if (T !== t) return false;
+        // how far they have got on their phone is theirs: this page's own note of it follows, so it never looks like a change once someone has signed
+        if (seal) { const at = (g.answers || {})._step; if (at === undefined) delete T.an._step; else T.an._step = at; } else tTyped();
         sent = now();   // what goes from here. Anything typed after this is still to go
         if (seal) {   // nobody signs to anything but what the agreement says now. Changed elsewhere since this page opened, or someone has signed to other terms: the page is drawn again with the agreement's own
           row = { address: T.ag.address, config: tConfig(), answers: Object.assign({}, T.an) };
           if ((g.config || {}).agent_notes === undefined) delete row.config.agent_notes; else row.config.agent_notes = g.config.agent_notes;   // his private notes are changed on the agreement's own page, never here
-          if (tMoved(g, L, row, signed)) { const m = tHeld(g.status) ? T_HELD : T_CHANGED; tTake(g, L); tShow(2); return tErr(m); }
+          if (tMoved(g, L, row, signed)) { const m = tHeld(g.status) ? T_HELD : T_CHANGED, on = tOn(); T.boxes = null; tTake(g, L); if (!on) return false; tShow(2); return tErr(m); }
           T.ag.legal = g.legal || {}; T.legalPick = T.law ? T.law.says : T.legalPick; T.people = T.people.map(p => L.find(x => x.id === p.id && x.signed_at) || p); off = T.del;
           // what the page filled in by itself (the usual answers) was never typed, so never saved: the first to sign here signs it, so it goes on the agreement now. Once someone has signed the terms are fixed,
           // so what is the same is not written again. A box empty here and not there at all in the database is no change
-          // and how far they had got on their phone is no part of the terms: it stays as it is there
-          { const at = (g.answers || {})._step; if (at === undefined) delete row.answers._step; else row.answers._step = at; }
           ['config', 'answers'].forEach(f => { if (tSame(g[f], row[f])) delete row[f]; });
-        } else { const m = tMerge(g, L, part); if (m.two.length) { T.two = m.two; tTwo(); $('#tTwo').scrollIntoView({ block: 'center' }); return false; } row = m.row; off = m.del; took = m; }
+        } else { const m = tMerge(g, L, part); if (m.two.length) { if (!tOn()) return false; T.two = m.two; tTwo(); $('#tTwo').scrollIntoView({ block: 'center' }); return false; } row = m.row; off = m.del; took = m; }
         if (Object.keys(row).length && !(await must(sb.from('agreements').update(row).eq('id', t.id).eq('updated_at', g.updated_at).select('id'))).length) continue;
         if (took) took.his.forEach(([k, v]) => tPart(t.seen, k, v));   // on the agreement now, whatever becomes of the rest: never taken for somebody else's
         go = tPeopleGo(seal ? t.people : took.people, L);
@@ -26048,12 +26059,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       for (const x of go) if (x.id) { await must(sb.from('agreement_people').update(x.pr).eq('id', x.id).is('signed_at', null)); const s = t.seen.people.find(y => y.id === x.id); if (s) Object.assign(s, x.pr); }
         else { const r = await must(sb.from('agreement_people').insert(Object.assign({ agreement_id: t.id }, x.pr)).select('id')); x.p.id = r[0].id; t.seen.people.push(Object.assign({ id: r[0].id }, x.pr)); }
       const fresh = await must(sb.from('agreement_people').select('*').eq('agreement_id', t.id).order('position')), g = await must(sb.from('agreements').select('id,ref,status,legal,sent_at,property_id').eq('id', t.id).single());
-      if (T === t && T.offered) await tFeeIn([T.c, (T.db || {}).config, row.config, T.seen.config]);   // 119: an owner added, changed or taken off can put the fee they chose on the agreement, or take it off
+      if (T === t && T.offered) await tSoon(tFeeIn([T.c, (T.db || {}).config, row.config, T.seen.config]));   // 119: an owner added, changed or taken off can put the fee they chose on the agreement, or take it off
       if (PORTAL && was !== t.id) { KEEP.drop('agl', was); t.newKey = null; }
       if (T !== t) { if (PORTAL) KEEP.put('agl', t.id, cp(Object.assign({ address: row.address || '', people: agPeople(fresh) }, part || fresh1 ? {} : agRaw(row)))); return false; }
       // from here to the page drawn again nothing waits, so nothing typed can fall in between. What came from elsewhere goes on the page, but never over a box
       // he has typed in since this Save read it (or one that goes with it): that one is still his, and still to go
-      if ($('.ttabs, #qkPage')) tCollect(); const seen0 = T.seen, W = window.TWOH, cur = tFlat(), late = new Set((part ? [] : Object.keys(Object.assign({}, cur, sent.flat))).filter(k => !W.same(cur[k], sent.flat[k]) && !(T.offered && window.FEE.KEYS.includes(k.slice(2)))));
+      tTyped(); T.boxes = null; const rows = T.people, seen0 = T.seen, W = window.TWOH, cur = tFlat(), late = new Set((part ? [] : Object.keys(Object.assign({}, cur, sent.flat))).filter(k => !W.same(cur[k], sent.flat[k]) && !(T.offered && window.FEE.KEYS.includes(k.slice(2)))));
       if (!W.same(T.ag.address, sent.address)) late.add('address'); const groups = W.joined(tGroups()), kept = k => late.has(k) || groups.some(l => l.includes(k) && l.some(x => late.has(x))), got = took ? took.took.filter(([k]) => !kept(k)) : [], older = took ? took.took.map(([k]) => k).filter(kept) : [];
       got.forEach(([k, v]) => { if (k === 'address') T.ag.address = v || ''; else if (!(T.offered && window.FEE.KEYS.includes(k.slice(2)))) tTake1(k, v); });
       const base = sent.folk.map(({ p, was: x }) => Object.assign(x, p.id ? { id: p.id } : {})), M = W.people(base, T.people, fresh, T.del), empty = p => !p.id && !W.FIELDS.some(f => String(p[f] || '').trim());
@@ -26067,13 +26078,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // the portal: once the agreement has an id its address stops being a "new" one at once, so Back, Forward or a reload
       // can never open a blank and make a second draft
       if (PORTAL && okId(T.ag.property_id) && isCreation(CUR) && portalPath() === CUR) setAddr(`properties/${T.ag.property_id}/agreement/${T.id}/edit${T.page ? '/' + (T.page + 1) : ''}`, 'replace');
-      if (took) { if (took.row.answers || took.row.config) T.auto = {}; T.took = { took: T.took.took.concat(got), who: T.took.who.concat(took.who) }; }
-      if (seal && (more || M.took.length)) { tShow(2); return tErr(T_CHANGED); }   // changed here or on a phone while that was saving: nobody signs to what they haven't been through
+      { const f = tFlat(), s = agRaw(T.seen); Object.keys(T.auto).forEach(k => { if (!W.same(f[k], T.auto[k]) || W.same(s[k], T.auto[k])) delete T.auto[k]; }); }   // still only the page's own wording of it, and not on the agreement: still never his
+      if (took) { T.took = { took: T.took.took.concat(got), who: T.took.who.concat(took.who) }; }
+      if (seal && (more || M.took.length)) { if (!tOn()) return false; tShow(2); return tErr(T_CHANGED); }   // changed here or on a phone while that was saving: nobody signs to what they haven't been through
       T.took.who = T.took.who.concat(M.took);
-      if (more && n1 < 3) { if ((got.length || M.took.length) && $('.ttabs, #qkPage')) { T.undone = true; tShow(T.page); } return tSaveNow(seal, leaving, n1 + 1); }   // typed while it was saving: that goes too, before he moves on. Drawn first, so a box still showing an owner's older answer is never read as his
+      if (more && n1 < 3) { if (tOn() && (got.length || M.took.length || rows.length !== T.people.length || rows.some((p, i) => (p.id || p) !== (T.people[i].id || T.people[i])))) { T.undone = true; tShow(T.page); } return tSaveNow(seal, leaving, n1 + 1); }   // typed while it was saving: that goes too, before he moves on. Drawn first if an answer or a row on it has moved, so what he types next goes where it says
       if (more) throw new Error('changing elsewhere');
       tTookSay(T.took, leaving); return true;
-    } catch (e) { if (T !== t) return false; if (PORTAL) tErr(/has been signed|has signed/.test((e || {}).message || '') ? 'Not saved. Someone has signed, so the terms can\'t change now.' : (e || {}).message === 'changing elsewhere' ? 'Not saved yet. It is being changed on another device right now. Try again in a moment.' : 'Not saved yet. Everything you typed is still here. Check you have signal, then tap Save and close again.'); return false; }
+    } catch (e) { if (T !== t || !tOn()) return false; if (PORTAL) tErr(/has been signed|has signed/.test((e || {}).message || '') ? 'Not saved. Someone has signed, so the terms can\'t change now.' : (e || {}).message === 'changing elsewhere' ? 'Not saved yet. It is being changed on another device right now. Try again in a moment.' : 'Not saved yet. Everything you typed is still here. Check you have signal, then tap Save and close again.'); return false; }
   }
 
   function tValidate(p, t) {
@@ -26293,7 +26305,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       imp.files = imp.files.concat(IMP.files);
       const seen = new Set(imp.flags.map(f => f.text)); (IMP.flags || []).forEach(f => { if (!seen.has(f.text)) imp.flags.push(f); });
       imp.at = new Date().toISOString();
-      T.c.import = imp; const read = IMP; IMP = null;
+      T.c.import = imp; const read = IMP; IMP = null; tShow(0);   // in their boxes before they are saved: a box still empty is never read as his answer
       if (T.ag.address && await tSave()) { await saveReadDocs(T.ag.property_id, read, ticked); toast('Filled in and saved. Check each one.'); } else toast('Filled in. Check each one, then save.');
       tShow(0);
     });

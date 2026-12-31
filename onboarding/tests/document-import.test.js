@@ -33,4 +33,7 @@ out.badges=await p.$$eval('label .src-badge',e=>e.map(x=>x.parentElement.textCon
 await p.screenshot({path:require('path').join(__dirname,'out','i2_filled.png'),fullPage:true});
 await p.click('[data-tp="1"]'); await p.waitForTimeout(500); out.flags=await p.$eval('.warnc',e=>e.textContent.replace(/\s+/g,' ').slice(0,200)).catch(()=>null);
 const db=await p.evaluate(()=>JSON.parse(localStorage.getItem('mockdb'))); out.saved=db.agreements.map(a=>[a.address,(a.config.import||{}).files?.length,Object.keys((a.config.import||{}).sources||{}).length,a.answers.work,a.answers.workDetail]);
-console.log(JSON.stringify(Object.assign(out,{errs}),null,1)); await b.close();})();
+// what was ticked is in its box and on the agreement: a box still empty as it saved was once read as his answer
+if(out.owners!=='William Robert Jones, Mary Anne Jones'||out.title!=='OT12A/345'||out.land!=='612') errs.push('facts missing from their boxes: '+JSON.stringify([out.owners,out.title,out.land]));
+if(!out.saved.length||out.saved[0][3]!=='yes'||!/2014 deck/.test(out.saved[0][4]||'')) errs.push('facts not saved: '+JSON.stringify(out.saved));
+console.log(JSON.stringify(Object.assign(out,{errs}),null,1)); await b.close(); process.exit(errs.length?1:0);})();

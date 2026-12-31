@@ -27,6 +27,7 @@
       if (TICKS.includes(k)) { v = same(at(theirs, k), at(base, k)) ? at(mine, k) : same(at(mine, k), at(base, k)) ? at(theirs, k) : ticks(at(base, k), at(mine, k), at(theirs, k)); if (!same(v, at(mine, k))) took.push(k); if (!same(v, at(theirs, k))) his.push(k); }
       else if (never.includes(k) || (quiet(k) && !byMe(k)) || (them.has(k) && !me.has(k) && !both.has(k))) { v = at(theirs, k); if (off(k)) took.push(k); }
       else if (quiet(k) ? off(k) : me.has(k)) his.push(k);
+      else if (has(auto, k) && off(k) && !both.has(k) && !K.blank(at(theirs, k))) v = at(theirs, k);   // the page's own wording of an answer that is there already (a line break its box can't hold): left as it was
       if (v !== null) put[k] = v; });
     return { put, took, his, two };
   }
@@ -36,10 +37,11 @@
   const FIELDS = ['legal_name', 'pref_name', 'email', 'phone'], val = (p, f) => { const v = String((p || {})[f] || '').trim(); return f === 'email' ? v.toLowerCase() : v; }, who = p => val(p, 'legal_name') || val(p, 'email') || 'An owner';
   function people(base, mine, theirs, del) {
     base = base || []; const by = (l, id) => (l || []).find(p => p.id === id), out = [], took = [], two = [], off = [], left = new Set(), gone = del || [];
-    // one he has just added, who is there already by the same name and email: his own Save whose answer never came back, or an owner added them too. The same person, never two
-    (mine || []).filter(p => !p.id && val(p, 'legal_name')).forEach(p => { const t = (theirs || []).find(x => !by(base, x.id) && !by(mine, x.id) && !gone.includes(x.id) && val(x, 'legal_name') === val(p, 'legal_name') && val(x, 'email') === val(p, 'email')); if (t) p.id = t.id; });
+    // one he has just added, who is there already by the same name and email: his own Save whose answer never came back, or an owner added them too. The same person, never two.
+    // With no email on either they must have the same phone as well. Neither page began from the other's, so what he left empty is filled, and what differs is asked
+    (mine || []).filter(p => !p.id && val(p, 'legal_name')).forEach(p => { const t = (theirs || []).find(x => !by(base, x.id) && !by(mine, x.id) && !gone.includes(x.id) && val(x, 'legal_name') === val(p, 'legal_name') && val(x, 'email') === val(p, 'email') && (val(p, 'email') || val(x, 'phone') === val(p, 'phone'))); if (t) p.id = t.id; });
     (mine || []).filter(p => p.id).forEach(p => {
-      const t = by(theirs, p.id), b = by(base, p.id) || t; if (!t) { took.push({ id: p.id, name: who(p), what: 'off' }); return; } left.add(p.id);
+      const t = by(theirs, p.id), b = by(base, p.id) || {}; if (!t) { took.push({ id: p.id, name: who(p), what: 'off' }); return; } left.add(p.id);
       if (t.signed_at) { if (!p.signed_at && FIELDS.some(f => val(p, f) !== val(t, f))) took.push({ id: p.id, name: who(t), what: 'signed' }); out.push(Object.assign({}, t)); return; }   // who they are is theirs now
       const n = Object.assign({}, t); FIELDS.forEach(f => { const m = val(p, f), h = val(t, f), w = val(b, f); if (m === h) return; if (m === w) { took.push({ id: p.id, name: who(t), what: f }); return; }
         n[f] = p[f]; if (h !== w) two.push({ id: p.id, f, name: who(t), mine: p[f] || '', theirs: t[f] || '' }); }); out.push(n); });
