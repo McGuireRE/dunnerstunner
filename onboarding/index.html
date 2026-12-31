@@ -2169,7 +2169,7 @@ body:not(.pnav-on) .apl-tot { padding-right: 66px; }   /* clear of the light and
 .apv-doc .ask-h, .ask-h { margin: 0 0 6px; font-family: "Cormorant Garamond", Georgia, serif; font-size: 31px; font-weight: 500; line-height: 1.12; }
 .apv-doc .ask-lead, .ask-lead { margin: 10px 0 0; font-family: "Cormorant Garamond", Georgia, serif; font-size: 23px; line-height: 1.25; color: var(--muted); }
 .apv-doc .ask-q, .ask-q { margin: 6px 0 14px; font-family: inherit; font-size: 21px; font-weight: 600; line-height: 1.3; color: var(--ink); }
-.ask-h:focus, .ask-q:focus { outline: none; }
+.apv-doc .ask-h:is(:focus, :focus-visible), .ask-h:is(:focus, :focus-visible), .ask-q:is(:focus, :focus-visible) { outline: none; }
 .ask-say { font-size: 18px; line-height: 1.55; margin: 10px 0; }
 .ask-os { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } .ask-os.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ask-o { display: block; box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); color: var(--ink); font: inherit; font-size: 16.5px; line-height: 1.3; text-align: left; cursor: pointer; }
@@ -17161,7 +17161,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const stash = () => { if (!look) kept.write(o.keep, pend); }, waiting = () => Object.keys(pend.a).length + pend.g.length;
 
       /* saving: one thing at a time, in the order it was said, behind the page. Nothing waits for it but the fee on a seller's own link */
-      const note = () => { const t = told || (waiting() && going === 'off' ? 'Not saved yet. It\'s kept on this device, and saves when there\'s signal.' : ''); [doc.querySelector('[data-ask-note]'), pop && pop.el.querySelector('[data-ask-note]')].forEach(n => { if (n && n.textContent !== t) n.textContent = t; }); };
+      const note = () => { const t = told || (waiting() && going === 'off' ? 'Not saved yet. It\'s kept on this device, and saves when there\'s signal.' : ''); const in1 = pop && pop.el.querySelector('[data-ask-note]'); let n = doc.querySelector('[data-ask-saved]'); if (in1 && in1.textContent !== t) in1.textContent = t;
+        // on the page itself only while there is something to say, so the page is drawn as it was sent
+        if (!t) { if (n) n.remove(); return; } const tabs = doc.querySelector('.apv-pages'); if (!n && tabs) { tabs.insertAdjacentHTML('afterend', '<p class="ask-note no-print" data-ask-saved role="status"></p>'); n = doc.querySelector('[data-ask-saved]'); } if (n && n.textContent !== t) n.textContent = t; };
       async function send() {
         if (look) { pend = { a: {}, g: [] }; return true; } if (going && going !== 'off') return going; clearTimeout(timer);
         going = (async () => { while (waiting()) { const k = Object.keys(pend.a)[0], at = k ? pend.a[k] : pend.g[0]; let r = null; try { r = k ? await o.save(k, at.v) : await o.gate(at); } catch (e) { r = { ok: false, offline: H.netErr(e), message: said(e) }; }
@@ -17282,7 +17284,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         // page one is always open, and so is the last one on a seller's own link: it is locked by itself until Tim opens it
         if (look && b.classList.contains('apv-pagetab')) return; if (to === '1' || (to === '3' && !tim)) return; if (F && to !== '3' && !A.closedOn(F, to, ans, G, pages().length ? pages() : ['1', 'price'])) return; if (to === '3' && F && through) return; stop(); go(to, b); };
       doc.addEventListener('click', onTap, true); window.addEventListener('online', back);
-      const tabs = doc.querySelector('.apv-pages'); if (tabs) tabs.insertAdjacentHTML('afterend', '<p class="ask-note no-print" data-ask-note role="status"></p>');
       const gone = new MutationObserver(() => { if (!live()) stop(); }); gone.observe(o.doc.parentNode || document.body, { childList: true, subtree: true }); const root = $('#main'); if (root) gone.observe(root, { childList: true });
       function stop() { if (dead) return; dead = true; stash(); clearTimeout(timer); gone.disconnect(); window.removeEventListener('online', back); if (pop) { document.documentElement.style.overflow = pop.over || ''; pop.el.remove(); pop = null; } if (NOW === me) NOW = null; }
       const me = { stop, flush: send, ask: (g, b) => load().then(() => { ans = {}; G = {}; const L = A.live(F, g, ans, G); if (L.length) ask(g, b, () => close(), g === 'fee'); return L.length; }), get waiting() { return waiting(); } }; NOW = me; return me;
@@ -40665,7 +40666,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     };
     const news = () => { const seen = [], by = k => ans.filter(a => a.question_key === k).sort((x, y) => x.answered_at < y.answered_at ? 1 : -1).filter(a => { const w = QA.answerWords(a.value), id = k + '|' + w; return seen.includes(id) ? false : seen.push(id); });
       const more = ans.filter(a => N.rows.some(r => r.id === a.source_ref) && !N.list.some(x => x.key === a.question_key));   // answered, then taken off the list
-      const line = (a, own) => `<p class="small" style="margin:0">${own ? '' : `${esc(ASK.words(a.value))}: `}${N.rows.length > 1 ? `<span translate="no">${esc(who((P0.rows.find(r => r.id === a.source_ref) || {}).email, P0.rows.find(r => r.id === a.source_ref)))}</span>, ` : ''}${esc(fmtDT(a.answered_at))}</p>`;
+      const line = (a, own) => own && N.rows.length < 2 ? '' : `<p class="small" style="margin:0">${own ? '' : `${esc(ASK.words(a.value))}: `}${N.rows.length > 1 ? `<span translate="no">${esc(who((P0.rows.find(r => r.id === a.source_ref) || {}).email, P0.rows.find(r => r.id === a.source_ref)))}</span>, ` : ''}${esc(fmtDT(a.answered_at))}</p>`;
       const item = x => { const L = by(x.key); return `<li data-pri-ans="${esc(x.key)}"><p class="small" style="margin:0"><strong>${esc(x.text)}</strong></p><p style="margin:2px 0"${x.how === 'none' || x.how === 'skipped' ? ' class="small"' : ''}>${esc(x.says)}</p>${x.how === 'known' ? '<p class="small" style="margin:0">You knew this, so it isn\'t asked.</p>' : L.map((a, i) => line(a, !i)).join('')}</li>`; };
       const st = r => `<p class="small" data-pri-row="${esc(r.id)}" style="margin:0 0 4px"><strong translate="no">${esc(who(r.email, r))}</strong>: ${esc(r.finished_at ? 'finished ' + fmtDT(r.finished_at) : 'started ' + fmtDT(r.started_at))}${r.with_tim_at ? ' <span class="pill" data-pri-inperson>With you in person</span>' : ''}${r.finished_at && !r.seen_at ? ` <button class="btn link" type="button" data-pri-seen="${esc(r.id)}">Done: take it off Needs you</button>` : ''}</p>`;
       const told = N.list.filter(x => x.how !== 'none').length, owed = N.rows.filter(r => r.quote_at && !r.quote_done_at);

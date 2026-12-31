@@ -143,7 +143,7 @@ expect(/To wake up to the sun/.test(r.h) && /call me, Tim/.test(r.h), 'the ticke
 expect(/Which buyers would be attracted to your property/.test(r.h) && /Gardeners/.test(r.h), 'the ticked ideal buyers are shown');
 expect(/What clients say/.test(r.h) && /From Tim's Google reviews\./.test(r.h) && /Sam, October 2026/.test(r.h) && /&lt;b&gt;wonderful/.test(r.h) && !/UNTICKED REVIEW|GONE REVIEW/.test(r.h) && !/No fees/.test(r.h), 'reviews: ticked, still on Google, escaped, and none a vendor may not read');
 expect(/aria-label="5 out of 5 stars"/.test(r.h), 'stars are labelled for screen readers');
-const order = ['apv-intro', 'apv-heard', 'The price opinion', 'apv-home', 'apv-buyers', 'Tim is not like other agents', 'apv-reviews'].map(t => r.h.indexOf(t));
+const order = ['apv-intro', 'apv-heard', '"apv-opinion', 'apv-home', 'apv-buyers', 'Tim is not like other agents', 'apv-reviews'].map(t => r.h.indexOf(t));
 expect(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), 'the agreed order (118): video, heard, price, then page two: mockup, buyers, the panel, reviews: ' + order.join(','));
 const st = Object.fromEntries(r.w.sections.filter(x => ['header', 'intro', 'heard', 'home', 'buyers', 'reviews'].includes(x.type)).map(x => [x.type, x.stage]));
 expect(JSON.stringify(st) === JSON.stringify({ header: 1, intro: 1, heard: 1, home: 2, buyers: 2, reviews: 3 }), 'every new section carries its stage: ' + JSON.stringify(st));

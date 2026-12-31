@@ -22,7 +22,9 @@
       const stash = () => { if (!look) kept.write(o.keep, pend); }, waiting = () => Object.keys(pend.a).length + pend.g.length;
 
       /* saving: one thing at a time, in the order it was said, behind the page. Nothing waits for it but the fee on a seller's own link */
-      const note = () => { const t = told || (waiting() && going === 'off' ? 'Not saved yet. It\'s kept on this device, and saves when there\'s signal.' : ''); [doc.querySelector('[data-ask-note]'), pop && pop.el.querySelector('[data-ask-note]')].forEach(n => { if (n && n.textContent !== t) n.textContent = t; }); };
+      const note = () => { const t = told || (waiting() && going === 'off' ? 'Not saved yet. It\'s kept on this device, and saves when there\'s signal.' : ''); const in1 = pop && pop.el.querySelector('[data-ask-note]'); let n = doc.querySelector('[data-ask-saved]'); if (in1 && in1.textContent !== t) in1.textContent = t;
+        // on the page itself only while there is something to say, so the page is drawn as it was sent
+        if (!t) { if (n) n.remove(); return; } const tabs = doc.querySelector('.apv-pages'); if (!n && tabs) { tabs.insertAdjacentHTML('afterend', '<p class="ask-note no-print" data-ask-saved role="status"></p>'); n = doc.querySelector('[data-ask-saved]'); } if (n && n.textContent !== t) n.textContent = t; };
       async function send() {
         if (look) { pend = { a: {}, g: [] }; return true; } if (going && going !== 'off') return going; clearTimeout(timer);
         going = (async () => { while (waiting()) { const k = Object.keys(pend.a)[0], at = k ? pend.a[k] : pend.g[0]; let r = null; try { r = k ? await o.save(k, at.v) : await o.gate(at); } catch (e) { r = { ok: false, offline: H.netErr(e), message: said(e) }; }
@@ -143,7 +145,6 @@
         // page one is always open, and so is the last one on a seller's own link: it is locked by itself until Tim opens it
         if (look && b.classList.contains('apv-pagetab')) return; if (to === '1' || (to === '3' && !tim)) return; if (F && to !== '3' && !A.closedOn(F, to, ans, G, pages().length ? pages() : ['1', 'price'])) return; if (to === '3' && F && through) return; stop(); go(to, b); };
       doc.addEventListener('click', onTap, true); window.addEventListener('online', back);
-      const tabs = doc.querySelector('.apv-pages'); if (tabs) tabs.insertAdjacentHTML('afterend', '<p class="ask-note no-print" data-ask-note role="status"></p>');
       const gone = new MutationObserver(() => { if (!live()) stop(); }); gone.observe(o.doc.parentNode || document.body, { childList: true, subtree: true }); const root = $('#main'); if (root) gone.observe(root, { childList: true });
       function stop() { if (dead) return; dead = true; stash(); clearTimeout(timer); gone.disconnect(); window.removeEventListener('online', back); if (pop) { document.documentElement.style.overflow = pop.over || ''; pop.el.remove(); pop = null; } if (NOW === me) NOW = null; }
       const me = { stop, flush: send, ask: (g, b) => load().then(() => { ans = {}; G = {}; const L = A.live(F, g, ans, G); if (L.length) ask(g, b, () => close(), g === 'fee'); return L.length; }), get waiting() { return waiting(); } }; NOW = me; return me;

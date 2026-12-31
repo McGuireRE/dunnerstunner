@@ -53,6 +53,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   const b = await chromium.launch();
   const mk = async (w, scheme) => {
     const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
+    await ctx.addInitScript(() => { try { localStorage.setItem('mockNo128', '1'); } catch (_) {} });   // the database before 128: what was said in person then
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
@@ -121,33 +122,28 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   // Tim pastes the blurb into the extra paragraph, and changes other things too
   await p.fill('#apsLo0', '520000'); await p.fill('#apsHi0', '560000');
   await p.fill('#apsW_price', 'RB What buyers are likely to pay'); await p.fill('#apsW_closing', NEW); await p.fill('#apsCloseHeading', 'RB When you are ready');
-  await p.fill('#apsPriTitle', 'RB Your priorities'); await p.fill('#apsNote', 'RB a note kept through the error.');
+  await p.fill('#apsNote', 'RB a note kept through the error.');
   await click(p, '#apsSave'); await wait(p, 800);
   out.feeErr = await p.evaluate(() => { const f = document.querySelector('#apsW_closing'), e = document.querySelector('#apsW_closingFeeErr'), m = document.querySelector('#apsSave') && document.querySelector('#apsSave').closest('.toolbar').parentElement.innerText;
     return { invalid: f.getAttribute('aria-invalid'), described: f.getAttribute('aria-describedby'), inline: e && e.textContent, role: e && e.getAttribute('role'), focus: document.activeElement && document.activeElement.id, msg: m,
-      kept: [document.querySelector('#apsW_price').value, document.querySelector('#apsCloseHeading').value, document.querySelector('#apsPriTitle').value, document.querySelector('#apsNote').value, f.value.slice(0, 30)] }; });
-  const FW = 'Fees can only be mentioned in the closing panel\'s blurb (under Closing panel) or the Your priorities opening line. Please move these words there.';
+      kept: [document.querySelector('#apsW_price').value, document.querySelector('#apsCloseHeading').value, document.querySelector('#apsNote').value, f.value.slice(0, 30)] }; });
+  const FW = 'Fees can only be mentioned in the closing panel\'s blurb (under Closing panel). Please move these words there.';
   expect(out.feeErr.invalid === 'true' && out.feeErr.inline === FW && out.feeErr.role === 'alert' && out.feeErr.described === 'apsW_closingFeeErr' && out.feeErr.focus === 'apsW_closing', 'the field that failed is marked, focused and says where fees can go: ' + JSON.stringify(out.feeErr));
   expect(out.feeErr.msg.includes('"Headings and standard wording: extra paragraph before the closing panel" mentions fees. ' + FW + ' Everything else you changed is still here.'), 'the save message names the field: ' + out.feeErr.msg.slice(0, 400));
-  expect(out.feeErr.kept.join('|') === 'RB What buyers are likely to pay|RB When you are ready|RB Your priorities|RB a note kept through the error.|' + NEW.slice(0, 30), 'none of Tim\'s other edits is lost');
+  expect(out.feeErr.kept.join('|') === 'RB What buyers are likely to pay|RB When you are ready|RB a note kept through the error.|' + NEW.slice(0, 30), 'none of Tim\'s other edits is lost');
   d = await db(p);
   expect(!((d.appraisal_views[0].setup || {}).words || {}).price, 'nothing saved while the fee words are in the wrong place');
   if (!(await side(p))) await shot(p, '#apsWords', 'fee_error_390_light'); else expect(false, 'the set-up at 390 with the error: no sideways scroll');
   // the field's own error clears as the words go
   await p.fill('#apsW_closing', 'RB A last word before the panel.'); await wait(p, 100);
   expect(await p.evaluate(() => !document.querySelector('#apsW_closingFeeErr') && !document.querySelector('#apsW_closing').hasAttribute('aria-invalid')), 'the error clears once the fee words are gone');
-  // the same rule for a question's helper line and a document title, named by where they are
-  await p.fill('#apsPriH2', 'RB the fee'); await click(p, '#apsSave'); await wait(p, 600);
-  out.feeQ = await p.evaluate(() => document.querySelector('#apsSave').closest('.toolbar').parentElement.innerText);
-  expect(/"Your priorities: question 3, helper line" mentions fees/.test(out.feeQ) && await p.evaluate(() => document.activeElement.id === 'apsPriH2'), 'a question\'s helper line is named: ' + out.feeQ.slice(0, 200));
-  await p.fill('#apsPriH2', '');
-  // the opening line and the blurb may talk about fees in words
-  await p.fill('#apsPriPre', 'RB We\'ll talk about the fee when you\'re ready.'); await p.fill('#apsCloseBlurb', NEW);
+  // the blurb may talk about fees in words
+  await p.fill('#apsCloseBlurb', NEW);
   await p.evaluate(() => { const r = document.querySelector('input[name="apsPlan"]'); if (r && !document.querySelector('input[name="apsPlan"]:checked')) r.click(); });
   await click(p, '#apsSave'); await wait(p, 1500);
   d = await db(p); let R = d.appraisal_views[0];
-  expect(R.setup.words.price === 'RB What buyers are likely to pay' && R.setup.closer.heading === 'RB When you are ready' && R.setup.priorities.title === 'RB Your priorities' && R.setup.note === 'RB a note kept through the error.'
-    && R.setup.words.closing === 'RB A last word before the panel.' && R.setup.closer.feeBlurb === NEW && /fee/.test(R.setup.priorities.feePreamble), 'once moved, everything saves together: ' + JSON.stringify(R.setup.words));
+  expect(R.setup.words.price === 'RB What buyers are likely to pay' && R.setup.closer.heading === 'RB When you are ready' && R.setup.note === 'RB a note kept through the error.'
+    && R.setup.words.closing === 'RB A last word before the panel.' && R.setup.closer.feeBlurb === NEW, 'once moved, everything saves together: ' + JSON.stringify(R.setup.words));
   // a set-up holding the earlier standard blurb (saved before 053) shows, writes and seals the new one
   await edit(p, `d.appraisal_views[0].setup.closer.feeBlurb = ${JSON.stringify(OLD)};`);
   await p.goto(PB + 'appraisals/' + AV + '/setup'); await wait(p, 1500);
@@ -176,43 +172,10 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   await p.fill('#apsW_closing', ''); await click(p, '#apsSave'); await wait(p, 1200);
   d = await db(p); expect(d.appraisal_templates.find(t => t.id === t0.id).name === 'RB tpl renamed', 'then the template saves');
 
-  // ── C. presenting: who's answering ── (098: asked in the first question box touched, then every box answers for them)
-  const chips = (p, at) => p.evaluate(at => [...document.querySelectorAll(`[data-qa-box="${at}"] [data-qb-who]`)].map(b => b.dataset.qbWho + '=' + b.textContent), at);
-  const type = async (p, k, t) => { const a = p.locator(`[data-qb="${k}"] textarea`).first(); await a.fill(t); await a.blur(); await wait(p, 600); };
-  await p.goto(PB + 'appraisals/' + AV + '/present'); await wait(p, 2200);
-  await p.locator('[data-qa-box="heard"], [data-qa-box="close"]').first().scrollIntoViewIfNeeded();
-  out.who = await chips(p, 'close');
-  expect(out.who.join('|') === OWNER + '=Robin|' + CO + '=Casey|together=All of us together', 'the box asks who is answering: each owner with an email (never a contact or an owner with no email), then all of us together: ' + JSON.stringify(out.who));
-  expect(!(await side(p)), 'who\'s answering at 390: no sideways scroll');
-  await shot(p, '[data-qa-box="close"]', 'who_390_light');
-  await p.click('[data-qa-box="close"] [data-qb-who="' + OWNER + '"]'); await wait(p, 600);
-  out.robin = await p.evaluate(() => (document.querySelector('[data-qa-box="close"] .qa-whonow') || {}).textContent);
-  expect(/^Answering: Robin/.test(out.robin), 'Robin is answering, in every box: ' + out.robin);
-  await type(p, 'pri_prompt', 'RB moving north for work');
-  await shot(p, '[data-qa-box="close"]', 'question_390_light');
-  // finished from the closing panel: Your campaign opens over the page, and Done comes back to it
-  await click(p, '#apvDoc [data-plan-open]'); await wait(p, 1500);
-  expect(await p.evaluate(() => !!document.querySelector('#cpOver #cpPage')), 'the button opens Your campaign over the page');
-  await p.click('#cpDone'); await wait(p, 900); expect(await p.evaluate(() => !document.querySelector('#cpOver') && !!document.querySelector('.qa-box')), 'and Done comes back to the appraisal');
-  await p.click('[data-qa-box="close"] [data-qb-turn]'); await wait(p, 400); out.who2 = await chips(p, 'close');
-  expect(out.who2.length === 3, 'Change asks again who is answering: ' + JSON.stringify(out.who2));
-  await p.click('[data-qa-box="close"] [data-qb-who="together"]'); await wait(p, 600);
-  expect(/^Answering: All of us together/.test(await p.evaluate(() => document.querySelector('[data-qa-box="close"] .qa-whonow').textContent)) && await p.evaluate(() => document.querySelector('[data-qb="pri_prompt"] textarea').value === ''), 'all of us together, starting with none of Robin\'s own');
-  await type(p, 'pri_prompt', 'RB we all want a quiet sale');
-  // the dark screens and the tablet width
-  const Dk = await mk(390, 'dark'); await signIn(Dk.p, TIM, await db(p));
-  await Dk.p.goto(PB + 'appraisals/' + AV + '/present'); await wait(Dk.p, 2200);
-  expect(!(await side(Dk.p)), '390 dark: no sideways scroll'); await Dk.p.locator('[data-qa-box="close"]').screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_who_390_dark.png') });
-  await Dk.p.click('[data-qa-box="close"] [data-qb-who="' + CO + '"]'); await wait(Dk.p, 600);
-  await Dk.p.locator('[data-qa-box="close"]').screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_question_390_dark.png') });
-  await Dk.ctx.close();
-  const T = await mk(820); await signIn(T.p, TIM, await db(p));
-  await T.p.goto(PB + 'appraisals/' + AV + '/present'); await wait(T.p, 2200);
-  out.tablet = await T.p.evaluate(() => { const c = document.querySelector('[data-qa-box="close"]'), bs = [...c.querySelectorAll('[data-qb-who]')].map(b => b.getBoundingClientRect()), r0 = c.getBoundingClientRect();
-    return { cols: new Set(bs.map(r => Math.round(r.left))).size, inside: bs.every(r => r.left >= r0.left && r.right <= r0.right + 0.5), w: Math.round(r0.width) }; });
-  expect(out.tablet.cols === 2 && out.tablet.inside && !(await side(T.p)), 'at tablet width: two columns of people, inside the box, no sideways scroll: ' + JSON.stringify(out.tablet));
-  await T.p.locator('[data-qa-box="close"]').screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_who_820_light.png') });
-  await T.ctx.close();
+  // ── C. what they said in person before 128 ── (asked in boxes beside each part then; popups now, in asks.test.js). It stays on file, by whose it is
+  const said = (p, who, k, v) => p.evaluate(async ([a, w, k, v]) => { const r = await window.supabase.createClient('x', 'y').rpc('agent_priorities_in_person_save', { p_appraisal: a, p_who: w, p_key: k, p_value: v }); return (r.error && r.error.message) || 'ok'; }, [AV, who, k, v]), fin = (p, who) => p.evaluate(async ([a, w]) => { const r = await window.supabase.createClient('x', 'y').rpc('agent_priorities_in_person_finish', { p_appraisal: a, p_who: w }); return (r.error && r.error.message) || 'ok'; }, [AV, who]);
+  out.said = [await said(p, OWNER, 'pri_prompt', { text: 'RB moving north for work' }), await fin(p, OWNER), await said(p, 'together', 'pri_prompt', { text: 'RB we all want a quiet sale' })]; expect(out.said.every(x => x === 'ok'), 'saved: ' + out.said);
+  await edit(p, "d.appraisal_views[0].status = 'sent';");
 
   // what was saved
   d = await db(p);
@@ -233,12 +196,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   await p.locator('#apPri').screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_card_390_light.png') });
   // an owner added later: "All of us together" starts a new set for the new group (never merged), and the card shows both
   await edit(p, `d.property_people.push({ id: '44444444-dddd-4ddd-8ddd-0000000000b5', property_id: '${P1}', position: 5, legal_name: 'Dana Rbowner', pref_name: 'Dana', email: 'rb-dana@example.com', phone: '', user_id: null, source: 'agreement', name_from: 'agreement', role: 'owner', created_at: '${now}', updated_at: '${now}' });`);
-  await p.goto(PB + 'appraisals/' + AV + '/present'); await wait(p, 2200);
-  out.who3 = (await chips(p, 'close')).map(x => x.split('=')[1]);
-  expect(out.who3.join('|') === 'Robin|Casey|Dana|All of us together', 'a new group of owners: ' + JSON.stringify(out.who3));
-  await p.click('[data-qa-box="close"] [data-qb-who="together"]'); await wait(p, 600);
-  expect(await p.evaluate(() => document.querySelector('[data-qb="pri_prompt"] textarea').value === ''), 'all of us together starts afresh: none of the earlier group\'s answers shows');
-  await type(p, 'pri_prompt', 'RB with Dana now');
+  await p.reload(); await wait(p, 2200);
+  expect(await said(p, 'together', 'pri_prompt', { text: 'RB with Dana now' }) === 'ok', 'a new group of owners');
   d = await db(p);
   out.sets = (d.appraisal_priorities || []).filter(r => r.together).map(r => r.members.join(','));
   expect(out.sets.length === 2 && out.sets.includes([CO, OWNER].sort().join(',')) && out.sets.includes(['rb-dana@example.com', CO, OWNER].sort().join(',')), 'two shared sets, each with exactly its owners: ' + JSON.stringify(out.sets));
@@ -253,11 +212,11 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   expect(/"kind":"in_person"[^}]*RB moving north for work/.test(fR) && !/moving north/.test(fC) && !/quiet sale/.test(fR + fC), 'in-person answers feed only that person\'s suggestions: ' + fR.slice(0, 300));
 
   // a vendor can't save as Tim; a co-owner can't read the other's in-person answers
-  await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500);
+  await edit(p, "d.appraisal_views[0].status = 'draft';"); await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500);
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await click(p, '#apSendBtn'); await wait(p, 2500);
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
-  expect(S && S.content.look === 19 && S.content.sections.find(s => s.type === 'closer').feeBlurb === NEW, 'sealed at the current look (19 since 127) with the softer blurb');
+  expect(S && S.content.look === 19 && S.content.sections.find(s => s.type === 'closer').feeBlurb === NEW, 'sealed (look 19, before 128) with the softer blurb');
   const V = await mk(390); await signIn(V.p, CO, await db(p));
   await V.p.goto(OB + '?appraisal=' + AV); await wait(V.p, 2500);
   out.vendor = await V.p.evaluate(async ([aid, sid]) => { const sb = window.supabase.createClient('x', 'y');

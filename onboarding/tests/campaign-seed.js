@@ -7,22 +7,24 @@ const AV = '11111111-aaaa-4aaa-8aaa-0000000000d1', P1 = '22222222-bbbb-4bbb-8bbb
 const day = n => new Date(Date.now() + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
 const SETUP = { v: 1, suburb: 'Cmvale', preparedFor: 'Alex and Sam', note: 'Thank you for having me through.', campaign: { kind: 'standard' }, method: 'deadline', plan: 'premium', basis: 'comparables', header: 'own', tabs: { reinz: true }, market: false,
   heard: { lines: [{ text: 'CM more room for the garden', ticked: true }] } };
-function SEED() {
+// SEED({ ask: false }): nothing is asked between the appraisal's pages (128), for a test about something else
+function SEED(o) {
   const now = new Date().toISOString(), person = (n, legal, pref, email) => ({ id: '44444444-dddd-4ddd-8ddd-0000000000d' + n, property_id: P1, position: n, legal_name: legal, pref_name: pref, email, phone: '', user_id: null, source: 'agreement', name_from: 'agreement', role: 'owner', created_at: now, updated_at: now });
   return { properties: [{ id: P1, address: '8 Campaign Road, Cmvale', title_ref: null, legal_description: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, cycle_at: null, created_at: now, updated_at: now }],
     property_people: [person(1, 'Alex Cmowner', 'Alex', OWNER), person(2, 'Sam Cmowner', 'Sam', CO)],
     agreements: [], agreement_people: [], agreement_events: [], property_documents: [], property_rooms: [], property_fact_values: [], property_profile: [], prelistings: [], qa_questions: [], qa_answers: [],
-    appraisal_views: [{ id: AV, property_id: P1, title: 'x', address: '8 Campaign Road, Cmvale', prepared_for: 'Alex and Sam', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, kind: 'standard', private_notes: '',
+    appraisal_views: [{ id: AV, property_id: P1, title: 'x', address: '8 Campaign Road, Cmvale', prepared_for: 'Alex and Sam', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, asks: o && o.ask === false ? { v: 1, mode: 'none' } : null, kind: 'standard', private_notes: '',
       fields: {}, sections: [] }],
     appraisal_comps: [], appraisal_media: [], storage_objects: {}, site_profile: [{ id: true, name: 'CM Agent', licence: 'CM licence line', phone: '027 000 1111', email: 'cm-agent@example.com', photo_path: null, about: {}, channels: [{ key: 'call', on: true }, { key: 'text', on: true }], updated_at: now }],
     suburb_groups: [], market_months: [], appraisal_reports: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [], contact_messages: [], market_sales: [] };
 }
 // open() gives { b, errs, expect, mk(width, scheme) -> { ctx, p }, close() }
-async function open() {
+// open({ old: true }): the database as it was before 128, so a copy sent is sealed at look 19, with the question boxes in its body
+async function open(o) {
   const bundle = read('..', 'portal.js'), shell = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8'), html = read('..', 'index.html'), cat = fs.readFileSync(path.join(ROOT, 'catalogue.js'), 'utf8'), mock = read('mock.js');
   const errs = [], b = await chromium.launch(), expect = (c, m) => { if (!c) errs.push(m); };
   const mk = async (w, scheme) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx); if (o && o.old) await ctx.addInitScript(() => { try { localStorage.setItem('mockNo128', '1'); } catch (_) {} });
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));

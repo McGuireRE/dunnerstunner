@@ -27,7 +27,7 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   property_rooms: [1, 2, 3].map(i => ({ id: 'R' + i, property_id: P1, base: 'bedroom', label: 'Bedroom ' + i, position: i, tim_class: 'bedroom', archived_at: null })),
   property_fact_values: [{ id: 'FT', property_id: P1, key: 'title_type', value: 'Freehold', source: 'council', source_detail: '', created_at: now }],
   property_profile: [{ property_id: P1, key: 'title_type', value_id: 'FT', chosen_by: 'tim', chosen_at: now, ticked: true }], tap_list_extras: [],
-  appraisal_views: [{ id: AV, property_id: P1, title: 'x', address: '4 Example Road, Saint Clair', prepared_for: 'Robin', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, kind: 'standard', private_notes: '', fields: {}, sections: [] }],
+  appraisal_views: [{ id: AV, property_id: P1, title: 'x', address: '4 Example Road, Saint Clair', prepared_for: 'Robin', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, kind: 'standard', private_notes: '', fields: {}, sections: [], asks: { v: 1, mode: 'none' } }],
   appraisal_comps: [],
   appraisal_media: [], storage_objects: { [EX]: { bucket: 'site-public', mime: 'image/png', size: 70, at: now } },
   site_profile: [{ id: true, name: 'RB Tim', licence: 'RB licence line', phone: '027 000 1111', email: 'rb-tim@example.com', photo_path: null, about: {}, channels: [{ key: 'call', on: true }, { key: 'text', on: true }], example_pictures: { photosign: { path: EX, at: now } }, updated_at: now }],
@@ -63,7 +63,7 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   const txt = (p, s) => p.evaluate(x => { const e = document.querySelector(x); return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; }, s);
   const rpc = (p, n, a) => p.evaluate(async ([n, a]) => { const r = await window.supabase.createClient('x', 'y').rpc(n, a); return { data: r.data, error: r.error && r.error.message }; }, [n, a]);
   const tick = async (p, id, on) => { await p.evaluate(x => { const e = document.querySelector(`#aplList [data-tick="${x}"]`); e.closest('details').open = true; }, id); await p.click(`#aplList .apl-l:has([data-tick="${id}"])`); await wait(p, 120); expect(await p.isChecked(`[data-tick="${id}"]`) === (on !== false), 'ticked ' + id); };
-  const page2 = async p => { await p.click('.apv-next button'); await wait(p, 400); };
+  const page2 = async p => { await p.click('.apv-pagetab[data-apv-page="2"]'); await wait(p, 400); }, next = async p => { await p.evaluate(() => [...document.querySelectorAll('.apv-next button')].find(b => b.offsetParent).click()); await wait(p, 400); };   // the price is a page of its own from look 20 (128)
   const build = async (p, k) => { await p.click(`[data-plan-build="${k || 'custom'}"]`); await wait(p, 300); };
 
   // ── 0. the money ──
@@ -99,14 +99,15 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500);
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await p.click('#apSendBtn'); await wait(p, 2500); const SN = (await db(p)).appraisal_snapshots[0]; out.look = SN && SN.content.look;
-  expect(SN && SN.content.look === 19 && Object.keys(SN.content.examples || {}).join() === 'photosign' && /^appraisals\/.*\/site\//.test(SN.content.examples.photosign), 'sealed at look 17 with its own copy of the example: ' + JSON.stringify(SN && SN.content.examples));
+  expect(SN && SN.content.look === 20 && Object.keys(SN.content.examples || {}).join() === 'photosign' && /^appraisals\/.*\/site\//.test(SN.content.examples.photosign), 'sealed at look 17 with its own copy of the example: ' + JSON.stringify(SN && SN.content.examples));
 
   // ── 1. a seller's own list, on their own link ──
   const Y = await mk(390), y = Y.p; await signIn(y, OWNER, await db(p)); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200);
   const pages = () => y.evaluate(() => ({ on: [...document.querySelectorAll('.apv-pagetab')].map(b => b.getAttribute('aria-pressed')).join(), price: !!document.querySelector('.apv-opinion').offsetParent, plans: !!document.querySelector('.apv-plans').offsetParent, docs: !!document.querySelector('[data-docs], .apv-docs')?.offsetParent, chips: [...document.querySelectorAll('.apv-chip')].filter(c => c.offsetParent).map(c => c.textContent).join('|') }));
-  let g = await pages(); out.page1 = g; expect(g.on === 'true,false,false' && g.price && !g.plans && !/Campaign/.test(g.chips), 'page one: the price, and nothing of page two: ' + JSON.stringify(g)); await shot(y, 'seller_page1_390');
-  await page2(y); g = await pages(); out.page2 = g; expect(g.on === 'false,true,false' && !g.price && g.plans, 'page two: ' + JSON.stringify(g)); expect(await y.evaluate(() => { const r = document.querySelector('.apv-pages').getBoundingClientRect(); return r.top >= 0 && r.top < 300; }), 'and starts at its top');
-  await y.click('.apv-pagetab[data-apv-page="1"]'); await wait(y, 200); expect((await pages()).price, 'and back'); await y.emulateMedia({ media: 'print' }); g = await pages(); expect(g.price && g.plans, 'printed: both'); await y.emulateMedia({ media: 'screen' });
+  let g = await pages(); out.page1 = g; expect(g.on === 'true,false,false' && !g.price && !g.plans && !/Campaign/.test(g.chips), 'page one: neither the price nor anything of page two: ' + JSON.stringify(g)); await shot(y, 'seller_page1_390');
+  await next(y); g = await pages(); out.pagePrice = g; expect(g.price && !g.plans && !/Campaign/.test(g.chips), 'then the price, on its own: ' + JSON.stringify(g));
+  await next(y); g = await pages(); out.page2 = g; expect(g.on === 'false,true,false' && !g.price && g.plans, 'page two: ' + JSON.stringify(g)); expect(await y.evaluate(() => { const r = document.querySelector('.apv-pages').getBoundingClientRect(); return r.top >= 0 && r.top < 300; }), 'and starts at its top');
+  await y.click('.apv-pagetab[data-apv-page="1"]'); await wait(y, 200); expect((await pages()).on === 'true,false,false', 'and back'); await y.emulateMedia({ media: 'print' }); g = await pages(); expect(g.price && g.plans, 'printed: both'); await y.emulateMedia({ media: 'screen' });
   await page2(y); await shot(y, 'seller_page2_390');
   expect(!(await y.$('[data-plan-build="custom"][href]')), 'nothing sends them to another site'); await build(y);
   expect(/It starts with everything in the Premium plan\./.test(await txt(y, '#aplBuild')) && (await txt(y, '#aplTot')).startsWith('$6,000 incl. GST'), 'starts from the recommended plan: ' + await txt(y, '#aplTot'));

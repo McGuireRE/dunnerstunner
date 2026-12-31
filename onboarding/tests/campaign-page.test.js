@@ -13,7 +13,7 @@ let X;
   const step = async (p, k) => { await p.click(`.cp-nav [data-cpstep="${k}"]`); await wait(p, 700); };
   const HIS = /Only you see this|Do it anyway|Fees and agreement|Share the campaign|Stop sharing|What they've said|Tim only|private note|Your templates|weak points/i;
   const goal = day(200);
-  await signIn(p, TIM, K.SEED()); await K.ready(p);
+  await signIn(p, TIM, K.SEED({ ask: false })); await K.ready(p);
   // what they said while he presented
   out.ok = await p.evaluate(async ([av, g]) => { const sb = window.supabase.createClient('x', 'y'), f = (k, v) => sb.rpc('agent_priorities_in_person_save', { p_appraisal: av, p_who: 'together', p_key: k, p_value: v }); const r = [await f('pri_date', { date: g }), await f('pri_ready', { choice: 'Not sure yet' })]; return r.map(x => x.error && x.error.message); }, [AV, goal]);
 
@@ -89,7 +89,7 @@ let X;
   // from the closing panel, presenting; the buyers step waits with no way round it
   await edit(p, 'd.buyer_plans = []; d.buyer_profiles = [];'); await p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('mre-bd')).forEach(k => localStorage.removeItem(k)));
   await p.goto(PB + 'appraisals/' + AV + '/present'); await wait(p, 2200); await p.evaluate(() => document.querySelector('.apv-next button').click()); await p.click('[data-plan-open]'); await wait(p, 1500); expect(await has(p, '#cpOver #cpDate') && /Your date/.test(await text(p, '#cpOver')), 'the closing panel opens it over the appraisal');
-  await p.click('#cpOver .cp-nav [data-cpstep="buyers"]'); await wait(p, 1200); expect(await has(p, '#cpWait') && !(await has(p, '#cpAnyway')), 'and there is no Do it anyway in front of them: ' + (await text(p, '#cpOver')).slice(0, 300)); await p.click('#cpDone'); await wait(p, 900); expect(await has(p, '.qa-box') && !(await has(p, '#cpOver')), 'Done comes back to the appraisal');
+  await p.click('#cpOver .cp-nav [data-cpstep="buyers"]'); await wait(p, 1200); expect(await has(p, '#cpWait') && !(await has(p, '#cpAnyway')), 'and there is no Do it anyway in front of them: ' + (await text(p, '#cpOver')).slice(0, 300)); await p.click('#cpDone'); await wait(p, 900); expect(await has(p, '.apv-doc') && !(await has(p, '#cpOver')), 'Done comes back to the appraisal');
 
   // a signed agreement is never touched
   await edit(p, `d.agreements.push({ id: '55555555-aaaa-4aaa-8aaa-0000000000d1', ref: 'CM-1', property_id: '${P1}', address: '8 Campaign Road, Cmvale', status: 'sent', config: { campaign: { pkg: 'elite', items: { x: 1 } } }, answers: {}, legal: {}, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });`);

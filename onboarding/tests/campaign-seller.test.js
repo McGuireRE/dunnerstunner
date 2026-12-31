@@ -8,7 +8,7 @@ let X;
 (async () => {
   X = await K.open(); const { expect, errs } = X, A = await X.mk(390), p = A.p, LINK = OB + '?campaign=' + P1;
   const rpc = (p, n, a) => p.evaluate(async ([n, a]) => { const r = await window.supabase.createClient('x', 'y').rpc(n, a); return { data: r.data, error: r.error && r.error.message }; }, [n, a]);
-  await signIn(p, TIM, K.SEED()); await K.ready(p); await K.send(p);
+  await signIn(p, TIM, K.SEED({ ask: false })); await K.ready(p); await K.send(p);
   // Tim sets it up through his own functions: templates, dates, package, buyers; then his private things
   await p.goto(PB + 'properties/' + P1 + '/campaign'); await wait(p, 1800); for (const [k, v] of [['prep', 'declutter_style'], ['market', 'deadline_4wk'], ['photos', 'twilight'], ['settle', 'settlement_4wk']]) { await p.selectOption('#cpP-' + k, v); await wait(p, 600); }
   await p.fill('#cpDate', day(200)); await p.locator('#cpDate').dispatchEvent('change'); await wait(p, 200); await p.click('#cpUse'); await wait(p, 900);
