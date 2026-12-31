@@ -112,7 +112,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   const SU = out.setup, iOrd = SU.hs.indexOf('Sections and their order'), iClose = SU.hs.indexOf('The closing panel');
   expect(/^Extra paragraph before the closing panel \(optional/.test(SU.label) && !SU.hs.includes('Closing paragraph'), 'the field is "Extra paragraph before the closing panel (optional)": ' + SU.label);
   expect(/^Extra paragraph before the closing panel \(optional\)/.test(SU.order), 'and so is its block in Sections and their order: ' + SU.order);
-  expect(SU.hint === 'This is the blurb above your price and the button. Fees can be mentioned here in words.' && SU.described === 'apsCloseBlurbHint', 'the blurb\'s hint, read with the field');
+  expect(SU.hint === 'This is the blurb above the button. Fees can be mentioned here in words.' && SU.described === 'apsCloseBlurbHint', 'the blurb\'s hint, read with the field');
   expect(iOrd >= 0 && iClose === iOrd + 1, 'the closing panel comes right after Sections and their order: ' + SU.hs.join(' | '));
   expect(SU.blurb === NEW, 'the set-up shows the softer standard blurb');
   expect(SU.jumps[0] === 'Closing panel and its blurb', 'a jump link at the top: ' + SU.jumps.join('|'));
@@ -163,7 +163,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   await p.goto(PB + 'appraisals/templates/' + t0.id); await wait(p, 1800);
   out.tpl = await p.evaluate(() => ({ label: document.querySelector('label[for="apsW_closing"]').textContent.replace(/\s+/g, ' ').trim(), hint: (document.querySelector('#apsCloseBlurbHint') || {}).textContent,
     hs: [...document.querySelectorAll('#apsPage h2')].map(h => h.textContent.trim()), blurb: document.querySelector('#apsCloseBlurb').value }));
-  expect(/^Extra paragraph before the closing panel \(optional/.test(out.tpl.label) && /^This is the blurb above your price/.test(out.tpl.hint || '') && out.tpl.hs.indexOf('The closing panel') === out.tpl.hs.indexOf('Sections and their order') + 1 && out.tpl.blurb === NEW,
+  expect(/^Extra paragraph before the closing panel \(optional/.test(out.tpl.label) && /^This is the blurb above the button/.test(out.tpl.hint || '') && out.tpl.hs.indexOf('The closing panel') === out.tpl.hs.indexOf('Sections and their order') + 1 && out.tpl.blurb === NEW,
     'the template screen: the same label, hint and place, and the new standard blurb: ' + JSON.stringify(out.tpl.hs));
   await p.fill('#aptName', 'RB tpl renamed'); await p.fill('#apsW_closing', 'RB our commission is fair');
   await click(p, '#apsSave'); await wait(p, 800);

@@ -39405,13 +39405,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="card tight"><p class="small" style="margin:0 0 6px">The header, the "Prepared for" line and a video address always come first.</p><ol class="aps-ords" id="apsOrder">${orderHTML()}</ol></div>
       </div><div class="aps-grp${stG(7)}">
       <h2 id="apsCloseH">The closing panel</h2>
-      <div class="card tight" id="apsClose"><p class="small" style="margin:0 0 6px">The end of the appraisal: your heading and blurb, their price range, the sale method, the proposed start and the marketing, then the button to the fee and agreement. The blurb can talk about fees in words, never a figure.</p>
+      <div class="card tight" id="apsClose"><p class="small" style="margin:0 0 6px">The end of the appraisal: your heading and blurb, a proposed start if you've set one, then the button to the fee and agreement. The blurb can talk about fees in words, never a figure.</p>
         <label class="f" for="apsCloseHeading" style="margin-top:0">Heading</label><input type="text" id="apsCloseHeading" maxlength="120" value="${esc(CW.heading)}">
         <label class="f" for="apsCloseBlurb">Blurb <span class="opt">(a blank line starts a new paragraph)</span></label><textarea id="apsCloseBlurb" rows="6" maxlength="1500" aria-describedby="apsCloseBlurbHint">${esc(CW.feeBlurb)}</textarea>
-        <p class="small" id="apsCloseBlurbHint" style="margin:4px 0 0">This is the blurb above your price and the button. Fees can be mentioned here in words.</p>
+        <p class="small" id="apsCloseBlurbHint" style="margin:4px 0 0">This is the blurb above the button. Fees can be mentioned here in words.</p>
         <label class="f" for="apsCloseButton">Button</label><input type="text" id="apsCloseButton" maxlength="60" value="${esc(CW.button)}">
-        <label class="f" for="apsCloseSignoff">Sign-off line</label><input type="text" id="apsCloseSignoff" maxlength="120" value="${esc(CW.signoff)}">
-        <p class="small" style="margin:8px 0 0">Clear a line and the standard words are used. The standard button, "${esc(APPR.CLOSER.button)}", shows to them as "${esc(APPR.FEE_BUTTON)}".</p></div>
+        <label class="f" for="apsCloseSignoff">Sign-off line <span class="opt">(optional)</span></label><input type="text" id="apsCloseSignoff" maxlength="120" value="${esc(CW.signoff)}">
+        <p class="small" style="margin:8px 0 0">Clear the heading, blurb or button and the standard words are used. The standard button, "${esc(APPR.CLOSER.button)}", shows to them as "${esc(APPR.FEE_BUTTON)}".</p></div>
       </div><div class="aps-grp${stG(7)}">
       ${tpl ? '' : `<h2 id="apsFeeH">Your fee for them</h2>
       <div class="card tight" id="apsFeeCard"><p class="small" style="margin:0 0 6px"><strong>Only you see this.</strong> It never goes on their appraisal. It fills in the last page when you open that for them, and you can change it any time before.</p><div id="apsFee"><p class="small">Loading your usual fee...</p></div>
