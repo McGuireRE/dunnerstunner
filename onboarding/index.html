@@ -17221,8 +17221,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         const ok = await going; going = ok ? null : 'off'; tries = ok ? 0 : tries + 1; if (!dead) { note(); if (!ok) timer = setTimeout(send, Math.min(15000 * Math.pow(2, tries - 1), 240000)); } return ok;
       }
       function lost(k, at, why) { const off = /isn.t on this appraisal/.test(why); told = { k: off ? '' : k || '', t: 'One answer didn\'t save: ' + said({ message: why }) }; if (!k || off || !ans[k] || !A.same(ans[k], at.v)) return; draft[k] = at.v; if (had[k]) ans[k] = had[k]; else delete ans[k]; ready(); }
-      // kept here, and a different answer saved since: that one stands, and this is asked again with what was typed still in its box. It stays here, unsent, until it is answered or he clears it
-      function newer() { let n = 0; Object.keys(pend.a).forEach(k => { const p = pend.a[k]; if (p.stuck === 'no') { draft[k] = p.v; return; } if (clash(p, had[k])) { if (p.stuck !== 'old') n++; p.stuck = 'old'; draft[k] = p.v; delete ans[k]; } else delete p.stuck; }); if (n) { stash(); ready(); } }
+      // kept here, and a different answer saved since: that one stands. Just said, on this page: it is asked again, with what they said still in its box. From an earlier visit (first): it isn't, and his card has it. Either way it stays here, unsent, until it is answered again or he clears it
+      function newer(first) { let n = 0; Object.keys(pend.a).forEach(k => { const p = pend.a[k]; if (p.stuck === 'no') { draft[k] = p.v; return; } if (clash(p, had[k])) { if (!first && p.stuck !== 'old') { n++; draft[k] = p.v; delete ans[k]; } p.stuck = 'old'; } else delete p.stuck; }); if (n) { stash(); ready(); } }
       const back = () => { if (waiting()) send(); }, put = (k, v) => { ans[k] = v; delete draft[k]; if (told && (!told.k || told.k === k)) told = null; if (!look) { const p = pend.a[k] && !pend.a[k].stuck ? pend.a[k] : null; pend.a[k] = { v, was: p ? p.was : had[k] || null }; if (p) pend.a[k].tried = (p.tried || []).concat(p.v).slice(-6); stash(); } if (G.changed && ['pri_close', 'pri_o_sign'].includes(k) && v.choice === 'Not today') mark({ changed: false }); else send(); };
       // the last word counts: not ready, or a quote promised, takes back a change of mind
       const at = p => { if (p.gate) { G[p.gate] = Object.assign({}, p); delete G[p.gate].gate; } if (p.ready === false || p.quote || p.changed === false) delete G.changed; else if (p.changed) G.changed = true; };
@@ -17231,7 +17231,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       /* reading: the set, and what is known. An answer kept here and not sent goes over the saved one, unless a newer one has come in since */
       let had = {}, reading = null;
       const load = () => reading = reading || (async () => { let d; try { d = await o.read(); names = ((await o.names()) || []).map(n => n || 'The other owner'); } catch (e) { reading = null; throw e; } F = d.face || { mode: 'none', still: false, qs: [] }; had = d.answers || {}; ans = Object.assign({}, had); if (tim) (d.alone || []).forEach(k => { if (!TELLS.includes(k)) ans[k] = ALONE; }); G = A.joinGates([d.gates || {}].concat(pend.g.map(asGates)));
-        newer(); toGo().forEach(k => { ans[k] = pend.a[k].v; }); stash(); if (waiting()) send();
+        newer(true); toGo().forEach(k => { ans[k] = pend.a[k].v; }); stash(); if (waiting()) send();
         if (basic && !A.waiting(F, 'price', ans, G).length) delete doc.dataset.on; ready(); return true; })();
       // a basic appraisal is one page, unless something is asked before its price: that is read first
       const basic = !look && !doc.dataset.on && doc.dataset.priced !== undefined; if (basic) doc.dataset.on = '1'; load().catch(() => null);
