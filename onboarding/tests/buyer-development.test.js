@@ -255,7 +255,7 @@ let B = null;
     else if (w === 'Escape') await p.keyboard.press('Escape'); else await p.goBack();
     await wait(400); await same(w);
   }
-  await p.goto(PB + 'appraisals/' + AV + '/present'); await p.waitForSelector('.apv-exit a'); await wait(300);
+  await p.goto(PB + 'appraisals/' + AV + '/present'); await p.waitForSelector('.apv-fin'); await wait(300);
   expect(!(await p.$('[data-bdopen]')), 'presenting, the appraisal keeps no controls of its own: buyer development is opened from the appraisal, then "Show it to the seller"');
 
   // ── 14. dark, and wide ──

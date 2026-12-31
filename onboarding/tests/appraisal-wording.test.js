@@ -85,7 +85,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   const chips = p => p.evaluate(() => [...document.querySelectorAll('.apv-jump .apv-chip')].map(x => x.textContent));
   // [new, old] for every change Tim approved that this page draws (the introduction video and the two-range table are checked on the
   // shared drawing below)
-  const PAIRS = [["In today's market, buyers are expected to pay between", "In today's market I would expect your home to sell between"], ['The price opinion', 'My opinion of price'],
+  const PAIRS = [["In today's market, buyers are expected to pay between", "In today's market I would expect your home to sell between"], ['The price estimate', 'My opinion of price'],
     ['The recommended plan is shown first.', 'The one I recommend for your home is shown first.'],
     ['not only the comparables above,', 'not only the ones I picked above,'], ['What clients say', 'What my clients say'], ["From Tim's Google reviews.", 'From my Google reviews.'],
     ["When you're ready, so is Tim", "When you're ready, I'm ready"]];
@@ -95,7 +95,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   const check = (t, ch, which, label) => { const want = which === 'new' ? 0 : 1, not = 1 - want;
     PAIRS.forEach(pr => { expect(t.includes(pr[want]), label + ': shows "' + pr[want] + '"'); expect(!t.includes(pr[not]), label + ': never "' + pr[not] + '"'); });
     GONE.forEach(g => expect(which === 'new' ? !g.some(x => t.includes(x)) : t.includes(g[1]), label + (which === 'new' ? ': nothing recommended' : ': shows "' + g[1] + '"'))); expect(t.includes('How would you like to sell?') === (which === 'new'), label + ': the ways to sell');
-    expect(ch.includes(which === 'new' ? 'Price opinion' : 'My opinion') && !ch.includes(which === 'new' ? 'My opinion' : 'Price opinion'), label + ': the jump chip: ' + ch.join('|'));
+    expect(ch.includes(which === 'new' ? 'Price estimate' : 'My opinion') && !ch.includes(which === 'new' ? 'My opinion' : 'Price estimate'), label + ': the jump chip: ' + ch.join('|'));
     // 050 (look 8): the closing line gives way to the closing panel, so "Questions at any stage?" is kept only on a copy sealed before
     KEPT.filter(k => which !== 'new' || k !== 'Questions at any stage?').forEach(k => expect(t.includes(k), label + ': keeps "' + k + '"'));
     if (which === 'new') expect(!/\bI would expect\b|\bI'd recommend\b|\bI recommend\b|\bI picked\b|\bmy clients\b|\bmy Google\b|\bI'm ready\b|\bI bring\b/.test(t), label + ': no old phrase anywhere'); };
@@ -105,7 +105,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   await p.goto(PB + 'appraisals'); await wait(p, 600);
   // written by the set-up before 1 December 2026: its sections and fields hold the old words
   const OLDIFY = `const r = d.appraisal_views[0]; { const h = r.sections.findIndex(s => s.text === 'How would you like to sell?'); if (h >= 0) r.sections.splice(h, 2, { type: 'heading', text: 'Every way to sell, explained' }, { type: 'para', text: 'Whichever way you choose, you should know how each one works. The recommended method is marked.' },
-      { type: 'methodcards', rec: 'deadline', items: window.APPR.METHODS.map(m => ({ key: m.key, name: m.name, how: m.how, suits: m.suits, know: m.know })) }); r.sections.forEach(s => { if (s.text === 'Your campaign') s.text = 'Recommended marketing method'; }); r.fields.method.text = 'A deadline sale is recommended, with offers due after the third open home, once the first wave of buyers has been through.'; } const old = { 'The price opinion': 'My opinion of price', 'Whichever way you choose, you should know how each one works. The recommended method is marked.': 'Whichever way you choose, you should know how each one works. My recommendation is marked.' };
+      { type: 'methodcards', rec: 'deadline', items: window.APPR.METHODS.map(m => ({ key: m.key, name: m.name, how: m.how, suits: m.suits, know: m.know })) }); r.sections.forEach(s => { if (s.text === 'Your campaign') s.text = 'Recommended marketing method'; }); r.fields.method.text = 'A deadline sale is recommended, with offers due after the third open home, once the first wave of buyers has been through.'; } const old = { 'The price estimate': 'My opinion of price', 'The price opinion': 'My opinion of price', 'Whichever way you choose, you should know how each one works. The recommended method is marked.': 'Whichever way you choose, you should know how each one works. My recommendation is marked.' };
     r.sections.forEach(s => { if (old[s.text]) s.text = old[s.text]; if (s.type === 'list') s.items = s.items.map(x => x === 'Offers any time: every one is brought to you' ? 'Offers any time: I bring every one to you' : x); });
     r.fields.method.text = r.fields.method.text.replace('A deadline sale is recommended, ', "I'd recommend a deadline sale, ");`;
   await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')), r = d.appraisal_views[0];
@@ -113,7 +113,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
     Object.assign(r, { sections: w.sections, fields: w.fields, title: w.title }); localStorage.setItem('mockdb', JSON.stringify(d)); });
   // a fresh set-up writes the new words
   let d = await db(p); out.fresh = { h: d.appraisal_views[0].sections.filter(s => s.type === 'heading').map(s => s.text), m: d.appraisal_views[0].fields.method.text };
-  expect(out.fresh.h.includes('The price opinion') && out.fresh.m === '' && out.fresh.h.includes('How would you like to sell?'), 'a new set-up writes the new words: ' + JSON.stringify(out.fresh));
+  expect(out.fresh.h.includes('The price estimate') && out.fresh.m === '' && out.fresh.h.includes('How would you like to sell?'), 'a new set-up writes the new words: ' + JSON.stringify(out.fresh));
   await edit(p, OLDIFY);
   d = await db(p); expect(d.appraisal_views[0].sections.some(s => s.text === 'My opinion of price') && /^I'd recommend/.test(d.appraisal_views[0].fields.method.text), 'the stand-in for an appraisal written before holds the old words');
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 1800); await shot(p, 'live');
@@ -122,7 +122,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   out.scroll = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   expect(out.scroll, 'no sideways scroll at 390 px');
   // the price section and the closing line, for the report
-  await p.evaluate(() => [...document.querySelectorAll('#apvDoc h2')].find(h => h.textContent === 'The price opinion').scrollIntoView());
+  await p.evaluate(() => [...document.querySelectorAll('#apvDoc h2')].find(h => h.textContent === 'The price estimate').scrollIntoView());
   await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_wording_price_390_light.png') });
   await p.evaluate(() => document.querySelector('.apv-close, .apv-cp').scrollIntoView({ block: 'center' }));
   await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_wording_close_390_light.png') });
@@ -154,19 +154,19 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
       sections: [{ type: 'intro', stage: 1, asset: 'v1' }, { type: 'heading', text: 'My opinion of price' }, { type: 'opinion' }, { type: 'method' }, { type: 'list', ordered: true, items: ['RB first step', 'Offers any time: I bring every one to you'] }] });
     const ev = { assets: { v1: { url: 'https://img.example.test/v.webm', still: 'https://img.example.test/v.jpg', mime: 'video/webm' } } };
     const hand = A.render({ address: 'RB', setup: {}, fields: { method: { text: "I'd recommend an auction in week 4, while the first wave of buyers is at its strongest." } }, sections: [{ type: 'heading', text: 'My opinion of price' }, { type: 'para', text: 'RB.' }, { type: 'method' }] }, {});
-    // a copy sealed from look 5 holds the new words, written at Send (046); the drawing never maps a copy's words
-    const sealed = look => { const r = Object.assign(rec(look), { sections: rec(look).sections.map(A.reword) }); r.fields.method = Object.assign({}, r.fields.method, { text: A.remethod(r.fields.method.text) }); return r; };
-    return { live: A.render(rec(undefined), ev), five: A.render(sealed(5), ev), five0: A.render(rec(5), ev), six: A.render(sealed(6), ev), seven: A.render((r => Object.assign(r, { sections: r.sections.concat([{ type: 'docs', items: A.docsDefault().map(d => Object.assign({}, d, d.std === 'packages' ? { url: A.DOC_STD.packages.url } : { file: A.DOC_STD[d.std].file }, A.DOC_STD[d.std].version ? { version: A.DOC_STD[d.std].version } : {})) }, { type: 'closer', button: A.CLOSER.button, feeBlurb: A.CLOSER.feeBlurb }]) }))(sealed(18)), ev), old: A.render(rec(4), ev), hand,
+    // a copy sealed from look 5 holds the new words, written at Send (046); the drawing never maps a copy's words, but for the price heading from look 20 (Tim, 1 January 2027: Send still stores "The price opinion")
+    const sealed = look => { const r = Object.assign(rec(look), { sections: rec(look).sections.map(A.reword).map(s => s.text === 'The price estimate' ? Object.assign({}, s, { text: 'The price opinion' }) : s) }); r.fields.method = Object.assign({}, r.fields.method, { text: A.remethod(r.fields.method.text) }); return r; };
+    return { live: A.render(rec(undefined), ev), five: A.render(sealed(5), ev), five0: A.render(rec(5), ev), six: A.render(sealed(6), ev), seven: A.render((r => Object.assign(r, { sections: r.sections.concat([{ type: 'docs', items: A.docsDefault().map(d => Object.assign({}, d, d.std === 'packages' ? { url: A.DOC_STD.packages.url } : { file: A.DOC_STD[d.std].file }, A.DOC_STD[d.std].version ? { version: A.DOC_STD[d.std].version } : {})) }, { type: 'closer', button: A.CLOSER.button, feeBlurb: A.CLOSER.feeBlurb }]) }))(sealed(20)), ev), old: A.render(rec(4), ev), hand,
       label: A.MOCKUP_LABEL, reword: A.reword({ type: 'home', label: 'A mockup of how your listing could look, to show you how I would present your home. It is not live, and nothing has been advertised.' }).label,
       methods: ['deadline', 'tender', 'auction', 'eoi', 'negotiation'].map(k => A.methodSentence({ kind: 'weeks', weeks: 4 }, k)) }; });
   const C = out.core;
   [['A short video from Tim', 'A short video from me'], ["alt=\"A still from Tim's video introduction\"", 'alt="A still from my video introduction"'], ['Where buyers are expected to land', 'Where I would expect buyers to land'],
     ["In today's market, buyers are expected to land between", "In today's market I would expect buyers to land between"], ['Offers any time: every one is brought to you', 'Offers any time: I bring every one to you'], ['The price opinion', 'My opinion of price']].forEach(([n, o]) => {
-    expect(C.live.includes(n) && !C.live.includes(o) && C.five.includes(n) && !C.five.includes(o), 'live and look 5: "' + n + '"');
+    expect(C.live.includes(n === 'The price opinion' ? 'The price estimate' : n) && !C.live.includes(o) && !C.live.includes('rice opinion') && C.five.includes(n) && !C.five.includes(o), 'live and look 5: "' + n + '"');
     expect(C.old.includes(o) && !C.old.includes(n), 'look 4: "' + o + '", as sealed'); });
   expect(C.five.includes('A tender is recommended, closing in week 4,') && C.old.includes("I'd recommend a tender") && !/recommended|recommend a tender/.test(C.live), 'look 18 drops the sentence the set-up wrote, and earlier copies keep it');
   // 049 (look 7): a copy sealed now also carries Key documents
-  expect(C.live === C.seven, 'live and a copy sealed now (look 18: the new words, Key documents and the closing panel sealed) draw alike');
+  expect(C.live === C.seven, 'live and a copy sealed now (look 20: the new words, Key documents and the closing panel sealed) draw alike');
   expect(C.five0.includes('My opinion of price') && C.five0.includes("I'd recommend a tender"), 'a look 5 copy draws its stored words as sealed, never mapped');
   expect(/My opinion of price/.test(C.hand) && /I'd recommend an auction/.test(C.hand), 'a hand-loaded appraisal keeps Tim\'s own stored words');
   expect(C.label === 'A mockup of how your listing could look, to show how your home could be presented. It is not live, and nothing has been advertised.' && C.reword === C.label, 'the stored mockup label: new words, and an old one reworded alike');

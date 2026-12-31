@@ -731,7 +731,7 @@ export function roomsWording(rooms: { base?: string; tim_class?: string | null; 
 export function wordingProblem(t: unknown): string {
   const s = String(t ?? "");
   if (/\bas[\s-]+is\b/i.test(s)) return 'Please write "current condition" rather than "as is".';
-  if (/\b(fees?|commissions?)\b/i.test(s)) return "Fees can only be mentioned in the closing panel's blurb (under Closing panel) or the Your priorities opening line. Please move these words there.";   // 053: as the portal says it
+  if (/\b(fees?|commissions?)\b/i.test(s)) return "Fees can only be mentioned in the closing panel's blurb (under Closing panel). Please move these words there.";   // 053: as the portal says it
   return "";
 }
 const ansText = (v: unknown) => (Array.isArray(v) ? v.map((x) => clean(x, 200)).filter(Boolean).join(", ") : typeof v === "object" && v ? clean(JSON.stringify(v), 1500) : clean(v, 1500));

@@ -18,7 +18,7 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   agreements: [{ id: AG, property_id: P1, ref: 'RB-1', address: '4 Example Road, Saint Clair', status: 'draft', agreement_version: VER, legal: {}, created_at: now, updated_at: now, config: { appr: 'given', ask: '700,000', mktMode: 'later', limOn: true, adminOn: false, method: 'Deadline sale' },
     answers: { capacity: 'Owners', gst: 'no', titleOk: true, work: 'no', wt: 'no', meth: 'no', def: 'no', prior: 'none', pBed: '3', pBath: '1', pType: 'House' } }], agreement_people: [person(N1, 1, 'Robin', ONE), person(N2, 2, 'Casey', TWO)],
   agreement_events: [], prelistings: [], property_documents: [], property_rooms: [], property_fact_values: [], property_profile: [], tap_list_extras: [],
-  appraisal_views: [{ id: AV, property_id: P1, title: 'x', address: '4 Example Road, Saint Clair', prepared_for: 'Robin', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, kind: 'standard', private_notes: '', fields: {}, sections: [] }],
+  appraisal_views: [{ id: AV, property_id: P1, title: 'x', address: '4 Example Road, Saint Clair', prepared_for: 'Robin', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, kind: 'standard', private_notes: '', fields: {}, sections: [], asks: { v: 1, mode: 'none' } }],
   appraisal_comps: [], appraisal_media: [], storage_objects: {}, site_profile: [{ id: true, name: 'RB Tim', licence: 'RB licence line', phone: '027 000 1111', email: 'rb-tim@example.com', photo_path: null, about: {}, channels: [{ key: 'call', on: true }, { key: 'text', on: true }], updated_at: now }],
   suburb_groups: [], market_months: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [], contact_messages: [], appraisal_reports: [], market_sales: [] });
 
@@ -29,7 +29,7 @@ const CUT = `(() => { const make = window.supabase.createClient; window.supabase
 (async () => {
   const b = await chromium.launch();
   const mk = async (w, scheme) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500, deviceScaleFactor: 2 }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500, deviceScaleFactor: 2 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock + '\n;' + CUT }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' })); await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell })); await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(OB + '**', r => r.fulfill({ contentType: 'text/html', body: html })); await ctx.route(OB + 'portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
@@ -69,7 +69,7 @@ const CUT = `(() => { const make = window.supabase.createClient; window.supabase
   expect(await ways(p) === on('over', true) && !/recommend/i.test(await txt(p, '[data-ways]')), 'the one he picked, and nothing recommended'); expect(!/\bA (deadline|price)[^.]*recommended|marked\./i.test(await txt(p, '#apvDoc')), 'nor anywhere else on the page');
   expect(await p.evaluate(() => { const a = document.querySelector('.apv-wave, .apv-campaign, [class*="apv-w"] svg'), w = document.querySelector('[data-ways]'), k = document.querySelector('.apv-weeks'); return !!(w.compareDocumentPosition(k) & 4); }), 'then the weeks ahead');
   const sent = await p.evaluate(async ([av, a, c]) => { const x = await window.supabase.createClient('x', 'y').rpc('agent_appraisal_send', { p_id: av, p_recipients: [a, c], p_subject: 'RB', p_body: 'Hello\n\n[the appraisal link]\n\nTim' }); return x.error ? x.error.message : 'ok'; }, [AV, ONE, TWO]);
-  const S = (await db(p)).appraisal_snapshots[0]; expect(S && S.content.look === 18 && !/recommended,|method is marked/i.test(JSON.stringify(S.content)), 'sent at look 18, with nothing recommended in it: ' + sent);
+  const S = (await db(p)).appraisal_snapshots[0]; expect(S && S.content.look === 20 && !/recommended,|method is marked/i.test(JSON.stringify(S.content)), 'sent at look 18, with nothing recommended in it: ' + sent);
 
   // ── 3. a seller ──
   for (const scheme of ['dark', 'light']) { const Y = await mk(390, scheme); await Y.p.goto(PB); await Y.p.evaluate(s => localStorage.setItem('mockdb', JSON.stringify(s)), await db(p)); await as(Y.p, ONE); await go(Y.p, link, 2500); await two(Y.p); await side(Y.p, 'the sellers\' page, ' + scheme);

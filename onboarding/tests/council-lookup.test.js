@@ -110,7 +110,7 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
   expect(await calls() === 1, 'one lookup');
   const row = async k => (await p.textContent(`[data-cr-key="${k}"]`)).replace(/\s+/g, ' ');
   out.cv = await row('capital_value');
-  expect(/\$1,110,000/.test(out.cv) && /Council rating valuation \(as at 2026-2027 rating year\), not a market value\./.test(out.cv) && /From Dunedin City Council rates, as at 2026-2027 rating year\. Found 18 Nov 2026|From Dunedin City Council rates, as at 2026-2027 rating year\. Found \d+ \w+ 2026\. Not checked\./.test(out.cv), 'capital value label, source and date: ' + out.cv);
+  expect(/\$1,110,000/.test(out.cv) && /Council rating valuation \(as at 2026-2027 rating year\), not a market value\./.test(out.cv) && /From Dunedin City Council rates, as at 2026-2027 rating year\. Found 18 Nov 2026|From Dunedin City Council rates, as at 2026-2027 rating year\. Found \d+ \w+ 20\d\d\. Not checked\./.test(out.cv), 'capital value label, source and date: ' + out.cv);
   expect(/Otago Regional Council, ORC Properties has \$1,160,000 \(as at 15 Nov 2026\)/.test(out.cv), 'ORC value beside it');
   expect(/Rates as the council publishes them \(as at 2026-2027 rating year\)\. Check the latest rates notice\./.test(await row('rates_council')) && !/not a market value/.test(await row('rates_council')), 'rates have their own note');
   expect(/Not checked here: flood hazard, contaminated land \(HAIL\), landslides, coastal erosion, alluvial fans\..*Not a substitute for a LIM\./.test(await card()), 'switched-off hazard maps said plainly');

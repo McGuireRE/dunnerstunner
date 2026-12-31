@@ -1146,7 +1146,10 @@ body.dv-lock { overflow: hidden; }
 .apv-wtrickle { font-size: 12px; color: var(--muted); text-align: center; line-height: 1.25; margin-bottom: 4px; }
 .apv-wdots { border-top: 3px dotted var(--muted); margin-bottom: 8px; }
 .apv-wcap { font-size: 14.5px; color: var(--muted); margin: 12px 0 0; }
-.apv-exit { margin-top: 28px; font-size: 14px; }
+/* presenting: the one way out, in the top bar beside his picture (apvFinish) */
+.apv-fin { margin-left: auto; flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; }
+.apv-fin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.apv-fin-row { display: flex; padding: 12px 0; }
 /* presentation mode: no menu, no up link, no top-bar buttons, larger type */
 body.apv-present #pNav, body.apv-present #pUpRow, body.apv-present #pBar, body.apv-present .agent-nav, body.apv-present .step-count, body.apv-present .bar, body.apv-present #signOut { display: none !important; }
 /* presenting: the logo goes nowhere, so a tap can't open Home with other clients on it */
@@ -1158,7 +1161,7 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .apv-show .apv-lede { font-size: 22px; }
 .apv-show .apv-tbl { font-size: 17px; }
 @media print {
-  body.apv-present header.top, .apv .agent-flag, #apvEdit, #apvTools, .apv-exit { display: none !important; }
+  body.apv-present header.top, .apv .agent-flag, #apvEdit, #apvTools, .apv-fin { display: none !important; }
   .apv-tbl tr, .apv-wave { break-inside: avoid; }
   .apv-doc h2 { break-after: avoid; }
 }
@@ -1827,6 +1830,16 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .apv-doc .apv-doc-btn:focus-visible { outline: 3px solid var(--accent-soft, #9cf); outline-offset: 2px; }
 @media (max-width: 480px) { .apv-doc .apv-doc-i { flex-direction: column; align-items: stretch; } .apv-doc .apv-doc-btn { text-align: center; } }
 @media print { .apv-doc .apv-doc-i { break-inside: avoid; } .apv-doc .apv-doc-where { font-size: 12px; margin: 2px 0 0; } }
+/* look 19 (127): the documents as one quiet list, so the next step under it is the one strong button on the page. Copies sent before keep the boxes above */
+.apv-doc .apv-docs[data-quiet] { margin-bottom: 32px; }
+.apv-doc [data-quiet] .apv-doc-list { gap: 0; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.apv-doc [data-quiet] .apv-doc-i { flex-direction: row; align-items: center; padding: 12px 0; border: 0; border-radius: 0; background: none; }
+.apv-doc [data-quiet] .apv-doc-i + .apv-doc-i { border-top: 1px solid var(--line); }
+.apv-doc [data-quiet] .apv-doc-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; background: none; color: var(--accent); border-color: var(--line); }
+.apv-doc .apv-next[data-last] { margin: 0; padding: 24px 20px; }
+.apv-doc .apv-next[data-last] h3 { font-family: "Cormorant Garamond", Georgia, serif; font-size: 28px; font-weight: 500; line-height: 1.2; }
+.apv-doc .apv-next[data-last] a.apv-cp-btn { display: block; box-sizing: border-box; margin-top: 12px; text-align: center; text-decoration: none; }
+@media (min-width: 700px) { .apv-doc .apv-next[data-last] .apv-cp-btn { width: auto; min-width: 300px; } .apv-doc .apv-next[data-last] a.apv-cp-btn { display: inline-block; } }
 /* The closing panel (050): heading, blurb, the range, three tiles, the button that opens Your priorities, the sign-off */
 .apv-doc .apv-cp { margin: 34px 0 10px; padding: 24px 20px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--accent-fill); overflow-wrap: anywhere; }
 .apv-doc .apv-cp h2 { margin-top: 0; }
@@ -2136,7 +2149,54 @@ body:not(.pnav-on) .apl-tot { padding-right: 66px; }   /* clear of the light and
 .apl-exb .btn { position: relative; width: auto; }
 .apl-file { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .apl-exb .btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* look 19: page three is the fee and the agreement alone. The documents, and the one chip to them, are on the other two */
+@media screen { .apv-doc[data-ends][data-on="3"] :is(.apv-docs, .apv-jump) { display: none; } }
 @media screen { .apv-doc[data-on="1"] :is(.apv-page, .apv-chip):is([data-page="2"], [data-page="3"]), .apv-doc[data-on="2"] :is(.apv-page, .apv-chip):is([data-page="1"], [data-page="3"]), .apv-doc[data-on="3"] :is(.apv-page, .apv-chip):is([data-page="1"], [data-page="2"]) { display: none; } }
+/* 128: the questions between the pages (asks-ui.js). On a phone the popup is the whole screen, as a page of its own would be */
+.ask-ov { position: fixed; inset: 0; z-index: 60; background: rgba(20, 18, 16, .55); display: flex; align-items: stretch; justify-content: center; color: var(--ink); }
+.ask-card { box-sizing: border-box; width: 100%; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; background: var(--surface); padding: calc(22px + env(safe-area-inset-top, 0px)) 20px calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; }
+@media (min-width: 640px) { .ask-ov { align-items: center; padding: 20px; } .ask-card { max-width: 560px; max-height: min(92vh, 780px); border-radius: 16px; padding: 28px 30px 18px; } }
+.ask-card > *, .ask-side > * { flex: none; }
+.ask-dots { display: flex; gap: 6px; margin-bottom: 18px; } .ask-dots i { flex: 1; height: 4px; border-radius: 2px; background: var(--line); } .ask-dots i.on { background: var(--accent-fill); }
+.apv-doc .ask-h, .ask-h { margin: 0 0 6px; font-family: "Cormorant Garamond", Georgia, serif; font-size: 31px; font-weight: 500; line-height: 1.12; }
+.apv-doc .ask-lead, .ask-lead { margin: 10px 0 0; font-family: "Cormorant Garamond", Georgia, serif; font-size: 23px; line-height: 1.25; color: var(--muted); }
+.apv-doc .ask-q, .ask-q { margin: 6px 0 14px; font-family: inherit; font-size: 21px; font-weight: 600; line-height: 1.3; color: var(--ink); }
+.apv-doc .ask-h:is(:focus, :focus-visible), .ask-h:is(:focus, :focus-visible), .ask-q:is(:focus, :focus-visible) { outline: none; }
+.ask-say { font-size: 18px; line-height: 1.55; margin: 10px 0; }
+.ask-os { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } .ask-os.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ask-o { display: block; box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); color: var(--ink); font: inherit; font-size: 16.5px; line-height: 1.3; text-align: left; cursor: pointer; }
+.ask-o b { display: block; font-weight: 600; } .ask-o small { display: block; margin-top: 2px; font-size: 14.5px; color: var(--muted); }
+.ask-o[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.ask-card :is(input[type="text"], input[type="date"], textarea), .ask-side :is(input[type="text"], input[type="date"], textarea) { box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: inherit; font-size: 17px; }
+.ask-os + input, .ask-card input + .ask-o, .ask-card textarea + .ask-o, .ask-side input + .ask-o, .ask-side textarea + .ask-o { margin-top: 10px; }
+.ask-add { display: flex; gap: 8px; } .ask-add input { flex: 1 1 auto; min-width: 0; } .ask-add .btn { flex: none; }
+.ask-go.apv-cp-btn { display: block; box-sizing: border-box; width: 100%; min-height: 50px; margin-top: 18px; padding: 13px; border: 0; border-radius: 12px; background: var(--accent-fill); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; } .ask-go[disabled] { opacity: .4; cursor: default; }
+.ask-note { margin: 8px 0 0; font-size: 14.5px; color: var(--warn); } .ask-note:empty { display: none; }
+.ask-foot { display: flex; justify-content: space-between; margin-top: auto; padding-top: 10px; }
+.ask-lk { min-height: 48px; padding: 0 6px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 16px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ask-ready { display: block; box-sizing: border-box; width: 100%; min-height: 50px; margin: 14px 0 0; padding: 12px 16px; border: 1px solid var(--accent); border-radius: 12px; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.ask-side { max-width: 620px; margin: 18px auto 30px; } .ask-sq { margin-top: 24px; } .apv-doc .ask-sq .ask-q { font-size: 18px; margin: 0 0 8px; }
+:is(.ask-o, .ask-go, .ask-lk, .ask-ready):focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+/* his side: preparing them */
+.aq fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } .aq legend { padding: 0; font-weight: 600; }
+.aq-gate { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); } .aq-gh { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; } .aq-gh h3 { margin: 0; } .aq-gh p { margin: 2px 0 0; } .aq-gh .add-pill { flex: none; }
+.aq-q { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); } .aq-q > * { grid-column: 1 / -1; } .aq-q > .aq-w { grid-column: 1; } .aq-q > .aq-on { grid-column: 2; }
+.aq-q.off .aq-w, .aq-q.off .aq-how { opacity: .55; }
+.aq-q .aps-show { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; }
+.aq-q textarea:is(.aq-lead, .aq-text) { display: block; box-sizing: border-box; width: 100%; min-height: 0; padding: 4px 6px; margin: 0 0 2px -6px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--ink); font: inherit; line-height: 1.35; resize: none; overflow: hidden; } .aq-q textarea:is(.aq-lead, .aq-text):is(:hover, :focus) { border-color: var(--line); background: var(--bg); }
+.aq-q textarea.aq-lead { color: var(--muted); font-size: 16px; } .aq-q textarea.aq-text { font-weight: 600; font-size: 17px; }
+.aq-q .aq-how, .aq-q .aq-said { margin: 0; } .aq-ch summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; font-size: 15px; } .aq-known input { width: 100%; box-sizing: border-box; } .aq-acts { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.aq-note { position: sticky; bottom: 0; margin: 14px 0 0; padding: 8px 0; background: var(--bg); } .aq-note:empty { display: none; } .aq-note[data-kind="err"] { color: var(--warn); }
+.aq-bad { margin: 6px 0 0; color: var(--warn); } .aq-bad:empty { display: none; }
+@media print { .ask-ov { display: none !important; } }
+/* look 20 (128): the price between them, and the two pages that come and go (asks-ui.js): for sellers still seeing other agents, and Tim's note about a quote */
+@media screen {
+  .apv-doc:is([data-on="1"], [data-on="2"], [data-on="3"]) :is(.apv-page, .apv-chip)[data-page="price"], .apv-doc[data-on="price"] :is(.apv-page, .apv-chip[data-page]):not([data-page="price"], [data-page="docs"]) { display: none; }
+  .apv-doc[data-priced][data-on="1"] :is(.apv-docs, .apv-chip[data-page="docs"]), .apv-doc:is([data-on="others"], [data-on="quote"]) :is(.apv-docs, .apv-jump) { display: none; }
+  .apv-doc[data-on="others"] .apv-page:not([data-page="others"]), .apv-doc[data-on="quote"] .apv-page:not([data-page="quote"]), .apv-doc:not([data-on="others"]) .apv-page[data-page="others"], .apv-doc:not([data-on="quote"]) .apv-page[data-page="quote"] { display: none; }
+  .apv-doc:not([data-on]) [data-to-price] { display: none; }
+}
+@media (max-width: 599px) { .apv-doc .apv-pages[data-four] { display: grid; grid-template-columns: 1fr 1fr; } }
 
 .apv-doc .apv-plans { align-items: flex-start; gap: 14px; padding: 4px 2px 8px; margin: 0; scrollbar-width: none; }
 .apv-doc .apv-plans::-webkit-scrollbar { display: none; }

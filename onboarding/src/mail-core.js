@@ -524,12 +524,16 @@
       APPRAISAL_LINK,
       'Open the link and sign in with this email address. You\'ll get a sign-in email straight away, with no password needed. You can come back to it any time with the same link.',
       i.basic ? '' : up ? 'If anything in it raises a question, or you are ready to talk about next steps, press the button at the end of page two.'
-        : 'Take your time with it. When you\'re ready, press the button at the end of page two and answer four quick questions, so we can work out the right next step. There\'s no obligation.',
+        : 'Take your time with it. When you\'re ready, press the button at the end of page two, so we can work out the right next step. There\'s no obligation.',
       reach ? `Any questions at all, just ${reach}.` : '', 'Tim'].filter(Boolean).join('\n\n');
     return { subject, body };
   }
   // 119: a seller asked for a fee discussion: the answer to each of his three rules (everyone there, he's their choice, ready that day)
   const feeAsked = (who, addr, D) => { const yn = b => b === true ? 'yes' : 'no';
+    // 128: from look 20 it is who can be there and whether they're ready, or a quote for a seller who still has agents to see
+    if (+D.v === 2) return D.quote === true && D.ready !== false ? [`${who} is waiting for your quote: ${addr}`, `${who} still has other agents to see about ${addr}, and was told you'll prepare a quote based on what they've told you.`]
+      : D.yes === true ? [`${who} is ready to go ahead: ${addr}`, `${who} ${D.changed === true ? 'changed their mind and is now ready to go ahead with' : 'is ready to go ahead with'} ${addr}. Everyone who's deciding can be there${D.sample === true ? ', and they\'d like the sample agreement for their lawyer first' : ''}.`]
+      : [`${who} asked to go through the agreement: ${addr}`, `${who} asked to go through the agreement for ${addr}.${typeof D.everyone === 'boolean' ? `\n\nEveryone who's deciding can be there: ${yn(D.everyone)}.` : ''}${typeof D.ready === 'boolean' ? `\nReady to sign that day: ${yn(D.ready)}.` : ''}${D.quote === true ? '\n\nThey were told you\'ll prepare a quote based on what they\'ve told you.' : ''}${D.sample === true ? '\n\nThey\'d like the sample agreement for their lawyer first.' : ''}`];
     return [`${who} asked about your fee: ${addr}`, `${who} asked for a fee discussion about ${addr}. ${D.yes === true ? 'All three answers are yes.' : 'Not all three are yes yet, so they were told you\'ll go through it when they\'re ready.'}\n\n${s_(D.when) ? `On the market: ${s_(D.when).toLowerCase()}.\n` : ''}Everyone who's deciding will be there: ${yn(D.everyone)}.\nYou're the agent they'd choose: ${yn(D.choice)}.\nReady to sign that day: ${yn(D.ready)}.${D.sample === true ? '\n\nThey\'d like the sample agreement for their lawyer first.' : ''}`]; };
   // 119: the code that opens the sign-up page, or agrees on Tim's device. The code is in the email's words only, never its subject (subjects are logged)
   function signupCodeMail(i) {
@@ -604,7 +608,7 @@
     const who = s_(i.who) || 'A vendor', first = who.includes('@') ? who.split('@')[0] : who.split(/\s+/)[0], addr = s_(i.address) || 'their appraisal';
     const qs = (i.questions || []).map(s_).filter(Boolean), n = qs.length;
     return { subject: `${first} changed ${n > 1 ? n + ' answers' : 'an answer'}: ${addr}`, body: [`${who} changed ${n > 1 ? 'their answers to these questions' : 'their answer to this question'} on their appraisal for ${addr}:`,
-      qs.map(q => `- ${q}`).join('\n'), 'What they say now is on the appraisal, under Your priorities. Your plan may need a small change.', i.portalUrl ? `Open the appraisal: ${s_(i.portalUrl)}` : ''].filter(Boolean).join('\n\n') };
+      qs.map(q => `- ${q}`).join('\n'), 'What they say now is on the appraisal. Your plan may need a small change.', i.portalUrl ? `Open the appraisal: ${s_(i.portalUrl)}` : ''].filter(Boolean).join('\n\n') };
   }
   const MAIL = { LINK, BLANK_RE, get TIM_PHONE() { return TIM_PHONE; }, setAgent, allChanges, stillNeeded, signLinkDraft, reopenedDraft, finishAgainDraft, docCopyDraft: DOC.copy, roundNotice, agreedDrafts, agreedPrice, agreedDates, agreedNotice, PRICE_BLANK, DEPOSIT_HOLDERS, depositRecommended, withdrawDrafts, requestNotice, firstWorkingDay, parseDate, longDate, toHtml, P_ACTION,
     APPRAISAL_LINK, appraisalDraft, appraisalEventNotice, appraisalDocNotice, appraisalChangesNotice, appraisalShareMail, signupCodeMail };

@@ -380,7 +380,7 @@
   function top() { if (document.body.classList.contains('tl-showing')) return;   // a page finishing late behind Show the campaign: leave the sellers where they are
     window.scrollTo({ top: 0 }); if (document.activeElement && document.activeElement.matches('#prTop [role="tab"]')) return;   // Prospecting: moving along the tabs with the arrow keys stays on the tabs
     const h = $('h1', main()); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } }
-  async function must(p) { const c = busyTrack(true); let r; try { r = await p; } finally { busyTrack(false, c); } const { data, error } = r; if (error) { console.error(error); toast(error.message || 'Something went wrong', 'err'); throw error; } return data; }
+  async function must(p) { const c = busyTrack(true); let r; try { r = await p; } finally { busyTrack(false, c); } const { data, error } = r; if (error) { console.error(error); if (!agMoved(error)) toast(error.message || 'Something went wrong', 'err'); throw error; } return data; }   // 126: the page says that one itself, beside where they sign
   async function sha256(text) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join(''); }
   const callName = p => (p.pref_name || '').trim() || (p.legal_name || '').trim().split(/\s+/)[0] || '';
   const joinNames = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
@@ -643,6 +643,8 @@
     ],
     close: 'Remember, you can still make a complaint to the Real Estate Authority in the first instance, and even if you use these procedures, you can still make a complaint to the Real Estate Authority at any time. The Real Estate Authority, C/O P.O. Box 25-371, Wellington 6146, New Zealand, 0800 367 7322 or 04 471 8930.',
   };
+  // 126: as a signature lands, the database compares what was signed with what the agreement says at that moment, and refuses it if they differ
+  const agMoved = e => (e || {}).hint === 'agreement_moved';
   const APPENDIX_SET = 'P2-2026-11', VENDOR_GUIDE_ID = 'VG-2026-11';
   const complaintsHTML = () => `<details class="inline-doc" data-signed><summary>Read our complaints procedure</summary><h4>${esc(COMPLAINTS.title)}</h4>${COMPLAINTS.intro.map(t => `<p>${esc(t)}</p>`).join('')}${COMPLAINTS.steps.map(([h, ls]) => `<p><strong>${esc(h)}</strong><br>${ls.map(esc).join('<br>')}</p>`).join('')}<p>${esc(COMPLAINTS.close)}</p></details>`;
   // What goes into each client signature from phase 2: which documents are appended to the agreement, and the
@@ -1554,9 +1556,10 @@
     const blob = await new Promise(res => $('#sig0').toBlob(res, 'image/png'));
     const path = `agreements/${A.id}/signatures/${ME.id}-${Date.now()}.png`;
     await must(sb.storage.from('private').upload(path, blob, { contentType: 'image/png' }));
-    const snapshot = { agreement_version: AGREEMENT_VERSION, agreement_ref: A.ref, front_page: frontPage(), config: CFG, answers: ANS, people: P.map(p => ({ legal_name: p.legal_name, email: p.email })), signer: { name: ME.legal_name, email: SESSION.user.email }, notices: noticeSnapshot(A.address, frontPage().client, ANS), signed_at_client: new Date().toISOString() };
+    const snapshot = { agreement_version: AGREEMENT_VERSION, agreement_ref: A.ref, address: A.address || '', legal_choice: (A.legal || {}).choice || '', front_page: frontPage(), config: CFG, answers: ANS, people: P.map(p => ({ legal_name: p.legal_name, email: p.email })), signer: { name: ME.legal_name, email: SESSION.user.email }, notices: noticeSnapshot(A.address, frontPage().client, ANS), signed_at_client: new Date().toISOString() };
     Object.assign(snapshot, await signExtras(A.id, ANS));
-    const res = await must(sb.rpc('vendor_sign', { a: A.id, p_image_path: path, p_snapshot: snapshot, p_user_agent: navigator.userAgent }));
+    let res; try { res = await must(sb.rpc('vendor_sign', { a: A.id, p_image_path: path, p_snapshot: snapshot, p_user_agent: navigator.userAgent })); }
+    catch (e) { if (!agMoved(e)) throw e; if (await stillSame()) { showStep(9); err(e.message); } return false; }   // changed while that was saving: shown as it is now, and nothing is signed
     await sigSaved($('#sig0'), 'Signature saved', 'You\'ve signed the agreement');
     // their copy: their own while others are still to sign, everyone's once they all have (fn/agreement_copies.ts works out which)
     if (res && res.remaining === 0) { const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: A.id } }); if (fe) console.warn('copy email', fe); } else if (res) copiesGo(A.id);
@@ -3379,7 +3382,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ((await quiet(sb.from('named_shares').select('id').is('filed_at', null))).length) { try { const p = sb.rpc('agent_named_shares_file'); if (p && p.then) p.then(() => null, () => null); } catch (_) { } }
     const asnaps = aevs.length || amails.length || smails.length ? await quiet(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,property_id,recipients').in('id', [...new Set(aevs.map(e => e.snapshot_id).concat(amails.map(m => m.snapshot_id), smails.map(m => m.snapshot_id)))])) : [];
     const apOpenPage = aid => () => PORTAL ? portalNav('appraisals/' + aid) : viewAppraisalView(aid, false);
-    aevs.forEach(e => { const s = asnaps.find(x => x.id === e.snapshot_id); if (!s) return; const pr = props.find(p => p.id === s.property_id);
+    // 128: a quote he has said he'll prepare, until he says it's done. It takes the place of the fee request that led to it
+    const quotes = (await quiet(sb.from('appraisal_priorities').select('id,chain_id,snapshot_id,property_id,email,together,quote_at').is('quote_done_at', null))).filter(r => r.quote_at), qev = [];
+    const qsnaps = quotes.length ? await quiet(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,recipients').in('chain_id', [...new Set(quotes.map(r => r.chain_id))])) : [];
+    quotes.forEach(r => { const pr = props.find(p => p.id === r.property_id), sn = qsnaps.filter(x => x.chain_id === r.chain_id).sort((a, b) => b.version - a.version)[0], evs = aevs.filter(e => e.kind === 'fee_asked' && (e.detail || {}).quote === true && e.chain_id === r.chain_id && e.actor === r.email); qev.push(...evs.map(e => e.id));
+      const who = r.together || !sn ? '' : apWho(sn, r.email);
+      needs.push({ what: 'Prepare a quote' + (who ? ' for ' + who : ''), where: (pr && pr.address) || 'Appraisal', sub: `You said you would, ${fmtDT(r.quote_at)}. What they told you is on the appraisal`, hot: true, apQuote: r.id, go: apOpenPage(sn ? sn.appraisal_id : r.chain_id),
+        done: async () => { await must(sb.rpc('agent_ask_quote_done', { p_id: r.id })); if (evs.length) await must(sb.rpc('agent_appraisal_events_seen', { p_ids: evs.map(e => e.id) })); } }); });
+    aevs.forEach(e => { if (qev.includes(e.id)) return; const s = asnaps.find(x => x.id === e.snapshot_id); if (!s) return; const pr = props.find(p => p.id === s.property_id);
       if (e.kind === 'opened') { const g = aVisits[e.chain_id + '|' + e.actor] || [e]; if (g[0] !== e) return;   // the newest visit stands for the group
         const n = +((e.detail || {}).visit) || 1, again = g.length > 1 || n > 1;
         needs.push({ what: (apEvWho(s, e) || 'A vendor') + ' ' + (again ? 'opened the appraisal again' : AP_EV.opened), where: (pr && pr.address) || 'Appraisal',
@@ -3416,10 +3426,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     { const due = await quiet(sb.from('appraisal_doc_opens').select('id').lt('at', new Date(Date.now() - 10 * 60 * 1000).toISOString()));
       const mailed = due.length ? new Set([].concat(...(await quiet(sb.from('appraisal_doc_mail').select('open_ids'))).map(m => m.open_ids || []))) : new Set();
       if (due.some(o => !mailed.has(o.id))) { try { const p = sb.functions.invoke('notify', { body: { type: 'ap_doc_sweep' } }); if (p && p.catch) p.catch(() => null); } catch (_) { } } }
-    const apri = (await quiet(sb.from('appraisal_priorities').select('id,chain_id,property_id,email,finished_at,seen_at').is('seen_at', null))).filter(r => r.finished_at);
+    const apri = (await quiet(sb.from('appraisal_priorities').select('id,chain_id,property_id,email,finished_at,seen_at,ver:qset->v').is('seen_at', null))).filter(r => r.finished_at && !quotes.some(q => q.id === r.id));
     const apriSnaps = apri.length ? await quiet(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,recipients').in('chain_id', [...new Set(apri.map(r => r.chain_id))])) : [];
     apri.forEach(r => { const pr = props.find(p => p.id === r.property_id), sn = apriSnaps.filter(x => x.chain_id === r.chain_id).sort((a, b) => b.version - a.version)[0];
-      needs.push({ what: (apWho(sn, r.email) || 'A vendor') + ' finished Your priorities', where: (pr && pr.address) || 'Appraisal', sub: 'Their answers and your triangle are on the appraisal', news: true,
+      needs.push({ what: (apWho(sn, r.email) || 'A vendor') + (r.ver === 2 ? ' answered your questions' : ' finished Your priorities'), where: (pr && pr.address) || 'Appraisal', sub: 'Their answers and your triangle are on the appraisal', news: true,
         go: apOpenPage(sn ? sn.appraisal_id : r.chain_id), done: async () => { await must(sb.rpc('agent_priorities_seen', { p_id: r.id })); } }); });
     // an appraisal two weeks from going out of date (never before half its time has gone, 074), for a property not yet listed: the newest
     // version of each appraisal sent
@@ -4838,7 +4848,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     C.V = v; const pr = C.o.present, tim = v.tim || {}, cms = C.T.comments || [], url = ONBOARDING_URL + '?campaign=' + C.pid, tl = C.T.timeline, ag = C.ags.length;
     body.innerHTML = `${cpPrintHead(C.T.address, 'Your campaign')}<h2 class="no-print">Programme</h2>${pr ? '' : cpHeldHTML(tim.extras_held || []) + (tim.buyers_before && tim.shots_held ? `<div class="card cp-warn no-print" id="cpShotsHeld"><p><strong>The photo shot list isn't shown to these sellers.</strong> The buyer plan was started with earlier owners, so its ${tim.shots_held} ${tim.shots_held === 1 ? 'shot stays' : 'shots stay'} back until you check it in Buyers and say it's right for them.</p></div>` : '')}${cpProgHTML(v)}
       <div class="toolbar no-print"><button class="btn ghost" type="button" id="cpPrint"${v.stages.some(s => (s.steps || []).length) ? '' : ' disabled'}>Print</button></div>${pr ? '' : cpCalHTML(v, true)}
-      ${pr ? '' : `<section class="card no-print" id="cpShare"><h2>${tl.campaign_shared_at ? 'Shared with them' : 'Share the campaign with them'}</h2><p class="small">${tl.campaign_shared_at ? `Since ${esc(fmtDT(tl.campaign_shared_at))}. Each seller opens it with this link and the email you have for them, or from their appraisal.` : 'They see the Programme, and the Calendar with its dates, and can comment on any line. Never a price, a note, or anything you hide.'}</p>
+      ${pr ? '' : `<section class="card no-print" id="cpShare"><h2>${tl.campaign_shared_at ? 'Shared with them' : 'Share the campaign with them'}</h2><p class="small">${tl.campaign_shared_at ? `Since ${esc(fmtDT(tl.campaign_shared_at))}. Each seller opens it with this link and the email you have for them, or from their own page once they sign in.` : 'They see the Programme, and the Calendar with its dates, and can comment on any line. Never a price, a note, or anything you hide.'}</p>
         ${tl.campaign_shared_at ? `<input type="text" id="cpUrl" readonly value="${esc(url)}" aria-label="The sellers' link">` : ''}<div class="toolbar">${tl.campaign_shared_at ? '<button class="btn primary" type="button" id="cpCopy">Copy the link</button><button class="btn ghost" type="button" id="cpShareGo" data-on="0">Stop sharing</button>' : '<button class="btn primary" type="button" id="cpShareGo" data-on="1">Share the campaign with them</button>'}</div>${tl.campaign_shared_at ? '<p class="small">If you stop, their calendar link stops for good. What it already put in their calendar can stay there until they take it off. Share again, and they add a new link.</p>' : ''}</section>
       <section class="card no-print" id="cpSaid"><h2>What they've said</h2>${cms.length ? `<ul class="needs">${cms.map(c => `<li data-cpcm="${esc(c.id)}"><div class="what"><strong translate="no">${esc(c.name)}</strong><span class="small">${c.stage ? 'About ' + esc(TLC.SELLER_NAMES[c.stage] || TLC.name(c.stage)) + ' · ' : ''}${esc(fmtDT(c.at))}${c.seen_at ? ' · seen' : ''}</span><span class="tl-cmw">${esc(c.words)}</span></div>${c.seen_at ? '' : `<button class="btn ghost" type="button" data-cpseen="${esc(c.id)}">Seen</button>`}</li>`).join('')}</ul>` : '<p class="small">No comments yet.</p>'}</section>
       ${PORTAL ? `<p class="cp-fees no-print">${plink(`properties/${C.pid}/agreement${ag ? '' : '/new'}`, 'Fees and agreement', 'btn link')} <span class="small">Only you see this</span></p>` : ''}`}`;
@@ -5093,7 +5103,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   const agConfig = (c, camp, sch) => { const later = c.mktMode === 'later'; return Object.assign({}, c, { campaign: later ? null : Object.assign({}, camp, { snapshot: computeCampaign(camp) }), schedule: sch, pkg: later ? 'Later|0' : 'Campaign|' + computeCampaign(camp).total, custom: '', sign: 'On screen' }); };
-  const tConfig = () => agConfig(T.c, T.CAMP, T.SCH);
+  // once one of them has signed, the campaign keeps the prices they signed to: worked out again at a new price list, the next one could never sign
+  const tConfig = () => { const c = agConfig(T.c, T.CAMP, T.SCH), was = T.seen && T.seen.config, bare = x => Object.assign({}, x, { snapshot: null });
+    if (was && was.campaign && was.campaign.snapshot && c.campaign && T.people.some(p => p.signed_at) && window.TWOH.same(bare(was.campaign), bare(c.campaign))) { c.campaign.snapshot = JSON.parse(JSON.stringify(was.campaign.snapshot)); c.pkg = was.pkg; } return c; };
 
   // 113: a draft agreement's terms save as he types, each answer a box of its own ('c:' the config, 'a:' the answers), with the campaign and the
   // steps. Its address and people keep their Save, and so does all of it once anyone else can see it (sent, or with a lawyer): those words are
@@ -5107,7 +5119,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tPut(v) { Object.keys(v).forEach(k => { const x = v[k] == null ? null : JSON.parse(JSON.stringify(v[k]));
       if (k === 'address') T.ag.address = x || ''; else if (k === 'brought') T.brought = x || ''; else if (k === 'campaign') { if (x) T.CAMP = x; } else if (k === 'schedule') { if (x) T.SCH = x; }
       else if (k === 'people') { const done = T.people.filter(p => p.signed_at), l = x || []; T.people.forEach(p => { if (p.id && !p.signed_at && !l.some(y => y.id === p.id) && !T.del.includes(p.id)) T.del.push(p.id); });
-        T.people = done.concat(l.filter(y => !y.id || T.people.some(p => p.id === y.id)).map(y => Object.assign({}, T.people.find(p => p.id === y.id), y))); if (!T.people.length) T.people = [{ legal_name: '', pref_name: '', email: '', phone: '' }]; }
+        T.people = done.concat(l.filter(y => !y.id || T.people.some(p => p.id === y.id)).map(y => Object.assign({}, T.people.find(p => p.id === y.id), y))); if (done.length) T.people.sort((a, b) => (a.position || 99) - (b.position || 99));   // the order they are named in stays as the first one signed it
+        if (!T.people.length) T.people = [{ legal_name: '', pref_name: '', email: '', phone: '' }]; }
       else { const o = k[0] === 'c' ? T.c : T.an, n = k.slice(2); if (x == null) delete o[n]; else o[n] = x; } }); }
   function tKeep() {
     if (!PORTAL || T.locked) return; const at = {}, L = (a, p) => $$(`[data-${a}]`, main()).forEach(el => { const k = p + el.getAttribute('data-' + a), box = el.matches('[type=radio], [type=checkbox]') ? el.closest('.choices, .chip-row') : el; if (!at[k] && box) at[k] = box; });
@@ -5977,10 +5990,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         await tRecordLegal();
         const path = `agreements/${T.id}/signatures/${pid}-${Date.now()}.png`;
         await must(sb.storage.from('private').upload(path, blob, { contentType: 'image/png' }));
-        const cfg = tConfig(); delete cfg.agent_notes;   // his private notes are no part of what they sign
-        const snapshot = { agreement_version: AGREEMENT_VERSION, agreement_ref: T.ag.ref, front_page: tFront(), config: cfg, answers: T.an, people: T.people.map(p => ({ legal_name: p.legal_name, email: p.email })), signer: { name: person.legal_name, email: person.email }, notices: noticeSnapshot(T.ag.address, tFront().client, T.an), signed_at_client: new Date().toISOString() };
-        Object.assign(snapshot, await signExtras(T.id, T.an), { id_check: idc.check });
-        const res = await must(sb.rpc('agent_sign_in_person', { a: T.id, pid, p_image_path: path, p_snapshot: snapshot, p_user_agent: navigator.userAgent }));
+        const cfg = Object.assign({}, T.seen.config), an = Object.assign({}, T.seen.answers); delete cfg.agent_notes;   // the terms and answers as that Save left them on the agreement, so what is signed is what it says, whatever is tapped on the page meanwhile. His private notes are no part of it
+        const home = T.seen.address || '', law = (T.ag.legal || {}).choice || '', front = frontOf({ c: cfg, an, people: T.people, address: home, legal: law });
+        const snapshot = { agreement_version: AGREEMENT_VERSION, agreement_ref: T.ag.ref, address: home, legal_choice: law, front_page: front, config: cfg, answers: an, people: T.people.map(p => ({ legal_name: p.legal_name, email: p.email })), signer: { name: person.legal_name, email: person.email }, notices: noticeSnapshot(home, front.client, an), signed_at_client: new Date().toISOString() };
+        Object.assign(snapshot, await signExtras(T.id, Object.assign({}, T.an, { acks: an.acks })), { id_check: idc.check });
+        let res; try { res = await must(sb.rpc('agent_sign_in_person', { a: T.id, pid, p_image_path: path, p_snapshot: snapshot, p_user_agent: navigator.userAgent })); }
+        catch (x) { if (!agMoved(x)) throw x; tErr(x.message);   // changed while that was saving: the page is drawn again as the agreement is now, and nothing is signed
+          const g = await must(sb.from('agreements').select('id,address,config,answers,legal,status,updated_at').eq('id', me.id).single()), L = await must(sb.from('agreement_people').select('*').eq('agreement_id', me.id).order('position')); if (T !== me) return;
+          const held = tHeld(g.status), on = tOn(); tTake(g, L); if (!on) return; tShow(2); return tErr(held ? T_HELD : T_CHANGED); }
         await sigSaved($('#pad_' + pid), `${person.legal_name} has signed`, 'Signature saved');
         if (($(`[data-tcopy="${pid}"]`) || {}).checked) await copyHanded(T.id, pid, person.legal_name, 'agency agreement');
         T.people = await must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position'));
@@ -8386,7 +8403,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="err" id="plApErr"></div>
       </div>
       ${id && pl.status === 'appraisal' ? `<div class="card note no-print"><h3>Send it to them</h3><div class="copybox" id="plMsg">${esc(msg)}</div><div class="toolbar"><button class="btn primary" type="button" id="plEmail">Email it to them</button><button class="btn ghost" type="button" id="plCopy">Copy message</button></div></div>` : ''}
-      ${id && pl.status !== 'accepted' ? `<div class="toolbar no-print"><button class="btn link" type="button" id="plClose">${pl.status === 'closed' ? 'Closed' : 'Close these questions'}</button></div>` : ''}
+      ${id && pl.status !== 'accepted' ? `<div class="toolbar no-print"><button class="btn ghost" type="button" id="plClose"${pl.status === 'closed' ? ' disabled>Closed' : '>Close these questions'}</button></div>` : ''}
       <div class="err" id="plErr"></div>
     </div>`; if (carry) carry.page = main().firstElementChild;
     $('#plBack').addEventListener('click', viewAgentList);
@@ -13198,7 +13215,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/sales', 'salesLibrary', () => viewSalesLibrary()),   // 054: the Sales library (before appraisals/:id too)
     R('appraisals/sales/:id', 'saleDetail', x => viewSaleDetail(x)),   // before appraisals/:id, which would take "market" as an id
     R('appraisals/for-sale', 'forSaleList', () => viewForSaleList()),   // 067: the For-sale list (before appraisals/:id too)
-    R('appraisals/reviews', 'appraisalReviews', () => viewReviews()),     // LW3 phase B (036): Tim's Google reviews (before appraisals/:id too)
+    R('appraisals/questions', 'appraisalQuestions', () => AKU.defaults()),   // 128: his default questions (before appraisals/:id too)
+    R('appraisals/:id/questions', 'appraisal', a => apvGate(a, () => AKU.set(a))),
+    R('appraisals/reviews', 'appraisalReviews', () => viewReviews()),    // LW3 phase B (036): Tim's Google reviews (before appraisals/:id too)
     // 048: appraisal templates, edited on the same set-up and sections screens as an appraisal (before appraisals/:id too)
     R('appraisals/templates', 'appraisalTemplates', () => viewTemplates()),
     R('appraisals/templates/:id', 'appraisalTemplate', t => viewAppraisalSetup(t, true)),
@@ -13318,13 +13337,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (new RegExp(`^properties/${id}$`).test(path)) return ['properties', 'Properties'];
     if ((m = new RegExp(`^appraisals/new/${id}$`).exec(path))) return [`properties/${m[1]}`, 'Property file'];
     if (path === 'appraisals/new') return ['appraisals', 'Appraisals'];
-    if (path === 'appraisals/market' || path === 'appraisals/sales' || path === 'appraisals/reviews' || path === 'appraisals/templates' || path === 'appraisals/documents') return ['appraisals', 'Appraisals'];
+    if (path === 'appraisals/market' || path === 'appraisals/sales' || path === 'appraisals/reviews' || path === 'appraisals/templates' || path === 'appraisals/questions' || path === 'appraisals/documents') return ['appraisals', 'Appraisals'];
     if (new RegExp(`^appraisals/sales/${id}$`).test(path) || path === 'appraisals/for-sale') return ['appraisals/sales', 'Sales library'];
     if ((m = new RegExp(`^appraisals/templates/${id}/sections$`).exec(path))) return [`appraisals/templates/${m[1]}`, 'Template'];
     if ((m = new RegExp(`^(appraisals/(?:templates/)?${id})/(step/[1-7]|check)$`).exec(path))) return [`${m[1]}/steps`, 'All the steps'];
     if (new RegExp(`^appraisals/templates/${id}(/steps)?$`).test(path)) return ['appraisals/templates', 'Templates'];
     if (new RegExp(`^appraisals/${id}/steps$`).test(path)) return ['appraisals', 'Appraisals'];
-    if ((m = new RegExp(`^appraisals/${id}/(present|setup|basic|comps|sections|send|copy|withdraw)$`).exec(path))) return [`appraisals/${m[1]}`, 'Appraisal'];
+    if ((m = new RegExp(`^appraisals/${id}/(present|setup|basic|comps|sections|questions|send|copy|withdraw)$`).exec(path))) return [`appraisals/${m[1]}`, 'Appraisal'];
     if (new RegExp(`^appraisals/${id}$`).test(path)) return ['appraisals', 'Appraisals'];
     if (/^processes\/.+/.test(path)) return ['', 'Home'];   // 059: the process pages go up to Home, where their steps now are
     if ((m = new RegExp(`^diary/${id}/(tags|gaps|account)$`).exec(path))) return [`diary/${m[1]}`, 'Diary entry'];   // 100 (the add screen has its own Close)
@@ -14031,6 +14050,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     signed: (id, sid) => copiesGo(id, sid),
     // an owner's own sign-in on Tim's device: never kept, and apart from his, so he stays signed in and the database hears from them
     second: () => window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'signup-tap' } }) });
+  // 128: the questions that pop up from an appraisal's buttons, and where Tim prepares them (asks-ui.js; asks-core.js for the rules)
+  const ASK = window.ASK, AKU = window.ASKUI({ $, esc, sb, netErr, main, top, header, actions, plink: (p, t, c) => plink(p, t, c), pill: (a, l) => ADDER.pill(a, l), now: () => apTime(new Date()), openPage: (d, n, go) => APPR.openPage(d, n, go) });
   // 120: the way of selling a seller picks on page two, and Tim's "Use this" (sell-ui.js)
   // quietly: he may be presenting, so a read that fails is only ever said in the card's own words, never in a red line in front of the sellers
   const hush = async q => { const { data, error } = await q; if (error) throw error; return data; };
@@ -14316,7 +14337,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the closed ones, and those now property files, as their one-line rows (Show: Closed or All, in the List view)
     const closedRow = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink(leadPath(l), `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${dncTag(l.contact_id)}${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`;
     main().innerHTML = `<div class="view-pad" id="ldList"><div id="ldHd">${head}${tileFindHTML('ld', 'Search names, places, notes', st, q0)}</div>${PX ? '<div id="ldPv" class="no-print"></div>' : ''}
-      <div id="ldMiss">${dncMiss()}</div><div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="small ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn')}</p>` : ''}</div>`;
+      <div id="ldMiss">${dncMiss()}</div><div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn', 'btn ghost')}</p>` : ''}</div>`;
     const box = $('#ldList');
     // 107: the map and the suburbs draw into the same place as the tiles. While Buyer-safe is on, all that could name anyone (the search and
     // its words, the filters, the sources, the captures) is taken out of the page in both, and comes back as it was when it is off. Going between
@@ -16885,8 +16906,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${cur.length ? APV_TAB === 'removed' ? `<div class="card tight" style="margin-top:10px"><table class="tbl" style="width:100%" id="apvRows"><tbody>${body}</tbody></table></div>` : `<ul class="lt-grid" id="apvRows">${body}</ul>`
         : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${rows.length || shelf.length ? 'None here.' : 'No appraisals here yet. Start one from + New.'}</p></div>`}
       ${APV_TAB === 'removed' ? `<p class="small" style="margin-top:10px">Removed appraisals wait here for ${SHELF_DAYS} days, then they are deleted for good.</p>` : ''}
-      <details class="pfold no-print" id="apvLibs" style="margin-top:10px"><summary><span class="pfold-t">Libraries and settings</span><small class="pfold-f">Templates, sales, market, reviews</small></summary>
-        <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}${plink('settings/report-picture', 'Sales report picture', 'btn ghost')}</div></div></details>
+      <details class="pfold no-print" id="apvLibs" style="margin-top:10px"><summary><span class="pfold-t">Libraries and settings</span><small class="pfold-f">Templates, questions, sales, market</small></summary>
+        <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/questions', 'Questions', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}${plink('settings/report-picture', 'Sales report picture', 'btn ghost')}</div></div></details>
     </div>`;
     $$('[data-apvtab]').forEach(b => b.addEventListener('click', () => { APV_TAB = b.dataset.apvtab; viewPortalAppraisals(true); }));
     // a tile opens its appraisal; its "more" button opens its own actions (one tile's at a time)
@@ -16951,6 +16972,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const bad = APPR.checkTemplate(name, [], {}); if (bad) return atBtn(b, bad, 'err');
       call(b, null, 'agent_appraisal_template_save', { p_id: null, p_name: name, p_suburbs: [], p_setup: null }, d => say(d.id, 'Made, from the standard wording. Edit it to make it your own.', 'ok')); });
   }
+  // presenting: the way out is one button in the top bar, beside his picture, so the page itself ends on the sellers' next step (Tim, 31 December
+  // 2026). His own read is on his own page, never here. Put back each time the appraisal is drawn; with no top bar it stands above the page
+  function apvFinish(id) {
+    const doc = $('#apvDoc'); if (!doc || $('.apv-fin')) return; const a = plink(`appraisals/${id}`, 'Finish', 'apv-fin no-print'), row = $('.apv-top-row', doc), av = row && $('.apv-avatar', row);
+    if (av) av.insertAdjacentHTML('beforebegin', a); else if (row) row.insertAdjacentHTML('beforeend', a); else doc.insertAdjacentHTML('beforebegin', `<div class="apv-fin-row no-print">${a}</div>`);
+  }
   async function viewAppraisalView(id, present) {
     header(present ? '' : 'Appraisal', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
@@ -16975,8 +17002,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div></details>
       <div class="toolbar no-print" id="apvTools">${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${editor}<div id="apvDoc"></div>
-      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
-    draw();
+      ${present ? themeFloat() : ''}</div>`;
+    draw(); if (present) apvFinish(rec.id);
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => window.print());
     const sv = $('#apvSave');
     if (sv) sv.addEventListener('click', async () => {
@@ -17231,26 +17258,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div data-rq="${esc(rec.property_id || '')}"></div></div>`}
         <div><label class="f" for="apsDocUrl">A link <span class="opt">(https only)</span></label><input type="url" id="apsDocUrl" placeholder="https://" data-nodirty>
           <label class="f" for="apsDocUrlT">Its title</label><input type="text" id="apsDocUrlT" maxlength="${APPR.DOC_TITLE_MAX}" data-nodirty><div class="toolbar"><button class="btn ghost" type="button" id="apsDocLinkAdd">Add the link</button></div></div>`; };
-    // 050: the closing panel's words, and the Your priorities editor (the question set, as the seller will see it)
+    // 050: the closing panel's words. The questions are the popups' own (128, asks-ui.js), kept apart from the set-up; an older set in it is left as it is
     const CW = APPR.closerOf(S);
-    let pri = JSON.parse(JSON.stringify(QA.newer(QA.priSet(S.priorities))));
-    const priOpt = (v, list, names) => list.map(k => `<option value="${k}"${v === k ? ' selected' : ''}>${esc(names[k])}</option>`).join('');
-    const priHTML = () => pri.qs.length ? pri.qs.map((q, i) => { const locked = QA.LOCKED_TEXT.includes(q.key);
-      return `<div class="card tight aps-pri${q.off ? ' off' : ''}" data-pri-i="${i}" data-pri-key="${esc(q.key)}"><p class="small" style="margin:0 0 4px"><strong>Question ${i + 1}</strong>${q.off ? ' <span class="pill">Switched off</span>' : ''}</p>
-        <label class="f" for="apsPriQ${i}" style="margin-top:0">Wording</label><textarea id="apsPriQ${i}" rows="2" maxlength="${QA.LEN.text}">${esc(q.text)}</textarea>
-        <div class="row2"><div><label class="f" for="apsPriT${i}">Answer type</label><select id="apsPriT${i}"${locked ? ' disabled' : ''}>${priOpt(q.type, QA.TYPES, QA.TYPE_NAMES)}</select></div>
-          <div><label class="f" for="apsPriN${i}">Counts toward</label><select id="apsPriN${i}">${priOpt(q.counts, QA.COUNTS, QA.COUNT_NAMES)}</select></div></div>
-        ${locked ? '<p class="small" style="margin:4px 0 0">Open text only: never offer names of agents or agencies.</p>' : ''}
-        <div data-pri-choices${q.type === 'choice' ? '' : ' hidden'}><label class="f" for="apsPriC${i}">Tap choices <span class="opt">(one a line, two to six; the first is the one that meets the corner it counts toward)</span></label><textarea id="apsPriC${i}" rows="3">${esc((q.choices || []).join('\n'))}</textarea>
-          <p class="small aps-pri-note" style="margin:4px 0 0">${esc(QA.OTHER_AGENTS_NOTE)}</p></div>
-        <div data-pri-tick${q.type === 'tick' ? '' : ' hidden'}><label class="f" for="apsPriK${i}">The tick's words</label><input type="text" id="apsPriK${i}" maxlength="${QA.LEN.tick}" value="${esc(q.tick || QA.DEFAULT_TICK)}"></div>
-        <label class="f" for="apsPriH${i}">Helper line <span class="opt">(optional, under the question)</span></label><input type="text" id="apsPriH${i}" maxlength="${QA.LEN.help}" value="${esc(q.help || '')}">
-        <label class="aps-show" style="margin-top:8px"><input type="checkbox" id="apsPriOn${i}"${q.off ? '' : ' checked'}> Ask this question</label>
-        <div class="toolbar" style="margin-top:4px">${i ? ADDER.icon('up', `data-aps-pri-up="${i}" aria-label="Move question ${i + 1} up"`, 'Up', 'Move up') : ''}${i < pri.qs.length - 1 ? ADDER.icon('down', `data-aps-pri-down="${i}" aria-label="Move question ${i + 1} down"`, 'Down', 'Move down') : ''}${ADDER.icon('bin', `data-aps-pri-rm="${i}"`, 'Remove', 'Remove question ' + (i + 1))}</div></div>`; }).join('')
-      : '<p class="small" style="margin:0 0 6px">No questions, so they go straight from the opening line to the thank-you.</p>';
     apsHost().innerHTML = `<div class="view-pad aps${tpl ? ' aps-tpl' : ''}" id="apsPage"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template set-up' : 'Appraisal set-up'}</h1>
       <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
-      <p class="small aps-jumps" id="apsJumps">Jump to: <a href="#apsCloseH" class="btn link" data-aps-jump="apsCloseBlurb">Closing panel and its blurb</a> · <a href="#apsPriH" class="btn link" data-aps-jump="apsPriPre">Your priorities</a> · <a href="#apsOrdH" class="btn link" data-aps-jump="apsOrder">Sections and order</a></p>
+      <p class="small aps-jumps" id="apsJumps">Jump to: <a href="#apsCloseH" class="btn link" data-aps-jump="apsCloseBlurb">Closing panel and its blurb</a> · <a href="#apsAskH" class="btn link" data-aps-jump="apsAskH">Questions</a> · <a href="#apsOrdH" class="btn link" data-aps-jump="apsOrder">Sections and order</a></p>
       ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
       <div class="aps-cols"><div class="aps-grp${tpl ? '' : ' st-late'}${stG(1)}">
       ${tpl ? `<h2>The template</h2>
@@ -17340,26 +17352,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="card tight"><p class="small" style="margin:0 0 6px">The header, the "Prepared for" line and a video address always come first.</p><ol class="aps-ords" id="apsOrder">${orderHTML()}</ol></div>
       </div><div class="aps-grp${stG(7)}">
       <h2 id="apsCloseH">The closing panel</h2>
-      <div class="card tight" id="apsClose"><p class="small" style="margin:0 0 6px">The end of the appraisal: your heading and blurb, their price range, the sale method, the proposed start and the marketing, then the button that opens Your priorities. The blurb can talk about fees in words, never a figure.</p>
+      <div class="card tight" id="apsClose"><p class="small" style="margin:0 0 6px">The end of the appraisal: your heading and blurb, a proposed start if you've set one, then the button to the fee and agreement. The blurb can talk about fees in words, never a figure.</p>
         <label class="f" for="apsCloseHeading" style="margin-top:0">Heading</label><input type="text" id="apsCloseHeading" maxlength="120" value="${esc(CW.heading)}">
         <label class="f" for="apsCloseBlurb">Blurb <span class="opt">(a blank line starts a new paragraph)</span></label><textarea id="apsCloseBlurb" rows="6" maxlength="1500" aria-describedby="apsCloseBlurbHint">${esc(CW.feeBlurb)}</textarea>
-        <p class="small" id="apsCloseBlurbHint" style="margin:4px 0 0">This is the blurb above your price and the button. Fees can be mentioned here in words.</p>
+        <p class="small" id="apsCloseBlurbHint" style="margin:4px 0 0">This is the blurb above the button. Fees can be mentioned here in words.</p>
         <label class="f" for="apsCloseButton">Button</label><input type="text" id="apsCloseButton" maxlength="60" value="${esc(CW.button)}">
-        <label class="f" for="apsCloseSignoff">Sign-off line</label><input type="text" id="apsCloseSignoff" maxlength="120" value="${esc(CW.signoff)}">
-        <p class="small" style="margin:8px 0 0">Clear a line and the standard words are used. The standard button, "${esc(APPR.CLOSER.button)}", shows to them as "${esc(APPR.FEE_BUTTON)}".</p></div>
+        <label class="f" for="apsCloseSignoff">Sign-off line <span class="opt">(optional)</span></label><input type="text" id="apsCloseSignoff" maxlength="120" value="${esc(CW.signoff)}">
+        <p class="small" style="margin:8px 0 0">Clear the heading, blurb or button and the standard words are used. The standard button, "${esc(APPR.CLOSER.button)}", shows to them as "${esc(APPR.FEE_BUTTON)}".</p></div>
       </div><div class="aps-grp${stG(7)}">
       ${tpl ? '' : `<h2 id="apsFeeH">Your fee for them</h2>
       <div class="card tight" id="apsFeeCard"><p class="small" style="margin:0 0 6px"><strong>Only you see this.</strong> It never goes on their appraisal. It fills in the last page when you open that for them, and you can change it any time before.</p><div id="apsFee"><p class="small">Loading your usual fee...</p></div>
         <p class="small" id="apsFeeNote" style="margin:8px 0 0" role="status"></p></div>`}
       </div><div class="aps-grp${stG(7)}">
-      <h2 id="apsPriH">Your priorities</h2>
-      <div class="card tight" id="apsPri"><p class="small" style="margin:0 0 6px">The questions the button opens, one at a time. ${tpl ? 'Each appraisal from this template starts with a copy; changing it later never changes one already started.' : 'Answers stay with each question even if you change its wording, and you see the wording they saw.'} Every seller sees the same thank-you, whatever they answer.</p>
-        <label class="f" for="apsPriTitle" style="margin-top:0">Title</label><input type="text" id="apsPriTitle" maxlength="${QA.LEN.title}" value="${esc(pri.title)}">
-        <label class="f" for="apsPriPre">Opening line</label><textarea id="apsPriPre" rows="4" maxlength="${QA.LEN.feePreamble}">${esc(pri.feePreamble)}</textarea>
-        <label class="f" for="apsPriThanks">Thank-you</label><textarea id="apsPriThanks" rows="2" maxlength="${QA.LEN.thanks}">${esc(pri.thanks)}</textarea>
-        <div id="apsPriList" style="margin-top:10px">${priHTML()}</div>
-        <div class="toolbar"><button class="btn ghost" type="button" id="apsPriAdd">Add a question</button><button class="btn ghost" type="button" id="apsPriPreview">Preview as the seller</button><button class="btn link" type="button" id="apsPriReset">Reset to the standard questions</button></div>
-        <p class="small aps-missing" id="apsPriMsg" role="status"></p></div>
+      <h2 id="apsAskH" tabindex="-1">Questions</h2>
+      <div class="card tight" id="apsAsk">${tpl ? `<p class="small" style="margin:0">Every appraisal starts with ${plink('appraisals/questions', 'your default questions', 'btn link')}, whichever template it's from.</p>` : `<p class="small" style="margin:0 0 6px">Each pops up from the button to the next page. If you know an answer already, tick it and that question isn't asked.</p><div id="apsAskHost"></div>`}</div>
       </div><div class="aps-grp${stG(8)}">
       ${tpl ? '' : `<h2>Private notes</h2>
       <div class="card tight"><label class="f" for="apsPrivate" style="margin-top:0">Only you see these <span class="opt">(weak points of the home go here, never on their page)</span></label><textarea id="apsPrivate" rows="4">${esc(rec.private_notes || '')}</textarea></div>`}
@@ -17403,30 +17409,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         docMsg('It is waiting to upload. It sends when there is signal; then add it from the property file.', 'err'); });
     };
     wireDocs();
-    // 050: the Your priorities editor: wording, answer type, choices, tick, helper line, counts toward, on or off; add, remove, move, reset
-    const readPri = () => {
-      pri.title = $('#apsPriTitle').value.replace(/\s+/g, ' ').trim(); pri.feePreamble = $('#apsPriPre').value.replace(/\s+/g, ' ').trim(); pri.thanks = $('#apsPriThanks').value.replace(/\s+/g, ' ').trim();
-      pri.qs = pri.qs.map((q, i) => { const type = QA.LOCKED_TEXT.includes(q.key) ? 'text' : ($('#apsPriT' + i) || {}).value || q.type;
-        return { key: q.key, text: ($('#apsPriQ' + i).value || '').replace(/\s+/g, ' ').trim(), type, counts: ($('#apsPriN' + i) || {}).value || 'none',
-          choices: type === 'choice' ? $('#apsPriC' + i).value.split('\n').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean) : [],
-          tick: type === 'tick' ? ($('#apsPriK' + i).value || '').replace(/\s+/g, ' ').trim() : '', help: ($('#apsPriH' + i).value || '').replace(/\s+/g, ' ').trim(), off: !$('#apsPriOn' + i).checked }; });
-    };
-    const priMsg = (t, k) => { const m = $('#apsPriMsg'); m.textContent = t; m.dataset.kind = k || ''; };
-    const redrawPri = sel => { $('#apsPriList').innerHTML = priHTML(); wirePri(); if (sel) { const n = $(sel); if (n) n.focus(); } };
-    const wirePri = () => {
-      $$('select[id^="apsPriT"]').forEach(x => x.addEventListener('change', () => { const box = x.closest('.aps-pri'); $('[data-pri-choices]', box).hidden = x.value !== 'choice'; $('[data-pri-tick]', box).hidden = x.value !== 'tick'; }));
-      $$('[data-aps-pri-up], [data-aps-pri-down]').forEach(b => b.addEventListener('click', () => { readPri(); const i = +(b.dataset.apsPriUp || b.dataset.apsPriDown), to = b.dataset.apsPriUp ? i - 1 : i + 1;
-        pri.qs.splice(to, 0, pri.qs.splice(i, 1)[0]); JDIRTY = true; redrawPri(`[data-pri-i="${to}"] ${b.dataset.apsPriUp ? '[data-aps-pri-up]' : '[data-aps-pri-down]'}`); }));
-      $$('[data-aps-pri-rm]').forEach(b => b.addEventListener('click', () => { readPri(); const q = pri.qs[+b.dataset.apsPriRm];
-        if (!confirm('Remove "' + (q.text || 'this question') + '"? Answers already given stay on file. To keep it for later, untick "Ask this question" instead.')) return;
-        pri.qs.splice(+b.dataset.apsPriRm, 1); priMsg('Removed.', 'ok'); redrawPri(); }));
-    };
-    wirePri();
-    $('#apsPriAdd').addEventListener('click', () => { readPri(); if (pri.qs.length >= QA.MAX_QS) { priMsg('Up to ' + QA.MAX_QS + ' questions.', 'err'); return; }
-      pri.qs.push({ key: QA.newKey(), text: '', type: 'text', choices: [], tick: '', help: '', off: false, counts: 'none' }); JDIRTY = true; redrawPri('#apsPriQ' + (pri.qs.length - 1)); });
-    $('#apsPriReset').addEventListener('click', () => { if (!confirm('Reset to the standard questions? Your own questions and wording here are replaced (answers already given stay on file). The title, opening line and thank-you are kept.')) return;
-      readPri(); pri.qs = QA.STANDARD(); priMsg('The standard questions are back.', 'ok'); redrawPri(); });
-    $('#apsPriPreview').addEventListener('click', e => { readPri(); const bad = APPR.closerProblem({ priorities: pri }); if (bad) { priMsg(bad, 'err'); return; } QA.open({ set: pri, preview: true, opener: e.currentTarget }); });
+    if (!tpl) AKU.editor($('#apsAskHost'), { id: rec.id });   // 128: saves by itself, apart from the set-up
     const readCloser = () => ({ heading: $('#apsCloseHeading').value.replace(/\s+/g, ' ').trim(), feeBlurb: $('#apsCloseBlurb').value.trim(), button: $('#apsCloseButton').value.replace(/\s+/g, ' ').trim(), signoff: $('#apsCloseSignoff').value.replace(/\s+/g, ' ').trim() });
     // 119: his fee for these sellers. Not touched, it follows his usual one, and nothing is kept here
     let feeSet = tpl || !S.fee ? null : window.FEE.pick(S.fee);
@@ -17438,12 +17421,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a fee already on the home's agreement is the one they see, whatever is typed here
     if (!tpl && okId(rec.property_id)) SGU.onIt(rec.property_id).then(x => { const n = $('#apsFeeNote'); if (x && n && !window.FEE.same(x.fee, feeSet)) n.insertAdjacentHTML('beforebegin', `<p class="small" id="apsFeeOn">The agreement already has: ${esc(window.FEE.full(x.fee))}. They see that, not this. ${plink(`properties/${rec.property_id}/agreement/${x.id}/edit/2`, 'Change it there', 'btn link')}</p>`); }).catch(() => null);
     // the set-up's own parts this screen writes, for an appraisal and a template alike
-    const readCommon =() => { readShow(); readDocs(); readPri(); const w = {}; ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { w[k] = $('#apsW_' + k).value.replace(/\s+/g, ' ').trim(); });
+    const readCommon =() => { readShow(); readDocs(); const w = {}; ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { w[k] = $('#apsW_' + k).value.replace(/\s+/g, ' ').trim(); });
       w.methodsBlurb = $('#apsW_methodsBlurb').value.replace(/\s+/g, ' ').trim(); w.closing = $('#apsW_closing').value.trim();
       w.panel = $('#apsW_panel').value.split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
       return { order: order.slice(), off: Object.fromEntries([...offSet].map(k => [k, true])), words: w, dalmore: !!$('#apsDalmore').checked,
         docs: docs.map(d => Object.assign({ id: d.id, kind: d.kind, title: d.title }, d.kind === 'std' ? { std: d.std } : d.kind === 'file' ? { doc: d.doc } : d.kind === 'lib' ? { lib: d.lib } : { url: d.url })),
-        closer: readCloser(), priorities: JSON.parse(JSON.stringify(pri)), ...(tpl ? {} : { startDate: $('#apsStart').value || '' }),
+        closer: readCloser(), ...(S.priorities ? { priorities: JSON.parse(JSON.stringify(S.priorities)) } : {}), ...(tpl ? {} : { startDate: $('#apsStart').value || '' }),
         plansOff: $$('[data-aps-offer]').filter(c => !c.checked).map(c => c.dataset.apsOffer) }; };
     // switching template on an appraisal (one tap): its parts replaced, this appraisal's own kept; written again if it is ready
     $$('input[name="apsTplSw"]').forEach(r => r.addEventListener('change', async () => {
@@ -17501,11 +17484,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // it can go, and nothing on the screen is lost (the save simply waits until the words are moved)
     $$('[data-aps-jump]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); const h = $(a.getAttribute('href')), f = $('#' + a.dataset.apsJump);
       if (h) h.scrollIntoView({ block: 'start' }); if (f && f.focus) f.focus({ preventScroll: true }); }));
-    const FEE_OK = ['apsCloseBlurb', 'apsPriPre'];
+    const FEE_OK = ['apsCloseBlurb'];
     const fieldName = el => { const lab = $(`label[for="${el.id}"]`), t = lab ? [...lab.childNodes].filter(n => !(n.classList && n.classList.contains('opt'))).map(n => n.textContent).join('').replace(/\s+/g, ' ').trim() : 'this field';
       const card = [...document.querySelectorAll('#apsPage > .card, #apsPage > .aps-cols > .aps-grp > .card')].find(c => c.contains(el)), h = card && card.previousElementSibling && /^H2$/.test(card.previousElementSibling.tagName) ? card.previousElementSibling.textContent.trim() : '';
-      const q = el.closest('[data-pri-i]'), d = el.closest('[data-doc-i]'), pr = el.closest('[data-prep]');
-      const sub = q ? 'question ' + (+q.dataset.priI + 1) + ', ' : d ? 'document ' + (+d.dataset.docI + 1) + ', ' : pr ? 'recommendation ' + (+pr.dataset.prep + 1) + ', ' : '';
+      const d = el.closest('[data-doc-i]'), pr = el.closest('[data-prep]');
+      const sub = d ? 'document ' + (+d.dataset.docI + 1) + ', ' : pr ? 'recommendation ' + (+pr.dataset.prep + 1) + ', ' : '';
       return (h ? h + ': ' : '') + sub + t.charAt(0).toLowerCase() + t.slice(1); };
     const clearFee = () => { $$('#apsPage .aps-fee-err').forEach(x => x.remove()); $$('#apsPage [aria-invalid="true"]').forEach(x => { x.removeAttribute('aria-invalid'); }); };
     const feeField = () => { clearFee();
@@ -17535,7 +17518,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!r.data.ok) { atBtn(sv, 'This was changed on your other device while it was open here. Open the page again to see it.', 'err'); return false; }
       took(r.data.row); JDIRTY = false; return true; };
     if (sv) KEEP.mount({ kind: KK, id: rec.id, name: tpl ? 'Template: ' + db.name : 'Appraisal: ' + (rec.address || rec.title || ''), path: shell ? CUR : tpl ? 'appraisals/templates/' + rec.id : `appraisals/${rec.id}/setup`, srv: apsRaw(db, tpl), slot: '#apsKeep', area: '#apsPage .aps-cols', top: '#apsJumps', bare: ['ranges'], read: readAll,
-      at: Object.assign({ note: '#apsNote', priceWording: '#apsPriceWords', method: '#apsMethod', basis: '#apsBasis', plan: '#apsPlan', plansOff: '#apsOffer', header: '#apsHeader', clip: '#apsClipWrap', prep: '#apsPreps', order: '#apsOrder', off: '#apsOrder', words: '#apsW_closing', dalmore: '#apsW_closing', docs: '#apsDocList', closer: '#apsCloseSignoff', priorities: '#apsPriList' },
+      at: Object.assign({ note: '#apsNote', priceWording: '#apsPriceWords', method: '#apsMethod', basis: '#apsBasis', plan: '#apsPlan', plansOff: '#apsOffer', header: '#apsHeader', clip: '#apsClipWrap', prep: '#apsPreps', order: '#apsOrder', off: '#apsOrder', words: '#apsW_closing', dalmore: '#apsW_closing', docs: '#apsDocList', closer: '#apsCloseSignoff' },
         tpl ? { name: '#aptName', suburbs: '#aptSuburbs' } : { tabs: '#apsTabsMissing', preparedFor: '#apsFor', suburb: '#apsSuburb', suburbLink: '#apsLink', ranges: '#apsParts', campaign: '#apsWeeksWrap', methodFigure: '#apsFigure', methodText: '#apsMethodText', startDate: '#apsStart', private_notes: '#apsPrivate', fee: '#apsFee' }),
       seen: () => { if (!shell || !ABS_OPEN || !ABS_OPEN.here() || !ABS_OPEN.dirty()) JDIRTY = false; }, saved: (v, ks, srv, data) => took(data.row),   // Sections' part of a step keeps its own Save
       draw: () => { const y = scrollY; viewAppraisalSetup(id, tpl, db).then(() => scrollTo(0, y)); } });
@@ -17618,24 +17601,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${present ? '' : '<section class="card no-print" id="apPri"><h2>Your priorities</h2><p class="small">Loading...</p></section>'}
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
-      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}<button class="btn link" type="button" id="apReadGo">Tim's read</button></p>${themeFloat()}` : '<section class="card no-print" id="apTimRead"><h2>Your read</h2><p class="small">Loading...</p></section>'}</div>`;
-    { const g = $('#apReadGo'); if (g) g.addEventListener('click', () => pageOver({ id: 'apReadOver', label: 'Your read', html: '<div class="view-pad"></div>', mount: async (host, close) => { if (AP_BOX) await AP_BOX.flush();   // his own say, never unasked
-      host.innerHTML = '<div class="bd-top"><h1>Your read</h1><button class="btn primary" type="button" id="apReadDone">Done</button></div><div id="apTimRead"><p class="small">Loading...</p></div>'; host.querySelector('#apReadDone').addEventListener('click', close); await apRead(host.querySelector('#apTimRead'), rec, null); } })); }
+      ${present ? themeFloat() : '<section class="card no-print" id="apTimRead"><h2>Your read</h2><p class="small">Loading...</p></section>'}</div>`;
     $$('[data-abs-go]').forEach(a => a.addEventListener('click', () => { ABS_GO = a.dataset.absGo; }));
     const doc = $('#apvDoc');   // only ever this page's own: he may be on another appraisal by the time it is drawn, or drawn again
     if (sd && sd.snaps.length) { ev.docOpens = await apDocOpens(sd.chain, sd.snaps); if (!doc.isConnected) return; }
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    const wayAt = {}, paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); planBox(); lastPage(); if (present) WAY.present(rec, { doc, at: wayAt }); };
+    const wayAt = {}, paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); apPriOff(); planBox(); lastPage(); if (present) { WAY.present(rec, { doc, at: wayAt }); apvFinish(rec.id); } };
     // 119: presenting, the last page itself and its questions; on his own page, only the way into Your campaign, under the drawing and never in it
     function lastPage() {
       if (!present) { if (okId(rec.property_id) && !basic && !$('#apOwnPlan')) { doc.insertAdjacentHTML('afterend', '<p class="no-print"><button type="button" class="btn ghost" id="apOwnPlan">Open Your campaign</button></p>'); $('#apOwnPlan').addEventListener('click', () => cpGo(rec.property_id)); } return; }
       const names = String((rec.setup || {}).preparedFor || rec.prepared_for || '').split(/\s*(?:,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean).slice(0, 6), pg = SGU.present(rec, { doc });
-      SGU.ask({ doc, tim: true, names: async () => { const ns = okId(rec.property_id) ? ((await must(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, send: async p => ({ yes: p.everyone && p.choice && p.ready }), open: () => { if (pg) pg.open(); } });
+      // 128: every question pops up from the button to the next page. What they say here is for all of them together. An appraisal with no home on it yet has nowhere to keep an answer, so nothing is asked
+      const line = apAskLine('p|' + rec.id);
+      AKU.attach({ doc, mode: 'tim', keep: 'p|' + rec.id, save: line.save, gate: line.gate, read: async () => okId(rec.property_id) ? line.read().catch(e => { if (e && e.code === 'PGRST202') return {}; throw e; }) : {},
+        names: async () => { const ns = okId(rec.property_id) ? ((await hush(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, open: () => { if (pg) pg.open(); } });
     }
+    // presenting a basic appraisal: it ends on the way to the agreement, once one is started for that home (Tim, 31 December 2026). Until then it ends at the documents
+    if (present && basic) QKU.onward(rec).then(to => { const d = to && doc.isConnected && $('.apv-doc', doc); if (d) d.insertAdjacentHTML('beforeend', `<section class="apv-next no-print" data-last><h3>When you're ready</h3>${plink(to, 'On to the agreement', 'apv-cp-btn')}</section>`); }, () => null);
     // 118: the marketing plan, chosen here with them: kept for the campaign, and on a sent appraisal settled for its sellers to see
     const planBox = () => PLU.attach(Object.assign(apPlanParts(rec), { doc, mode: 'tim', key: 'own:' + rec.id, pics: PLU.examplesNow }, PLU.own(rec)));
-    // 050: the closing panel's button, and 098 the question boxes. Presenting, he says once who is answering and every box saves for them, as
-    // answered with Tim in person; on his own page there are no boxes (the set-up previews the questions)
+    // 050: the closing panel's buttons. There are no question boxes from look 20: they pop up from the buttons (128)
     AP_PRI = present ? { mode: 'present', aid: rec.id, pid: rec.property_id, set: (rec.setup || {}).priorities, boxes: true } : { mode: 'own', pid: rec.property_id, set: (rec.setup || {}).priorities }; paint();
     // 085: buyer development opens over this page and closes back to the same place; a draft that uses it shows the change at once
     $$('#apvPage [data-bdopen]').forEach(b => b.addEventListener('click', () => buyOver(rec.property_id, { onClose: async () => { const f = await buyFollow(rec); if (doc.isConnected && f.changed) { const y = window.scrollY; paint(); window.scrollTo(0, y); } if (!f.ok) toast('The appraisal keeps the buyers it had: ' + f.why, 'err'); } })));
@@ -18076,14 +18061,15 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     if (!$('#main .loading')) return;
     AP_DOCS = { mode: 'agent', files: apSealedFiles(s.content) };
     // 050: on Tim's look at what was sent, the button previews the questions as they are on that appraisal (saving nothing)
-    { let st = null; try { const d0 = await must(sb.from('appraisal_views').select('setup').eq('id', s.appraisal_id)); st = ((Array.isArray(d0) ? d0[0] : d0) || {}).setup || null; } catch (_) { st = null; } AP_PRI = { mode: 'preview', set: (st || {}).priorities }; }
+    let asks = null; { let st = null; try { const d0 = await must(sb.from('appraisal_views').select('*').eq('id', s.appraisal_id)), r0 = (Array.isArray(d0) ? d0[0] : d0) || {}; st = r0.setup || null; asks = r0.asks || null; } catch (_) { st = null; } AP_PRI = { mode: 'preview', set: (st || {}).priorities }; }
     main().innerHTML = `<div class="view-pad apv" id="apvCopy"><span class="agent-flag af-plain no-print">Only you see this</span><p class="small no-print">Version ${esc(s.version)}, sent ${esc(fmtDT(s.sent_at))}. ${wd ? '<strong>You have withdrawn it</strong>, so they no longer see it. This is what they saw, frozen when it was sent.' : 'This is exactly what they see, frozen when it was sent.'}</p>
       <p class="small no-print" id="apvPermLink">The permanent link to this version: <span translate="no" style="overflow-wrap:anywhere">${esc(link)}</span></p>
       <div class="toolbar no-print">${plink(`appraisals/${id}`, 'Back to the appraisal', 'btn ghost')}<button class="btn ghost" type="button" id="apvSealCheck">Check the seal</button><button class="btn ghost" type="button" id="apvSealDown">Download the sealed copy</button></div>
       ${apExpiryBar(s, { button: false })}${apExpired(s) ? '' : apValidLine(s)}${apSealLine(s)}${apChangedHTML(s.content)}<div id="apvDoc"></div></div>`;
     AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(s.content, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(s.content), ev);
     if (APPR.sealedLook(s.content) >= 16) PLU.attach(Object.assign(apPlanParts(s.content), { doc: $('#apvDoc'), mode: 'read', key: 'copy', pics: apPlanPics(s.content, apAgentLink), st: {} }));   // 118: a look only; his check is on its own page
-    if (APPR.sealedLook(s.content) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: with the questions as they see them, saving nothing
+    if (APPR.sealedLook(s.content) >= 20) { AP_PRI.boxes = true; apPriOff(); AKU.attach({ doc: $('#apvDoc'), mode: 'preview', read: async () => ({ face: ASK.face(asks, false) }), names: async () => (s.recipients || []).map(r => r.name || r.email), fee: async p => ({ yes: p.everyone === true && p.ready === true }) }); }   // 128: the popups as they see them, saving nothing
+    else if (APPR.sealedLook(s.content) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: with the questions as they see them, saving nothing
     const ck = $('#apvSealCheck');
     ck.addEventListener('click', async () => { ck.disabled = true; atBtn(ck, 'Checking...', 'busy');
       const { data, error } = await sb.rpc('agent_appraisal_seal_check', { p_snapshot: s.id }); ck.disabled = false;
@@ -18118,11 +18104,12 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
       try { im.setAttribute('href', await toData(u)); } catch (_) { const f = im.closest('.apv-cher'); if (f) f.classList.add('failed'); im.remove(); } }
     $$('video', doc).forEach(v => { const p = v.getAttribute('poster'); v.replaceWith(Object.assign(document.createElement('p'), { className: 'small', textContent: p ? '(A video. Its still frame is shown below.)' : '(A video, not included in this file.)' })); });
     $$('.apv-suburb', doc).forEach(x => x.classList.add('all'));   // the file keeps every sale on show: it has no "Show all" button
+    $$('.apv-doc', doc).forEach(x => x.removeAttribute('data-on'));   // and every page (look 16 on), the price too: it has no tabs to turn them with
     $$('.no-print, button', doc).forEach(x => x.remove()); $$('.mk-other.on', doc).forEach(x => x.classList.remove('on')); $$('.mk-canopen', doc).forEach(x => x.classList.remove('mk-canopen'));
     const styles = $$('style').map(x => x.textContent).join('\n');
     const rec = { format: 'mre.appraisal-seal/1', version: s.version, sealed_at: s.sealed_at, seal_sha256: s.seal_sha256, permanent_link: apVersionUrl(s.chain_id, s.version), files: s.files, content: s.content };
     return `<!doctype html><html lang="en-NZ"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(s.content.title || 'Appraisal')} (sealed copy, version ${esc(s.version)})</title><style>${styles}</style></head>
-<body><main style="max-width:760px;margin:0 auto;padding:24px 16px"><div class="apv">${apValidLine(s)}${apSealLine(s)}<p class="small">Permanent link: ${esc(rec.permanent_link)}</p><p class="small">The price estimate was for the date it was sealed${apValidDay(s) ? '' : '; an appraisal is current for three months from then'}.</p>${missed.length ? `<p class="small" id="sealed-missed">${missed.length === 1 ? 'One photo' : missed.length + ' photos'} couldn't be fetched for this file, so ${missed.length === 1 ? 'it is' : 'they are'} named where ${missed.length === 1 ? 'it' : 'they'} would be: ${esc(missed.join(', '))}.</p>` : ''}${apChangedHTML(s.content)}${doc.innerHTML}
+<body><main style="max-width:760px;margin:0 auto;padding:24px 16px;overflow-wrap:break-word"><div class="apv">${apValidLine(s)}${apSealLine(s)}<p class="small">Permanent link: ${esc(rec.permanent_link)}</p><p class="small">The price estimate was for the date it was sealed${apValidDay(s) ? '' : '; an appraisal is current for three months from then'}.</p>${missed.length ? `<p class="small" id="sealed-missed">${missed.length === 1 ? 'One photo' : missed.length + ' photos'} couldn't be fetched for this file, so ${missed.length === 1 ? 'it is' : 'they are'} named where ${missed.length === 1 ? 'it' : 'they'} would be: ${esc(missed.join(', '))}.</p>` : ''}${apChangedHTML(s.content)}${doc.innerHTML}
 <hr><h2>The seal</h2><p class="small" id="seal-note">To check this copy, compute the SHA-256 of the seal text below; it should equal ${esc(s.seal_sha256)}.</p>
 <textarea readonly id="seal-text" rows="6" style="width:100%;font:12px monospace" aria-label="The seal text">${esc(sealText)}</textarea></div></main>
 <script type="application/json" id="sealed-record">${JSON.stringify(rec).replace(/</g, '\\u003c')}<\/script></body></html>`;   // <\/script>: this code sits inside a script tag on the page
@@ -18260,16 +18247,32 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     PLU.attach(o);
   }
 
+  // 128: where the answers to one appraisal's popups are read and saved. keep: 'p|<appraisal>' while Tim presents, '<sent copy>|<email>' for a seller on their own link
+  function apAskLine(keep) {
+    const at = keep.indexOf('|'), id = keep.slice(0, at), aid = keep.slice(at + 1), put = async (whose, fn, p) => { let e = null; try { e = (await sb.rpc(fn, p)).error; } catch (x) { e = x; } return priSaid(e, whose); };
+    if (id === 'p') return { read: async () => { const { data, error } = await sb.rpc('agent_ask_read', { p_appraisal: aid }); if (error) throw error; return data; }, save: (k, v) => put('The', 'agent_ask_answer', { p_appraisal: aid, p_key: k, p_value: v }), gate: p => put('The', 'agent_ask_gate', { p_appraisal: aid, p }) };
+    // two owners can use one device: someone else may have signed in, in another tab, since this page was opened. What one of them said is never read or saved as the other's
+    const them = async () => { let r = null; try { r = await sb.auth.getSession(); } catch (e) { r = { error: e }; } const s = r && r.data && r.data.session; if (String((s && s.user && s.user.email) || '').toLowerCase() !== aid) throw (r && r.error) || new Error('Please sign in again'); };
+    const mine = async f => { try { await them(); } catch (e) { return Object.assign(priSaid(e, 'Your'), { refused: false }); } return f(); };
+    return { them, read: async () => { await them(); const { data: x, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: id }); if (error || !x) throw error || new Error('please try again'); return { face: x.asks, answers: Object.assign({}, x.answers, x.shared), gates: x.gates, campaign: x.campaign }; },
+      save: (k, v) => mine(() => apPriMine({ sid: id }).save(k, v)), gate: p => mine(() => put('Your', 'vendor_ask_gate', { p_snapshot: id, p })) };
+  }
+
   // 119: a seller's last page, on the newest version only: locked until Tim opens it for them, and the questions before a fee discussion
-  function apVendorLast(d, site, seller, ranges) {
+  function apVendorLast(d, site, seller, ranges, pops) {
     const doc = $('#apvDoc'); if (!seller || (d.newest && d.newest.snapshot_id !== d.snapshot_id)) return;
-    const sid = d.snapshot_id, last = SGU.vendor({ doc, sid, ranges: ranges || [], email: (SESSION && SESSION.user && SESSION.user.email) || '' });
-    SGU.ask({ doc, names: last.names, reach: apTimReach(site, true),
+    const sid = d.snapshot_id, em = (SESSION && SESSION.user && SESSION.user.email) || '', last = SGU.vendor({ doc, sid, ranges: ranges || [], email: em });
+    const way = { names: last.names, reach: apTimReach(site, true),
+      proceed: async (b, say) => { b.disabled = true; let r = null, e = null; try { const x = await sb.rpc('vendor_appraisal_proceed', { p_snapshot: sid }); r = x.data; e = x.error; } catch (x) { e = x; }
+        if (e || !r || !r.prelisting_id) { b.disabled = false; return say(netErr(e) ? 'No signal. Try again when you have signal.' : apTryAgain(site, 'That didn\'t open.')); } apNotify(r.event_id); return viewPrelisting(r.prelisting_id, true); } };
+    // 128: from look 20 every question pops up from the button to the next page, and their answers save as they go
+    if (pops) { const keep = `${sid}|${em.toLowerCase()}`, line = apAskLine(keep), P = AP_PRI; apPriOff();
+      return AKU.attach(Object.assign({ doc, mode: 'vendor', keep, save: line.save, gate: line.gate, fee: async p => { await line.them(); const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); return data; },
+        read: async () => { const x = await line.read(); if (P) { P.boxes = true; P.campaign = x.campaign; } return x; } }, way)); }
+    SGU.ask(Object.assign({ doc,
       send: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); apPriMine({ sid }).finish(); return data; },
       // Your campaign, once he has shared it with them (their answers' boxes know)
-      plan: async () => { for (let n = 0; n < 20; n++) { if (!doc.isConnected) return false; const X = AP_BOX; if (X && X.data) return okId(X.data.campaign); await new Promise(r => setTimeout(r, 500)); } return false; },
-      proceed: async (b, say) => { b.disabled = true; let r = null, e = null; try { const x = await sb.rpc('vendor_appraisal_proceed', { p_snapshot: sid }); r = x.data; e = x.error; } catch (x) { e = x; }
-        if (e || !r || !r.prelisting_id) { b.disabled = false; return say(netErr(e) ? 'No signal. Try again when you have signal.' : apTryAgain(site, 'That didn\'t open.')); } apNotify(r.event_id); return viewPrelisting(r.prelisting_id, true); } });
+      plan: async () => { for (let n = 0; n < 20; n++) { if (!doc.isConnected) return false; const X = AP_BOX; if (X && X.data) return okId(X.data.campaign); await new Promise(r => setTimeout(r, 500)); } return false; } }, way));
   }
 
   // the vendor's own page: the newest copy sent to them, behind their email sign-in
@@ -18303,8 +18306,9 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     AP_PRI = seller ? { mode: 'vendor', sid: d.snapshot_id } : null;   // 050: their own answers, saved as they go
     apDocMail(d.snapshot_id);   // 051: anything of theirs still to tell Tim
     AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(c), ev);
-    if (AP_PRI && APPR.sealedLook(c) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: the questions beside the part each is about; a person it is shared with (092) reads only
-    apVendorExtrasWire(d, ps, c, id, rsite); apVendorPlan(d, c, rsite); if (seller && !(d.newest && d.newest.snapshot_id !== d.snapshot_id) && APPR.sealedLook(c) >= 18) WAY.vendor({ doc: $('#apvDoc'), sid: d.snapshot_id }); apVendorLast(d, rsite, seller, (c.fields || {}).ranges);
+    const pops = APPR.sealedLook(c) >= 20; if (AP_PRI && pops) AP_PRI.boxes = true;
+    if (AP_PRI && !pops && APPR.sealedLook(c) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: the questions beside the part each is about; a person it is shared with (092) reads only
+    apVendorExtrasWire(d, ps, c, id, rsite); apVendorPlan(d, c, rsite); if (seller && !(d.newest && d.newest.snapshot_id !== d.snapshot_id) && APPR.sealedLook(c) >= 18) WAY.vendor({ doc: $('#apvDoc'), sid: d.snapshot_id }); apVendorLast(d, rsite, seller, (c.fields || {}).ranges, pops);
     const pb = $('#apvProceed');
     if (pb) pb.addEventListener('click', async () => {
       if (d.prelisting_id) return viewPrelisting(d.prelisting_id, true);
@@ -18455,7 +18459,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   // who did it: a seller by the copy's own name for them; a person it was shared with, and whose
   const apEvTim = (s, e) => ['shared', 'share_stopped', 'withdrawn', 'fee_offered', 'method_used'].includes(e.kind) && apWho(s, e.actor) === e.actor;   // Tim's own: he is never one of the people it was sent to
   const apEvWho = (s, e) => { const x = (e && e.detail) || {}; return x.share_id && ['opened', 'change_asked', 'update_asked'].includes(e.kind) ? `${x.name}, ${apAsOf(x.by, x.as)}` : apEvTim(s, e) ? 'You' : apWho(s, e.actor); };
-  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : e.kind === 'fee_offered' ? `offered ${apWho(s, x.to)} a fee chat` : e.kind === 'method_chosen' ? `picked a way of selling: ${WAY.name(x.method)}` : e.kind === 'method_used' ? `set the way of selling: ${WAY.name(x.method)}${x.undated ? ` (the agreement's date for the old way, ${x.undated}, was cleared)` : ''}` : AP_EV[e.kind] || e.kind; };
+  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : e.kind === 'fee_offered' ? `offered ${apWho(s, x.to)} a fee chat` : e.kind === 'method_chosen' ? `picked a way of selling: ${WAY.name(x.method)}` : e.kind === 'method_used' ? `set the way of selling: ${WAY.name(x.method)}${x.undated ? ` (the agreement's date for the old way, ${x.undated}, was cleared)` : ''}` : e.kind === 'fee_asked' ? window.SGN.asked(x) : AP_EV[e.kind] || e.kind; };
   function apSharesHTML(sd, newest) {
     const gone = !!apWithdrawalOf(sd, newest);
     // what each of them can open now, in words: the newest copy, an older one only, or nothing
@@ -18588,21 +18592,21 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
      seller's own link it does once he has shared it, and until then they get his thank-you (a copy he looks at says which) */
   async function apPlan(btn, c) {
     if (btn._busy) return; btn._busy = true; try {
-      if ('feeAsk' in btn.dataset && ['own', 'preview'].includes(c.mode)) return atBtn(btn, 'They answer four quick questions here. Present it to go through them together.', 'ok');   // 119
+      if ('feeAsk' in btn.dataset && ['own', 'preview'].includes(c.mode)) return atBtn(btn, 'Their questions pop up here. Present it to go through them together.', 'ok');   // 119
       if (c.mode === 'own') return okId(c.pid) ? cpGo(c.pid) : apPriOpen(btn, c);
       const X = AP_BOX, set = QA.priSet((X && X.set) || c.set);
       if (c.mode === 'preview') return atBtn(btn, `They see "${set.thanks}" here, or Your campaign once you've shared it with them.`, 'ok');
       if (X && !(await X.flush())) { const f = $('.qa-box .qb-s[data-kind="err"]'); if (f) f.closest('[data-qb]').scrollIntoView({ block: 'center' }); return atBtn(btn, 'An answer above hasn\'t saved yet. Check it, then tap here again.', 'err'); }
       if (c.mode === 'present') { if (X && X.whoId) await apPriThem(c).finish(X.whoId); return okId(c.pid) ? cpOver(c.pid, null, null, (X && X.whoId) || '') : atBtn(btn, set.thanks, 'ok'); }
-      await apPriMine(c).finish(); const pid = X && X.data && X.data.campaign; if (okId(pid)) return viewVendorCampaign(pid); atBtn(btn, set.thanks, 'ok');
+      await apPriMine(c).finish(); const pid = (X && X.data && X.data.campaign) || c.campaign; if (okId(pid)) return viewVendorCampaign(pid); atBtn(btn, set.thanks, 'ok');
     } finally { btn._busy = false; }
   }
   function apPriOpen(opener, c) {
     if (c.mode !== 'vendor') return QA.open({ set: c.set, preview: true, opener });
     return QA.open(Object.assign({ opener, set: null }, apPriMine(c)));
   }
-  const priFail = (e, what) => new Error(netErr(e) ? 'This didn\'t ' + what + ': there\'s no signal. Try again when you have signal.' : 'This didn\'t ' + what + '. Please try again.');
-  const priSaid = (e, whose) => e ? { ok: false, offline: netErr(e), message: netErr(e) ? 'That didn\'t save: there\'s no signal. ' + whose + ' answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true };
+  const priFail = (e, what) => new Error(netErr(e) ? 'This didn\'t ' + what + ': there\'s no signal. Try again when you have signal.' : 'This didn\'t ' + what + ': ' + String((e && e.message) || 'please try again').replace(/\.?$/, '.'));
+  const priSaid = (e, whose) => e ? { ok: false, offline: netErr(e), refused: ASK.refused(e), why: String(e.message || 'please try again'), message: netErr(e) ? 'That didn\'t save: there\'s no signal. ' + whose + ' answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true };
   // the seller's own answers on a copy sent to them: the one-at-a-time screen (a copy sealed at look 13 or below) and the boxes share it
   const apPriMine = c => ({
     load: async () => { const { data, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: c.sid }); if (error || !data) throw priFail(error, 'open'); return data; },
@@ -18611,8 +18615,9 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   /* 098: the same questions, each in a box beside the part of the appraisal it is about. Put on the page around the drawing, never in it: not
      in the sealed copy, not in its fingerprint, not in print. A copy sealed at look 13 or below has none, and keeps its button. */
   let AP_BOX = null;
+  const apPriOff = () => { if (AP_BOX) { AP_BOX.flush(); AP_BOX.stop(); AP_BOX = null; } };
   function apPriBoxes(c) {
-    if (AP_BOX) { AP_BOX.flush(); AP_BOX.stop(); AP_BOX = null; }
+    apPriOff();
     const doc = $('#apvDoc .apv-doc') || $('#apvDoc'), cp = doc && $('.apv-cp', doc); if (!cp) return;
     const last = q => { const a = $$(q, doc); return a[a.length - 1] || null; }, wave = last('.apv-wave'), way = last('.apv-mcard, .apv-mcs'), hosts = {};
     const put = (p, el, where) => { if (!el) return; const h = document.createElement('aside'); h.className = 'qa-box no-print'; h.dataset.qaBox = p; h.dataset.nodirty = '1'; h.hidden = true; h.setAttribute('aria-label', 'A question for you'); el.insertAdjacentElement(where, h); hosts[p] = h; };
@@ -18647,7 +18652,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   }
   // one person's answers, and his three corners: the portal suggests from what they said, he ticks
   const apPriSet = (rec, r) => QA.priSet(r.qset && r.qset.qs ? r.qset : (rec.setup || {}).priorities);
-  const apPriTri = (rec, r, set, A) => { const sug = QA.triangle(set, A, (rec.fields || {}).ranges || []), C = r.corners || {}, ticks = { time: !!(C.time && C.time.on), motivation: !!(C.motivation && C.motivation.on), price: !!(C.price && C.price.on) };
+  const apPriTri = (rec, r, set, A, sug) => { sug = sug || QA.triangle(set, A, (rec.fields || {}).ranges || []); const C = r.corners || {}, ticks = { time: !!(C.time && C.time.on), motivation: !!(C.motivation && C.motivation.on), price: !!(C.price && C.price.on) };
     const n = ['time', 'motivation', 'price'].filter(k => ticks[k]).length;
     return `<div class="ap-tri">${QA.triangleSvg(ticks)}<div class="ap-tri-c">${['time', 'motivation', 'price'].map(k => `<label class="ap-tri-k"><input type="checkbox" data-pri-corner="${k}" data-pri-id="${esc(r.id)}"${ticks[k] ? ' checked' : ''}> <strong>${QA.COUNT_NAMES[k]}</strong></label>
           <p class="small ap-tri-s" data-pri-sug="${k}">Suggested: ${sug[k].met === true ? 'met' : sug[k].met === false ? 'not met' : 'not enough to go on'}. ${esc(sug[k].why)}</p>`).join('')}
@@ -18658,17 +18663,27 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   /* 098: his read of where they're at, under the closing panel on his own page only (presenting, on his own say, over the page): the three
      corners, who else decides and whether they've spoken to every agent. The same records and ticks as the Your priorities card. */
   async function apRead(host, rec, sd) {
-    const P = await apPriLoad(rec, sd); if (!host.isConnected) return;
+    const P = await apPriLoad(rec, sd), N = await apAsks(rec, P); if (!host.isConnected) return; if (N) P.rows = P.rows.filter(r => !N.rows.includes(r));
     const said = (A, k, l) => `<li><strong>${l}:</strong> ${A[k] ? esc(QA.answerWords(A[k])) : 'not said yet'}</li>`;
     const f = host.contains(document.activeElement) && document.activeElement.dataset.priCorner ? `[data-pri-corner="${document.activeElement.dataset.priCorner}"][data-pri-id="${CSS.escape(document.activeElement.dataset.priId)}"]` : '';
-    host.innerHTML = `${host.tagName === 'SECTION' ? '<h2>Your read</h2>' : ''}<p class="small">Only you see this. ${P.rows.length ? 'Tick a corner when you\'re satisfied it\'s there.' : 'Nothing answered yet: this fills in as they answer.'}</p>${P.rows.map(r => { const A = {}; P.ans.filter(a => a.source_ref === r.id).forEach(a => { A[a.question_key] = a.value; });
+    host.innerHTML = `${host.tagName === 'SECTION' ? '<h2>Your read</h2>' : ''}<p class="small">Only you see this. ${P.rows.length || (N && N.main) ? 'Tick a corner when you\'re satisfied it\'s there.' : 'Nothing answered yet: this fills in as they answer.'}</p>${N && N.main ? `<div data-read-row="${esc(N.main.id)}"><ul class="ap-pri-quiet small"><li><strong>Signing today:</strong> ${esc(N.sign)}</li></ul>${apPriTri(rec, N.main, null, null, N.sug)}</div>` : ''}${P.rows.map(r => { const A = {}; P.ans.filter(a => a.source_ref === r.id).forEach(a => { A[a.question_key] = a.value; });
       return `<div data-read-row="${esc(r.id)}"><h3 style="margin:12px 0 2px" translate="no">${esc(P.who(r.email, r))}</h3><ul class="ap-pri-quiet small">${said(A, 'pri_deciders', 'Anyone else deciding')}${said(A, 'pri_met_all', 'Spoken to all the agents they plan to')}</ul>${apPriTri(rec, r, apPriSet(rec, r), A)}</div>`; }).join('<hr class="soft" style="margin:12px 0">')}`;
     if (f && host.querySelector(f)) host.querySelector(f).focus({ preventScroll: true }); apPriTicks(host, () => { apRead(host, rec, sd); if ($('#apPri')) apPriCard(rec, sd); });
   }
+  // 128: what the popups were told, by any of them, as one picture beside what he already knew. Null for a copy sent before them, which keeps the card below as it was.
+  // main: the row his three corners are kept on (one he has ticked already, else what they said together, else the newest)
+  async function apAsks(rec, P) {
+    if (rec.status === 'sent' && !rec.asks) return null; let set = rec.asks || null;
+    if (!set) { try { const { data, error } = await sb.rpc('agent_ask_defaults'); if (error || !data) return null; set = APPR.isBasic(rec.setup) ? Object.assign({}, data, { mode: 'none' }) : data; } catch (_) { return null; } }
+    const rows = P.rows.filter(r => (r.qset || {}).v === 2), A = {}, G = ASK.joinGates(rows.map(r => r.gates)), up = (x, y) => (x < y ? -1 : x > y ? 1 : 0), on = r => ['time', 'motivation', 'price'].some(k => ((r.corners || {})[k] || {}).on);
+    P.ans.slice().sort((x, y) => up(x.answered_at, y.answered_at)).forEach(a => { A[a.question_key] = a.value; });
+    const main = rows.slice().sort((x, y) => (on(y) - on(x)) || ((y.together === true) - (x.together === true)) || up(y.updated_at, x.updated_at))[0] || null;
+    return { set, rows, A, G, main, list: ASK.told(set, A, G), sug: ASK.triangle(set, A, (rec.fields || {}).ranges || []), sign: ASK.saidNo(A, G) ? 'not today' : ASK.saidYes(A, G) || (G.fee && G.fee.ready) ? 'yes' : 'not said yet' };
+  }
   async function apPriCard(rec, sd) {
     const box = $('#apPri'); if (!box) return;
-    const { chain, rows, ans, who } = await apPriLoad(rec, sd);
-    if (!$('#apPri')) return;
+    const P0 = await apPriLoad(rec, sd), { chain, ans, who } = P0, N = await apAsks(rec, P0), rows = N ? P0.rows.filter(r => !N.rows.includes(r)) : P0.rows;
+    if (!box.isConnected) return;
     const person = r => {
       const set = apPriSet(rec, r), mine = ans.filter(a => a.source_ref === r.id), A = {}; mine.forEach(a => { A[a.question_key] = a.value; });
       const at = t => t ? fmtDT(t) : '';
@@ -18685,15 +18700,29 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
           ${sugs.map(([k, x]) => `<div class="ap-pri-sug"><label class="aps-show"><input type="checkbox" data-pri-show="${esc(k)}" data-pri-id="${esc(r.id)}"${x.shown ? ' checked' : ''}> Show them: <strong>${esc(qtext(k))}</strong></label>
             <p style="margin:2px 0 2px 26px">${esc(QA.answerWords(x.answer))}</p><p class="small" style="margin:0 0 6px 26px">From: ${(x.sources || []).map(sx => esc(PRI_SRC[sx.kind] || sx.kind) + (sx.text ? ': "' + esc(String(sx.text).slice(0, 160)) + '"' : '')).join('; ')}</p></div>`).join('')}</div></details>` : ''}</div>`;
     };
-    box.innerHTML = `<h2>Your priorities</h2><p class="small" style="margin:0 0 6px">Only you see this. Each person who opens the questions from their appraisal shows here, with the wording they saw, and anyone who answered with you while you presented.</p>
+    const news = () => { const seen = [], by = k => ans.filter(a => a.question_key === k).sort((x, y) => x.answered_at < y.answered_at ? 1 : -1).filter(a => { const w = QA.answerWords(a.value), id = k + '|' + w; return seen.includes(id) ? false : seen.push(id); });
+      const more = ans.filter(a => N.rows.some(r => r.id === a.source_ref) && !N.list.some(x => x.key === a.question_key));   // answered, then taken off the list
+      const line = (a, own) => own && N.rows.length < 2 ? '' : `<p class="small" style="margin:0">${own ? '' : `${esc(ASK.words(a.value))}: `}${N.rows.length > 1 ? `<span translate="no">${esc(who((P0.rows.find(r => r.id === a.source_ref) || {}).email, P0.rows.find(r => r.id === a.source_ref)))}</span>, ` : ''}${esc(fmtDT(a.answered_at))}</p>`;
+      const item = x => { const L = by(x.key); return `<li data-pri-ans="${esc(x.key)}"><p class="small" style="margin:0"><strong>${esc(x.text)}</strong></p><p style="margin:2px 0"${x.how === 'none' || x.how === 'skipped' ? ' class="small"' : ''}>${esc(x.says)}</p>${x.how === 'known' ? '<p class="small" style="margin:0">You knew this, so it isn\'t asked.</p>' : L.map((a, i) => line(a, !i)).join('')}</li>`; };
+      const st = r => `<p class="small" data-pri-row="${esc(r.id)}" style="margin:0 0 4px"><strong translate="no">${esc(who(r.email, r))}</strong>: ${esc(r.finished_at ? 'finished ' + fmtDT(r.finished_at) : 'started ' + fmtDT(r.started_at))}${r.with_tim_at ? ' <span class="pill" data-pri-inperson>With you in person</span>' : ''}${r.finished_at && !r.seen_at ? ` <button class="btn link" type="button" data-pri-seen="${esc(r.id)}">Done: take it off Needs you</button>` : ''}</p>`;
+      const told = N.list.filter(x => x.how !== 'none').length, owed = N.rows.filter(r => r.quote_at && !r.quote_done_at), here = AKU.unsent('p|' + rec.id);
+      return `<h2>What they've told you</h2><p class="small" style="margin:0 0 6px">Only you see this. ${plink(`appraisals/${rec.id}/questions`, rec.status === 'sent' ? 'See the questions' : 'Change the questions', 'btn link')}</p>
+        ${here.waiting ? `<p class="small" data-pri-unsent>${here.waiting === 1 ? 'One answer isn\'t saved yet. It\'s' : here.waiting + ' answers aren\'t saved yet. They\'re'} kept on this device, and will save when there's signal.</p>` : ''}${here.stuck.map(x => `<div class="card note tight" data-pri-stuck="${esc(x.key)}"><p style="margin:0"><strong>${esc(x.q)}</strong> ${esc(x.says)}</p><p class="small" style="margin:2px 0 0">${x.stuck === 'old' ? 'Kept on this device and not saved, because a newer answer came in first.' : 'Kept on this device and not saved, because that question has changed since, or isn\'t asked here now.'}</p><button type="button" class="btn ghost" data-pri-clear="${esc(x.key)}">Clear it</button></div>`).join('')}${owed.map(r => `<div class="card note tight" data-pri-quote="${esc(r.id)}"><p style="margin:0"><strong>Prepare a quote</strong>${r.together ? '' : ` for <span translate="no">${esc(who(r.email, r))}</span>`}. You said you would, ${esc(fmtDT(r.quote_at))}.</p><button type="button" class="btn ghost" data-pri-quoted="${esc(r.id)}">Quote done</button></div>`).join('')}
+        ${N.rows.map(st).join('')}${N.main ? apPriTri(rec, N.main, null, null, N.sug) : ''}
+        ${told ? `<details class="acc" open><summary>Their answers</summary><div class="in"><ol class="ap-pri-ans">${N.list.map(item).join('')}${more.map(a => `<li data-pri-ans="${esc(a.question_key)}"><p class="small" style="margin:0"><strong>${esc((a.value || {}).q || a.question_key)}</strong></p><p style="margin:2px 0">${esc(QA.answerWords(a.value))}</p>${line(a, true)}</li>`).join('')}</ol></div></details>` : '<p class="small" id="apPriNone">No answers yet.</p>'}`; };
+    box.innerHTML = N ? news() + (rows.length ? `<details class="acc"><summary>From an earlier version</summary><div class="in">${rows.map(person).join('<hr class="soft" style="margin:12px 0">')}</div></details>` : '') : `<h2>Your priorities</h2><p class="small" style="margin:0 0 6px">Only you see this. Each person who opens the questions from their appraisal shows here, with the wording they saw, and anyone who answered with you while you presented.</p>
       ${rows.length ? rows.map(person).join('<hr class="soft" style="margin:12px 0">') : '<p class="small" id="apPriNone">No answers yet.</p>'}
       <div class="toolbar"><button class="btn ghost" type="button" id="apPriSuggest">Suggest answers from what they've told you</button></div><p class="small" style="margin:0">Drafted only from what they've told you in writing and the What I heard lines you ticked for them. Nothing shows to them until you tick it.</p>`;
-    apPriTicks(box, () => { apPriCard(rec, sd); if ($('#apTimRead')) apRead($('#apTimRead'), rec, sd); });
+    const again = () => { apPriCard(rec, sd); if ($('#apTimRead')) apRead($('#apTimRead'), rec, sd); }; apPriTicks(box, again);
+    $$('[data-pri-clear]', box).forEach(b => b.addEventListener('click', () => { AKU.clear('p|' + rec.id, b.dataset.priClear); again(); }));
+    // an answer kept on this device from presenting has gone: the card shows it
+    if (!box._sent) { box._sent = e => { if (!box.isConnected) document.removeEventListener('asks-sent', box._sent); else if (e.detail === 'p|' + rec.id) again(); }; document.addEventListener('asks-sent', box._sent); }
     $$('[data-pri-show]', box).forEach(c => c.addEventListener('change', async () => { c.disabled = true;
       const { error } = await sb.rpc('agent_priorities_show', { p_id: c.dataset.priId, p_key: c.dataset.priShow, p_on: c.checked }); c.disabled = false;
       if (error) { c.checked = !c.checked; toast(netErr(error) ? 'Not saved: no signal.' : error.message, 'err'); } }));
     $$('[data-pri-seen]', box).forEach(b => b.addEventListener('click', async () => { b.disabled = true; const { error } = await sb.rpc('agent_priorities_seen', { p_id: b.dataset.priSeen }); if (error) { b.disabled = false; return; } apPriCard(rec, sd); }));
-    const sg = $('#apPriSuggest'); sg.addEventListener('click', async () => { sg.disabled = true; atBtn(sg, 'Reading what they\'ve told you...', 'busy');
+    $$('[data-pri-quoted]', box).forEach(b => b.addEventListener('click', async () => { b.disabled = true; const e = await sb.rpc('agent_ask_quote_done', { p_id: b.dataset.priQuoted }).then(x => x.error, x => x); if (e) { b.disabled = false; return toast(netErr(e) ? 'Not saved: no signal.' : e.message, 'err'); } apPriCard(rec, sd); }));
+    const sg = $('#apPriSuggest'); if (sg) sg.addEventListener('click', async () => { sg.disabled = true; atBtn(sg, 'Reading what they\'ve told you...', 'busy');
       let data = null, error = null; try { const r = await sb.functions.invoke('doc-prefill', { body: { mode: 'priorities_prefill', appraisal_id: chain } }); data = r.data; error = r.error; } catch (e) { error = e; }
       const j = await fnJson(data, error); sg.disabled = false;
       if (!j || !j.ok) { atBtn(sg, (j && (j.message || j.error)) || (netErr(error) ? 'No signal. Try again when you have signal.' : 'That didn\'t work. Try again in a minute.'), 'err'); return; }
@@ -20868,7 +20897,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     const w = C.to_walk, acts = PR.cant ? `<div class="card note tight" id="prCantHow" role="status"><p>Tap the one you couldn't deliver.</p><div class="toolbar"><button class="btn ghost" type="button" id="prCantStop">Never mind</button></div></div>`
       : `${PR.rest && PR.rest.batch === O.id ? `<div class="card okc tight" id="prRestDone" role="status"><p>${outN(PR.rest.rows.length, 'letterbox', 'letterboxes')} marked delivered today. <button class="btn link" type="button" id="prRestUndo">Undo</button></p></div>` : ''}
         ${w ? `<button class="btn primary pr-full" type="button" id="prRest">Mark the rest delivered today</button><button class="btn ghost pr-full" type="button" id="prCant">Couldn't deliver one</button>` : C.delivered ? `<div class="card okc tight" id="prAllDone"><p class="small" style="margin:0">${C.to_check ? 'The ones ready to go are all delivered.' : 'All done. Nothing left to walk in this batch.'}</p></div>` : ''}
-        ${C.to_check || !O.rows.some(r => (r.flags || []).length) ? '' : `<p class="small">${plink(`prospecting/batch/${O.id}/check`, 'What was checked before printing')}</p>`}`, a = $('#prActs');
+        ${C.to_check || !O.rows.some(r => (r.flags || []).length) ? '' : `<div class="toolbar">${plink(`prospecting/batch/${O.id}/check`, 'What was checked before printing', 'btn ghost')}</div>`}`, a = $('#prActs');
     if (a._h !== acts) { a._h = acts; a.innerHTML = acts; }
     if (prWide()) prListFromOpen();
   }
@@ -22368,7 +22397,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     const btns = !live ? `<button class="btn primary" type="button" id="dhConnect">${s.status === 'reconnect' ? 'Reconnect DwellHub' : 'Connect DwellHub'}</button>`
       : (full ? (due || s.status === 'waiting' ? '<button class="btn primary" type="button" id="dhSend" data-scope="changes">Send now</button>' : '')
         : `<button class="btn ${+s.held ? 'ghost' : 'primary'}" type="button" id="dhTrial" data-scope="trial">Send a trial of 5</button><button class="btn ${+s.held ? 'primary' : 'ghost'}" type="button" id="dhAll" data-scope="all">Send everything</button>${due ? '<button class="btn ghost" type="button" id="dhSend" data-scope="changes">Send my changes</button>' : ''}`)
-        + '<button class="btn link" type="button" id="dhStop">Stop</button>';
+        + '<button class="btn ghost" type="button" id="dhStop">Stop</button>';
     main().innerHTML = `<div class="view-pad dh" id="dhPage"><h1>DwellHub ${qm('Your Sales library sends its sales to your DwellHub agent profile, so you no longer upload REINZ files there by hand. Sale facts only, with your corrections: no photos, notes or names, and no adverts unless you switch them on below. A sale you leave out of appraisals is not sent. What owners see is your own setting on DwellHub.')}</h1>
       <div class="card tight" id="dhState" data-status="${esc(s.status)}"><p style="margin:0"><strong id="dhStatus">${esc(DH_STATE[s.status] || 'Not connected')}</strong>${live && s.connected_at ? ` <span class="small">since ${esc(dhWhen(s.connected_at))}</span>` : ''}</p>
         ${s.note ? `<p class="small" id="dhNote" style="margin:6px 0 0">${esc(s.note)}</p>` : ''}
@@ -22471,6 +22500,8 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
       viewPitch();
     } else if (PITCH_ON) boot().catch(console.error);
   });
+  // 128: answers to an appraisal's popups kept on this device go from whatever page is open, for the person who gave them
+  { const me = () => OFF.on ? '' : String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase(); AKU.sends({ in: () => !!me(), whole: k => k.indexOf('p|') === 0, mine: k => !!me() && (k.indexOf('p|') === 0 ? !!IS_AGENT : k.slice(k.indexOf('|') + 1) === me()), line: apAskLine }); }
   I18N.init(); I18N.setHooks({ pick: c => chooseLang(c) });
   if (APP_TRANSLATION) { const l0 = readLocalLang(); if (l0 && l0 !== 'en') chooseLang(l0, { fromRecord: true }); }
 
