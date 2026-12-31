@@ -2152,6 +2152,14 @@ body:not(.pnav-on) .apl-tot { padding-right: 66px; }   /* clear of the light and
 /* look 19: page three is the fee and the agreement alone. The documents, and the one chip to them, are on the other two */
 @media screen { .apv-doc[data-ends][data-on="3"] :is(.apv-docs, .apv-jump) { display: none; } }
 @media screen { .apv-doc[data-on="1"] :is(.apv-page, .apv-chip):is([data-page="2"], [data-page="3"]), .apv-doc[data-on="2"] :is(.apv-page, .apv-chip):is([data-page="1"], [data-page="3"]), .apv-doc[data-on="3"] :is(.apv-page, .apv-chip):is([data-page="1"], [data-page="2"]) { display: none; } }
+/* look 20 (128): the price between them, and the two pages that come and go (asks-ui.js): for sellers still seeing other agents, and Tim's note about a quote */
+@media screen {
+  .apv-doc:is([data-on="1"], [data-on="2"], [data-on="3"]) :is(.apv-page, .apv-chip)[data-page="price"], .apv-doc[data-on="price"] :is(.apv-page, .apv-chip[data-page]):not([data-page="price"], [data-page="docs"]) { display: none; }
+  .apv-doc[data-priced][data-on="1"] :is(.apv-docs, .apv-chip[data-page="docs"]), .apv-doc:is([data-on="others"], [data-on="quote"]) :is(.apv-docs, .apv-jump) { display: none; }
+  .apv-doc[data-on="others"] .apv-page:not([data-page="others"]), .apv-doc[data-on="quote"] .apv-page:not([data-page="quote"]), .apv-doc:not([data-on="others"]) .apv-page[data-page="others"], .apv-doc:not([data-on="quote"]) .apv-page[data-page="quote"] { display: none; }
+  .apv-doc:not([data-on]) [data-to-price] { display: none; }
+}
+@media (max-width: 599px) { .apv-doc .apv-pages[data-four] { display: grid; grid-template-columns: 1fr 1fr; } }
 
 .apv-doc .apv-plans { align-items: flex-start; gap: 14px; padding: 4px 2px 8px; margin: 0; scrollbar-width: none; }
 .apv-doc .apv-plans::-webkit-scrollbar { display: none; }
