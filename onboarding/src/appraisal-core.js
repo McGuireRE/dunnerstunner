@@ -17,13 +17,13 @@
   // the wording rules for anything a vendor sees: condition is "current condition", never "as is"; no fee or commission
   const BANNED = [/\bas[\s-]+is\b/i, /\bfees?\b/i, /\bcommissions?\b/i];
   // 053 (Tim, 2 December 2026): the fee message says where fee wording can go
-  const FEE_WHERE = 'Fees can only be mentioned in the closing panel\'s blurb (under Closing panel) or the Your priorities opening line. Please move these words there.';
+  const FEE_WHERE = 'Fees can only be mentioned in the closing panel\'s blurb (under Closing panel). Please move these words there.';
   const feeWords = t => BANNED[1].test(String(t || '')) || BANNED[2].test(String(t || ''));
   const wordingProblem = t => { const s = String(t || ''); if (BANNED[0].test(s)) return 'Please write "current condition" rather than "as is".'; if (feeWords(s)) return FEE_WHERE; return ''; };
   // 050 (Tim, 1 December 2026): the closing panel's blurb and the Your priorities opening line may talk about the fee in words, but never
   // a figure. Only text kept under these two keys; everything else keeps the rule above. The database's appraisal_wording_problem is the same.
   const FEE_KEYS = ['feeBlurb', 'feePreamble'];
-  const FIGURE_PROBLEM = 'The closing words and the opening line of Your priorities can mention fees, but never a figure. Take out any numbers, dollar signs or percentages.';
+  const FIGURE_PROBLEM = 'The closing words can mention fees, but never a figure. Take out any numbers, dollar signs or percentages.';
   const figureProblem = t => /[0-9$%]|\bper ?cent\b|\bpercent\b/i.test(String(t || '')) ? FIGURE_PROBLEM : '';
   function wordingOf(v) {
     const plain = [], fee = [];

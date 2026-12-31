@@ -9,7 +9,9 @@
   // his three rules: all three a yes, or it isn't time. The database works the same out for itself (vendor_fee_ask)
   const RULES = [['everyone', 'Everyone who\'s deciding will be there', 'someone who\'s deciding can\'t be there yet'], ['choice', 'You\'re the agent they\'d choose', 'they\'re still choosing an agent'], ['ready', 'They\'re ready to sign that day', 'they\'re not ready to sign that day']];
   const missing = d => RULES.filter(([k]) => !d || d[k] !== true).map(r => r[2]), joined = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
-  const says = d => d && d.yes === true ? 'Ready on all counts.' : `Not yet, because ${joined(missing(d))}.`;
+  // 128: from look 20 there are two, and a quote for a seller who isn't ready or still has agents to see
+  const says2 = d => (d.changed ? 'They changed their mind. ' : '') + (d.yes === true ? 'Everyone can be there, and they\'re ready to sign.' : d.quote === true ? d.ready === false ? 'Not today, so they\'re expecting your quote.' : 'Still seeing other agents, so they\'re expecting your quote.' : d.everyone === false ? 'Someone who\'s deciding can\'t be there yet.' : 'They didn\'t say if they\'re ready.');
+  const says = d => d && d.v === 2 ? says2(d) : d && d.yes === true ? 'Ready on all counts.' : `Not yet, because ${joined(missing(d))}.`;
 
   // The terms, folded. n: the summary's number in the database (0 to 7 are the plain-English guide's own parts, so its words start the summary). A
   // clause is in one part only, and every clause is in one (a test checks). at: clauses, or [clause, first item, last item] for part of one
