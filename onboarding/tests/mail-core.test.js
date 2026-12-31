@@ -353,6 +353,13 @@ const base = () => ({
     ok(n3.subject === 'A vendor opened their appraisal: an appraisal', 'opened notice, nothing known: ' + n3.subject);
     const n4 = M.appraisalEventNotice({ kind: 'update_asked', who: 'Robin', address: '9 Example Road' });
     ok(n4.subject === 'Robin asked for an updated appraisal: 9 Example Road' && n4.body === 'Robin asked for an updated appraisal of 9 Example Road. The one they have is out of date, so its price estimate is no longer current.' && !/three months/.test(n4.body), 'asked for an update: ' + n4.subject);
+    // 128: from the questions between the pages: ready, a quote to prepare, a change of mind, or a plain ask
+    { const f = d => M.appraisalEventNotice({ kind: 'fee_asked', who: 'Robin', address: '9 Example Road', detail: Object.assign({ v: 2 }, d) });
+      const r = f({ yes: true, everyone: true, ready: true, sample: true }), q = f({ quote: true }), n = f({ quote: true, ready: false, everyone: true }), c = f({ yes: true, changed: true }), a = f({ everyone: false });
+      ok(r.subject === 'Robin is ready to go ahead: 9 Example Road' && /can be there, and they'd like the sample agreement for their lawyer first\.$/.test(r.body), 'ready: ' + JSON.stringify(r));
+      ok(q.subject === 'Robin is waiting for your quote: 9 Example Road' && /still has other agents to see/.test(q.body), 'a quote to prepare: ' + JSON.stringify(q));
+      ok(/asked about your fee/.test(n.subject) && /Ready to sign that day: no\.\n\nThey were told you'll prepare a quote/.test(n.body) && !/other agents/.test(n.body), 'not ready, so a quote: ' + JSON.stringify(n));
+      ok(/changed their mind and is now ready/.test(c.body) && /can be there: no\./.test(a.body) && !/Ready to sign|undefined/.test(a.body), 'a change of mind, and a plain ask: ' + JSON.stringify([c, a])); }
     // 098: a seller changed answers he had: the questions, never an answer
     const c1 = M.appraisalChangesNotice({ who: 'Robin Lee', address: '9 Example Road', questions: ['When would you like to be sold?'], answers: ['SECRET'], portalUrl: 'https://portal.dunnerstunner.co.nz/appraisals/x' }), c0 = M.appraisalChangesNotice({ who: 'robin@example.com' });
     ok(c1.subject === 'Robin changed an answer: 9 Example Road' && /^Robin Lee changed their answer to this question on their appraisal for 9 Example Road:\n\n- When would you like to be sold\?/.test(c1.body) && /What they say now is on the appraisal/.test(c1.body) && /appraisals\/x/.test(c1.body) && !/SECRET/.test(c1.body), 'changed answer: ' + c1.body);
