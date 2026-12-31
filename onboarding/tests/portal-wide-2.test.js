@@ -122,9 +122,6 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     await go(p, 'appraisals/AVM/setup', 1800);
     await p.click('[data-aps-jump="apsOrder"]'); await wait(p, 900);
     { const o = await r(p, '#apsOrder'); const vh = await p.evaluate(() => innerHeight); expect(o && o.t >= -2 && o.t < vh, `${tag} Set-up: the jump link brings Sections and order into view (top ${o && o.t}, window ${vh})`); }
-    { const q0 = await p.inputValue('#apsPriQ0'), q1 = await p.inputValue('#apsPriQ1'); await p.click('[data-aps-pri-down="0"]'); await wait(p, 500);
-      const n0 = await p.inputValue('#apsPriQ0'), n1 = await p.inputValue('#apsPriQ1'); expect(q0 !== q1 && n0 === q1 && n1 === q0, `${tag} Set-up: Down moves the first question to second`);
-      await p.click('[data-aps-pri-up="1"]'); await wait(p, 500); expect((await p.inputValue('#apsPriQ0')) === q0, `${tag} Set-up: Up moves it back`); }
     // comparables
     await go(p, 'appraisals/AVM/comps', 1800); await wideMain(p, w, `${tag} Comparables`);
     { const rule = await r(p, '#cmpRule'), page = await r(p, '#cmpPage'); expect(rule && page && rule.w > page.w - 4, `${tag} Comparables: the rule card is full width (${rule && rule.w} of ${page && page.w})`);

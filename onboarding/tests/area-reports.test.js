@@ -123,6 +123,15 @@ const seed = () => ({
       expect(d.area_report_copies.length === 2 && JSON.stringify(d.area_report_copies[0]) === c1 && d.area_report_copies[1].content.rows.length === 7 && await T(p, '#arUrl') === link, 'Update it: a second copy on the same link, the first untouched');
       expect(await p.locator('#arBin').count() === 0, 'a made one has no throw away'); await p.goto(PB + `area-reports/${RID}/setup`); await p.waitForSelector('#arSetup'); expect(await p.locator('#arBin').count() === 0, 'nor on its set-up');
 
+      // 125: a suburb joined to his since: its screen, the preview and Update it count every one it names, and none is called new until it is updated
+      const snap = await p.evaluate(() => localStorage.getItem('mockdb')), ar = d.area_reports[0].suburbs[0], sold = d.area_report_copies[1].content.areas[0].sold;
+      await put(p, "d.suburb_groups.push({id:'G9',name:'Rbvale and beyond',kind:'group',mode:'one_suburb',suburbs:[a,'Rbbeyond'],note:'',created_at:new Date().toISOString(),updated_at:new Date().toISOString()}); d.market_sales.push(Object.assign({},d.market_sales[1],{id:'S11',address:'11 Rbbeyond Road',suburb:'Rbbeyond',price:630000}))", ar);
+      await p.goto(PB + 'area-reports/' + RID); await p.waitForSelector('#arUpdate'); expect(/No new sales since/.test(await T(p, '#arUpd')), 'a join is not a new sale: ' + await T(p, '#arUpd'));
+      await p.goto(PB + 'area-reports/' + RID + '/preview'); await p.waitForSelector('#arPreview .arp h1'); t = await T(p, '.arp'); expect(/11 Rbbeyond Road/.test(t) && /Rbvale and beyond/.test(t), 'the preview counts the joined one too');
+      await p.goto(PB + 'area-reports/' + RID); await p.waitForSelector('#arUpdate'); await p.click('#arUpdate'); await p.waitForFunction(() => JSON.parse(localStorage.getItem('mockdb')).area_report_copies.length === 3); d = await db(p);
+      expect(d.area_report_copies[2].content.areas[0].sold === sold + 1 && d.area_reports[0].suburbs[0] === ar && d.area_reports[0].suburbs.includes('Rbbeyond') && JSON.stringify(d.area_report_copies[0]) === c1, 'Update it: every suburb it names counted and kept, the first copy untouched: ' + d.area_reports[0].suburbs);
+      await p.evaluate(s => localStorage.setItem('mockdb', s), snap); await p.goto(PB + 'area-reports/' + RID); await p.waitForSelector('#arUpdate');
+
       // a buyer, from People, with New on the list
       await p.goto(PB + 'area-reports'); await p.click('#arNew'); await p.fill('#arNewQ', 'sam'); await p.click('[data-arwho="C2"]'); await p.waitForSelector('#arSetup'); await p.click('label:has(input[value="buyer"])'); await p.waitForSelector('#arAddr'); d = await db(p);
       expect(d.area_reports.length === 2 && d.area_reports[1].kind === 'buyer' && d.area_reports[1].lead_id === null, 'Looking to buy: one draft, not two: ' + d.area_reports.map(x => x.kind)); const BID = d.area_reports[1].id;

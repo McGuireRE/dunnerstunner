@@ -2872,6 +2872,41 @@ read, because a party may read their agreement's row. Trigger `agreement_notes_a
 
 Undo: `124_private_notes_undo.sql`, after the old page is back. Practice run: `tests/private-notes-practice.sql`. Local: `node onboarding/tests/private-notes-local.js`.
 
+## 125: an area report counts every suburb it names (built 31 December 2026, not live)
+
+`area_report_lines` reads the sales of every suburb in `area_report_units(suburbs)`, not only the ones saved, so a report saved before its suburb was joined to others (a `one_suburb` group) counts all that its heading
+names: on his screen, in the preview and in a new copy. `agent_area_report_make` then keeps them all in `area_reports.suburbs`, his own first (left as saved if that would pass 16; its copies still count them all, but sales in the ones not kept never show as "since"). `area_report_since` and
+`agent_area_reports` are unchanged: until it is updated, "N sales since" is about the suburbs its copy covers. Nothing stored changes when it is applied, and sealed copies never do. No page change.
+
+Undo: `125_area_report_joined_undo.sql`. Practice run: `tests/area-joined-practice.sql`. Local: `node onboarding/tests/area-joined-local.js`.
+
+## 126: the signing check (built 31 December 2026, NOT applied; needs 119). Undo: 126_signing_check_undo.sql
+
+Trigger `signatures_same` (before insert on `signatures`, function `guard_signature_same`): a client's signature is refused unless its `snapshot` is what the agreement says at that moment: `address`, `legal_choice` (against
+`legal.choice`), `config` and `answers` (each through `signed_terms(jsonb)`: an empty box is the same as none, and names beginning with `_` and `agent_notes` are left out), `people` (names and emails, in any order), and the
+signer's name. `vendor_sign` and `agent_sign_in_person` aren't changed: both already hold the agreement's row, and the trigger holds its people's rows, so neither moves between the look and the signature (an owner added at that very moment counts as added after). Refused with the hint `agreement_moved` (the page then shows the
+agreement as it is now), or `signing_page_old` for a page that doesn't send `address` and `legal_choice`, so the page goes live first. Not looked at: Tim's own countersignature (the terms are fixed by then), and a signature made by
+tapping (119, `snapshot.tap`, which only `vendor_signup_agree` can make and which has its own check). `agreement_version` isn't compared: a change of version needs a plan for the agreements still open.
+Practice run: `tests/signing-check-practice.sql`. Local: `node onboarding/tests/signing-check-local.js` (with two connections at once, and 119's own test with 126 on top).
+
+## 127: how a page ends (built 31 December 2026, NOT applied; needs 122, nothing from 125 or 126)
+
+`appraisal_snapshot_build` seals look 19 (it was 18), and nothing else changes. From look 19 the page draws the key documents, as one quiet list, above each page's last step, and page one's button says "Customising Your Campaign".
+No stored row changes: a copy already sent keeps its look and draws exactly as it was sent (tests/page-endings-core.test.js checks looks 1 to 18 letter for letter against 94d1e8b). The page goes live first, then 127.
+
+Undo: `127_page_endings_undo.sql`; it stops once an appraisal has been sent at look 19. Practice run: `tests/page-endings-practice.sql` (from `page-endings-rollback.js`). Local: `node onboarding/tests/page-endings-local.js`.
+
+## 128: the questions between an appraisal's pages (built 31 December 2026, NOT applied; needs 127). Undo: 128_appraisal_questions_undo.sql (before 127's)
+
+No new table. Rules: `src/asks-core.js`, the same as the database's (`tests/asks-local.js` compares them). Notes: `APPRAISAL-QUESTIONS-PLAN.md`.
+- `signup_settings.asks`: Tim's default questions ({} = the standard ones). `appraisal_views.asks`: one appraisal's own, null = the defaults, filled in when it is sent (trigger `appraisal_views_asks`).
+- `appraisal_priorities.gates`: what was skipped, who was there, ready or not, a change of mind. `quote_at`, `quote_done_at`: a quote he owes, until he ticks it off. A row for the room may now have no members.
+- New `qa_questions` rows; answers stay in `qa_answers`.
+- Functions: `ask_std`, `ask_set`, `ask_problem`, `ask_face`, `ask_answer`, `ask_defaults`, `ask_for`, `ask_flat`, `ask_gate_put`, `ask_look`, `ask_gates_of`, `ask_fee_asked` (nobody can call these), `agent_ask_defaults`, `agent_ask_defaults_save`,
+  `agent_ask_save`, `agent_ask_read`, `agent_ask_answer`, `agent_ask_gate`, `agent_ask_quote_done` (the agent), `vendor_ask_gate` (a recipient).
+- Changed: `appraisal_snapshot_build` (look 20), `ap_pri_for`, `ap_pri_answer`, `ap_pri_who`, `vendor_priorities_read`, `vendor_fee_ask`, `agent_appraisal_new_version`.
+- Go-live: the page first, then this. The `notify` function after it (mail-core.js). Tests: `asks-local.js`, `asks-practice.sql` (made by `asks-rollback.js`), `asks*.test.js`.
+
 ## 129 The Sales library update looks back three months (NOT APPLIED)
 No new table, column or function. `agent_sales_run_start`: `from_month` is three months before this month (or, 095, the last month a finished
 update reached when that is longer ago). `agent_sales_run_finish`: after the 7th, the month three back closes off, once, if the run read it.

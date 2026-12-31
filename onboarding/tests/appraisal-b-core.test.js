@@ -29,7 +29,7 @@ const wNew = NEW.writeStandard(SETUP_A, ranges, ctx), wOld = OLD.writeStandard(S
 // the one addition: the opinion of price carries Tim's price wording (setup.priceWording, the agreed default when not set)
 // and (Tim, 30 November 2026) the campaign heading is about the recommendation: "Recommended marketing method", not "How I would sell it"
 // and (Tim, 1 December 2026, look 5) the stored wording is about the seller: each new phrase the set-up writes is put back to its old words
-const OLD_OF = [['The price opinion', 'My opinion of price'], ['The recommended method is marked.', 'My recommendation is marked.'], ['Offers any time: every one is brought to you', 'Offers any time: I bring every one to you'],
+const OLD_OF = [['The price estimate', 'My opinion of price'], ['The recommended method is marked.', 'My recommendation is marked.'], ['Offers any time: every one is brought to you', 'Offers any time: I bring every one to you'],
   ['to show how your home could be presented.', 'to show you how I would present your home.']].concat(NEW.METHODS.map(m => [NEW.methodSentence(SETUP_A.campaign, m.key), OLD.methodSentence(SETUP_A.campaign, m.key)]));
 const unWord = j => OLD_OF.reduce((t, [n, o]) => t.split(n).join(o), j);
 // and (049, look 7) Key documents is written last: taken off before comparing
@@ -143,7 +143,7 @@ expect(/To wake up to the sun/.test(r.h) && /call me, Tim/.test(r.h), 'the ticke
 expect(/Which buyers would be attracted to your property/.test(r.h) && /Gardeners/.test(r.h), 'the ticked ideal buyers are shown');
 expect(/What clients say/.test(r.h) && /From Tim's Google reviews\./.test(r.h) && /Sam, October 2026/.test(r.h) && /&lt;b&gt;wonderful/.test(r.h) && !/UNTICKED REVIEW|GONE REVIEW/.test(r.h) && !/No fees/.test(r.h), 'reviews: ticked, still on Google, escaped, and none a vendor may not read');
 expect(/aria-label="5 out of 5 stars"/.test(r.h), 'stars are labelled for screen readers');
-const order = ['apv-intro', 'apv-heard', 'The price opinion', 'apv-home', 'apv-buyers', 'Tim is not like other agents', 'apv-reviews'].map(t => r.h.indexOf(t));
+const order = ['apv-intro', 'apv-heard', '"apv-opinion', 'apv-home', 'apv-buyers', 'Tim is not like other agents', 'apv-reviews'].map(t => r.h.indexOf(t));
 expect(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), 'the agreed order (118): video, heard, price, then page two: mockup, buyers, the panel, reviews: ' + order.join(','));
 const st = Object.fromEntries(r.w.sections.filter(x => ['header', 'intro', 'heard', 'home', 'buyers', 'reviews'].includes(x.type)).map(x => [x.type, x.stage]));
 expect(JSON.stringify(st) === JSON.stringify({ header: 1, intro: 1, heard: 1, home: 2, buyers: 2, reviews: 3 }), 'every new section carries its stage: ' + JSON.stringify(st));
@@ -199,7 +199,7 @@ feeLine.heard.lines[0].text = 'You asked how I work.'; expect(NEW.checkSections(
 // even if one got through, heard and buyers draw as plain text: never a live link or markup
 const sneak = JSON.parse(JSON.stringify(EMPTY)); sneak.heard.lines = [{ text: 'See [my page](https://x.example.test) and https://y.example.test **now** <b>x</b>', ticked: true }]; sneak.buyers = { text: '[my page](https://x.example.test)', tags: [], ticked: true };
 const hs = draw(sneak, {}).h;
-expect(!/<a /.test(hs.slice(hs.indexOf('apv-heard'), hs.indexOf('The price opinion'))) && /\[my page\]\(https:\/\/x\.example\.test\)/.test(hs) && /&lt;b&gt;/.test(hs) && !/<strong>now/.test(hs), 'heard and buyers are escaped plain text: no anchor, no bold, no markup');
+expect(!/<a /.test(hs.slice(hs.indexOf('apv-heard'), hs.indexOf('The price estimate'))) && /\[my page\]\(https:\/\/x\.example\.test\)/.test(hs) && /&lt;b&gt;/.test(hs) && !/<strong>now/.test(hs), 'heard and buyers are escaped plain text: no anchor, no bold, no markup');
 // parking once, preferring the count
 const pk = NEW.homeFacts([{ key: 'pPark', value: 'Off-street', value_id: 'p1', source: 'tim' }, { key: 'parking_spaces', value: '2', value_id: 'p2', source: 'tim' }], null).map(x => x.key);
 expect(pk.includes('parking_spaces') && !pk.includes('pPark'), 'parking shows once, the count preferred: ' + pk);

@@ -28,7 +28,7 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   agreements: [], agreement_people: [], agreement_events: [], prelistings: [], property_documents: [], property_rooms: [], property_fact_values: [], property_profile: [], lawyer_links: [], signatures: [],
   appraisal_views: [{ id: AV, property_id: P1, title: 'Your appraisal', address: ADDR, prepared_for: 'Jo and Kit', prepared_on: '2027-01-14', status: 'draft', created_by: TIM, created_at: at0, updated_at: at0, setup: { v: 1, suburb: 'Sampleton' }, kind: 'standard', private_notes: 'PRIVATE-NOTE',
     fields: { ranges: [{ key: 'A', option: 'Your home', low: 720000, high: 760000 }], method: { name: 'Deadline sale', key: 'deadline' } },
-    sections: [{ type: 'para', text: 'Thank you for having me through your home.' }, { type: 'plans', items: [{ key: 'premium', name: 'Premium', price: 5800, rec: true }, { key: 'custom', name: 'Build your own' }] }, { type: 'closer', start: '2027-02-14' }] }],
+    sections: [{ type: 'para', text: 'Thank you for having me through your home.' }, { type: 'plans', items: [{ key: 'premium', name: 'Premium', price: 5800, rec: true }, { key: 'custom', name: 'Build your own' }] }, { type: 'heading', text: 'The price estimate' }, { type: 'opinion' }, { type: 'closer', start: '2027-02-14' }] }],
   appraisal_comps: [], appraisal_media: [], storage_objects: {}, suburb_groups: [], market_months: [], market_sales: [], appraisal_reports: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [] });
 
 (async () => {
@@ -108,7 +108,7 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   const link = d.person_links.find(l => l.source === 'named_share'), who = link && d.crm_contacts.find(c => c.id === link.contact_id);
   expect(who && who.marketing_consent === 'unknown' && !who.legal_name && d.crm_relationships.some(r => r.to_contact_id === who.id && r.relationship === 'lawyer'), 'into People once, beside Jo, not for marketing: ' + JSON.stringify(who));
   // the other owner sees the list too, and may stop it; sharing with the same person again is refused in words
-  await seller(KIT); expect(await has('.qa-box'), 'an owner has the question boxes (098)'); expect(/Sam Taylor Jo's lawyer/.test(await txt('#apvShares')) && /Every owner Tim sent this to can see this list/.test(await txt('#apvShare')), 'Kit sees who can see it: ' + await txt('#apvShares'));
+  await seller(KIT); await p.evaluate(() => document.querySelector('.apv-next button').click()); await wait(500); expect(await has('.ask-ov .ask-q'), 'an owner is asked the questions between the pages (128)'); await p.keyboard.press('Escape'); await wait(300); expect(/Sam Taylor Jo's lawyer/.test(await txt('#apvShares')) && /Every owner Tim sent this to can see this list/.test(await txt('#apvShare')), 'Kit sees who can see it: ' + await txt('#apvShares'));
   await p.click('#apvShareGo'); await wait(300); await p.fill('#apsName', 'Sam Taylor'); await pickAs('Lawyer'); await p.fill('#apsEmail', SAM); expect(/Sam Taylor can already open this, until 14 February/.test(await press()), 'twice: ' + await note('apsGo'));
   await p.click('#apsCancel'); await wait(500); expect(await has('#apvShares'), 'Cancel goes back');
 

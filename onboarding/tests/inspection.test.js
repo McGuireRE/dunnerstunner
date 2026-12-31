@@ -293,11 +293,11 @@ const TIM = ['agent-1', 'hello@timmcguire.co.nz'];
   await pick('input[name="vfFile"][value="ok"]'); await p.click('#next'); await p.waitForTimeout(400);
   out.badges = await p.$$eval('.vdq', e => e.filter(c => c.querySelector('.insp-badge')).map(c => c.dataset.q));
   expect(['pegs', 'era', 'dux', 'asbestos', 'meth'].every(k => out.badges.includes(k)), 'Tim\'s notes are marked: ' + out.badges);
-  out.badgeText = await p.textContent('[data-q="pegs"] .insp-badge'); expect(/Noted by Tim at the inspection on .*2026\. Please check/.test(out.badgeText), out.badgeText);
-  expect(await p.$eval('[data-q="pegs"] .insp-badge [translate="no"]', e => /2026/.test(e.textContent)), 'the date is marked translate="no"');
+  out.badgeText = await p.textContent('[data-q="pegs"] .insp-badge'); expect(/Noted by Tim at the inspection on .*20\d\d\. Please check/.test(out.badgeText), out.badgeText);
+  expect(await p.$eval('[data-q="pegs"] .insp-badge [translate="no"]', e => /20\d\d/.test(e.textContent)), 'the date is marked translate="no"');
   // Tim's Unknown (asbestos) is a question for Jane to answer: nothing chosen for her, and no "This is right" to tick
   out.askBadge = await p.textContent('[data-q="asbestos"] .insp-badge');
-  expect(/^Tim noted this as Unknown at the inspection on .*2026\. Please answer it from what you know$/.test(out.askBadge) && !(await p.$('[data-q="asbestos"] input:checked')) && !(await p.$('[data-q="asbestos"] .iconfirm')),
+  expect(/^Tim noted this as Unknown at the inspection on .*20\d\d\. Please answer it from what you know$/.test(out.askBadge) && !(await p.$('[data-q="asbestos"] input:checked')) && !(await p.$('[data-q="asbestos"] .iconfirm')),
     'an Unknown note asks the vendor to answer, with nothing chosen and nothing to tick: ' + out.askBadge);
   await p.click('#next'); await p.waitForTimeout(300); out.askErr = await errText();
   expect(/Please answer each question Tim couldn't answer at the inspection/.test(out.askErr), 'Continue asks for an answer to it: ' + out.askErr);
@@ -332,8 +332,8 @@ const TIM = ['agent-1', 'hello@timmcguire.co.nz'];
   await as('v-rob', 'rob@example.com');
   await p.click('[data-form="vendor_declaration"]'); await p.waitForTimeout(600);
   out.robSees = (await p.textContent('main')).replace(/\s+/g, ' ');
-  expect(/Noted by Timothy McGuire at the inspection on [^;]*2026; checked by Jane Mary Smith\./.test(out.robSees), 'Rob sees Tim\'s notes and who checked them');
-  expect(/Unknown\.? ?Timothy McGuire noted Yes at the inspection on [^;]*2026; changed by Jane Mary Smith\./.test(out.robSees) && !/boundary pegs\?Unknown\.? ?Noted by/.test(out.robSees), 'and the one Jane changed says what Tim noted and that Jane changed it: ' + (out.robSees.match(/boundary pegs\?.{0,140}/) || [''])[0]);
+  expect(/Noted by Timothy McGuire at the inspection on [^;]*20\d\d; checked by Jane Mary Smith\./.test(out.robSees), 'Rob sees Tim\'s notes and who checked them');
+  expect(/Unknown\.? ?Timothy McGuire noted Yes at the inspection on [^;]*20\d\d; changed by Jane Mary Smith\./.test(out.robSees) && !/boundary pegs\?Unknown\.? ?Noted by/.test(out.robSees), 'and the one Jane changed says what Tim noted and that Jane changed it: ' + (out.robSees.match(/boundary pegs\?.{0,140}/) || [''])[0]);
   expect(/Tenancy ?Is the property tenanted, or will it be before settlement\? ?No\.? ?Noted by Timothy McGuire at the inspection on [^;]*; checked by Jane Mary Smith\./.test(out.robSees), 'including the tenancy Tim noted: ' + (out.robSees.match(/Tenancy.{0,160}/) || [''])[0]);
   // Rob goes back a step and carries on: nothing he didn't change is sent, so Jane's checks and answers stay hers
   await p.click('#back'); await p.waitForTimeout(400);
@@ -349,7 +349,7 @@ const TIM = ['agent-1', 'hello@timmcguire.co.nz'];
   expect(d.property_forms.find(f => f.id === vd.id).data.answers.water.a === 'no' && out.robWater.name === 'Robert Smith' && out.robWater.by === 'P2' && out.robWater.changed === true, 'Rob\'s change replaces Jane as the checker, marked changed: ' + JSON.stringify(out.robWater));
   await p.click('#back'); await p.waitForTimeout(400);
   out.robBadge = (await p.textContent('[data-q="water"] .insp-badge')).replace(/\s+/g, ' ');
-  expect(/^Timothy McGuire noted Yes at the inspection on [^;]*2026; changed by Robert Smith\.$/.test(out.robBadge), 'on screen too: ' + out.robBadge);
+  expect(/^Timothy McGuire noted Yes at the inspection on [^;]*20\d\d; changed by Robert Smith\.$/.test(out.robBadge), 'on screen too: ' + out.robBadge);
   await p.click('#next'); await p.waitForTimeout(400);
   await p.click('#back'); await p.waitForTimeout(300);
 

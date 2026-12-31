@@ -30,7 +30,8 @@
       H.main().innerHTML = `<div class="view-pad st-hub" id="stHub"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(titleOf(r, tpl) || 'No address yet')}</h1>
         ${tpl ? '<p class="lede">What every new appraisal from this template starts with. Changing it never changes one already started.</p>' : `<p class="lede">${r.prepared_for ? `Appraisal for <span translate="no">${esc(r.prepared_for)}</span>. ` : ''}<strong>${S.doneCount(r)} of ${S.LAST} done.</strong> ${esc(S.upNext(r))}</p>${bar(r)}<div class="toolbar">${carry(r)}${plink(base(id), 'See their pages', 'btn ghost')}${plink(base(id) + '/present', 'Present', 'btn ghost')}</div>`}
         <ol class="st-list" id="stList">${listHTML(r, tpl)}</ol>
-        <p class="small">In the order they read it. Go to any step, in any order. ${plink(tpl ? base(id, true) : base(id) + '/setup', 'Everything on one page', 'btn link')}${tpl ? ' · ' + plink('appraisals/templates', 'All templates', 'btn link') : ''}</p></div>`;
+        <p class="small">In the order they read it. Go to any step, in any order.</p>
+        <div class="toolbar" id="stFoot">${plink(tpl ? base(id, true) : base(id) + '/setup', 'Everything on one page', 'btn ghost')}${tpl ? plink('appraisals/templates', 'All templates', 'btn ghost') : ''}</div></div>`;
       H.top();
     }
     // what he can see beside a step's boxes, so he needn't go looking: read once the step is up, and never in its way

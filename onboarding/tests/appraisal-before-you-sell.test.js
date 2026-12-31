@@ -51,7 +51,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
 (async () => {
   const b = await chromium.launch();
   const mk = async (w, scheme) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
@@ -128,14 +128,14 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   out.stored = { prep: R.setup.prep.map(x => x.what + '/' + x.tag), secs: R.sections.map(s => s.type === 'heading' ? 'h:' + s.text : s.type) };
   expect(out.stored.prep.join('|') === 'RB paint the front door/plan|RB declutter the hallway/rec|RB tidy the garden/rec', 'kept with the set-up, in Tim\'s order: ' + out.stored.prep.join('|'));
   const pi = out.stored.secs.indexOf('prep');
-  expect(pi >= 0 && out.stored.secs[pi + 1] === 'h:The price opinion', 'written as one section, directly above the price heading: ' + out.stored.secs.join(','));
+  expect(pi >= 0 && out.stored.secs[pi + 1] === 'h:The price estimate', 'written as one section, directly above the price heading: ' + out.stored.secs.join(','));
 
   // ── the appraisal, live ──
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 2000); await shot(p, 'live');
   const live = await drawn(p);
   out.heads = await heads(p); out.chips = await chips(p);
   const hp = out.heads.indexOf('Before you sell');
-  expect(hp >= 0 && out.heads[hp + 1] === 'The price opinion' && out.heads.indexOf('The price evidence at a glance') < hp, 'drawn directly above the price, after the evidence: ' + out.heads.join('|'));
+  expect(hp >= 0 && out.heads[hp + 1] === 'The price estimate' && out.heads.indexOf('The price evidence at a glance') < hp, 'drawn directly above the price, after the evidence: ' + out.heads.join('|'));
   expect(out.chips.includes('Before you sell'), 'a jump chip: ' + out.chips.join('|'));
   out.items = await prepRead(p);
   expect(JSON.stringify(out.items) === JSON.stringify([{ tag: 'Your plan', what: 'RB paint the front door', why: 'RB the first thing buyers see.', dl: 'Rough cost=About $2,500;Who can do it=A painter' },
@@ -185,7 +185,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   await p.click('#apSendBtn'); await wait(p, 2500);
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
   const sp = S && S.content.sections.find(s => s.type === 'prep');
-  expect(S && S.content.look === 18 && sp && sp.items.length === 3 && sp.items.every(x => Object.keys(x).every(k => ['what', 'why', 'cost', 'who', 'tag'].includes(k))), 'sealed at the current look (17, from 119) with the recommendations, their vendor fields only: ' + JSON.stringify(S && [S.content.look, sp]));
+  expect(S && S.content.look === 20 && sp && sp.items.length === 3 && sp.items.every(x => Object.keys(x).every(k => ['what', 'why', 'cost', 'who', 'tag'].includes(k))), 'sealed at the current look (17, from 119) with the recommendations, their vendor fields only: ' + JSON.stringify(S && [S.content.look, sp]));
   expect(S && !JSON.stringify(S.content).includes('TIM-ONLY') && !('prep' in (S.content.setup || {})), 'nothing private or from the set-up sealed');
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 2000);
   out.same = (await drawn(p)) === live;
