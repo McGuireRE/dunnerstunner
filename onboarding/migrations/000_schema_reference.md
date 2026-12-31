@@ -1751,7 +1751,7 @@ tests/settings-where-practice.sql, built from it).
   (one text a day covering every suburb chosen).
 - Undo: drop `report_texts_suburbs_check` first, then the six functions (as create or replace) and `report_text_sold` (with its revoke) from
   071; the columns can stay. Before 077 is applied again, set `suburbs = array[suburb]` on every request with a suburb.
-- `text_log.sale_ids uuid[]`: the sales a sale text covered. A number is never texted the same sale twice, from any sign-up
+- `text_log.sale_ids uuid[]`: the sales a sale text covered (from 129, none that was over 35 days old when it was filed). A number is never texted the same sale twice, from any sign-up
   (one taken out of the library and added again counts as new); 071's shortcut (a
   second sign-up's mark moved on by the first one's text) is gone.
 Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/texts-suburbs-practice.sql, built from it; `--all-of-071` runs
@@ -2876,6 +2876,9 @@ Undo: `124_private_notes_undo.sql`, after the old page is back. Practice run: `t
 No new table, column or function. `agent_sales_run_start`: `from_month` is three months before this month (or, 095, the last month a finished
 update reached when that is longer ago). `agent_sales_run_finish`: after the 7th, the month three back closes off, once, if the run read it.
 Going on, it opens again any month closed under the old rule that is still being re-read (one row of `sales_runs`: November 2026); no sale is
-touched. It stops if either function has changed. Undo: 129_sales_look_back_undo.sql (closes those months again as the old rule had).
+touched. `report_texts_run`: a sale more than 35 days old on the NZ day it was filed (`market_sales.created_at` less the date the text gives,
+which is the corrected one where Tim corrected it) is left out of the sale texts; it stays in the library, the report and its counts. A sale
+filed in time but texted a few days later still goes. It stops if any of the three functions has changed. Undo: 129_sales_look_back_undo.sql
+(puts all three back, and closes those months again as the old rule had).
 Tests: tests/sales-look-back-rollback.js/.sql (the practice run reads sales-look-back-practice.sql, built from it), sales-look-back.test.js
 (the run's scripts on a pretend REINZ page), sales-runs.test.js.

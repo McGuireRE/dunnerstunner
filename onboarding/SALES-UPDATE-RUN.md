@@ -535,6 +535,7 @@ the Saturday run's business, not this one's. Then tell Tim in one line: how many
   back is ever closed off.
 - Reading one month at a time, and going back to a month to open its new sales (steps 2 and 5, 129), were tried on a pretend page only, not on
   REINZ yet: watch the first one.
-- A late sale is filed whatever its sale date, so someone who gets the sale texts for its suburb is told of it, with its sale date in the text.
+- A late sale is filed whatever its sale date. The sale texts leave out one that was already more than five weeks (35 days) old the day it was
+  filed (Tim, 1 January 2027; 129); it is still in the library and the reports. Nothing to do for that in a run.
 - Where the advert sits in REINZ's panel has not been seen, so no run reads one yet ("Where the advert sits", step 5).
 - Step 7's scripts have been written from the hand steps but not yet run on REINZ's page: the first run is watched.
