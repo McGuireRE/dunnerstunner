@@ -6,6 +6,8 @@
   const WHEN = ['Within 3 months', '3 to 6 months', 'Over 6 months', 'Not sure yet'];
   // the note, word for word as Tim was shown it (28 December, 8:31pm: "a series of questions", "Through conditional logic")
   const NOT_YET = 'Thanks for asking about my fee. I\'ll go through it with you when everyone who\'s deciding can be there and you\'re ready to choose an agent. That way we can settle it properly that day, in writing. Let me know when you\'re there, or call me with any questions before then.';
+  // look 20 (1 January 2027): the button is about the agreement, so the note is too. It shows when someone who's deciding can't be there
+  const NOT_YET_20 = 'Thanks for letting me know. I\'ll go through the agreement with you when everyone who\'s deciding can be there. That way we can settle it properly that day, in writing. Let me know when you\'re all free, or call me with any questions before then.';
   // his three rules: all three a yes, or it isn't time. The database works the same out for itself (vendor_fee_ask)
   const RULES = [['everyone', 'Everyone who\'s deciding will be there', 'someone who\'s deciding can\'t be there yet'], ['choice', 'You\'re the agent they\'d choose', 'they\'re still choosing an agent'], ['ready', 'They\'re ready to sign that day', 'they\'re not ready to sign that day']];
   const missing = d => RULES.filter(([k]) => !d || d[k] !== true).map(r => r[2]), joined = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
@@ -39,6 +41,6 @@
     return [near(lo * 0.85), lo, hi, near(hi * 1.1)].filter((p, i, a) => a.indexOf(p) === i); };
   // the whole of his range, every option in it: { lo, hi }, or null before there is one
   const span = ranges => { const R = (ranges || []).filter(r => r && +r.low > 0 && +r.high > 0); return R.length ? { lo: Math.min(...R.map(r => +r.low)), hi: Math.max(...R.map(r => +r.high)) } : null; };
-  const API = { WHEN, NOT_YET, RULES, missing, says, asked, PARTS, clausesOf, titleOf, clauseWords, draftOf, prices, span };
+  const API = { WHEN, NOT_YET, NOT_YET_20, RULES, missing, says, asked, PARTS, clausesOf, titleOf, clauseWords, draftOf, prices, span };
   root.SGN = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

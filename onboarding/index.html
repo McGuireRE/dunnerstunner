@@ -16584,6 +16584,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   const WHEN = ['Within 3 months', '3 to 6 months', 'Over 6 months', 'Not sure yet'];
   // the note, word for word as Tim was shown it (28 December, 8:31pm: "a series of questions", "Through conditional logic")
   const NOT_YET = 'Thanks for asking about my fee. I\'ll go through it with you when everyone who\'s deciding can be there and you\'re ready to choose an agent. That way we can settle it properly that day, in writing. Let me know when you\'re there, or call me with any questions before then.';
+  // look 20 (1 January 2027): the button is about the agreement, so the note is too. It shows when someone who's deciding can't be there
+  const NOT_YET_20 = 'Thanks for letting me know. I\'ll go through the agreement with you when everyone who\'s deciding can be there. That way we can settle it properly that day, in writing. Let me know when you\'re all free, or call me with any questions before then.';
   // his three rules: all three a yes, or it isn't time. The database works the same out for itself (vendor_fee_ask)
   const RULES = [['everyone', 'Everyone who\'s deciding will be there', 'someone who\'s deciding can\'t be there yet'], ['choice', 'You\'re the agent they\'d choose', 'they\'re still choosing an agent'], ['ready', 'They\'re ready to sign that day', 'they\'re not ready to sign that day']];
   const missing = d => RULES.filter(([k]) => !d || d[k] !== true).map(r => r[2]), joined = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
@@ -16617,7 +16619,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     return [near(lo * 0.85), lo, hi, near(hi * 1.1)].filter((p, i, a) => a.indexOf(p) === i); };
   // the whole of his range, every option in it: { lo, hi }, or null before there is one
   const span = ranges => { const R = (ranges || []).filter(r => r && +r.low > 0 && +r.high > 0); return R.length ? { lo: Math.min(...R.map(r => +r.low)), hi: Math.max(...R.map(r => +r.high)) } : null; };
-  const API = { WHEN, NOT_YET, RULES, missing, says, asked, PARTS, clausesOf, titleOf, clauseWords, draftOf, prices, span };
+  const API = { WHEN, NOT_YET, NOT_YET_20, RULES, missing, says, asked, PARTS, clausesOf, titleOf, clauseWords, draftOf, prices, span };
   root.SGN = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -17281,7 +17283,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         if (p.gate) { G.fee = Object.assign({}, p); if (p.ready === false) delete G.changed; } if (q.quote) return quote(true); if (q.everyone === false) return notYet();
         panel({ head: 'Next step: sit down with Tim', html: `<p class="ask-say">Tim has been told, and will be in touch to find a time that suits everyone.${HERE.sample ? ' He\'ll send the sample agreement for your lawyer.' : ''}</p>${o.reach ? `<p class="small">${o.reach}.</p>` : ''}<p class="small" data-ask-pro role="status"></p>`, go: o.proceed && r.yes ? 'Answer a few questions before we meet' : 'Done', on: x => o.proceed && r.yes ? o.proceed(x, t => { const n = pop && pop.el.querySelector('[data-ask-pro]'); if (n) n.textContent = t; }) : close(), less: o.proceed && r.yes ? ['Not now', () => close()] : null, opener: b });
       }
-      const notYet = () => panel({ head: 'A note from Tim', html: `<p class="ask-say">${esc(window.SGN.NOT_YET)}</p>${o.reach && !tim ? `<p class="small">${o.reach}.</p>` : ''}`, go: 'Something has changed', on: () => lastTwo(), less: ['Back to your campaign', () => close()] });
+      const notYet = () => panel({ head: 'A note from Tim', html: `<p class="ask-say">${esc(window.SGN.NOT_YET_20)}</p>${o.reach && !tim ? `<p class="small">${o.reach}.</p>` : ''}`, go: 'Something has changed', on: () => lastTwo(), less: ['Back to your campaign', () => close()] });
 
       /* one question at a time */
       const skips = {}, open = g => A.live(F, g, ans, G).filter(q => ans[q.key] !== ALONE);
@@ -17362,7 +17364,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
     /* ── his side: where the questions are prepared ── */
     const HEAD = { price: 'Before the price', campaign: 'Before the campaign', fee: 'Before the fee', others: 'If they\'re still seeing other agents' };
-    const HOW = q => [q.keep ? 'Always asked: it decides whether the fee page opens.' : '', q.type === 'choice' ? q.key === 'pri_spoke' ? 'A No skips the next two.' : 'Tap one' + (q.other ? ', or their own words.' : '.') : q.type === 'many' ? 'Tick any.' : q.type === 'date' ? 'A date and their own words, or "No particular date".' : q.type === 'money' ? 'A dollar figure, or "Not sure yet".' : q.type === 'text' ? 'Their own words.' : '', q.when ? 'Only after a Yes to the one above.' : '', q.key === 'pri_met_all' ? '"Still one or two to go" opens the separate page.' : '', q.tim ? 'Only asked when you\'re presenting.' : '', q.key === 'pri_sign' ? 'Not asked again if they\'ve already said yes.' : ''].filter(Boolean).join(' ');
+    const HOW = q => [q.keep ? 'Always asked: it decides whether the last page opens.' : '', q.type === 'choice' ? q.key === 'pri_spoke' ? 'A No skips the next two.' : 'Tap one' + (q.other ? ', or their own words.' : '.') : q.type === 'many' ? 'Tick any.' : q.type === 'date' ? 'A date and their own words, or "No particular date".' : q.type === 'money' ? 'A dollar figure, or "Not sure yet".' : q.type === 'text' ? 'Their own words.' : '', q.when ? 'Only after a Yes to the one above.' : '', q.key === 'pri_met_all' ? '"Still one or two to go" opens the separate page.' : '', q.tim ? 'Only asked when you\'re presenting.' : '', q.key === 'pri_sign' ? 'Not asked again if they\'ve already said yes.' : ''].filter(Boolean).join(' ');
     const lines = q => q.choices.map(c => c.t + (c.d ? ': ' + c.d : '')).join('\n'), fromLines = (t, d) => t.split('\n').map(one).filter(Boolean).map(x => { const i = d ? x.indexOf(': ') : -1; return i > 0 ? { t: x.slice(0, i), d: x.slice(i + 2) } : { t: x, d: '' }; });
     // o: { id } one appraisal's own, or nothing for his defaults. Saves as he types
     async function editor(host, o) {
