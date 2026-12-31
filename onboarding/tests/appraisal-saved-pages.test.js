@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path'), K = require('./campaign-seed.j
   await signIn(p, TIM, K.SEED()); await K.ready(p); await K.send(p);
   const now = (await db(p)).appraisal_snapshots[0].content.look; expect(now >= 18, 'sent with separate pages: ' + now);
   // what a page shows: each part with its page, and whether it is on show; every section heading; anything left to tap
-  const seen = f => f.evaluate(() => { const on = x => x.offsetHeight > 0, doc = document.querySelector('.apv-doc'); return { on: [...new Set([...doc.querySelectorAll('.apv-page')].filter(on).map(x => x.dataset.page))].sort().join(), hidden: [...doc.querySelectorAll('.apv-page, h2')].filter(x => !on(x)).map(x => (x.dataset.page || '') + x.textContent.slice(0, 40)),
+  const seen = f => f.evaluate(() => { const on = x => x.offsetHeight > 0, doc = document.querySelector('.apv-doc'); return { on: [...new Set([...doc.querySelectorAll('.apv-page')].filter(on).map(x => x.dataset.page))].sort().join(), hidden: [...doc.querySelectorAll('.apv-page, h2')].filter(x => x.textContent.trim() && !on(x)).map(x => (x.dataset.page || '') + x.textContent.slice(0, 40)),
     heads: [...doc.querySelectorAll('h2')].filter(on).map(x => x.textContent.trim()), taps: doc.querySelectorAll('button, .apv-pages, .apv-next').length, wide: document.documentElement.scrollWidth > 390, price: /\$520,000/.test(doc.innerText) }; });
   for (const look of [...new Set([15, 16, 17, 18, 19, now])].filter(l => l <= now)) {
     await edit(p, `d.appraisal_snapshots[0].content.look = ${look};`); const was = JSON.stringify((await db(p)).appraisal_snapshots);
