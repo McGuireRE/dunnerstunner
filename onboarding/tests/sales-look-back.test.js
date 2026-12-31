@@ -29,7 +29,7 @@ function draw(){ const t=S.hits.length, a=S.hits.slice((S.page-1)*S.per,S.page*S
   $('pg').querySelectorAll('a').forEach(x=>x.addEventListener('click',e=>{ e.preventDefault(); if(window.TRIP==='stuck'&&x.innerText==='2') return; S.page=+x.innerText; draw(); })); }
 $('go').addEventListener('click',()=>{ S.hits=window.ALL.filter(r=>r.ym>=ym(S.from)&&r.ym<=ym(S.to)).slice(0,500); if(window.TRIP!=='kept'||S.page>Math.ceil(S.hits.length/S.per)) S.page=1; S.cards=false; draw(); });
 $('tab').addEventListener('click',()=>{ S.cards=false; $('panel').innerHTML=''; draw(); });
-$('per').addEventListener('change',()=>{ S.per=+$('per').value; S.page=1; draw(); });
+$('per').addEventListener('change',()=>{ if(+$('per').value!==S.per){ S.per=+$('per').value; S.page=1; } draw(); });
 </script></body>`;
 (async () => {
   const b = await chromium.launch(), p = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage(); p.on('pageerror', e => errs.push('pageerror: ' + e.message));
@@ -47,7 +47,8 @@ $('per').addEventListener('change',()=>{ S.per=+$('per').value; S.page=1; draw()
     // page 2 never opens, and 100 rows are left on it, so page 1 read twice would add up: still not a whole month
     await p.evaluate(all => { window.TRIP = 'stuck'; window.KEEP = window.ALL; window.ALL = all; }, made('2026-11', 200)); out.stuck = await month('2026-11'); expect(!out.stuck.ok && out.stuck.rows === 200 && out.stuck.total === 130, 'a page that never opened: nothing kept: ' + JSON.stringify(out.stuck));
     // a search that opens on page 2 is read from page 1 all the same
-    await p.evaluate(() => { window.TRIP = 'kept'; window.S.per = 100; window.S.page = 2; }); out.kept = await month('2026-11'); expect(out.kept.ok && out.kept.rows === 200 && (await p.evaluate(() => new Set(__byMonth['2026-11'].map(r => r.Address)).size)) === 200, 'read from its first page: ' + JSON.stringify(out.kept));
+    await p.evaluate(() => { window.TRIP = 'kept'; window.S.page = 2; }); out.kept = await month('2026-11'); expect(out.kept.ok && out.kept.rows === 200 && (await p.evaluate(() => new Set(__byMonth['2026-11'].map(r => r.Address)).size)) === 200, 'read from its first page: ' + JSON.stringify(out.kept)); expect(out.kept.log[0] === 'ok' && out.kept.log[1] === '1:100', 'it did open on page 2, and went back to page 1: ' + out.kept.log);
+    out.wait = await p.evaluate(async code => { const had = !!window.__read, run = (new Function('return (async () => {' + code + '\n})()'))(), mid = window.__read; await run; return [had, mid, !!window.__read]; }, wrap(step('SEARCH AND READ'))); expect(JSON.stringify(out.wait) === '[true,null,true]', 'while a month is being read, the last answer is gone: ' + JSON.stringify(out.wait));
     await p.evaluate(() => { window.TRIP = ''; window.ALL = KEEP; }); out.nov = await month('2026-11'); await month('2026-11'); out.dec = await month('2026-12'); out.jan = await month('2027-01');
     expect(out.nov.ok && out.dec.ok && out.jan.ok && out.jan.rows === 0 && out.jan.total === 275 && out.jan.read.join() === '2026-10,2026-11,2026-12,2027-01', 'all four, a month read twice counted once, a month with none yet: ' + JSON.stringify([out.nov, out.dec, out.jan]));
     // ═══ all the months compared together: three late sales in October and November and one in December are new; one held sale isn't on REINZ ═══
@@ -56,7 +57,9 @@ $('per').addEventListener('change',()=>{ S.per=+$('per').value; S.page=1; draw()
       [ALL, ALL.map(r => r.addr.split(',')[0]).filter(isNew)]);
     out.cmp = await go('COMPARE'); expect(out.cmp.todo === 4 && out.cmp.byAddr === 271 && !out.cmp.notRead.length && out.cmp.libUnused.join() === '2026-11-09 900 Rbgone Street' && JSON.stringify(out.cmp.months.map(m => [m.month, m.reinz_total])) === '[["2026-10",130],["2026-11",105],["2026-12",40],["2027-01",0]]', 'compared: ' + JSON.stringify(out.cmp));
     out.gap = await p.evaluate(async code => { const k = window.__byMonth, rows = window.__rows; window.__rows = [...k['2026-10'], ...k['2026-11']]; window.__byMonth = { '2026-10': k['2026-10'], '2026-11': k['2026-11'] }; const r = JSON.parse(await (new Function('return (async () => {' + code + '\n})()'))()); window.__byMonth = k; window.__rows = rows; return r.notRead; }, wrap(step('COMPARE'))); expect(out.gap.join() === '2026-12', 'a month held here but never read is said: ' + out.gap); expect(await p.evaluate(() => __libUnused.length > 6), 'and every held sale without a row is kept, not only six');
-    await go('COMPARE');
+    out.empty = await p.evaluate(async code => { __lib.push({ id: 'Y', d: '2027-01-02', p: 5, a: '3 Rbown Street', s: 'Rbvale' }); const r = JSON.parse(await (new Function('return (async () => {' + code + '\n})()'))()); __lib.pop(); return [r.notRead, r.readEmpty, r.libUnused]; }, wrap(step('COMPARE')));
+    expect(JSON.stringify(out.empty) === '[[],["2027-01"],["2026-11-09 900 Rbgone Street","2027-01-02 3 Rbown Street"]]', 'a month read with no sales, with one held here, is not called unread: ' + JSON.stringify(out.empty));
+    await go('COMPARE'); await p.evaluate(() => { __todo.push({ ...__rows.find(r => r.Address.startsWith('2 RbOct')) }); });   // a held sale left in the new ones, as a copy: MATCH takes it out by what it is
     // ═══ held sales go to the importer 100 at a time, their answers put back together ═══
     await p.evaluate(() => { window.BATCHES = []; window.__iwait = {}; window.__dw = {}; window.FAIL = 0;
       window.__mw = { postMessage: m => { const say = o => setTimeout(() => { const w = __iwait[m.id]; delete __iwait[m.id]; w(o); }, 1); if (m.kind !== 'import') return; const s = m.batch.sales; BATCHES.push([s.length, m.batch.dry_run]);
@@ -77,11 +80,11 @@ $('per').addEventListener('change',()=>{ S.per=+$('per').value; S.page=1; draw()
     expect(out.leftAfterOne.length === 3 && !out.left.length && out.opened.sort().join() === '101 RbNov Street,120 RbOct Street,5 RbOct Street,7 RbDec Street' && out.state.done === 4 && !out.state.err.length, 'each opened once, none left: ' + JSON.stringify([out.leftAfterOne, out.left, out.opened, out.state]));
     await p.evaluate(() => { BATCHES = []; FAIL = 0; }); out.file = await go('FILE'); expect(out.file.sent === 4 && out.file.added === 4 && !out.file.error && (await p.evaluate(() => __entries.every(e => e.bathrooms === 2))), 'filed together: ' + JSON.stringify(out.file));
     // ═══ the library's own list: four pages at a time, and never sent short ═══
-    out.lib = await p.evaluate(async code => { const res = []; for (const trip of ['', 'error', 'short']) { const seen = []; let live = 0, most = 0; window.__linked = false; window.opener = { postMessage: m => seen.push(m) };
+    out.lib = await p.evaluate(async code => { const res = []; for (const trip of ['', 'error', 'short', 'slow']) { window.__slow = trip === 'slow'; const seen = []; let live = 0, most = 0; window.__linked = false; window.opener = { postMessage: m => seen.push(m) };
         const all = Array.from({ length: 460 }, (_, i) => ({ id: 'L' + i, sold_on: '2026-11-01', price: i, address: i + ' Rb', suburb: 'Rb' }));
         window.__c = { rpc: async (n, a) => { most = Math.max(most, ++live); await new Promise(r => setTimeout(r, 3)); live--; const pg = a.p_filter.page; if (trip === 'error' && pg === 5) return { error: { message: 'RB slow' } }; return { data: { total: 460, size: 50, rows: trip === 'short' && pg === 9 ? [] : all.slice(pg * 50, pg * 50 + 50) } }; } };
         const r = JSON.parse(await (new Function('return (async () => {' + code + '\n})()'))()); res.push([r.err, r.keys, seen.length, seen[0] ? seen[0].rows.map(x => x.p).join() === all.map(x => x.price).join() : null, most]); } return res; }, wrap(step('PORTAL LINK')));
-    expect(JSON.stringify(out.lib[0]) === '[null,460,1,true,4]' && out.lib[1][0] === 'RB slow' && out.lib[1][2] === 0 && out.lib[2][0] === 'only 450 of 460 read' && out.lib[2][2] === 0, 'the library\'s list, whole and in order or not sent: ' + JSON.stringify(out.lib));
+    expect(JSON.stringify(out.lib[0]) === '[null,460,1,true,4]' && out.lib[1][0] === 'RB slow' && out.lib[1][2] === 0 && out.lib[2][0] === 'only 450 of 460 read' && out.lib[2][2] === 0 && JSON.stringify(out.lib[3]) === '[null,460,1,true,1]', 'the library\'s list, whole and in order or not sent: ' + JSON.stringify(out.lib));
   } catch (e) { errs.push('crashed: ' + e.stack); }
   await b.close(); console.log(JSON.stringify(Object.assign(out, { errs }), null, 1).slice(0, 9000)); process.exit(errs.length ? 1 : 0);
 })();

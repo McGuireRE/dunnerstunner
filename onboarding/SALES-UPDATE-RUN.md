@@ -78,7 +78,8 @@ nothing was kept for that month: take a screenshot (never while a property panel
 so in words, run `__byMonth['2027-01'] = []` (that month) and go on. A month that won't read after three tries: fail the run with that reason
 (step 1), because without it a held sale looks new or gone. When every month is read, `read` lists them all.
 If the browser gives up on the call before it answers (it does after about 45 seconds), the script is still going: don't run it again. Wait
-30 seconds and read `JSON.stringify(window.__read)`; `null` means not finished yet.
+30 seconds and read `JSON.stringify(window.__read)`; `null` means not finished yet, and its label must be this month's. Still `null` after 5
+minutes: count it as a try that failed.
 
 REINZ HELPERS
 ```js
@@ -98,7 +99,7 @@ Then, for November 2026 as the example: `await __setYears(2026, 2026)`, `__month
 
 SEARCH AND READ (once for each month; set MONTH first)
 ```js
-const MONTH = '2026-11';
+window.__read = null; const MONTH = '2026-11';
 [...document.querySelectorAll('button.btn-primary')].find(b => b.innerText.trim() === 'Search').click(); await __sleep(4000);
 for (let k = 0; k < 60 && /Applying filters/.test(document.body.innerText); k++) await __sleep(500); await __sleep(2000);
 for (const s of [...document.querySelectorAll('select')].filter(s => [...s.options].some(o => o.text === '100'))) { s.value = [...s.options].find(o => o.text === '100').value; s.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -106,8 +107,8 @@ await __sleep(4000); for (let k = 0; k < 40 && /Applying filters/.test(document.
 window.__ths = [...document.querySelectorAll('table thead th')].map(t => t.innerText.trim());
 window.__readRows = () => [...document.querySelectorAll('table tbody tr')].map(tr => { const o = {}; [...tr.querySelectorAll('td')].forEach((td, i) => { const h = __ths[i]; if (h) o[h] = td.innerText.replace(/\s+/g, ' ').trim(); }); return o; }).filter(o => o['Sale Date']);
 window.__goPage = async p => { const a = [...document.querySelectorAll('ul.pagination a')].filter(a => a.innerText.trim() === String(p) && a.offsetParent)[0]; if (!a) return 'none'; const first = __readRows()[0]?.Address; a.click(); for (let k = 0; k < 60; k++) { await __sleep(500); const f = __readRows()[0]?.Address; if (f && f !== first && !/Applying filters/.test(document.body.innerText)) return 'ok'; } return 'timeout'; };
-const got = [], log = [], n = __count()[0], pages = Math.ceil((n || 0) / 100); let moved = true; window.__read = null;
-for (let p = 1; p <= pages; p++) { const on = document.querySelector('ul.pagination .active'); if (p > 1 || (on && on.innerText.trim() !== '1')) { const g = await __goPage(p); log.push(g); if (g !== 'ok') moved = false; } await __sleep(800); const r = __readRows(); log.push(p + ':' + r.length); got.push(...r); }
+const got = [], log = [], n = __count()[0], pages = Math.ceil((n || 0) / 100); let moved = true;
+for (let p = 1; p <= pages; p++) { const on = (document.querySelector('ul.pagination .active')?.innerText.match(/\d+/) || ['1'])[0]; if (p > 1 || on !== '1') { const g = await __goPage(p); log.push(g); if (g !== 'ok') moved = false; } await __sleep(800); const r = __readRows(); log.push(p + ':' + r.length); got.push(...r); }
 const label = (__dateBtn()?.innerText || '').trim(), out = got.filter(r => (__iso(r['Sale Date']) || '').slice(0, 7) !== MONTH).length, ok = moved && label === __monthLabel(MONTH) && n === got.length && n < 500 && !out;
 if (ok) { __byMonth[MONTH] = got; window.__rows = Object.keys(__byMonth).sort().flatMap(k => __byMonth[k]); }
 window.__read = { ok, label, count: __count(), log, rows: got.length, notInMonth: out, read: Object.keys(__byMonth).sort(), total: __rows.length };
@@ -121,7 +122,8 @@ REINZ tab: run REINZ LINK, then click the yellow "Open photo helper" button for 
 which shows an error page: expected) run MEDIA LINK, then click "Open portal helper" for real. In that new portal tab run PORTAL
 CLIENT, then PORTAL LINK, giving it the run's from_month and the last day of to_month. It sends the library's own sales for those
 months to the REINZ tab (`__lib`), and only when it has the whole list: on an `err`, run PORTAL LINK again (a
-second time, set `window.__slow = true` first: it then asks for one page of the list at a time).
+second time, set `window.__slow = true` first: it then asks for one page of the list at a time). If the browser gives up on the call before it
+answers, wait 30 seconds and look in the REINZ tab for `(window.__lib || []).length`: the list is only ever sent whole.
 
 REINZ LINK
 ```js
@@ -191,12 +193,14 @@ window.__farms = __missing.filter(r => FARM.test(r['Sale Category'])); window.__
 const per = {}; for (const r of __rows) { const k = __iso(r['Sale Date']).slice(0, 7); per[k] = per[k] || { month: k, reinz_total: 0, left_out: 0, left_out_why: '' }; per[k].reinz_total++; if (FARM.test(r['Sale Category'])) per[k].left_out++; }
 for (const k of Object.keys(__byMonth)) per[k] = per[k] || { month: k, reinz_total: 0, left_out: 0, left_out_why: '' };   // a month read, with no sales yet
 window.__months = Object.values(per).sort((a, b) => a.month < b.month ? -1 : 1);
-window.__libUnused = lib.filter(l => !l.used).map(l => l.d + ' ' + l.a);
-JSON.stringify({ notRead: [...new Set(lib.map(l => l.d.slice(0, 7)))].filter(m => !(__byMonth[m] || []).length), lib: lib.length, byAddr: m1, byPrice: m2, libUnused: __libUnused.slice(0, 6), libUnusedAll: __libUnused.length, farms: __farms.length, todo: __todo.length, priceDiff: __priceDiff.slice(0, 6), months: __months })
+const heldMonths = [...new Set(lib.map(l => l.d.slice(0, 7)))].sort(); window.__libUnused = lib.filter(l => !l.used).map(l => l.d + ' ' + l.a);
+JSON.stringify({ notRead: heldMonths.filter(m => !__byMonth[m]), readEmpty: heldMonths.filter(m => __byMonth[m] && !__byMonth[m].length), lib: lib.length, byAddr: m1, byPrice: m2, libUnused: __libUnused.slice(0, 6), libUnusedAll: __libUnused.length, farms: __farms.length, todo: __todo.length, priceDiff: __priceDiff.slice(0, 6), months: __months })
 ```
 If `lib` is 0 the list never arrived: run PORTAL LINK again. Do not go on without it (every sale would look new). `notRead` must be empty: a
-month in it is held here but was never read on REINZ, or came back empty, so go back to step 2 for it, then run COMPARE again. `months` must
-hold every month of the run. `libUnused` shows the first six; `__libUnused` keeps them all for the message.
+month in it is held here but was never read on REINZ, so go back to step 2 for it, then run COMPARE again. A month in `readEmpty` was read and
+REINZ showed no sales, yet the library holds some: read it once more and run COMPARE again. If it is still empty and the month has only just
+begun, go on, and name the held sales in the message (one Tim added himself can be there before REINZ has any). If it is an older month, fail
+the run with that reason (step 1). `months` must hold every month of the run. `libUnused` shows the first six; `__libUnused` keeps them all for the message.
 
 ## 4a. Held sales: which is which, and a dry run
 Only when READY CHECK said `ready095: true` in this run (run it again in the portal helper tab if in doubt). Without it the dry run
@@ -218,7 +222,8 @@ to) and anything refused with its reason. `corrected` true means Tim's own corre
 Read it before going on. If more than 30 held sales would change, or a figure looks wrong all the way down (every land area, say),
 leave out step 5a, tell Tim what it said, and wait for his word: the new sales still go in.
 
-HELD LIST (set FROM and TO first, as in PORTAL LINK, which must have run in this tab)
+HELD LIST (set FROM and TO first, as in PORTAL LINK, which must have run in this tab; it reads a longer list, so the same goes for `__slow` and
+for a call the browser gives up on: MATCH's `withIds` says whether it arrived)
 ```js
 const FROM = '2026-10-01', TO = '2027-01-31', M = 'https://media-archive.realestate.co.nz', F90 = new Date(Date.parse(FROM) - 90 * 864e5).toISOString().slice(0, 10);
 await __renew(); const { rows: all, total, err } = await __libPages(F90, TO), rows = all.map(x => ({ id: x.id, d: x.sold_on, p: x.price, a: x.address, s: x.suburb }));
@@ -256,6 +261,7 @@ JSON.stringify({ ...__heldOut, changes: __heldOut.changes.length, first: __heldO
 ```
 If the browser gives up on the call before it answers, the script is still sending: never run it again (in step 5a that would file twice, and
 the second answer would say nothing changed). Wait 30 seconds and read `__heldOut` as its last line does; `null` means not finished yet.
+Still `null` after 5 minutes: count it as failed, say so in the message, and leave out step 5a.
 `error` must be null and `sent` equal `of`. Read `notes` too: "REINZ now writes this sale's address or suburb another way" goes in the message for Tim. `dry` must read true here and `added` must be 0 (both times). `__heldOut.changes` holds them all: read the rest a few at a time.
 
 ## 5. New sales only: their pages, photos and filing
@@ -263,8 +269,8 @@ Skip this step when todo is 0. The page shows one month at a time, so the new sa
 hold one, newest first. For each: do BACK TO THE TABLE, then set the range to that month (step 2) and run SEARCH AND READ for it, unless the page is on it already; click
 any table row's "View" (the page turns into a list of cards beside a property panel; take no screenshots from here on); then run NEW SALES
 for the first month and NEXT MONTH for each one after it, and wait until `__state.finished` before changing the month (about 3 seconds a sale,
-poll with a short script). NEW SALES is run once only: again, and what it has read is lost. When the last month is done, `__left()` must be empty (a sale in it was never opened: run
-SEARCH AND READ, "View" and NEXT MONTH for its month again, once, then go on and name it in the message). Then wait until every record has
+poll with a short script). NEW SALES is run once only: again, and what it has read is lost. When the last month is done, `__left()` must be empty (a sale in it was never opened: do
+BACK TO THE TABLE, SEARCH AND READ, "View" and NEXT MONTH for its month again, once, then go on and name it in the message). Then wait until every record has
 `tried >= u.length`, then FILE.
 
 From migration 091 each sale also carries how it was advertised (`ad_text`). Do "Where the advert sits" once, before NEW SALES, and keep
@@ -289,7 +295,7 @@ ADVERT READER (not confirmed yet: it reads nothing)
 window.__advert = () => ''; 'ok'
 ```
 
-BACK TO THE TABLE (before every change of month here and in step 6a): click the "Table" tab, then run this. `noPanel` must be `true` before
+BACK TO THE TABLE (before every change of month here, in step 6a and in the adverts job): click the "Table" tab, then run this. `noPanel` must be `true` before
 the range is touched or a screenshot is taken, because an open panel shows owners' names. `table` must be `true` too, unless the month on
 screen has no sales (then there may be no table to show). If `noPanel` stays false, find the panel's close button
 with the find tool, not a screenshot; if it won't close, stop opening months, say so, and go on with what is read.
@@ -489,7 +495,7 @@ A separate job for one sitting, never part of a Saturday run, and only once migr
 puts adverts on sales already held. It never adds a sale and changes nothing else on one: the batch is marked `adverts_only`. It starts no
 run record. About 3 seconds a sale, so take one month at a time (some 200 sales, about 10 minutes) and stop between months if need be: a
 month done twice changes nothing.
-For each month, newest first: steps 1 (the portal tab, not START), 2 and 3 with that one month as the range (first `__byMonth = {}` in the
+For each month, newest first: BACK TO THE TABLE (step 5) if a month is already open, then steps 1 (the portal tab, not START), 2 and 3 with that one month as the range (first `__byMonth = {}` in the
 REINZ tab, so only this month's rows are in hand), then FILL START, wait until
 `__fill.finished`, then FILL SEND.
 
