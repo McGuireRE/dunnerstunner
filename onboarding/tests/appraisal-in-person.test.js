@@ -76,7 +76,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   const click = (p, sel) => p.evaluate(s => document.querySelector(s).click(), sel);
   const panel = p => p.evaluate(() => { const c = document.querySelector('#apvDoc .apv-cp'); if (!c) return null;
     return { order: [...c.children].map(x => x.tagName.toLowerCase() + '.' + (x.className || '')), heading: c.querySelector('h2').textContent, blurb: [...c.querySelectorAll('.apv-cp-blurb')].map(x => x.textContent).join('\n\n'),
-      ranges: [...c.querySelectorAll('.apv-cp-r')].map(x => x.textContent), tiles: [...c.querySelectorAll('.apv-cp-tile')].map(x => x.textContent), button: c.querySelector('.apv-cp-btn').textContent, sign: c.querySelector('.apv-cp-sign').textContent,
+      ranges: [...c.querySelectorAll('.apv-cp-r')].map(x => x.textContent), tiles: [...c.querySelectorAll('.apv-cp-tile')].map(x => x.textContent), button: c.querySelector('.apv-cp-btn').textContent, sign: (c.querySelector('.apv-cp-sign') || { textContent: '' }).textContent,
       last: !c.nextElementSibling, text: c.textContent }; });
   let d;
 
@@ -85,7 +85,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   // ── A. the page's two standard blurbs are the database's, word for word ──
   const lit = re => { const m = re.exec(A0.core); return m ? m[1].replace(/\\'/g, "'") : ''; };
   const OLD = lit(/const CLOSER_BLURB_OLD = '((?:[^'\\]|\\.)*)';/), B17 = lit(/const CLOSER_BLURB_17 = '((?:[^'\\]|\\.)*)';/), NEW = lit(/\n    feeBlurb: '((?:[^'\\]|\\.)*)',\n/);
-  expect(B17 === "You're welcome to ask about my fee. Once you're ready to choose an agent, we'll sit down with everyone who's deciding, go through it properly and settle it that day, in writing. You're welcome to get legal advice first.", 'the standard blurb of looks 17 to 19, still the one the database stores'); expect(NEW === "Once you are ready to sign with an agent, we'll sit down with everyone who's deciding, go through the agreement, including the exchange costs, and settle it in writing that day.", 'the standard blurb from look 20, in Tim\'s own words (1 January 2027)');
+  expect(B17 === "You're welcome to ask about my fee. Once you're ready to choose an agent, we'll sit down with everyone who's deciding, go through it properly and settle it that day, in writing. You're welcome to get legal advice first.", 'the standard blurb of looks 17 to 19, still the one the database stores'); expect(NEW === "Once you are ready to sign with an agent, we'll sit down with everyone who's deciding, go through the agreement, including the exact costs, and settle it in writing that day.", 'the standard blurb from look 20, in Tim\'s own words (1 January 2027)');
   expect(/^Until you've decided who you want representing you/.test(OLD) && mig.includes("select '" + OLD.replace(/'/g, "''") + "'::text") && fs.readFileSync(path.join(__dirname, '..', 'migrations', '119_sign_up_page.sql'), 'utf8').includes("select '" + B17.replace(/'/g, "''") + "'::text"), 'the database holds the same two blurbs');
   expect(!/—/.test(NEW) && !/[0-9$%]/.test(NEW), 'no em dash and no figure in the new blurb');
 

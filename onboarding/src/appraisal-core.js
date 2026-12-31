@@ -489,10 +489,13 @@
      writes them into one "closer" section, last. A copy sealed before (look 7 or earlier) keeps its closing line. */
   const CLOSER = {
     heading: 'When you\'re ready, so is Tim',
-    feeBlurb: 'Once you are ready to sign with an agent, we\'ll sit down with everyone who\'s deciding, go through the agreement, including the exchange costs, and settle it in writing that day.',
+    feeBlurb: 'Once you are ready to sign with an agent, we\'ll sit down with everyone who\'s deciding, go through the agreement, including the exact costs, and settle it in writing that day.',
     button: 'Let\'s talk about next steps',
-    signoff: 'Looking forward to working with you',
+    signoff: '',
   };
+  // look 20 (Tim, 1 January 2027: "Nothing more"): the card is its heading, its words and the button. The range, the marketing expenses and this standard sign-off are
+  // for looks 8 to 19 (Send still stores the sign-off). A start date he sets, or a sign-off he writes himself, still shows
+  const CLOSER_SIGNOFF_19 = 'Looking forward to working with you';
   // 053 (Tim, 2 December 2026): the softer standard blurb above is look 10. A copy sealed at look 8 or 9 draws the earlier standard blurb
   // where it holds none, and keeps whatever words it holds. A live set-up holding the earlier standard blurb word for word draws (and
   // seals, 053 appraisal_snapshot_build) the new one; Tim's own words are always kept. The database's ap_blurb_old/ap_blurb_new match.
@@ -519,6 +522,7 @@
     else if (OLD_LOOK < 17) { const b = oneSp(typeof c.feeBlurb === 'string' ? c.feeBlurb : ''); if (!b || String(c.feeBlurb).trim().length > CLOSER_LEN.feeBlurb || b === CLOSER_BLURB_OLD) o.feeBlurb = CLOSER_BLURB_10; }
     else if (OLD_LOOK < 20) { const b = oneSp(typeof c.feeBlurb === 'string' ? c.feeBlurb : ''); if (!b || String(c.feeBlurb).trim().length > CLOSER_LEN.feeBlurb || [CLOSER_BLURB_OLD, CLOSER_BLURB_10].includes(b)) o.feeBlurb = CLOSER_BLURB_17; }
     else if ([CLOSER_BLURB_OLD, CLOSER_BLURB_10, CLOSER_BLURB_17].includes(oneSp(o.feeBlurb))) o.feeBlurb = CLOSER.feeBlurb;
+    if (OLD_LOOK < 20) o.signoff = o.signoff || CLOSER_SIGNOFF_19; else if (o.signoff === CLOSER_SIGNOFF_19) o.signoff = '';
     // 098 and look 16: the same for the button
     const t0 = oneSp(typeof c.button === 'string' ? c.button : '');
     if (OLD_LOOK < 14) { const t = oneSp(typeof c.button === 'string' ? c.button : ''); if (!t || t.length > CLOSER_LEN.button) o.button = CLOSER_BUTTON_OLD; }
@@ -551,16 +555,16 @@
     if (OLD_LOOK < 8) return '';
     const w = closerOf({ closer: sec });
     const rs = ((f && f.ranges) || []).filter(r => r && r.low > 0 && r.high > 0);
-    const range = rs.length ? '<div class="apv-cp-range">' + rs.map(r => '<p class="apv-cp-r">' + (rs.length > 1 ? '<span class="apv-cp-rn">' + esc(r.option || '') + '</span>' : '<span class="apv-cp-rn">The appraisal range</span>') + '<strong translate="no">' + esc(fmtRange(r)) + '</strong></p>').join('') + '</div>' : '';
+    const range = rs.length && OLD_LOOK < 20 ? '<div class="apv-cp-range">' + rs.map(r => '<p class="apv-cp-r">' + (rs.length > 1 ? '<span class="apv-cp-rn">' + esc(r.option || '') + '</span>' : '<span class="apv-cp-rn">The appraisal range</span>') + '<strong translate="no">' + esc(fmtRange(r)) + '</strong></p>').join('') + '</div>' : '';
     const m = OLD_LOOK < 18 && f && f.method && f.method.name ? String(f.method.name) : '';   // look 18: theirs to pick, above
     const pl = (all || []).filter(x => x && x.type === 'plans').map(x => (x.items || []).find(i => i && i.rec)).find(Boolean);
     const tiles = [m ? ['Sale method', m, ''] : null, sec.start && ISO_DAY.test(sec.start) && dayWords(sec.start) ? ['Proposed start', dayWords(sec.start), ''] : null,
-      pl && +pl.price > 0 ? ['Marketing expenses', dollars(pl.price), (pl.name ? pl.name + ', ' : '') + 'incl. GST'] : null].filter(Boolean);
+      OLD_LOOK < 20 && pl && +pl.price > 0 ? ['Marketing expenses', dollars(pl.price), (pl.name ? pl.name + ', ' : '') + 'incl. GST'] : null].filter(Boolean);
     const blurb = String(w.feeBlurb || '').split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
     return '<section class="apv-cp"><h2>' + esc(w.heading) + '</h2>' + blurb.map(x => '<p class="apv-cp-blurb">' + esc(x) + '</p>').join('') + range
       + (tiles.length ? '<ul class="apv-cp-tiles">' + tiles.map(t => '<li class="apv-cp-tile"><span class="apv-cp-tl">' + esc(t[0]) + '</span><strong>' + esc(t[1]) + '</strong>' + (t[2] ? '<span class="apv-cp-ts">' + esc(t[2]) + '</span>' : '') + '</li>').join('') + '</ul>' : '')
       + '<p class="apv-cp-act no-print"><button type="button" class="apv-cp-btn" data-apv-nav data-pri-open' + (OLD_LOOK >= 17 ? ' data-fee-ask' : '') + '>' + esc(OLD_LOOK >= 17 && w.button === CLOSER.button ? FEE_BUTTON : w.button) + '</button></p>'
-      + '<p class="apv-cp-sign">' + esc(w.signoff) + '</p></section>';
+      + (w.signoff ? '<p class="apv-cp-sign">' + esc(w.signoff) + '</p>' : '') + '</section>';
   }
   // the wording about the seller and the recommendation, not about Tim (Tim, 1 December 2026: "1-11 suggestions are good. 12, keep
   // 'My job is...'"). From look 5 (046) the set-up writes the new words. An appraisal written before keeps the old words in its sections
