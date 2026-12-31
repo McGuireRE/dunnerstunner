@@ -2895,3 +2895,14 @@ Practice run: `tests/signing-check-practice.sql`. Local: `node onboarding/tests/
 No stored row changes: a copy already sent keeps its look and draws exactly as it was sent (tests/page-endings-core.test.js checks looks 1 to 18 letter for letter against 94d1e8b). The page goes live first, then 127.
 
 Undo: `127_page_endings_undo.sql`; it stops once an appraisal has been sent at look 19. Practice run: `tests/page-endings-practice.sql` (from `page-endings-rollback.js`). Local: `node onboarding/tests/page-endings-local.js`.
+
+## 128: the questions between an appraisal's pages (built 31 December 2026, NOT applied; needs 127). Undo: 128_appraisal_questions_undo.sql (before 127's)
+
+No new table. Rules: `src/asks-core.js`, the same as the database's (`tests/asks-local.js` compares them). Notes: `APPRAISAL-QUESTIONS-PLAN.md`.
+- `signup_settings.asks`: Tim's default questions ({} = the standard ones). `appraisal_views.asks`: one appraisal's own, null = the defaults, filled in when it is sent (trigger `appraisal_views_asks`).
+- `appraisal_priorities.gates`: what was skipped, who was there, ready or not, a change of mind. `quote_at`, `quote_done_at`: a quote he owes, until he ticks it off. A row for the room may now have no members.
+- New `qa_questions` rows; answers stay in `qa_answers`.
+- Functions: `ask_std`, `ask_set`, `ask_problem`, `ask_face`, `ask_answer`, `ask_defaults`, `ask_for`, `ask_flat`, `ask_gate_put`, `ask_look`, `ask_gates_of`, `ask_fee_asked` (nobody can call these), `agent_ask_defaults`, `agent_ask_defaults_save`,
+  `agent_ask_save`, `agent_ask_read`, `agent_ask_answer`, `agent_ask_gate`, `agent_ask_quote_done` (the agent), `vendor_ask_gate` (a recipient).
+- Changed: `appraisal_snapshot_build` (look 20), `ap_pri_for`, `ap_pri_answer`, `ap_pri_who`, `vendor_priorities_read`, `vendor_fee_ask`, `agent_appraisal_new_version`.
+- Go-live: the page first, then this. The `notify` function after it (mail-core.js). Tests: `asks-local.js`, `asks-practice.sql` (made by `asks-rollback.js`), `asks*.test.js`.
