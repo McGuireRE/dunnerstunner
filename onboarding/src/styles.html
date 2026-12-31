@@ -1830,6 +1830,16 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .apv-doc .apv-doc-btn:focus-visible { outline: 3px solid var(--accent-soft, #9cf); outline-offset: 2px; }
 @media (max-width: 480px) { .apv-doc .apv-doc-i { flex-direction: column; align-items: stretch; } .apv-doc .apv-doc-btn { text-align: center; } }
 @media print { .apv-doc .apv-doc-i { break-inside: avoid; } .apv-doc .apv-doc-where { font-size: 12px; margin: 2px 0 0; } }
+/* look 19 (127): the documents as one quiet list, so the next step under it is the one strong button on the page. Copies sent before keep the boxes above */
+.apv-doc .apv-docs[data-quiet] { margin-bottom: 32px; }
+.apv-doc [data-quiet] .apv-doc-list { gap: 0; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.apv-doc [data-quiet] .apv-doc-i { flex-direction: row; align-items: center; padding: 12px 0; border: 0; border-radius: 0; background: none; }
+.apv-doc [data-quiet] .apv-doc-i + .apv-doc-i { border-top: 1px solid var(--line); }
+.apv-doc [data-quiet] .apv-doc-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; background: none; color: var(--accent); border-color: var(--line); }
+.apv-doc .apv-next[data-last] { margin: 0; padding: 24px 20px; }
+.apv-doc .apv-next[data-last] h3 { font-family: "Cormorant Garamond", Georgia, serif; font-size: 28px; font-weight: 500; line-height: 1.2; }
+.apv-doc .apv-next[data-last] a.apv-cp-btn { display: block; box-sizing: border-box; margin-top: 12px; text-align: center; text-decoration: none; }
+@media (min-width: 700px) { .apv-doc .apv-next[data-last] .apv-cp-btn { width: auto; min-width: 300px; } .apv-doc .apv-next[data-last] a.apv-cp-btn { display: inline-block; } }
 /* The closing panel (050): heading, blurb, the range, three tiles, the button that opens Your priorities, the sign-off */
 .apv-doc .apv-cp { margin: 34px 0 10px; padding: 24px 20px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--accent-fill); overflow-wrap: anywhere; }
 .apv-doc .apv-cp h2 { margin-top: 0; }

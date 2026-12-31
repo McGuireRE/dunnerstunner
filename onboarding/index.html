@@ -1838,6 +1838,16 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .apv-doc .apv-doc-btn:focus-visible { outline: 3px solid var(--accent-soft, #9cf); outline-offset: 2px; }
 @media (max-width: 480px) { .apv-doc .apv-doc-i { flex-direction: column; align-items: stretch; } .apv-doc .apv-doc-btn { text-align: center; } }
 @media print { .apv-doc .apv-doc-i { break-inside: avoid; } .apv-doc .apv-doc-where { font-size: 12px; margin: 2px 0 0; } }
+/* look 19 (127): the documents as one quiet list, so the next step under it is the one strong button on the page. Copies sent before keep the boxes above */
+.apv-doc .apv-docs[data-quiet] { margin-bottom: 32px; }
+.apv-doc [data-quiet] .apv-doc-list { gap: 0; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.apv-doc [data-quiet] .apv-doc-i { flex-direction: row; align-items: center; padding: 12px 0; border: 0; border-radius: 0; background: none; }
+.apv-doc [data-quiet] .apv-doc-i + .apv-doc-i { border-top: 1px solid var(--line); }
+.apv-doc [data-quiet] .apv-doc-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; background: none; color: var(--accent); border-color: var(--line); }
+.apv-doc .apv-next[data-last] { margin: 0; padding: 24px 20px; }
+.apv-doc .apv-next[data-last] h3 { font-family: "Cormorant Garamond", Georgia, serif; font-size: 28px; font-weight: 500; line-height: 1.2; }
+.apv-doc .apv-next[data-last] a.apv-cp-btn { display: block; box-sizing: border-box; margin-top: 12px; text-align: center; text-decoration: none; }
+@media (min-width: 700px) { .apv-doc .apv-next[data-last] .apv-cp-btn { width: auto; min-width: 300px; } .apv-doc .apv-next[data-last] a.apv-cp-btn { display: inline-block; } }
 /* The closing panel (050): heading, blurb, the range, three tiles, the button that opens Your priorities, the sign-off */
 .apv-doc .apv-cp { margin: 34px 0 10px; padding: 24px 20px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--accent-fill); overflow-wrap: anywhere; }
 .apv-doc .apv-cp h2 { margin-top: 0; }
@@ -12265,7 +12275,9 @@ window.JOURNEY_MEDIA_HINTS = {
   // freehold" where theirs is and this one isn't. A copy sealed at 14 or below has no such row
   // 18 (120, the way of selling, December 2026): the sellers pick how they'd like to sell from WAYS, and nothing is marked recommended. The buyer-visit
   // chart and the weeks ahead read the same whichever they pick. A copy sealed at 17 or below keeps its recommended method and its five folds
-  const LOOK = 18;
+  // 19 (127, how a page ends, December 2026): the last thing on a page is the next step, so the key documents come above it, as one quiet list, and page one's
+  // button says "Customising Your Campaign". A copy sealed at 18 or below keeps its order, its boxes and its button
+  const LOOK = 19;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Your campaign', SELL_HEADING_OLD = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING, 'recommended marketing method': SELL_HEADING };
@@ -12968,7 +12980,7 @@ window.JOURNEY_MEDIA_HINTS = {
         + (file ? '<p class="apv-print-only apv-doc-where">On your appraisal page</p>' : '<p class="apv-print-only apv-doc-where" translate="no">' + esc(href) + '</p>') + '</div>' + btn + '</li>';
     }).filter(Boolean);
     if (!rows.length) return '';
-    return '<section class="apv-docs"><h2>' + esc(DOCS_HEADING) + '</h2><p class="apv-lede">' + esc(DOCS_LEDE) + '</p><ul class="apv-doc-list">' + rows.join('') + '</ul></section>';
+    return '<section class="apv-docs"' + (OLD_LOOK >= 19 ? ' data-quiet' : '') + '><h2>' + esc(DOCS_HEADING) + '</h2><p class="apv-lede">' + esc(DOCS_LEDE) + '</p><ul class="apv-doc-list">' + rows.join('') + '</ul></section>';
   }
   function heard(sec, f) {
     const items = (sec.items || []).map(x => reachPlain(x)).filter(x => String(x || '').trim()); if (!items.length) return '';
@@ -13107,7 +13119,8 @@ window.JOURNEY_MEDIA_HINTS = {
   /* ───────── look 16 (Tim, 28 December 2026): the sellers' pages. "each next page should logically be attractive to them" ───────── */
   const PAGE_NAMES = ['Where it sits in the market', 'What it takes to get it seen', 'The finer details'];
   // page three (look 17, 119): the sign-up page. Locked here, always: signup-ui.js fills it when Tim presents, or has opened it for the seller reading it
-  const LOCKED_PAGE = '<div class="apv-page no-print" data-page="3"><h2 class="apv-page-h">' + PAGE_NAMES[2] + '</h2><div data-signup-box><div class="apv-card"><h3 class="apv-h3">Tim will open this with you</h3><p>This page is for when you\'re talking it through together, in person or on a call.</p></div></div></div>';
+  const LOCKED_HEAD = '<h2 class="apv-page-h">' + PAGE_NAMES[2] + '</h2>', LOCKED_BOX = '<div data-signup-box><div class="apv-card"><h3 class="apv-h3">Tim will open this with you</h3><p>This page is for when you\'re talking it through together, in person or on a call.</p></div></div>';
+  const lastPage = html => '<div class="apv-page no-print" data-page="3">' + html + '</div>';
   const PAGE_OF = { byline: 1, intro: 1, pvideo: 1, heard: 1, prep: 1, opinion: 1, ranges: 1, home: 2, buyers: 2, method: 2, wave: 2, campaign: 2, methods: 2, methodcards: 2, plans: 2, panel: 2, reviews: 2, closer: 2, docs: 0 };
   // the page a section goes on: its own; a heading's (and any line under it) is that of the part it introduces; the note is page one, and words
   // with nothing after them follow what came before, or close page two
@@ -13120,7 +13133,8 @@ window.JOURNEY_MEDIA_HINTS = {
     if (t === 'para' && before === 1 && !secs.slice(0, i).some(x => PAGE_OF[x.type] === 2 || x.type === 'opinion')) return 1;
     return t === 'para' ? 2 : before || 2;
   }
-  const NEXT_PAGE = '<section class="apv-next no-print"><h3>See your home the way buyers would</h3><p>Your listing, who\'s likely to buy, and the weeks ahead.</p><button type="button" class="apv-cp-btn" data-apv-nav data-apv-page="2">' + 'Let\'s plan your campaign' + '</button></section>';
+  // to look 18 the button was "Let's plan your campaign"; Tim's words from look 19 (31 December 2026)
+  const nextPage = () => '<section class="apv-next no-print"' + (OLD_LOOK >= 19 ? ' data-last' : '') + '><h3>See your home the way buyers would</h3><p>Your listing, who\'s likely to buy, and the weeks ahead.</p><button type="button" class="apv-cp-btn" data-apv-nav data-apv-page="2">' + (OLD_LOOK >= 19 ? 'Customising Your Campaign' : 'Let\'s plan your campaign') + '</button></section>';
   // paying for the marketing: what List Now's own site says (listnow.co.nz, read 28 December 2026), and never how Tim's agreement is worded
   const LIST_NOW_URL = 'https://www.listnow.co.nz/faq';
   const WAYS_TO_PAY = '<section class="apv-pay"><h3 class="apv-h3">Ways to pay</h3><p>Marketing, and any work to get your home ready, can go on one invoice through List Now. You don\'t need to decide how to pay now. You choose when the invoice arrives.</p>'
@@ -13220,16 +13234,19 @@ window.JOURNEY_MEDIA_HINTS = {
     if (written && CF.phone && OLD_LOOK < 8) parts.push('<section class="apv-close"><h2 class="apv-close-h">' + (OLD_LOOK < 5 ? 'When you\'re ready, I\'m ready' : 'When you\'re ready, so is Tim') + '</h2><p>Questions at any stage? ' + esc(reachVerb(CF)) + ' ' + esc(String(S.name || '').split(' ')[0] || 'me') + ' on <strong>' + esc(CF.phone) + '</strong>.</p></section>');
     // a heading with nothing under it is not drawn, so it gets no chip either (Tim, 28 November 2026: no empty headings)
     // (a section that draws its own heading, such as Key documents, leaves the heading before it with nothing under it too)
-    const bare = p => /^<h2>[\s\S]*<\/h2>$/.test(p) || /^<section class="apv-(close|docs|cp)">/.test(p);
+    const bare = p => /^<h2>[\s\S]*<\/h2>$/.test(p) || /^<section class="apv-(close|docs|cp)"[ >]/.test(p);
     const keep = list => list.filter(p => p).filter((p, j, a) => !(/^<h2>[\s\S]*<\/h2>$/.test(p) && (j === a.length - 1 || bare(a[j + 1]))));
     // each section heading gets an anchor, and a chip in the jump bar
     const nav = []; let k = 0;
     // look 16: page one is where the home sits in the market and ends at the price; page two is what it takes to get it seen. Both are in the
-    // one document (print has both), and the key documents sit under whichever is open
-    const pick = n => keep(parts.filter((p, j) => on2[j] === n)).join(''), two = paged ? pick(2) : '';
-    const inside = !two ? keep(parts).join('') : '<div class="apv-page" data-page="1">' + pick(1) + NEXT_PAGE + '</div><div class="apv-page" data-page="2"><h2 class="apv-page-h">' + esc(PAGE_NAMES[1]) + '</h2>' + two + '</div>' + (OLD_LOOK >= 17 ? LOCKED_PAGE : '') + pick(0);
-    const body = (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + inside, cut2 = two ? body.indexOf('data-page="2"') : -1, cut0 = two ? body.length - pick(0).length : -1;
-    const anchored = body.replace(/<h2>([\s\S]*?)<\/h2>/g, (m, inner, off) => { const id = 'apv-s' + (++k), label = navLabel(inner.replace(/<[^>]+>/g, '').trim()); nav.push([id, label, !two || off >= cut0 ? 0 : off > cut2 ? 2 : 1]); return '<h2 id="' + id + '">' + inner + '</h2>'; });
+    // one document (print has both), and the key documents show whichever is open. Look 19: they come above each page's last step, which is page one's
+    // way to page two, page two's closing panel, and page three's agreement
+    const pick = (n, but) => keep(parts.filter((p, j) => on2[j] === n && !(but && but(p)))).join(''), two = paged ? pick(2) : '', last = p => OLD_LOOK >= 19 && /^<section class="apv-cp"/.test(p), closing = parts.filter((p, j) => on2[j] === 2 && last(p)).join('');
+    const pg1 = h => '<div class="apv-page" data-page="1">' + h + '</div>', pg2 = h => '<div class="apv-page" data-page="2">' + h + '</div>', h2 = '<h2 class="apv-page-h">' + esc(PAGE_NAMES[1]) + '</h2>', docs = two ? pick(0) : '';
+    const above = !two ? '' : (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + (OLD_LOOK >= 19 ? pg1(pick(1)) + pg2(h2 + pick(2, last)) + lastPage(LOCKED_HEAD) : pg1(pick(1) + nextPage()) + pg2(h2 + two) + (OLD_LOOK >= 17 ? lastPage(LOCKED_HEAD + LOCKED_BOX) : ''));
+    const end = two && OLD_LOOK >= 19 ? pg1(nextPage()) + (closing ? pg2(closing) : '') + lastPage(LOCKED_BOX) : '';
+    const body = two ? above + docs + end : (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + keep(parts).join(''), cut2 = body.indexOf('data-page="2"'), cut0 = above.length, cutEnd = cut0 + docs.length;
+    const anchored = body.replace(/<h2>([\s\S]*?)<\/h2>/g, (m, inner, off) => { const id = 'apv-s' + (++k), label = navLabel(inner.replace(/<[^>]+>/g, '').trim()); nav.push([id, label, !two || (off >= cut0 && off < cutEnd) ? 0 : off > cut2 ? 2 : 1]); return '<h2 id="' + id + '">' + inner + '</h2>'; });
     const logo = brand.light ? '<span class="apv-logo"><img class="logo-light" src="' + esc(brand.light) + '" alt="McGuire Real Estate">' + (brand.dark ? '<img class="logo-dark" src="' + esc(brand.dark) + '" alt="McGuire Real Estate">' : '') + '</span>' : '';
     const jump = nav.length > 1 ? '<nav class="apv-jump no-print" aria-label="Sections">' + nav.map(([id, l, n]) => '<a class="apv-chip" href="#' + id + '" data-apv-go="' + id + '"' + (n ? ' data-page="' + n + '"' : '') + '>' + l + '</a>').join('') + '</nav>' : '';
     // the profile picture in a circle, opposite the logo (it opens the About overlay); no picture, no circle
@@ -17104,6 +17121,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 //   const QKU = window.QUICKUI(H)
 //     .list()              List a home: the address and its owners
 //     .appraisal(p, a)     the basic appraisal, on the way to an agreement      .basic(id, open)   the same page by the appraisal's own address; open() when it isn't a basic draft
+//     .onward(rec)         where a basic appraisal's last button goes while he presents it, or ''
 //     .agreements()        Documents: every agency agreement
 //     .start(T) .path(T) .short(T) .show(T) .signHTML(parts) .idHTML(key, name)   the appointment's two short pages, called by app.js
 (function () {
@@ -17172,6 +17190,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const [sd, ags] = await Promise.all([H.sentData(id), rec.property_id ? H.must(sb.from('agreements').select('*').eq('property_id', rec.property_id).order('created_at', { ascending: false })) : []]), ids = [id].concat(chainOf(sd)), ag = (ags || []).find(g => live(g) && ids.includes(((g.config || {}).quick || {}).appraisal)) || null;
       const people = ag ? await H.must(sb.from('agreement_people').select('*').eq('agreement_id', ag.id).order('position')) : rec.property_id ? ((await H.must(sb.from('property_people').select('*').eq('property_id', rec.property_id).order('position'))) || []).filter(x => (x.role || 'owner') === 'owner') : [];
       const given = await givenOf(ag); if (seq !== H.seq()) return; H.setAddr(`appraisals/${id}/basic`, 'replace'); return draw({ rec, ag, people: people || [], sd, given, path: `appraisals/${id}/basic` });
+    }
+    // presenting a basic appraisal: where its last button goes, when an agreement has been started for it that nobody has signed or been sent. '' when there is none
+    async function onward(rec) {
+      if (!rec.property_id || !A.isBasic(rec.setup)) return '';
+      const [sd, ags] = await Promise.all([H.sentData(rec.id), H.must(sb.from('agreements').select('*').eq('property_id', rec.property_id).order('created_at', { ascending: false }))]), ids = [rec.id].concat(chainOf(sd));
+      const ag = (ags || []).find(g => live(g) && ids.includes(((g.config || {}).quick || {}).appraisal)); if (!ag || ag.status !== 'draft') return '';
+      const people = (await H.must(sb.from('agreement_people').select('id,signed_at').eq('agreement_id', ag.id))) || []; return people.some(p => p.signed_at) ? '' : `properties/${rec.property_id}/quick/${ag.id}/${Q.where(ag, people)}`;
     }
     // put: what goes on, or how to work it out from the agreement as it is now
     // an agreement nobody has signed or been sent takes what is put here, one part at a time, as the appointment's own pages save it. { ok }, { no } (it can't take it), or { bad }
@@ -17397,7 +17422,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       H.main().innerHTML = `<div class="view-pad qk" id="agPageList"><div class="p-head"><h1>Documents</h1>${H.plink('processes/list', '+ New', 'btn primary')}</div>${H.repTabs('agreements')}
         ${now.length ? `<ul class="qk-ags" id="qkAgs">${now.map(li).join('')}</ul>` : '<p class="small" id="qkAgs">No agency agreements yet. Tap + New to list a home.</p>'}${old.length ? `<details class="sg-fold" id="qkOld"><summary>Ended (${old.length})</summary><ul class="qk-ags">${old.map(li).join('')}</ul></details>` : ''}</div>`; H.top();
     }
-    return { list, appraisal, basic, agreements, start, path, short, show, signHTML, idHTML };
+    return { list, appraisal, basic, onward, agreements, start, path, short, show, signHTML, idHTML };
   };
 })();
 
@@ -39005,6 +39030,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const names = String((rec.setup || {}).preparedFor || rec.prepared_for || '').split(/\s*(?:,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean).slice(0, 6), pg = SGU.present(rec, { doc });
       SGU.ask({ doc, tim: true, names: async () => { const ns = okId(rec.property_id) ? ((await must(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, send: async p => ({ yes: p.everyone && p.choice && p.ready }), open: () => { if (pg) pg.open(); } });
     }
+    // presenting a basic appraisal: it ends on the way to the agreement, once one is started for that home (Tim, 31 December 2026). Until then it ends at the documents
+    if (present && basic) QKU.onward(rec).then(to => { const d = to && doc.isConnected && $('.apv-doc', doc); if (d) d.insertAdjacentHTML('beforeend', `<section class="apv-next no-print" data-last><h3>When you're ready</h3>${plink(to, 'On to the agreement', 'apv-cp-btn')}</section>`); }, () => null);
     // 118: the marketing plan, chosen here with them: kept for the campaign, and on a sent appraisal settled for its sellers to see
     const planBox = () => PLU.attach(Object.assign(apPlanParts(rec), { doc, mode: 'tim', key: 'own:' + rec.id, pics: PLU.examplesNow }, PLU.own(rec)));
     // 050: the closing panel's button, and 098 the question boxes. Presenting, he says once who is answering and every box saves for them, as

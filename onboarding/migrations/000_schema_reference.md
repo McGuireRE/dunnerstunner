@@ -2871,3 +2871,10 @@ read, because a party may read their agreement's row. Trigger `agreement_notes_a
 `cancellation_requests.agent_notes` is no longer written: what Tim wrote about the talk is in `agreement_events` (`cancelled` or `cancellation_withdrawn`, `detail.notes`, the same moment as `processed_at`), which only he reads.
 
 Undo: `124_private_notes_undo.sql`, after the old page is back. Practice run: `tests/private-notes-practice.sql`. Local: `node onboarding/tests/private-notes-local.js`.
+
+## 127: how a page ends (built 31 December 2026, NOT applied; needs 122, nothing from 125 or 126)
+
+`appraisal_snapshot_build` seals look 19 (it was 18), and nothing else changes. From look 19 the page draws the key documents, as one quiet list, above each page's last step, and page one's button says "Customising Your Campaign".
+No stored row changes: a copy already sent keeps its look and draws exactly as it was sent (tests/page-endings-core.test.js checks looks 1 to 18 letter for letter against 94d1e8b). The page goes live first, then 127.
+
+Undo: `127_page_endings_undo.sql`; it stops once an appraisal has been sent at look 19. Practice run: `tests/page-endings-practice.sql` (from `page-endings-rollback.js`). Local: `node onboarding/tests/page-endings-local.js`.

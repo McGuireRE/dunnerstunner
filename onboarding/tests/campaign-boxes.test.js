@@ -55,7 +55,7 @@ const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB,
 
   // ── C. the seller's own link ──
   await K.send(p); let d = await db(p); const S = d.appraisal_snapshots[0], raw = JSON.stringify(S.content);
-  expect(S.content.look === 18 && !/CM closer to family|What's prompting|pri_/.test(raw), 'sealed at look 18 (120) with no question and no answer in it');
+  expect(S.content.look === 19 && !/CM closer to family|What's prompting|pri_/.test(raw), 'sealed at look 19 (127) with no question and no answer in it');
   // 119: at look 17 this button asks for a fee discussion (sign-up.test.js). What follows is a copy sent before that, which keeps what it did
   await edit(p, 'd.appraisal_snapshots[0].content.look = 16;'); d = await db(p);
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 2200); expect((await boxes(p)).length === 4 && /Nothing you enter here is saved/.test(await text(p, '[data-qa-box="heard"]')), 'his look at a sent copy shows the boxes, saving nothing');

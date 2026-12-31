@@ -4,6 +4,7 @@
 //   const QKU = window.QUICKUI(H)
 //     .list()              List a home: the address and its owners
 //     .appraisal(p, a)     the basic appraisal, on the way to an agreement      .basic(id, open)   the same page by the appraisal's own address; open() when it isn't a basic draft
+//     .onward(rec)         where a basic appraisal's last button goes while he presents it, or ''
 //     .agreements()        Documents: every agency agreement
 //     .start(T) .path(T) .short(T) .show(T) .signHTML(parts) .idHTML(key, name)   the appointment's two short pages, called by app.js
 (function () {
@@ -72,6 +73,13 @@
       const [sd, ags] = await Promise.all([H.sentData(id), rec.property_id ? H.must(sb.from('agreements').select('*').eq('property_id', rec.property_id).order('created_at', { ascending: false })) : []]), ids = [id].concat(chainOf(sd)), ag = (ags || []).find(g => live(g) && ids.includes(((g.config || {}).quick || {}).appraisal)) || null;
       const people = ag ? await H.must(sb.from('agreement_people').select('*').eq('agreement_id', ag.id).order('position')) : rec.property_id ? ((await H.must(sb.from('property_people').select('*').eq('property_id', rec.property_id).order('position'))) || []).filter(x => (x.role || 'owner') === 'owner') : [];
       const given = await givenOf(ag); if (seq !== H.seq()) return; H.setAddr(`appraisals/${id}/basic`, 'replace'); return draw({ rec, ag, people: people || [], sd, given, path: `appraisals/${id}/basic` });
+    }
+    // presenting a basic appraisal: where its last button goes, when an agreement has been started for it that nobody has signed or been sent. '' when there is none
+    async function onward(rec) {
+      if (!rec.property_id || !A.isBasic(rec.setup)) return '';
+      const [sd, ags] = await Promise.all([H.sentData(rec.id), H.must(sb.from('agreements').select('*').eq('property_id', rec.property_id).order('created_at', { ascending: false }))]), ids = [rec.id].concat(chainOf(sd));
+      const ag = (ags || []).find(g => live(g) && ids.includes(((g.config || {}).quick || {}).appraisal)); if (!ag || ag.status !== 'draft') return '';
+      const people = (await H.must(sb.from('agreement_people').select('id,signed_at').eq('agreement_id', ag.id))) || []; return people.some(p => p.signed_at) ? '' : `properties/${rec.property_id}/quick/${ag.id}/${Q.where(ag, people)}`;
     }
     // put: what goes on, or how to work it out from the agreement as it is now
     // an agreement nobody has signed or been sent takes what is put here, one part at a time, as the appointment's own pages save it. { ok }, { no } (it can't take it), or { bad }
@@ -297,6 +305,6 @@
       H.main().innerHTML = `<div class="view-pad qk" id="agPageList"><div class="p-head"><h1>Documents</h1>${H.plink('processes/list', '+ New', 'btn primary')}</div>${H.repTabs('agreements')}
         ${now.length ? `<ul class="qk-ags" id="qkAgs">${now.map(li).join('')}</ul>` : '<p class="small" id="qkAgs">No agency agreements yet. Tap + New to list a home.</p>'}${old.length ? `<details class="sg-fold" id="qkOld"><summary>Ended (${old.length})</summary><ul class="qk-ags">${old.map(li).join('')}</ul></details>` : ''}</div>`; H.top();
     }
-    return { list, appraisal, basic, agreements, start, path, short, show, signHTML, idHTML };
+    return { list, appraisal, basic, onward, agreements, start, path, short, show, signHTML, idHTML };
   };
 })();

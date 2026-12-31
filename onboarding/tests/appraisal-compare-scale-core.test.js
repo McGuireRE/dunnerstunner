@@ -43,7 +43,7 @@ expect(Object.keys(out.same).length === 55 && Object.values(out.same).every(Bool
 // (118, look 16: a live page is two pages now, so the comparables themselves are compared)
 const cards = h => (h.match(/<article class="apv-comp[\s\S]*?<\/article>/g) || []).join('');
 expect(cards(OLD.render(recOf(0), evOf(base))) === cards(NEW.render(recOf(0), evOf(base))) && cards(NEW.render(recOf(0), evOf(base))).length > 500, 'a live page with no step set draws exactly as before');
-expect(NEW.LOOK === 18 && NEW.sealedLook({ look: 15 }) === 15 && NEW.sealedLook({ look: 14 }) === 14 && NEW.sealedLook({ look: 13 }) === 13 && NEW.sealedLook({ look: 12 }) === 12 && NEW.sealedLook({ look: 11 }) === 11, 'the look is 17 (119): ' + NEW.LOOK);
+expect(NEW.LOOK === 19 && NEW.sealedLook({ look: 15 }) === 15 && NEW.sealedLook({ look: 14 }) === 14 && NEW.sealedLook({ look: 13 }) === 13 && NEW.sealedLook({ look: 12 }) === 12 && NEW.sealedLook({ look: 11 }) === 11, 'the look is 17 (119): ' + NEW.LOOK);
 
 // ── 2. look 12: the tag for each step, only beside a shown comparison ──
 out.tags = {};

@@ -17533,6 +17533,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const names = String((rec.setup || {}).preparedFor || rec.prepared_for || '').split(/\s*(?:,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean).slice(0, 6), pg = SGU.present(rec, { doc });
       SGU.ask({ doc, tim: true, names: async () => { const ns = okId(rec.property_id) ? ((await must(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, send: async p => ({ yes: p.everyone && p.choice && p.ready }), open: () => { if (pg) pg.open(); } });
     }
+    // presenting a basic appraisal: it ends on the way to the agreement, once one is started for that home (Tim, 31 December 2026). Until then it ends at the documents
+    if (present && basic) QKU.onward(rec).then(to => { const d = to && doc.isConnected && $('.apv-doc', doc); if (d) d.insertAdjacentHTML('beforeend', `<section class="apv-next no-print" data-last><h3>When you're ready</h3>${plink(to, 'On to the agreement', 'apv-cp-btn')}</section>`); }, () => null);
     // 118: the marketing plan, chosen here with them: kept for the campaign, and on a sent appraisal settled for its sellers to see
     const planBox = () => PLU.attach(Object.assign(apPlanParts(rec), { doc, mode: 'tim', key: 'own:' + rec.id, pics: PLU.examplesNow }, PLU.own(rec)));
     // 050: the closing panel's button, and 098 the question boxes. Presenting, he says once who is answering and every box saves for them, as

@@ -5,7 +5,8 @@ const K = require('./campaign-seed.js'); const PK = 'https://packages.dunnerstun
 (async () => {
   const X = await K.open(), { expect, errs } = X;
   for (const [w, scheme] of [[390, 'light'], [390, 'dark'], [1280, 'light']]) {
-    const A = await X.mk(w, scheme), p = A.p, at = `${w} ${scheme}: `, snap = n => p.screenshot({ path: path.join(__dirname, 'out', `campaign_end_${n}_${w}_${scheme}.png`) });
+    const A = await X.mk(w, scheme); await A.ctx.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { const s = document.getElementById('bothPages'); if (s) s.remove(); }));   // one page at a time, as on the screen
+    const p = A.p, at = `${w} ${scheme}: `, snap = n => p.screenshot({ path: path.join(__dirname, 'out', `campaign_end_${n}_${w}_${scheme}.png`) });
     await signIn(p, TIM, K.SEED()); await K.ready(p);
     // ── A ──
     await p.goto(PB + 'appraisals/' + AV + '/present'); await p.waitForSelector('.apv-fin'); await wait(p, 1500); await snap('present_top');
@@ -14,6 +15,13 @@ const K = require('./campaign-seed.js'); const PK = 'https://packages.dunnerstun
     out[at + 'finish'] = f; expect(f.n === 1 && f.words === 'Finish' && f.h >= 44 && f.top >= 0 && f.top < 120 && f.over && /theme-float/.test(f.last), at + 'Finish is in reach at the foot of the page: ' + JSON.stringify(f));
     expect(!(await has(p, '.apv-exit, #apReadGo, #apTimRead')) && !(await side(p)), at + 'nothing of his under it, and no sideways scroll'); await snap('present_foot');
     await p.click('.apv-fin'); await wait(p, 900); expect(await p.evaluate(() => location.pathname) === '/portal/appraisals/' + AV && await has(p, '#apTimRead'), at + 'Finish opens his own page, with his read on it');
+    // the next step is the last thing on each page, on his own page and presenting
+    await p.goto(PB + 'appraisals/' + AV + '/present'); await p.waitForSelector('.apv-next'); await wait(p, 1200);
+    for (const n of [1, 2, 3]) { if (n > 1) await p.click(`.apv-pages [data-apv-page="${n}"]`); await wait(p, 500); const e = await p.evaluate(() => { const vis = [...document.querySelectorAll('.apv-doc > .apv-page, .apv-doc > .apv-docs')].filter(x => x.offsetParent && x.getBoundingClientRect().height > 1); return { last: vis[vis.length - 1].firstElementChild.className || Object.keys(vis[vis.length - 1].firstElementChild.dataset).join(), order: vis.map(x => x.className + (x.dataset.page || '')).join(' ') }; });
+      out[at + 'page ' + n] = e; expect(new RegExp(['', '^apv-next', 'apv-cp|qa-box', 'signupBox'][n]).test(e.last) && e.order.indexOf('apv-docs') > 0, at + `page ${n} ends on its next step, the documents above it: ` + JSON.stringify(e)); expect(!(await side(p)), at + `page ${n}: no sideways scroll`);
+      await p.evaluate(() => document.querySelector('.apv-docs').scrollIntoView({ block: 'start' })); await p.evaluate(() => window.scrollBy(0, -130)); await wait(p, 200); await snap('docs_p' + n); }
+    await p.click('.apv-pages [data-apv-page="1"]'); await wait(p, 300); expect(await text(p, '.apv-next button') === 'Customising Your Campaign', at + 'Tim\'s words'); await p.click('.apv-next button'); await wait(p, 300); expect(await p.evaluate(() => document.querySelector('.apv-doc').dataset.on) === '2', at + 'and it opens page two');
+    expect(await p.evaluate(() => [...document.querySelectorAll('.apv-doc-i')].every(i => { const b = i.querySelector('.apv-doc-btn').getBoundingClientRect(), t = i.querySelector('.apv-doc-t').getBoundingClientRect(); return b.height >= 44 && b.left >= t.right - 1 && b.width < 140; })), at + 'each document is one row, its button beside it');
     // ── B ──
     await p.goto(PB + 'appraisals/' + AV + '/steps'); await p.waitForSelector('#stFoot a'); expect(await text(p, '#stFoot') === 'Everything on one page' && await p.evaluate(() => { const e = document.querySelector('#stFoot a'); return e.classList.contains('ghost') && e.getBoundingClientRect().height >= 44; }), at + 'the steps end on a button'); await shot(p, '#stFoot', `end_steps_${w}_${scheme}`);
     // ── C ──
