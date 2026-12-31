@@ -226,10 +226,10 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   { const [h, pn] = await hillOf('Roslyn', 'Tim grew up a few streets from here.'); expect(!h && pn.includes('Tim grew up a few streets from here.') && !pn.includes('Dalmore'), 'elsewhere: Tim\'s own suburb link shows, only as he wrote it: ' + pn); }
   { const [, pn] = await hillOf('Dalmore', null); expect(!pn.includes('Tim grew up'), 'back to a hill suburb: the suburb link is not shown'); }
 
-  // ── 6. Present and print (098: the question boxes and the quiet "Tim's read" button are the only controls) ──
+  // ── 6. Present and print (098: the question boxes are the only controls, and Finish in the top bar is the way out) ──
   await p.goto(PB + 'appraisals/' + fromProp.id + '/present'); await wait(p, 900);
-  out.present = await p.evaluate(() => ({ controls: [...document.querySelectorAll('#main input, #main select, #main textarea, #main button:not([data-apv-nav]):not([data-theme-toggle])')].filter(x => !x.closest('.qa-box, [data-ways]') && x.id !== 'apReadGo').length, navs: document.querySelectorAll('#main button[data-apv-nav]').length, flag: !!document.querySelector('#main .agent-flag'), tools: !!document.querySelector('#apvTools'),
-    notes: document.querySelector('#main').innerText.includes('Weak point'), nav: (() => { const n = document.getElementById('pNav'); return !!n && getComputedStyle(n).display !== 'none' && !n.hidden; })(), body: parseFloat(getComputedStyle(document.querySelector('.apv-doc')).fontSize), exit: !!document.querySelector('.apv-exit a') }));
+  out.present = await p.evaluate(() => ({ controls: [...document.querySelectorAll('#main input, #main select, #main textarea, #main button:not([data-apv-nav]):not([data-theme-toggle])')].filter(x => !x.closest('.qa-box, [data-ways]') ).length, navs: document.querySelectorAll('#main button[data-apv-nav]').length, flag: !!document.querySelector('#main .agent-flag'), tools: !!document.querySelector('#apvTools'),
+    notes: document.querySelector('#main').innerText.includes('Weak point'), nav: (() => { const n = document.getElementById('pNav'); return !!n && getComputedStyle(n).display !== 'none' && !n.hidden; })(), body: parseFloat(getComputedStyle(document.querySelector('.apv-doc')).fontSize), exit: document.querySelectorAll('.apv-top-row .apv-fin').length === 1 && !document.querySelector('.apv-exit, #apReadGo, #apTimRead') }));
   expect(out.present.controls === 0 && !out.present.flag && !out.present.tools && !out.present.notes && !out.present.nav && out.present.body >= 19 && out.present.exit, 'presentation: no editing, no private notes, no menu, large type: ' + JSON.stringify(out.present));
   expect(out.present.navs >= 3, 'presentation: the only buttons are the sample\'s plan arrows and dots (they move the strip, nothing is saved): ' + out.present.navs);
   expect(!banned(await docText(p)), 'presentation: no "as is", fee or commission');
@@ -240,7 +240,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   out.print = await p.evaluate(() => ({ top: getComputedStyle(document.querySelector('header.top')).display, plans: getComputedStyle(document.querySelector('.apv-plans')).flexWrap }));
   expect(out.print.top === 'none' && out.print.plans === 'wrap', 'print: no top bar, every plan on the page: ' + JSON.stringify(out.print));
   await p.emulateMedia({ media: 'screen' });
-  await p.click('.apv-exit a'); await wait(p, 700);
+  await p.click('.apv-fin'); await wait(p, 700);
   expect((await at(p)) === '/portal/appraisals/' + fromProp.id && !(await p.evaluate(() => document.body.classList.contains('apv-present'))), 'finishing goes back to Tim\'s page');
   // the Print button on Tim's page opens every method, then prints
   await p.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });

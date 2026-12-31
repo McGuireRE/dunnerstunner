@@ -8386,7 +8386,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="err" id="plApErr"></div>
       </div>
       ${id && pl.status === 'appraisal' ? `<div class="card note no-print"><h3>Send it to them</h3><div class="copybox" id="plMsg">${esc(msg)}</div><div class="toolbar"><button class="btn primary" type="button" id="plEmail">Email it to them</button><button class="btn ghost" type="button" id="plCopy">Copy message</button></div></div>` : ''}
-      ${id && pl.status !== 'accepted' ? `<div class="toolbar no-print"><button class="btn link" type="button" id="plClose">${pl.status === 'closed' ? 'Closed' : 'Close these questions'}</button></div>` : ''}
+      ${id && pl.status !== 'accepted' ? `<div class="toolbar no-print"><button class="btn ghost" type="button" id="plClose"${pl.status === 'closed' ? ' disabled>Closed' : '>Close these questions'}</button></div>` : ''}
       <div class="err" id="plErr"></div>
     </div>`; if (carry) carry.page = main().firstElementChild;
     $('#plBack').addEventListener('click', viewAgentList);
@@ -14316,7 +14316,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the closed ones, and those now property files, as their one-line rows (Show: Closed or All, in the List view)
     const closedRow = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink(leadPath(l), `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${dncTag(l.contact_id)}${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`;
     main().innerHTML = `<div class="view-pad" id="ldList"><div id="ldHd">${head}${tileFindHTML('ld', 'Search names, places, notes', st, q0)}</div>${PX ? '<div id="ldPv" class="no-print"></div>' : ''}
-      <div id="ldMiss">${dncMiss()}</div><div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="small ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn')}</p>` : ''}</div>`;
+      <div id="ldMiss">${dncMiss()}</div><div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn', 'btn ghost')}</p>` : ''}</div>`;
     const box = $('#ldList');
     // 107: the map and the suburbs draw into the same place as the tiles. While Buyer-safe is on, all that could name anyone (the search and
     // its words, the filters, the sources, the captures) is taken out of the page in both, and comes back as it was when it is off. Going between
@@ -16951,6 +16951,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const bad = APPR.checkTemplate(name, [], {}); if (bad) return atBtn(b, bad, 'err');
       call(b, null, 'agent_appraisal_template_save', { p_id: null, p_name: name, p_suburbs: [], p_setup: null }, d => say(d.id, 'Made, from the standard wording. Edit it to make it your own.', 'ok')); });
   }
+  // presenting: the way out is one button in the top bar, beside his picture, so the page itself ends on the sellers' next step (Tim, 31 December
+  // 2026). His own read is on his own page, never here. Put back each time the appraisal is drawn; with no top bar it stands above the page
+  function apvFinish(id) {
+    const doc = $('#apvDoc'); if (!doc || $('.apv-fin')) return; const a = plink(`appraisals/${id}`, 'Finish', 'apv-fin no-print'), row = $('.apv-top-row', doc), av = row && $('.apv-avatar', row);
+    if (av) av.insertAdjacentHTML('beforebegin', a); else if (row) row.insertAdjacentHTML('beforeend', a); else doc.insertAdjacentHTML('beforebegin', `<div class="apv-fin-row no-print">${a}</div>`);
+  }
   async function viewAppraisalView(id, present) {
     header(present ? '' : 'Appraisal', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
@@ -16975,8 +16981,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div></details>
       <div class="toolbar no-print" id="apvTools">${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${editor}<div id="apvDoc"></div>
-      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
-    draw();
+      ${present ? themeFloat() : ''}</div>`;
+    draw(); if (present) apvFinish(rec.id);
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => window.print());
     const sv = $('#apvSave');
     if (sv) sv.addEventListener('click', async () => {
@@ -17618,14 +17624,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${present ? '' : '<section class="card no-print" id="apPri"><h2>Your priorities</h2><p class="small">Loading...</p></section>'}
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
-      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}<button class="btn link" type="button" id="apReadGo">Tim's read</button></p>${themeFloat()}` : '<section class="card no-print" id="apTimRead"><h2>Your read</h2><p class="small">Loading...</p></section>'}</div>`;
-    { const g = $('#apReadGo'); if (g) g.addEventListener('click', () => pageOver({ id: 'apReadOver', label: 'Your read', html: '<div class="view-pad"></div>', mount: async (host, close) => { if (AP_BOX) await AP_BOX.flush();   // his own say, never unasked
-      host.innerHTML = '<div class="bd-top"><h1>Your read</h1><button class="btn primary" type="button" id="apReadDone">Done</button></div><div id="apTimRead"><p class="small">Loading...</p></div>'; host.querySelector('#apReadDone').addEventListener('click', close); await apRead(host.querySelector('#apTimRead'), rec, null); } })); }
+      ${present ? themeFloat() : '<section class="card no-print" id="apTimRead"><h2>Your read</h2><p class="small">Loading...</p></section>'}</div>`;
     $$('[data-abs-go]').forEach(a => a.addEventListener('click', () => { ABS_GO = a.dataset.absGo; }));
     const doc = $('#apvDoc');   // only ever this page's own: he may be on another appraisal by the time it is drawn, or drawn again
     if (sd && sd.snaps.length) { ev.docOpens = await apDocOpens(sd.chain, sd.snaps); if (!doc.isConnected) return; }
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    const wayAt = {}, paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); planBox(); lastPage(); if (present) WAY.present(rec, { doc, at: wayAt }); };
+    const wayAt = {}, paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); planBox(); lastPage(); if (present) { WAY.present(rec, { doc, at: wayAt }); apvFinish(rec.id); } };
     // 119: presenting, the last page itself and its questions; on his own page, only the way into Your campaign, under the drawing and never in it
     function lastPage() {
       if (!present) { if (okId(rec.property_id) && !basic && !$('#apOwnPlan')) { doc.insertAdjacentHTML('afterend', '<p class="no-print"><button type="button" class="btn ghost" id="apOwnPlan">Open Your campaign</button></p>'); $('#apOwnPlan').addEventListener('click', () => cpGo(rec.property_id)); } return; }
@@ -20868,7 +20872,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     const w = C.to_walk, acts = PR.cant ? `<div class="card note tight" id="prCantHow" role="status"><p>Tap the one you couldn't deliver.</p><div class="toolbar"><button class="btn ghost" type="button" id="prCantStop">Never mind</button></div></div>`
       : `${PR.rest && PR.rest.batch === O.id ? `<div class="card okc tight" id="prRestDone" role="status"><p>${outN(PR.rest.rows.length, 'letterbox', 'letterboxes')} marked delivered today. <button class="btn link" type="button" id="prRestUndo">Undo</button></p></div>` : ''}
         ${w ? `<button class="btn primary pr-full" type="button" id="prRest">Mark the rest delivered today</button><button class="btn ghost pr-full" type="button" id="prCant">Couldn't deliver one</button>` : C.delivered ? `<div class="card okc tight" id="prAllDone"><p class="small" style="margin:0">${C.to_check ? 'The ones ready to go are all delivered.' : 'All done. Nothing left to walk in this batch.'}</p></div>` : ''}
-        ${C.to_check || !O.rows.some(r => (r.flags || []).length) ? '' : `<p class="small">${plink(`prospecting/batch/${O.id}/check`, 'What was checked before printing')}</p>`}`, a = $('#prActs');
+        ${C.to_check || !O.rows.some(r => (r.flags || []).length) ? '' : `<div class="toolbar">${plink(`prospecting/batch/${O.id}/check`, 'What was checked before printing', 'btn ghost')}</div>`}`, a = $('#prActs');
     if (a._h !== acts) { a._h = acts; a.innerHTML = acts; }
     if (prWide()) prListFromOpen();
   }
@@ -22368,7 +22372,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     const btns = !live ? `<button class="btn primary" type="button" id="dhConnect">${s.status === 'reconnect' ? 'Reconnect DwellHub' : 'Connect DwellHub'}</button>`
       : (full ? (due || s.status === 'waiting' ? '<button class="btn primary" type="button" id="dhSend" data-scope="changes">Send now</button>' : '')
         : `<button class="btn ${+s.held ? 'ghost' : 'primary'}" type="button" id="dhTrial" data-scope="trial">Send a trial of 5</button><button class="btn ${+s.held ? 'primary' : 'ghost'}" type="button" id="dhAll" data-scope="all">Send everything</button>${due ? '<button class="btn ghost" type="button" id="dhSend" data-scope="changes">Send my changes</button>' : ''}`)
-        + '<button class="btn link" type="button" id="dhStop">Stop</button>';
+        + '<button class="btn ghost" type="button" id="dhStop">Stop</button>';
     main().innerHTML = `<div class="view-pad dh" id="dhPage"><h1>DwellHub ${qm('Your Sales library sends its sales to your DwellHub agent profile, so you no longer upload REINZ files there by hand. Sale facts only, with your corrections: no photos, notes or names, and no adverts unless you switch them on below. A sale you leave out of appraisals is not sent. What owners see is your own setting on DwellHub.')}</h1>
       <div class="card tight" id="dhState" data-status="${esc(s.status)}"><p style="margin:0"><strong id="dhStatus">${esc(DH_STATE[s.status] || 'Not connected')}</strong>${live && s.connected_at ? ` <span class="small">since ${esc(dhWhen(s.connected_at))}</span>` : ''}</p>
         ${s.note ? `<p class="small" id="dhNote" style="margin:6px 0 0">${esc(s.note)}</p>` : ''}

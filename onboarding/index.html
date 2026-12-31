@@ -1154,7 +1154,10 @@ body.dv-lock { overflow: hidden; }
 .apv-wtrickle { font-size: 12px; color: var(--muted); text-align: center; line-height: 1.25; margin-bottom: 4px; }
 .apv-wdots { border-top: 3px dotted var(--muted); margin-bottom: 8px; }
 .apv-wcap { font-size: 14.5px; color: var(--muted); margin: 12px 0 0; }
-.apv-exit { margin-top: 28px; font-size: 14px; }
+/* presenting: the one way out, in the top bar beside his picture (apvFinish) */
+.apv-fin { margin-left: auto; flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; }
+.apv-fin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.apv-fin-row { display: flex; padding: 12px 0; }
 /* presentation mode: no menu, no up link, no top-bar buttons, larger type */
 body.apv-present #pNav, body.apv-present #pUpRow, body.apv-present #pBar, body.apv-present .agent-nav, body.apv-present .step-count, body.apv-present .bar, body.apv-present #signOut { display: none !important; }
 /* presenting: the logo goes nowhere, so a tap can't open Home with other clients on it */
@@ -1166,7 +1169,7 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .apv-show .apv-lede { font-size: 22px; }
 .apv-show .apv-tbl { font-size: 17px; }
 @media print {
-  body.apv-present header.top, .apv .agent-flag, #apvEdit, #apvTools, .apv-exit { display: none !important; }
+  body.apv-present header.top, .apv .agent-flag, #apvEdit, #apvTools, .apv-fin { display: none !important; }
   .apv-tbl tr, .apv-wave { break-inside: avoid; }
   .apv-doc h2 { break-after: avoid; }
 }
@@ -15991,7 +15994,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       H.main().innerHTML = `<div class="view-pad st-hub" id="stHub"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(titleOf(r, tpl) || 'No address yet')}</h1>
         ${tpl ? '<p class="lede">What every new appraisal from this template starts with. Changing it never changes one already started.</p>' : `<p class="lede">${r.prepared_for ? `Appraisal for <span translate="no">${esc(r.prepared_for)}</span>. ` : ''}<strong>${S.doneCount(r)} of ${S.LAST} done.</strong> ${esc(S.upNext(r))}</p>${bar(r)}<div class="toolbar">${carry(r)}${plink(base(id), 'See their pages', 'btn ghost')}${plink(base(id) + '/present', 'Present', 'btn ghost')}</div>`}
         <ol class="st-list" id="stList">${listHTML(r, tpl)}</ol>
-        <p class="small">In the order they read it. Go to any step, in any order. ${plink(tpl ? base(id, true) : base(id) + '/setup', 'Everything on one page', 'btn link')}${tpl ? ' · ' + plink('appraisals/templates', 'All templates', 'btn link') : ''}</p></div>`;
+        <p class="small">In the order they read it. Go to any step, in any order.</p>
+        <div class="toolbar" id="stFoot">${plink(tpl ? base(id, true) : base(id) + '/setup', 'Everything on one page', 'btn ghost')}${tpl ? plink('appraisals/templates', 'All templates', 'btn ghost') : ''}</div></div>`;
       H.top();
     }
     // what he can see beside a step's boxes, so he needn't go looking: read once the step is up, and never in its way
@@ -18983,7 +18987,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const page = (id, h, inner) => { H.header(h, '', 0); H.actions(false); H.main().innerHTML = `<div class="view-pad si-page" id="${id}"><span class="agent-flag af-plain">Only you see this</span><h1>${h}</h1>${inner}</div>`; H.top(); };
     const linkHTML = x => `<p class="si-link" translate="no">${esc(short(x.link))}</p>`;
     const pick = (r, on) => `<label class="choice"><input type="radio" name="siWho" value="${esc(r.key || r.id)}" data-nodirty${on ? ' checked' : ''}><span class="mark"></span><span><span class="ct" translate="no">${r.who ? H.dncTag(r.who.contact_id) : ''}${esc(r.t)}</span>${[r.sub ? `<span class="cd" translate="no">${esc(r.sub)}</span>` : '', r.why ? `<span class="cd si-why">${esc(r.why)}</span>` : ''].join('')}</span></label>`;
-    const dropBtn = t => `<div class="toolbar si-drop"><button class="btn link" type="button" id="siDrop">Don't keep ${t}</button></div>`;
+    const dropBtn = t => `<div class="toolbar si-drop"><button class="btn ghost" type="button" id="siDrop">Don't keep ${t}</button></div>`;
     const wireDrop = (key, gone) => { const b = $('#siDrop'); if (b) b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to be sure'; return; } await drop(key); if (gone) await gone(); H.clean(); H.nav(''); }); };
     const nothing = (id, h, say, again) => page(id, h, `<p class="lede">${say}</p>${again || ''}<div class="toolbar">${H.plink('', 'Home', 'btn primary')}</div>`);
     // a list to choose from, with a search under it. rows: the ones offered; all: everything the search looks in. It keeps what he chose
@@ -29139,7 +29143,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="err" id="plApErr"></div>
       </div>
       ${id && pl.status === 'appraisal' ? `<div class="card note no-print"><h3>Send it to them</h3><div class="copybox" id="plMsg">${esc(msg)}</div><div class="toolbar"><button class="btn primary" type="button" id="plEmail">Email it to them</button><button class="btn ghost" type="button" id="plCopy">Copy message</button></div></div>` : ''}
-      ${id && pl.status !== 'accepted' ? `<div class="toolbar no-print"><button class="btn link" type="button" id="plClose">${pl.status === 'closed' ? 'Closed' : 'Close these questions'}</button></div>` : ''}
+      ${id && pl.status !== 'accepted' ? `<div class="toolbar no-print"><button class="btn ghost" type="button" id="plClose"${pl.status === 'closed' ? ' disabled>Closed' : '>Close these questions'}</button></div>` : ''}
       <div class="err" id="plErr"></div>
     </div>`; if (carry) carry.page = main().firstElementChild;
     $('#plBack').addEventListener('click', viewAgentList);
@@ -35069,7 +35073,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the closed ones, and those now property files, as their one-line rows (Show: Closed or All, in the List view)
     const closedRow = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink(leadPath(l), `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${dncTag(l.contact_id)}${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`;
     main().innerHTML = `<div class="view-pad" id="ldList"><div id="ldHd">${head}${tileFindHTML('ld', 'Search names, places, notes', st, q0)}</div>${PX ? '<div id="ldPv" class="no-print"></div>' : ''}
-      <div id="ldMiss">${dncMiss()}</div><div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="small ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn')}</p>` : ''}</div>`;
+      <div id="ldMiss">${dncMiss()}</div><div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn', 'btn ghost')}</p>` : ''}</div>`;
     const box = $('#ldList');
     // 107: the map and the suburbs draw into the same place as the tiles. While Buyer-safe is on, all that could name anyone (the search and
     // its words, the filters, the sources, the captures) is taken out of the page in both, and comes back as it was when it is off. Going between
@@ -36002,7 +36006,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${e.to_seal && !e.corrects ? '<div id="dySealBox"><div class="toolbar"><button class="btn ghost" type="button" id="dySeal">Seal this entry</button></div></div>' : ''}
       ${e.words && !e.corrects && e.source !== 'area_report' ? `<div class="toolbar">${plink(`diary/${id}/gaps`, 'Fill the gaps', 'btn link')}${v ? '' : '<button class="btn link" type="button" id="dyWrite" data-busy="Writing it up...">Write it up</button>'}</div>` : ''}
       ${dyPersonalHTML(e)}
-      ${e.deletable ? `<div data-dydel="${esc(id)}"><div class="toolbar"><button class="btn link" type="button" data-dydelgo>Delete this ${e.corrects ? 'correction' : 'entry'}</button></div></div>` : ''}
+      ${e.deletable ? `<div data-dydel="${esc(id)}"><div class="toolbar"><button class="btn ghost" type="button" data-dydelgo>Delete this ${e.corrects ? 'correction' : 'entry'}</button></div></div>` : ''}
       ${(e.tag_changes || []).length ? `<p class="small" id="dyTagLog">Tags fixed. ${esc(e.tag_changes.map(x => `Until ${DY.when(x.at)}: ${(x.before || []).map(t => t.label).filter(Boolean).join(', ') || 'none'}`).join('. '))}.</p>` : ''}</div>`;
     $$(`[data-plink="diary/new?corrects=${e.corrects || id}"]`).forEach(a => a.addEventListener('click', () => { if (!e.corrects) DY_SEED = { origin: 'corrects:' + id, tags: [], entry: e }; }));
     const w = $('#dyWrite'); if (w) w.addEventListener('click', () => dyWriteUp(w, id));
@@ -38482,6 +38486,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const bad = APPR.checkTemplate(name, [], {}); if (bad) return atBtn(b, bad, 'err');
       call(b, null, 'agent_appraisal_template_save', { p_id: null, p_name: name, p_suburbs: [], p_setup: null }, d => say(d.id, 'Made, from the standard wording. Edit it to make it your own.', 'ok')); });
   }
+  // presenting: the way out is one button in the top bar, beside his picture, so the page itself ends on the sellers' next step (Tim, 31 December
+  // 2026). His own read is on his own page, never here. Put back each time the appraisal is drawn; with no top bar it stands above the page
+  function apvFinish(id) {
+    const doc = $('#apvDoc'); if (!doc || $('.apv-fin')) return; const a = plink(`appraisals/${id}`, 'Finish', 'apv-fin no-print'), row = $('.apv-top-row', doc), av = row && $('.apv-avatar', row);
+    if (av) av.insertAdjacentHTML('beforebegin', a); else if (row) row.insertAdjacentHTML('beforeend', a); else doc.insertAdjacentHTML('beforebegin', `<div class="apv-fin-row no-print">${a}</div>`);
+  }
   async function viewAppraisalView(id, present) {
     header(present ? '' : 'Appraisal', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
@@ -38506,8 +38516,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div></details>
       <div class="toolbar no-print" id="apvTools">${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${editor}<div id="apvDoc"></div>
-      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
-    draw();
+      ${present ? themeFloat() : ''}</div>`;
+    draw(); if (present) apvFinish(rec.id);
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => window.print());
     const sv = $('#apvSave');
     if (sv) sv.addEventListener('click', async () => {
@@ -39149,14 +39159,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${present ? '' : '<section class="card no-print" id="apPri"><h2>Your priorities</h2><p class="small">Loading...</p></section>'}
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
-      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}<button class="btn link" type="button" id="apReadGo">Tim's read</button></p>${themeFloat()}` : '<section class="card no-print" id="apTimRead"><h2>Your read</h2><p class="small">Loading...</p></section>'}</div>`;
-    { const g = $('#apReadGo'); if (g) g.addEventListener('click', () => pageOver({ id: 'apReadOver', label: 'Your read', html: '<div class="view-pad"></div>', mount: async (host, close) => { if (AP_BOX) await AP_BOX.flush();   // his own say, never unasked
-      host.innerHTML = '<div class="bd-top"><h1>Your read</h1><button class="btn primary" type="button" id="apReadDone">Done</button></div><div id="apTimRead"><p class="small">Loading...</p></div>'; host.querySelector('#apReadDone').addEventListener('click', close); await apRead(host.querySelector('#apTimRead'), rec, null); } })); }
+      ${present ? themeFloat() : '<section class="card no-print" id="apTimRead"><h2>Your read</h2><p class="small">Loading...</p></section>'}</div>`;
     $$('[data-abs-go]').forEach(a => a.addEventListener('click', () => { ABS_GO = a.dataset.absGo; }));
     const doc = $('#apvDoc');   // only ever this page's own: he may be on another appraisal by the time it is drawn, or drawn again
     if (sd && sd.snaps.length) { ev.docOpens = await apDocOpens(sd.chain, sd.snaps); if (!doc.isConnected) return; }
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    const wayAt = {}, paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); planBox(); lastPage(); if (present) WAY.present(rec, { doc, at: wayAt }); };
+    const wayAt = {}, paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); planBox(); lastPage(); if (present) { WAY.present(rec, { doc, at: wayAt }); apvFinish(rec.id); } };
     // 119: presenting, the last page itself and its questions; on his own page, only the way into Your campaign, under the drawing and never in it
     function lastPage() {
       if (!present) { if (okId(rec.property_id) && !basic && !$('#apOwnPlan')) { doc.insertAdjacentHTML('afterend', '<p class="no-print"><button type="button" class="btn ghost" id="apOwnPlan">Open Your campaign</button></p>'); $('#apOwnPlan').addEventListener('click', () => cpGo(rec.property_id)); } return; }
@@ -42399,7 +42407,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     const w = C.to_walk, acts = PR.cant ? `<div class="card note tight" id="prCantHow" role="status"><p>Tap the one you couldn't deliver.</p><div class="toolbar"><button class="btn ghost" type="button" id="prCantStop">Never mind</button></div></div>`
       : `${PR.rest && PR.rest.batch === O.id ? `<div class="card okc tight" id="prRestDone" role="status"><p>${outN(PR.rest.rows.length, 'letterbox', 'letterboxes')} marked delivered today. <button class="btn link" type="button" id="prRestUndo">Undo</button></p></div>` : ''}
         ${w ? `<button class="btn primary pr-full" type="button" id="prRest">Mark the rest delivered today</button><button class="btn ghost pr-full" type="button" id="prCant">Couldn't deliver one</button>` : C.delivered ? `<div class="card okc tight" id="prAllDone"><p class="small" style="margin:0">${C.to_check ? 'The ones ready to go are all delivered.' : 'All done. Nothing left to walk in this batch.'}</p></div>` : ''}
-        ${C.to_check || !O.rows.some(r => (r.flags || []).length) ? '' : `<p class="small">${plink(`prospecting/batch/${O.id}/check`, 'What was checked before printing')}</p>`}`, a = $('#prActs');
+        ${C.to_check || !O.rows.some(r => (r.flags || []).length) ? '' : `<div class="toolbar">${plink(`prospecting/batch/${O.id}/check`, 'What was checked before printing', 'btn ghost')}</div>`}`, a = $('#prActs');
     if (a._h !== acts) { a._h = acts; a.innerHTML = acts; }
     if (prWide()) prListFromOpen();
   }
@@ -43899,7 +43907,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     const btns = !live ? `<button class="btn primary" type="button" id="dhConnect">${s.status === 'reconnect' ? 'Reconnect DwellHub' : 'Connect DwellHub'}</button>`
       : (full ? (due || s.status === 'waiting' ? '<button class="btn primary" type="button" id="dhSend" data-scope="changes">Send now</button>' : '')
         : `<button class="btn ${+s.held ? 'ghost' : 'primary'}" type="button" id="dhTrial" data-scope="trial">Send a trial of 5</button><button class="btn ${+s.held ? 'primary' : 'ghost'}" type="button" id="dhAll" data-scope="all">Send everything</button>${due ? '<button class="btn ghost" type="button" id="dhSend" data-scope="changes">Send my changes</button>' : ''}`)
-        + '<button class="btn link" type="button" id="dhStop">Stop</button>';
+        + '<button class="btn ghost" type="button" id="dhStop">Stop</button>';
     main().innerHTML = `<div class="view-pad dh" id="dhPage"><h1>DwellHub ${qm('Your Sales library sends its sales to your DwellHub agent profile, so you no longer upload REINZ files there by hand. Sale facts only, with your corrections: no photos, notes or names, and no adverts unless you switch them on below. A sale you leave out of appraisals is not sent. What owners see is your own setting on DwellHub.')}</h1>
       <div class="card tight" id="dhState" data-status="${esc(s.status)}"><p style="margin:0"><strong id="dhStatus">${esc(DH_STATE[s.status] || 'Not connected')}</strong>${live && s.connected_at ? ` <span class="small">since ${esc(dhWhen(s.connected_at))}</span>` : ''}</p>
         ${s.note ? `<p class="small" id="dhNote" style="margin:6px 0 0">${esc(s.note)}</p>` : ''}

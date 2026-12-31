@@ -1,6 +1,6 @@
 // The Your priorities questions along the way (098, CAMPAIGN-PAGE-PLAN.md sections 1 and 2), against the mock database, invented data only.
 // A. Presenting: each question in a box beside the part it is about, never in the drawing; who is answering picked once; a comment; saved as
-//    they go, in order; no signal: kept, said so, sent when it is back; "Tim's read" only on his say. B. His own page: no box, his read and its
+//    they go, in order; no signal: kept, said so, sent when it is back; his read never there. B. His own page: no box, his read and its
 //    ticks, the button. C. The seller's link: their own and the shared answers, a changed answer noted once, a first one never, the thank-you.
 //    D. A copy sealed before (look 12) keeps its button and one screen at a time. 390 light and dark. Screenshots: tests/out/campaign_*.
 const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB, wait, db, edit, signIn, side, shot, has, text } = K; const out = {};
@@ -43,14 +43,13 @@ const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB,
   await p.click('[data-qa-box="close"] [data-qb-turn]'); await wait(p, 300); await p.click('[data-qa-box="close"] [data-qb-who="' + OWNER + '"]'); await wait(p);
   expect(await p.evaluate(() => document.querySelector('#qb_pri_prompt_t').value) === '' && /Answering: Alex/.test(await text(p, '[data-qa-box="heard"]')), 'Alex alone starts with none of the shared answers');
   await chip(p, 'pri_met_all', 'Still one or two to go'); await wait(p); L = await answers(p); expect(new Set(L.map(a => a.source_ref)).size === 2, 'and is saved apart');
-  // his read, only on his own say
-  await p.click('#apReadGo'); await wait(p, 900);
-  out.read = await text(p, '#apReadOver'); expect(/Anyone else deciding: Yes\. CM our lawyer too/.test(out.read) && /Spoken to all the agents they plan to: Still one or two to go/.test(out.read) && /Suggested/.test(out.read), 'his read: who else decides, who they have met, the corners: ' + out.read.slice(0, 260));
-  await shot(p, '#apReadOver', 'read_390_light'); await p.click('#apReadDone'); await wait(p); expect(!(await has(p, '#apReadOver')) && !(await has(p, '#apTimRead')), 'closed, it is gone from the page');
+  // his read is on his own page only (Tim, 31 December 2026)
+  expect(!(await has(p, '#apReadGo, #apTimRead, .apv-exit')) && await has(p, '.apv-top-row .apv-fin'), 'presenting: nothing of his read, and Finish in the top bar');
   // print and the sealed copy never carry a box
   await p.emulateMedia({ media: 'print' }); expect(await p.evaluate(() => [...document.querySelectorAll('.qa-box')].every(b => getComputedStyle(b).display === 'none')), 'never in print'); await p.emulateMedia({ media: null });
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 2200);
   expect((await p.$$('#apTimRead [data-read-row]')).length === 2, 'his page: a read for each set of answers');
+  out.read = await text(p, '#apTimRead'); expect(/Anyone else deciding: Yes\. CM our lawyer too/.test(out.read) && /Spoken to all the agents they plan to: Still one or two to go/.test(out.read) && /Suggested/.test(out.read), 'his read: who else decides, who they have met, the corners: ' + out.read.slice(0, 260)); await shot(p, '#apTimRead', 'read_390_light');
   await p.click('#apTimRead [data-pri-corner="time"]'); await wait(p, 900);
   expect((await db(p)).appraisal_priorities.some(r => r.corners.time && r.corners.time.on) && await p.evaluate(() => document.querySelector('#apPri [data-pri-corner="time"]').checked && document.activeElement.dataset.priCorner === 'time'), 'his tick saves, both cards follow, and the keyboard stays there');
 
