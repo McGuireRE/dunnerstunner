@@ -63,7 +63,7 @@
     const page = (id, h, inner) => { H.header(h, '', 0); H.actions(false); H.main().innerHTML = `<div class="view-pad si-page" id="${id}"><span class="agent-flag af-plain">Only you see this</span><h1>${h}</h1>${inner}</div>`; H.top(); };
     const linkHTML = x => `<p class="si-link" translate="no">${esc(short(x.link))}</p>`;
     const pick = (r, on) => `<label class="choice"><input type="radio" name="siWho" value="${esc(r.key || r.id)}" data-nodirty${on ? ' checked' : ''}><span class="mark"></span><span><span class="ct" translate="no">${r.who ? H.dncTag(r.who.contact_id) : ''}${esc(r.t)}</span>${[r.sub ? `<span class="cd" translate="no">${esc(r.sub)}</span>` : '', r.why ? `<span class="cd si-why">${esc(r.why)}</span>` : ''].join('')}</span></label>`;
-    const dropBtn = t => `<div class="toolbar si-drop"><button class="btn link" type="button" id="siDrop">Don't keep ${t}</button></div>`;
+    const dropBtn = t => `<div class="toolbar si-drop"><button class="btn ghost" type="button" id="siDrop">Don't keep ${t}</button></div>`;
     const wireDrop = (key, gone) => { const b = $('#siDrop'); if (b) b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to be sure'; return; } await drop(key); if (gone) await gone(); H.clean(); H.nav(''); }); };
     const nothing = (id, h, say, again) => page(id, h, `<p class="lede">${say}</p>${again || ''}<div class="toolbar">${H.plink('', 'Home', 'btn primary')}</div>`);
     // a list to choose from, with a search under it. rows: the ones offered; all: everything the search looks in. It keeps what he chose

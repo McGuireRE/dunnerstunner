@@ -446,7 +446,7 @@
       ${e.to_seal && !e.corrects ? '<div id="dySealBox"><div class="toolbar"><button class="btn ghost" type="button" id="dySeal">Seal this entry</button></div></div>' : ''}
       ${e.words && !e.corrects && e.source !== 'area_report' ? `<div class="toolbar">${plink(`diary/${id}/gaps`, 'Fill the gaps', 'btn link')}${v ? '' : '<button class="btn link" type="button" id="dyWrite" data-busy="Writing it up...">Write it up</button>'}</div>` : ''}
       ${dyPersonalHTML(e)}
-      ${e.deletable ? `<div data-dydel="${esc(id)}"><div class="toolbar"><button class="btn link" type="button" data-dydelgo>Delete this ${e.corrects ? 'correction' : 'entry'}</button></div></div>` : ''}
+      ${e.deletable ? `<div data-dydel="${esc(id)}"><div class="toolbar"><button class="btn ghost" type="button" data-dydelgo>Delete this ${e.corrects ? 'correction' : 'entry'}</button></div></div>` : ''}
       ${(e.tag_changes || []).length ? `<p class="small" id="dyTagLog">Tags fixed. ${esc(e.tag_changes.map(x => `Until ${DY.when(x.at)}: ${(x.before || []).map(t => t.label).filter(Boolean).join(', ') || 'none'}`).join('. '))}.</p>` : ''}</div>`;
     $$(`[data-plink="diary/new?corrects=${e.corrects || id}"]`).forEach(a => a.addEventListener('click', () => { if (!e.corrects) DY_SEED = { origin: 'corrects:' + id, tags: [], entry: e }; }));
     const w = $('#dyWrite'); if (w) w.addEventListener('click', () => dyWriteUp(w, id));
