@@ -5179,7 +5179,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!L.some(p => p.signed_at) || m.his.length) { if (!W.same(m.put.address, g.address)) row.address = m.put.address || '';
       if (!part) { const c = {}, an = {}; Object.keys(m.put).forEach(k => { if (k.startsWith('c:')) c[k.slice(2)] = m.put[k]; else if (k.startsWith('a:')) an[k.slice(2)] = m.put[k]; }); const cfg = agConfig(c, m.put.campaign || { items: {}, extras: [] }, m.put.schedule || null);
         if (!tSame(g.config, cfg)) row.config = cfg; if (!tSame(g.answers, an)) row.answers = an; } }
-    return { row, two, people: P.list, del: P.del, took: m.took.map(k => [k, at(m.put, k)]), who: P.took };
+    return { row, two, people: P.list, del: P.del, took: m.took.map(k => [k, at(m.put, k)]), his: m.his.map(k => [k, at(m.put, k)]), who: P.took };
   }
   // what goes on each person, with nothing written that is already there
   function tPeopleGo(list, L) {
@@ -5277,6 +5277,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ['config', 'answers'].forEach(f => { if (tSame(g[f], row[f])) delete row[f]; });
         } else { const m = tMerge(g, L, part); if (m.two.length) { T.two = m.two; tTwo(); $('#tTwo').scrollIntoView({ block: 'center' }); return false; } row = m.row; off = m.del; took = m; }
         if (Object.keys(row).length && !(await must(sb.from('agreements').update(row).eq('id', t.id).eq('updated_at', g.updated_at).select('id'))).length) continue;
+        if (took) took.his.forEach(([k, v]) => tPart(T.seen, k, v));   // on the agreement now, whatever becomes of the rest: never taken for somebody else's
         go = tPeopleGo(seal ? T.people : took.people, L);
         if ((go.length || off.length) && window.TWOH.moved(L, await must(sb.from('agreement_people').select('*').eq('agreement_id', t.id).order('position')))) continue;
         if (T !== t) return false; const had = Object.assign({ config: g.config || {}, answers: g.answers || {}, address: g.address || '' }, row); if (part) row = { address: had.address }; else row = had; break;
