@@ -68,7 +68,7 @@ const door = b => { calls.push(b); const base = { ok: true, from: day(365), to: 
     // ── a reader from Tim's emails has it, and so does the open page before the form, where it makes way for typing ──
     ({ ctx, p } = await open({ at: '?from=email' })); await p.waitForSelector('#nextP'); expect(await inView(p) === true && !!(await p.$('#svGo2')), 'a reader from his emails has it'); await ctx.close();
     ({ ctx, p } = await open({ at: '?from=print-letters' })); await p.waitForSelector('#wallForm'); expect(await inView(p) === true && calls.some(c => c.from === 'print-letters'), 'before the form too, and the link\'s tag still goes to the door');
-    await p.focus('#fn'); await p.waitForTimeout(50); expect(!(await shown(p)), 'out of the way while they type'); await p.evaluate(() => document.activeElement.blur()); await p.waitForTimeout(50); expect(await shown(p), 'and back after');
+    await p.focus('#fn'); await p.waitForTimeout(50); expect(!(await shown(p)), 'out of the way while they type'); await p.evaluate(() => document.activeElement.blur()); await p.waitForTimeout(900); expect(await shown(p), 'and back after');   // a moment later, so a tap is never lost under it: contact-bar-tap.test.js
     await p.emulateMedia({ media: 'print' }); expect(!(await shown(p)), 'not on paper'); await p.emulateMedia({ media: null });
     await p.evaluate(() => document.body.classList.add('early')); await p.waitForTimeout(80); expect(!(await shown(p)) && await p.evaluate(() => !parseFloat(getComputedStyle(document.body).paddingBottom)), 'not on a text\'s own pages, and no gap left'); await ctx.close();
     // ── what is off isn't shown; from before 112 there is no Save ──
