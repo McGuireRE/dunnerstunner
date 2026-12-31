@@ -106,7 +106,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   out.setupDefaults = await p.evaluate(() => ({ heading: document.querySelector('#apsCloseHeading').value, button: document.querySelector('#apsCloseButton').value, sign: document.querySelector('#apsCloseSignoff').value,
     blurb: document.querySelector('#apsCloseBlurb').value }));
   const S0 = out.setupDefaults;
-  expect(S0.heading === 'When you\'re ready, so is Tim' && S0.button === 'Let\'s talk about next steps' && S0.sign === 'Looking forward to working with you' && S0.blurb === "You're welcome to ask about my fee. Once you're ready to choose an agent, we'll sit down with everyone who's deciding, go through it properly and settle it that day, in writing. You're welcome to get legal advice first.",
+  expect(S0.heading === 'When you\'re ready, so is Tim' && S0.button === 'Let\'s talk about next steps' && S0.sign === 'Looking forward to working with you' && S0.blurb === "Once you are ready to sign with an agent, we'll sit down with everyone who's deciding, go through the agreement, including the exchange costs, and settle it in writing that day.",
     'the panel\'s standard words: ' + JSON.stringify([S0.heading, S0.button, S0.sign]));
   expect(!(await p.$('#apsPri')) && !!(await p.$('#apsAsk')), 'the old editor is gone, Questions is in its place');
   const addedKey = 'pri_c_rbadded01';
