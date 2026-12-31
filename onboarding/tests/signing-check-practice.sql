@@ -25,6 +25,8 @@ begin
   n_ok := n_ok + 1;   -- the count inside was undone with it
   perform set_config('request.jwt.claims', agent, true); set local lock_timeout = '5s';
 
+set local lock_timeout = '5s';   -- never queue behind a long piece of work, with signers queuing behind this
+
 create function public.signed_terms(j jsonb) returns jsonb language sql immutable set search_path = public as $$
   select coalesce(jsonb_object_agg(e.k, e.v), '{}'::jsonb) from jsonb_each(case when jsonb_typeof(j) = 'object' then j else '{}'::jsonb end) e(k, v)
    where left(e.k, 1) <> '_' and e.k <> 'agent_notes' and e.v not in ('null'::jsonb, '""'::jsonb, '[]'::jsonb, '{}'::jsonb) $$;
@@ -36,6 +38,7 @@ begin
   if jsonb_typeof(s->'address') is distinct from 'string' or jsonb_typeof(s->'legal_choice') is distinct from 'string' or jsonb_typeof(s->'people') is distinct from 'array' then
     raise exception 'This page is out of date, so nothing was signed. Close it, open the agreement again, then sign.' using hint = 'signing_page_old'; end if;
   select * into ag from public.agreements where id = new.agreement_id;
+  perform 1 from public.agreement_people where agreement_id = new.agreement_id order by id for no key update;   -- a name being changed at this moment: waited for, then seen
   select coalesce(jsonb_agg(x order by x), '[]'::jsonb) into who from (select jsonb_build_array(btrim(coalesce(p.legal_name, '')), lower(btrim(coalesce(p.email, '')))) x
     from public.agreement_people p where p.agreement_id = new.agreement_id) w where x <> '["", ""]'::jsonb;
   select coalesce(jsonb_agg(x order by x), '[]'::jsonb) into said from (select jsonb_build_array(btrim(coalesce(p->>'legal_name', '')), lower(btrim(coalesce(p->>'email', '')))) x

@@ -25849,7 +25849,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   const agConfig = (c, camp, sch) => { const later = c.mktMode === 'later'; return Object.assign({}, c, { campaign: later ? null : Object.assign({}, camp, { snapshot: computeCampaign(camp) }), schedule: sch, pkg: later ? 'Later|0' : 'Campaign|' + computeCampaign(camp).total, custom: '', sign: 'On screen' }); };
-  const tConfig = () => agConfig(T.c, T.CAMP, T.SCH);
+  // once one of them has signed, the campaign keeps the prices they signed to: worked out again at a new price list, the next one could never sign
+  const tConfig = () => { const c = agConfig(T.c, T.CAMP, T.SCH), was = T.seen && T.seen.config, bare = x => Object.assign({}, x, { snapshot: null });
+    if (was && was.campaign && was.campaign.snapshot && c.campaign && T.people.some(p => p.signed_at) && window.TWOH.same(bare(was.campaign), bare(c.campaign))) { c.campaign.snapshot = JSON.parse(JSON.stringify(was.campaign.snapshot)); c.pkg = was.pkg; } return c; };
 
   // 113: a draft agreement's terms save as he types, each answer a box of its own ('c:' the config, 'a:' the answers), with the campaign and the
   // steps. Its address and people keep their Save, and so does all of it once anyone else can see it (sent, or with a lawyer): those words are
@@ -25863,7 +25865,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tPut(v) { Object.keys(v).forEach(k => { const x = v[k] == null ? null : JSON.parse(JSON.stringify(v[k]));
       if (k === 'address') T.ag.address = x || ''; else if (k === 'brought') T.brought = x || ''; else if (k === 'campaign') { if (x) T.CAMP = x; } else if (k === 'schedule') { if (x) T.SCH = x; }
       else if (k === 'people') { const done = T.people.filter(p => p.signed_at), l = x || []; T.people.forEach(p => { if (p.id && !p.signed_at && !l.some(y => y.id === p.id) && !T.del.includes(p.id)) T.del.push(p.id); });
-        T.people = done.concat(l.filter(y => !y.id || T.people.some(p => p.id === y.id)).map(y => Object.assign({}, T.people.find(p => p.id === y.id), y))); if (!T.people.length) T.people = [{ legal_name: '', pref_name: '', email: '', phone: '' }]; }
+        T.people = done.concat(l.filter(y => !y.id || T.people.some(p => p.id === y.id)).map(y => Object.assign({}, T.people.find(p => p.id === y.id), y))); if (done.length) T.people.sort((a, b) => (a.position || 99) - (b.position || 99));   // the order they are named in stays as the first one signed it
+        if (!T.people.length) T.people = [{ legal_name: '', pref_name: '', email: '', phone: '' }]; }
       else { const o = k[0] === 'c' ? T.c : T.an, n = k.slice(2); if (x == null) delete o[n]; else o[n] = x; } }); }
   function tKeep() {
     if (!PORTAL || T.locked) return; const at = {}, L = (a, p) => $$(`[data-${a}]`, main()).forEach(el => { const k = p + el.getAttribute('data-' + a), box = el.matches('[type=radio], [type=checkbox]') ? el.closest('.choices, .chip-row') : el; if (!at[k] && box) at[k] = box; });
@@ -26733,9 +26736,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         await tRecordLegal();
         const path = `agreements/${T.id}/signatures/${pid}-${Date.now()}.png`;
         await must(sb.storage.from('private').upload(path, blob, { contentType: 'image/png' }));
-        const cfg = Object.assign({}, T.seen.config), an = Object.assign({}, T.seen.answers); delete cfg.agent_notes;   // the terms and answers as that Save left them on the agreement, so what is signed is what it says. His private notes are no part of it
-        const snapshot = { agreement_version: AGREEMENT_VERSION, agreement_ref: T.ag.ref, address: T.seen.address || '', legal_choice: (T.ag.legal || {}).choice || '', front_page: tFront(), config: cfg, answers: an, people: T.people.map(p => ({ legal_name: p.legal_name, email: p.email })), signer: { name: person.legal_name, email: person.email }, notices: noticeSnapshot(T.ag.address, tFront().client, T.an), signed_at_client: new Date().toISOString() };
-        Object.assign(snapshot, await signExtras(T.id, T.an), { id_check: idc.check });
+        const cfg = Object.assign({}, T.seen.config), an = Object.assign({}, T.seen.answers); delete cfg.agent_notes;   // the terms and answers as that Save left them on the agreement, so what is signed is what it says, whatever is tapped on the page meanwhile. His private notes are no part of it
+        const home = T.seen.address || '', law = (T.ag.legal || {}).choice || '', front = frontOf({ c: cfg, an, people: T.people, address: home, legal: law });
+        const snapshot = { agreement_version: AGREEMENT_VERSION, agreement_ref: T.ag.ref, address: home, legal_choice: law, front_page: front, config: cfg, answers: an, people: T.people.map(p => ({ legal_name: p.legal_name, email: p.email })), signer: { name: person.legal_name, email: person.email }, notices: noticeSnapshot(home, front.client, an), signed_at_client: new Date().toISOString() };
+        Object.assign(snapshot, await signExtras(T.id, Object.assign({}, T.an, { acks: an.acks })), { id_check: idc.check });
         let res; try { res = await must(sb.rpc('agent_sign_in_person', { a: T.id, pid, p_image_path: path, p_snapshot: snapshot, p_user_agent: navigator.userAgent })); }
         catch (x) { if (!agMoved(x)) throw x; tErr(x.message);   // changed while that was saving: the page is drawn again as the agreement is now, and nothing is signed
           const g = await must(sb.from('agreements').select('id,address,config,answers,legal,status,updated_at').eq('id', me.id).single()), L = await must(sb.from('agreement_people').select('*').eq('agreement_id', me.id).order('position')); if (T !== me) return;

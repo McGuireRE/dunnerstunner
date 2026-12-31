@@ -3,10 +3,12 @@
 -- The page reads the agreement again just before a signature goes on it. A second or two then passes while the signature is saved, and a change made in that
 -- time, on another phone or on Tim's device, went unnoticed: the signed copy said one thing and the agreement another. Now the database compares the two as
 -- the signature lands. Both ways of signing (vendor_sign and agent_sign_in_person, neither of them changed) already hold the agreement still while they
--- work, so nothing can move between this look and the signature. A signature made by tapping (119) is put together by the database itself, and has its own
+-- work, and this holds its people still as well, so neither can move between this look and the signature. A signature made by tapping (119) is put together by the database itself, and has its own
 -- check. Nothing already signed is read or changed, and only new signatures of clients are looked at.
 -- The page goes live FIRST: this asks for two things an older page doesn't send (the address, and the answer about legal advice).
 -- Undo: 126_signing_check_undo.sql.
+
+set local lock_timeout = '5s';   -- never queue behind a long piece of work, with signers queuing behind this
 
 -- the terms or the answers with what means nothing taken out: an empty box is the same as no box, a name beginning with _ is how far someone has got, and
 -- Tim's private notes (124) are no part of an agreement. Everything else must be exactly the same
@@ -21,6 +23,7 @@ begin
   if jsonb_typeof(s->'address') is distinct from 'string' or jsonb_typeof(s->'legal_choice') is distinct from 'string' or jsonb_typeof(s->'people') is distinct from 'array' then
     raise exception 'This page is out of date, so nothing was signed. Close it, open the agreement again, then sign.' using hint = 'signing_page_old'; end if;
   select * into ag from public.agreements where id = new.agreement_id;
+  perform 1 from public.agreement_people where agreement_id = new.agreement_id order by id for no key update;   -- a name being changed at this moment: waited for, then seen
   select coalesce(jsonb_agg(x order by x), '[]'::jsonb) into who from (select jsonb_build_array(btrim(coalesce(p.legal_name, '')), lower(btrim(coalesce(p.email, '')))) x
     from public.agreement_people p where p.agreement_id = new.agreement_id) w where x <> '["", ""]'::jsonb;
   select coalesce(jsonb_agg(x order by x), '[]'::jsonb) into said from (select jsonb_build_array(btrim(coalesce(p->>'legal_name', '')), lower(btrim(coalesce(p->>'email', '')))) x

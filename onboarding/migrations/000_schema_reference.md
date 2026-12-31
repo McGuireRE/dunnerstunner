@@ -2876,7 +2876,7 @@ Undo: `124_private_notes_undo.sql`, after the old page is back. Practice run: `t
 
 Trigger `signatures_same` (before insert on `signatures`, function `guard_signature_same`): a client's signature is refused unless its `snapshot` is what the agreement says at that moment: `address`, `legal_choice` (against
 `legal.choice`), `config` and `answers` (each through `signed_terms(jsonb)`: an empty box is the same as none, and names beginning with `_` and `agent_notes` are left out), `people` (names and emails, in any order), and the
-signer's name. `vendor_sign` and `agent_sign_in_person` aren't changed: both already hold the agreement's row, so nothing moves between the look and the signature. Refused with the hint `agreement_moved` (the page then shows the
+signer's name. `vendor_sign` and `agent_sign_in_person` aren't changed: both already hold the agreement's row, and the trigger holds its people's rows, so neither moves between the look and the signature (an owner added at that very moment counts as added after). Refused with the hint `agreement_moved` (the page then shows the
 agreement as it is now), or `signing_page_old` for a page that doesn't send `address` and `legal_choice`, so the page goes live first. Not looked at: Tim's own countersignature (the terms are fixed by then), and a signature made by
 tapping (119, `snapshot.tap`, which only `vendor_signup_agree` can make and which has its own check). `agreement_version` isn't compared: a change of version needs a plan for the agreements still open.
 Practice run: `tests/signing-check-practice.sql`. Local: `node onboarding/tests/signing-check-local.js` (with two connections at once, and 119's own test with 126 on top).

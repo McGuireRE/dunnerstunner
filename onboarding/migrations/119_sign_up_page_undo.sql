@@ -1,4 +1,4 @@
--- Undoes 119. Put the old page back first. It stops if anyone has agreed by tapping: that is a signed record and stays, and so does what made it.
+-- Undoes 119. If 126 (the signing check) is on, take that off first: it leaves a tapped signature to 119's own check. Put the old page back first. It stops if anyone has agreed by tapping: that is a signed record and stays, and so does what made it.
 -- Requests for a fee discussion are history too: it stops if there are any. Take a copy and ask Tim before going further.
 -- An agreement whose owners were still choosing between fees is left with no fee on it: Tim fills one in, as he does for any other draft.
 -- Once an appraisal has been SENT with 119 live (look 17), the old page draws that copy at look 1, so the sellers would see it change. This then stops, as
