@@ -28,7 +28,7 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   agreements: [], agreement_people: [], agreement_events: [], prelistings: [], property_documents: [], property_rooms: [], property_fact_values: [], property_profile: [], lawyer_links: [], signatures: [],
   appraisal_views: [{ id: AV, property_id: P1, title: 'Your appraisal', address: ADDR, prepared_for: 'Jo and Kit', prepared_on: '2027-01-14', status: 'draft', created_by: TIM, created_at: at0, updated_at: at0, setup: { v: 1, suburb: 'Sampleton' }, kind: 'standard', private_notes: 'PRIVATE-NOTE',
     fields: { ranges: [{ key: 'A', option: 'Your home', low: 720000, high: 760000 }], method: { name: 'Deadline sale', key: 'deadline' } },
-    sections: [{ type: 'para', text: 'Thank you for having me through your home.' }, { type: 'plans', items: [{ key: 'premium', name: 'Premium', price: 5800, rec: true }, { key: 'custom', name: 'Build your own' }] }, { type: 'closer', start: '2027-02-14' }] }],
+    sections: [{ type: 'para', text: 'Thank you for having me through your home.' }, { type: 'plans', items: [{ key: 'premium', name: 'Premium', price: 5800, rec: true }, { key: 'custom', name: 'Build your own' }] }, { type: 'heading', text: 'The price estimate' }, { type: 'opinion' }, { type: 'closer', start: '2027-02-14' }] }],
   appraisal_comps: [], appraisal_media: [], storage_objects: {}, suburb_groups: [], market_months: [], market_sales: [], appraisal_reports: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [] });
 
 (async () => {
