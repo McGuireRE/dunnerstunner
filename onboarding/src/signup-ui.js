@@ -222,8 +222,9 @@
       // asked again while they're on it, so it opens as he taps, and locks when it should. The database refuses everything on its own anyway
       const tick = () => { clearTimeout(timer); if (!alive() || mode === 'agreed') return; timer = setTimeout(async () => { if (showing() && Date.now() < until) await look(); tick(); }, mode === 'page' ? 20000 : 8000); };
       o.doc.addEventListener('click', e => { if (e.target.closest('[data-apv-page="3"]')) { until = Date.now() + 36e5; look(); } }); document.addEventListener('visibilitychange', function f() { if (!alive()) return document.removeEventListener('visibilitychange', f); if (!document.hidden) look(); });
-      const names = async () => { if (!state) await look(); return (state && state.names) || []; };
-      look().then(tick, tick); return { names, look };
+      // the names wait for the first look, which may still be on its way (128: the questions ask for them as the page opens)
+      const first = look(), names = async () => { await first; if (!state) await look(); return (state && state.names) || []; };
+      first.then(tick, tick); return { names, look };
     }
 
     // the way into Your campaign, under the fee button: what the closing panel's button did before 119

@@ -54,7 +54,7 @@
         if (A.stillSeeing(F, ans) && !G.others && !G.changed && A.live(F, 'others', ans, G).length) return others(0);
         return lastTwo(b);
       }
-      function lastTwo(b) { ask('fee', b, null, false); }
+      async function lastTwo(b) { if (!names.length) { try { names = ((await o.names()) || []).map(n => n || 'The other owner'); } catch (_) { } if (!live()) return; } ask('fee', b, null, false); }
       // who's here, and ready: a yes on both opens the fee, or tells Tim on a seller's own link
       const HERE = { on: [], more: [] }, all = () => names.concat(HERE.more), everyone = () => all().length > 0 && all().every((_, i) => HERE.on[i]);
       function settle(isReady, b) {
