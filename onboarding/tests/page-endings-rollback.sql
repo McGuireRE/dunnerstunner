@@ -3,7 +3,10 @@
 do $rb$
 declare out text := ''; bad text := ''; n int := 0; was jsonb; now jsonb; snaps text; views text; said text; acl text; r record;
 begin
-  create temp table rb_was on commit drop as select v.id, null::jsonb c, null::text e from public.appraisal_views v;
+  -- every build reads the whole Sales library, about a second each on live, so there it is run in three goes, each with a third of the appraisals:
+  --   set local app.endings_part = '0';  then '1', then '2'. With no part set it does them all
+  create temp table rb_was on commit drop as select v.id, null::jsonb c, null::text e from (select id, (row_number() over (order by id) - 1) % 3 k from public.appraisal_views) v
+    where coalesce(current_setting('app.endings_part', true), '') = '' or v.k::text = current_setting('app.endings_part', true);
   for r in select id from rb_was loop begin was := public.appraisal_snapshot_build(r.id, null); update rb_was set c = was where id = r.id; exception when others then said := sqlerrm; update rb_was set e = said where id = r.id; end; end loop;
   select md5(coalesce(string_agg(to_jsonb(s)::text, '|' order by s.id), '')) into snaps from public.appraisal_snapshots s; select md5(coalesce(string_agg(to_jsonb(v)::text, '|' order by v.id), '')) into views from public.appraisal_views v;
   select coalesce(proacl::text, '') || prosecdef::text || provolatile::text || coalesce(array_to_string(proconfig, ','), '') into acl from pg_proc where oid = 'public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure;
@@ -22,5 +25,5 @@ begin
 
   execute $u$/*UNDO*/$u$;
   for r in select * from rb_was where c is not null loop if public.appraisal_snapshot_build(r.id, null) is distinct from r.c then bad := bad || 'the undo left a difference; '; end if; n := n + 1; end loop;
-  raise exception 'ROLLBACK % checks right, % of % could be sealed. WRONG: %', n, (select count(*) from rb_was where c is not null), (select count(*) from rb_was), coalesce(nullif(bad, ''), 'none');
+  raise exception 'ROLLBACK % checks right, % of % could be sealed (part %, % appraisals in all). WRONG: %', n, (select count(*) from rb_was where c is not null), (select count(*) from rb_was), coalesce(nullif(current_setting('app.endings_part', true), ''), 'all'), (select count(*) from public.appraisal_views), coalesce(nullif(bad, ''), 'none');
 end $rb$;
