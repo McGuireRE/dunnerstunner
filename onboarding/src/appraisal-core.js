@@ -1257,7 +1257,7 @@
   // to look 18 the button was "Let's plan your campaign"; Tim's words from look 19 (31 December 2026)
   const nextPage = () => '<section class="apv-next no-print"' + (OLD_LOOK >= 19 ? ' data-last' : '') + '><h3>See your home the way buyers would</h3><p>Your listing, who\'s likely to buy, and the weeks ahead.</p><button type="button" class="apv-cp-btn" data-apv-nav data-apv-page="2">' + (OLD_LOOK >= 19 ? 'Customising Your Campaign' : 'Let\'s plan your campaign') + '</button></section>';
   // look 20: the way from the comparables to the price. On an appraisal with no other pages it shows only once there is a question to ask there (styles.html)
-  const nextPrice = () => '<section class="apv-next no-print" data-last data-to-price><h3>What buyers are likely to pay</h3><button type="button" class="apv-cp-btn" data-apv-nav data-apv-page="price">See my price opinion</button></section>';
+  const nextPrice = () => '<section class="apv-next no-print" data-last data-to-price><h3>What buyers are likely to pay</h3><button type="button" class="apv-cp-btn" data-apv-nav data-apv-page="price">See price estimate</button></section>';
   // paying for the marketing: what List Now's own site says (listnow.co.nz, read 28 December 2026), and never how Tim's agreement is worded
   const LIST_NOW_URL = 'https://www.listnow.co.nz/faq';
   const WAYS_TO_PAY = '<section class="apv-pay"><h3 class="apv-h3">Ways to pay</h3><p>Marketing, and any work to get your home ready, can go on one invoice through List Now. You don\'t need to decide how to pay now. You choose when the invoice arrives.</p>'

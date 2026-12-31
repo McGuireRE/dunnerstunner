@@ -10,7 +10,7 @@ const path = require('path'), K = require('./campaign-seed.js'); const { AV, TIM
   await open(p, present); out.first = await page(p);
   expect(!(await has(p, '.qa-box')) && !(await pop(p)), 'no question is in the page, and none opens by itself'); await shot(p, 'page1_390');
   await toPrice(p); let q = await pop(p); out.q1 = q;
-  expect(q && q.q && /\.\.\.$/.test(q.lead) && q.off, 'the button to the price opens the first question, with its lead-in and nothing to press until it is answered: ' + JSON.stringify(q)); expect(await page(p) === out.first, 'and the page behind stays shut'); await shot(p, 'price_q1_390');
+  expect(q && q.q && /\.\.\.$/.test(q.lead) && q.off, 'the button to the price opens the first question, with its lead-in and nothing to press until it is answered: ' + JSON.stringify(q)); expect(await page(p) === out.first, 'and the page behind stays shut'); expect(q.head === 'Before we get to price' && await text(p, '[data-to-price] button') === 'See price estimate', 'in Tim\'s words (1 January 2027): ' + q.head); await shot(p, 'price_q1_390');
   // every question of the first popup, answered as they come
   out.priceQs = await walk(p, { pri_close: 'Not today' });
   expect(out.priceQs.length >= 3 && /comfortable signing an agreement to list today/i.test(out.priceQs[out.priceQs.length - 1]) && await page(p) === 'price', 'the first popup ends on the trial close, then the price opens: ' + JSON.stringify([out.priceQs, await page(p)]));
