@@ -323,10 +323,10 @@ cannot reach REINZ). The run's steps live in a skill outside this repository; th
   directly. One open (requested or running) at a time and each month closed once, both by unique index.
 - Functions (security definer, agent only): `agent_sales_run_request()` (returns the open request or running run, else a new request),
   `agent_sales_run_cancel(id)` (a request only), `agent_sales_run_start(trigger)` (fails a run left running over 3 hours, refuses while
-  one runs, takes up an open request, months = last month and this month in New Zealand), `agent_sales_run_finish(id, result)` (the
+  one runs, takes up an open request, months = last month and this month in New Zealand; 129: three months back), `agent_sales_run_finish(id, result)` (the
   database counts `library_count` = sales sold that month that are not from comparables and are REINZ's (source reinz, or a price
   confirmed by a REINZ import), `removed` = open removals that month by date, `agrees` = library_count equals reinz_total less left_out
-  less removed; after the 7th, last month closes off once, agree or not; it also takes the finish of a run the 3-hour sweep failed
+  less removed; after the 7th, last month (129: the month three back) closes off once, agree or not; it also takes the finish of a run the 3-hour sweep failed
   (`swept`) while no newer run has started and Tim hasn't ticked it, which becomes finished with its error cleared),
   `agent_sales_run_fail(id, why)`, `agent_sales_runs()` (last finished, open, a failure newer than the last finished, up to 12 closed
   months, first finished time; also fails runs left running over 3 hours and cancels requests not taken up in 24 hours), `agent_sales_run_seen(id)`. Internal: `sales_runs_sweep()`, `sales_run_int()`.

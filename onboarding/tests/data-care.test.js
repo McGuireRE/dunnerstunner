@@ -160,7 +160,7 @@ const SEED = () => ({ properties: [
     window.__rows = rows; window.__todo = rows.slice(); window.__pipe = { on: true }; window.__path = u => u; }, [
     reinz('1 Rbdc Street', 'St Rbton', 30, 600000, { 'Land Area': '1.23 ha' }), reinz('2 Rbdc Street', 'Rbvale', 20, 615000), reinz('Unit 2, 3 Rbdc Street', 'Rbvale', 20, 620000, { Bedrooms: '' }), reinz('77 Rbdc Street', 'Rbvale', 15, 630000), reinz('6 Rbdc Street', 'St Rbton', 5, 700000), reinz('5 Rbdc Street', 'Rbvale', 12, 640000)]);
   await p.evaluate(code => { (new Function(code))(); }, /window\.__libPages = [\s\S]*?return \{ rows, total, err \}; \};/.exec(step('PORTAL LINK'))[0]);   // PORTAL LINK's reader, which HELD LIST uses
-  out.lst = await go('HELD LIST', c => c.replace(/'2026-11-01'/, `'${day(31)}'`).replace(/'2026-12-31'/, `'${day(0)}'`)); out.match = await go('MATCH');
+  out.lst = await go('HELD LIST', c => c.replace(/FROM = '[^']+'/, `FROM = '${day(31)}'`).replace(/TO = '[^']+'/, `TO = '${day(0)}'`)); out.match = await go('MATCH');
   expect(out.lst.rows === 5 && out.match.withIds && out.match.byAddress === 2 && out.match.byPrice === 1 && out.match.moved.length === 1 && out.match.unsure.length === 1 && out.match.todo === 1, 'who is who (a unit written another way is matched; another house at the same price that day is said, never guessed): ' + JSON.stringify([out.lst, out.match]));
   // the same street name in another suburb: with another date and price it is a new sale; sharing either it is said, never filed or re-dated
   out.sub = await p.evaluate(async ([code, rows]) => { const keep = [window.__rows, window.__todo, window.__lib, window.__heldRows, window.__unsure]; window.__rows = rows; window.__todo = rows.slice(); window.__lib = keep[2].map(l => ({ ...l }));

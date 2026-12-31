@@ -10,10 +10,11 @@ const wrap = c => { const at = Math.max(c.lastIndexOf('\nJSON.stringify('), c.la
 const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const made = (ym, n) => Array.from({ length: n }, (_, i) => ({ ym, addr: `${i + 1} Rb${M[+ym.slice(5) - 1]} Street, Rbtown`, sub: 'Rbvale', day: 1 + (i % 28), price: 400000 + i * 1000 + +ym.slice(5) }));
 const ALL = [...made('2026-10', 130), ...made('2026-11', 105), ...made('2026-12', 40)];
-// the pretend page. window.TRIP makes it misbehave: 'label' (the picker stays where it was), 'short' (a row goes missing)
+// the pretend page. window.TRIP makes it misbehave: 'label' (the picker stays where it was), 'short' (a row goes missing), 'stuck' (page 2 doesn't open: page 1 stays), 'kept' (a new search
+// stays on the page number the last one was left on)
 const PAGE = `<!doctype html><body><button id="date">Dec '25 - Dec '26</button><div id="pick"></div><button class="btn-primary" id="go">Search</button><button id="tab">Table</button><span id="n"></span>
 <select id="per"><option>20</option><option>100</option></select><div id="list"></div><ul class="pagination" id="pg"></ul><div id="panel"></div><script>
-const M=${JSON.stringify(M)}, S={from:[2025,11],to:[2026,11],page:1,per:20,cards:false,hits:[]}, $=i=>document.getElementById(i);
+const M=${JSON.stringify(M)}, S=window.S={from:[2025,11],to:[2026,11],page:1,per:20,cards:false,hits:[]}, $=i=>document.getElementById(i);
 $('pick').innerHTML=[0,1].map(b=>'<div style="display:inline-block;width:300px"><select data-b="'+b+'"><option>2025</option><option>2026</option><option>2027</option></select>'+M.map((m,i)=>'<button data-b="'+b+'" data-m="'+i+'">'+m+'</button>').join('')+'</div>').join('');
 const lab=()=>{ if(window.TRIP==='label') return; const f=x=>M[x[1]]+" '"+String(x[0]).slice(2); $('date').innerText=f(S.from)+' - '+f(S.to); };
 document.querySelectorAll('#pick select').forEach(s=>s.addEventListener('change',()=>{ (s.dataset.b==='0'?S.from:S.to)[0]=+s.value; lab(); }));
@@ -25,8 +26,9 @@ function draw(){ const t=S.hits.length, a=S.hits.slice((S.page-1)*S.per,S.page*S
   $('list').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{ const r=rows[+b.dataset.i]; if(!S.cards){ S.cards=true; draw(); return; } window.OPENED=(window.OPENED||[]).concat(r.addr.split(',')[0]);
     $('panel').innerHTML='<div class="primary-address">'+r.addr.split(',')[0]+'</div><div class="pair-title">Bathrooms</div><div>2</div>'; }));
   $('pg').innerHTML=Array.from({length:Math.ceil(t/S.per)},(_,i)=>'<li class="'+(i+1===S.page?'active':'')+'"><a href="#">'+(i+1)+'</a></li>').join('');
-  $('pg').querySelectorAll('a').forEach(x=>x.addEventListener('click',e=>{ e.preventDefault(); S.page=+x.innerText; draw(); })); }
-$('go').addEventListener('click',()=>{ S.hits=window.ALL.filter(r=>r.ym>=ym(S.from)&&r.ym<=ym(S.to)).slice(0,500); S.page=1; S.cards=false; draw(); });
+  $('pg').querySelectorAll('a').forEach(x=>x.addEventListener('click',e=>{ e.preventDefault(); if(window.TRIP==='stuck'&&x.innerText==='2') return; S.page=+x.innerText; draw(); })); }
+$('go').addEventListener('click',()=>{ S.hits=window.ALL.filter(r=>r.ym>=ym(S.from)&&r.ym<=ym(S.to)).slice(0,500); if(window.TRIP!=='kept'||S.page>Math.ceil(S.hits.length/S.per)) S.page=1; S.cards=false; draw(); });
+$('tab').addEventListener('click',()=>{ S.cards=false; $('panel').innerHTML=''; draw(); });
 $('per').addEventListener('change',()=>{ S.per=+$('per').value; S.page=1; draw(); });
 </script></body>`;
 (async () => {
@@ -42,14 +44,19 @@ $('per').addEventListener('change',()=>{ S.per=+$('per').value; S.page=1; draw()
     out.oct = await month('2026-10'); expect(out.oct.ok && out.oct.rows === 130 && out.oct.total === 130 && out.oct.label === "Oct '26 - Oct '26", 'October, two pages: ' + JSON.stringify(out.oct));
     await p.evaluate(() => { window.TRIP = 'label'; }); out.wrong = await month('2026-11'); expect(!out.wrong.ok && out.wrong.total === 130 && out.wrong.read.join() === '2026-10', 'a label that didn\'t move: nothing kept: ' + JSON.stringify(out.wrong));
     await p.evaluate(() => { window.TRIP = 'short'; }); out.short = await month('2026-11'); expect(!out.short.ok && out.short.rows === 104 && out.short.total === 130, 'a row missing: nothing kept: ' + JSON.stringify(out.short));
-    await p.evaluate(() => { window.TRIP = ''; }); out.nov = await month('2026-11'); await month('2026-11'); out.dec = await month('2026-12'); out.jan = await month('2027-01');
+    // page 2 never opens, and 100 rows are left on it, so page 1 read twice would add up: still not a whole month
+    await p.evaluate(all => { window.TRIP = 'stuck'; window.KEEP = window.ALL; window.ALL = all; }, made('2026-11', 200)); out.stuck = await month('2026-11'); expect(!out.stuck.ok && out.stuck.rows === 200 && out.stuck.total === 130, 'a page that never opened: nothing kept: ' + JSON.stringify(out.stuck));
+    // a search that opens on page 2 is read from page 1 all the same
+    await p.evaluate(() => { window.TRIP = 'kept'; window.S.per = 100; window.S.page = 2; }); out.kept = await month('2026-11'); expect(out.kept.ok && out.kept.rows === 200 && (await p.evaluate(() => new Set(__byMonth['2026-11'].map(r => r.Address)).size)) === 200, 'read from its first page: ' + JSON.stringify(out.kept));
+    await p.evaluate(() => { window.TRIP = ''; window.ALL = KEEP; }); out.nov = await month('2026-11'); await month('2026-11'); out.dec = await month('2026-12'); out.jan = await month('2027-01');
     expect(out.nov.ok && out.dec.ok && out.jan.ok && out.jan.rows === 0 && out.jan.total === 275 && out.jan.read.join() === '2026-10,2026-11,2026-12,2027-01', 'all four, a month read twice counted once, a month with none yet: ' + JSON.stringify([out.nov, out.dec, out.jan]));
     // ═══ all the months compared together: three late sales in October and November and one in December are new; one held sale isn't on REINZ ═══
     const isNew = a => ['5 RbOct Street', '120 RbOct Street', '101 RbNov Street', '7 RbDec Street'].includes(a);
     await p.evaluate(([all, neu]) => { window.__lib = all.filter(r => !neu.includes(r.addr.split(',')[0])).map((r, i) => ({ id: 'S' + i, d: r.ym + '-' + String(r.day).padStart(2, '0'), p: r.price, a: r.addr.split(',')[0], s: r.sub })).concat([{ id: 'X', d: '2026-11-09', p: 1, a: '900 Rbgone Street', s: 'Rbvale' }]); },
       [ALL, ALL.map(r => r.addr.split(',')[0]).filter(isNew)]);
     out.cmp = await go('COMPARE'); expect(out.cmp.todo === 4 && out.cmp.byAddr === 271 && !out.cmp.notRead.length && out.cmp.libUnused.join() === '2026-11-09 900 Rbgone Street' && JSON.stringify(out.cmp.months.map(m => [m.month, m.reinz_total])) === '[["2026-10",130],["2026-11",105],["2026-12",40],["2027-01",0]]', 'compared: ' + JSON.stringify(out.cmp));
-    out.gap = await p.evaluate(async code => { const k = window.__byMonth; window.__byMonth = { '2026-10': k['2026-10'], '2026-11': k['2026-11'] }; const r = JSON.parse(await (new Function('return (async () => {' + code + '\n})()'))()); window.__byMonth = k; return r.notRead; }, wrap(step('COMPARE'))); expect(out.gap.join() === '2026-12', 'a month held here but never read is said: ' + out.gap);
+    out.gap = await p.evaluate(async code => { const k = window.__byMonth, rows = window.__rows; window.__rows = [...k['2026-10'], ...k['2026-11']]; window.__byMonth = { '2026-10': k['2026-10'], '2026-11': k['2026-11'] }; const r = JSON.parse(await (new Function('return (async () => {' + code + '\n})()'))()); window.__byMonth = k; window.__rows = rows; return r.notRead; }, wrap(step('COMPARE'))); expect(out.gap.join() === '2026-12', 'a month held here but never read is said: ' + out.gap); expect(await p.evaluate(() => __libUnused.length > 6), 'and every held sale without a row is kept, not only six');
+    await go('COMPARE');
     // ═══ held sales go to the importer 100 at a time, their answers put back together ═══
     await p.evaluate(() => { window.BATCHES = []; window.__iwait = {}; window.__dw = {}; window.FAIL = 0;
       window.__mw = { postMessage: m => { const say = o => setTimeout(() => { const w = __iwait[m.id]; delete __iwait[m.id]; w(o); }, 1); if (m.kind !== 'import') return; const s = m.batch.sales; BATCHES.push([s.length, m.batch.dry_run]);
@@ -60,10 +67,12 @@ $('per').addEventListener('change',()=>{ S.per=+$('per').value; S.page=1; draw()
     out.held = await go('HELD DRY RUN'); out.batches = await p.evaluate(() => BATCHES);
     expect(JSON.stringify(out.batches) === '[[100,true],[100,true],[71,true]]' && out.held.sent === 271 && out.held.of === 271 && !out.held.error && out.held.updated === 2 && out.held.unchanged === 269 && out.held.first.map(x => x.a).join() === '2 RbOct Street,40 RbDec Street' && out.held.notes.join() === '2 RbOct Street: RB note,40 RbDec Street: RB note', 'in batches, each answer to its own sale: ' + JSON.stringify([out.batches, out.held]));
     await p.evaluate(() => { BATCHES = []; FAIL = 2; }); out.stop = await go('HELD DRY RUN'); expect(out.stop.error === 'RB busy' && out.stop.sent === 100 && (await p.evaluate(() => BATCHES.length)) === 2, 'one that fails stops there and says how far it got: ' + JSON.stringify(out.stop));
+    out.twice = await p.evaluate(async code => { FAIL = 0; BATCHES = []; const f = () => (new Function('return (async () => {' + code + '\n})()'))(); const a = f(), b = await f().catch(e => e.message), mid = window.__heldOut; await a; return [b, mid, __heldOut.sent, BATCHES.length]; }, wrap(step('HELD DRY RUN')));
+    expect(/still sending/.test(out.twice[0]) && out.twice[1] === null && out.twice[2] === 271 && out.twice[3] === 3, 'run again while it is still sending: refused, nothing sent twice: ' + JSON.stringify(out.twice));
     // ═══ the new sales opened month by month, newest first, then filed together ═══
     out.months = await go('NEW MONTHS'); expect(out.months.join() === '2026-12,2026-11,2026-10', 'only the months with a new sale: ' + out.months);
-    const view = () => p.evaluate(() => { [...document.querySelectorAll('button')].find(x => x.innerText === 'View').click(); }), done = () => p.waitForFunction(() => window.__state.finished, null, { timeout: 60000 });
-    for (const [i, m] of out.months.entries()) { const r = await month(m); expect(r.ok && r.total === 275, 'back to ' + m + ': ' + JSON.stringify(r)); await view(); await go(i ? 'NEXT MONTH' : 'NEW SALES'); await done(); if (!i) out.leftAfterOne = await p.evaluate(() => __left()); }
+    const tab = async () => { await p.click('#tab'); return go('BACK TO THE TABLE'); }, view = () => p.evaluate(() => { [...document.querySelectorAll('button')].find(x => x.innerText === 'View').click(); }), done = () => p.waitForFunction(() => window.__state.finished, null, { timeout: 60000 });
+    for (const [i, m] of out.months.entries()) { const t = await tab(); expect(t.table && t.noPanel, 'back to the table: ' + JSON.stringify(t)); const r = await month(m); expect(r.ok && r.total === 275, 'back to ' + m + ': ' + JSON.stringify(r)); await view(); await go(i ? 'NEXT MONTH' : 'NEW SALES'); await done(); if (!i) out.leftAfterOne = await p.evaluate(() => __left()); }
     out.left = await p.evaluate(() => __left()); out.opened = await p.evaluate(() => OPENED); out.state = await p.evaluate(() => __state);
     expect(out.leftAfterOne.length === 3 && !out.left.length && out.opened.sort().join() === '101 RbNov Street,120 RbOct Street,5 RbOct Street,7 RbDec Street' && out.state.done === 4 && !out.state.err.length, 'each opened once, none left: ' + JSON.stringify([out.leftAfterOne, out.left, out.opened, out.state]));
     await p.evaluate(() => { BATCHES = []; FAIL = 0; }); out.file = await go('FILE'); expect(out.file.sent === 4 && out.file.added === 4 && !out.file.error && (await p.evaluate(() => __entries.every(e => e.bathrooms === 2))), 'filed together: ' + JSON.stringify(out.file));
