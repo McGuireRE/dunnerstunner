@@ -145,7 +145,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   await p.fill('#apsLo0', '520000'); await p.fill('#apsNote', 'It will sell as is, quickly.'); await p.click('#apsSave'); await wait(p, 300);
   out.asIs = await note(p, 'apsSave'); expect(/current condition/.test(out.asIs || ''), '"as is" refused: ' + out.asIs);
   await p.fill('#apsNote', 'Thank you.'); await p.fill('#apsMethodText', 'A deadline sale, and my fee is fair.'); await p.click('#apsSave'); await wait(p, 300);
-  out.fee = await note(p, 'apsSave'); expect(/^Not saved yet: "Way of selling: how you'd sell it, in your words" mentions fees\. Fees can only be mentioned in the closing panel's blurb \(under Closing panel\) or the Your priorities opening line\./.test(out.fee || ''), 'a fee refused, naming the field and where fees can go (053): ' + out.fee);
+  out.fee = await note(p, 'apsSave'); expect(/^Not saved yet: "Way of selling: how you'd sell it, in your words" mentions fees\. Fees can only be mentioned in the closing panel's blurb \(under Closing panel\)\./.test(out.fee || ''), 'a fee refused, naming the field and where fees can go (053): ' + out.fee);
   await p.fill('#apsMethodText', '');
   // a second part, then a good save, with Tim's private notes
   await p.click('#apsAddPart'); await wait(p, 100);
@@ -170,7 +170,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   let s = await docInfo(p); out.written = s;
   // in the sample's look the letter has no heading and ends with the signature line, the methods and plans sit under smaller headings inside the
   // campaign, the panel has its own heading, and the closing line ends the page: the agreed order holds across all of them
-  expect(s.order.join('|').replace('|Tim will open this with you', '') === 'Tim McGuire · 027 562 7207 · tim@mcguire.co.nz|The price opinion|What it takes to get it seen|Your campaign|How would you like to sell?|The weeks ahead|Marketing plans|Ways to pay|Tim is not like other agents|When you\'re ready, so is Tim|The finer details|Key documents' && !s.noteK && s.h2.join('|') === 'The price opinion|What it takes to get it seen|Your campaign|When you\'re ready, so is Tim|The finer details|Key documents', 'the standard sections in the agreed order, the letter ending with the sample\'s signature line and no heading over it: ' + s.order.join('|'));
+  expect(s.order.join('|').replace('|Tim will open this with you', '') === 'Tim McGuire · 027 562 7207 · tim@mcguire.co.nz|The price opinion|What it takes to get it seen|Your campaign|How would you like to sell?|The weeks ahead|Marketing plans|Ways to pay|Tim is not like other agents|Key documents|When you\'re ready, so is Tim|The finer details' && !s.noteK && s.h2.join('|') === 'The price opinion|What it takes to get it seen|Your campaign|Key documents|When you\'re ready, so is Tim|The finer details', 'the standard sections in the agreed order, the letter ending with the sample\'s signature line and no heading over it: ' + s.order.join('|'));
   expect(/^Prepared for Robin and Sam by Tim McGuire, McGuire Real Estate, \d{1,2} [A-Z][a-z]+ 20\d\d$/.test(s.by), 'byline: ' + s.by);
   expect(s.lede === 'Thank you for having me through.', 'Tim\'s note, first paragraph as the lede: ' + s.lede);
   expect(s.fig.join('|') === '$520,000 to $575,000|$150,000 to $180,000', 'the opinion shows each part\'s range: ' + s.fig);
@@ -226,10 +226,10 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   { const [h, pn] = await hillOf('Roslyn', 'Tim grew up a few streets from here.'); expect(!h && pn.includes('Tim grew up a few streets from here.') && !pn.includes('Dalmore'), 'elsewhere: Tim\'s own suburb link shows, only as he wrote it: ' + pn); }
   { const [, pn] = await hillOf('Dalmore', null); expect(!pn.includes('Tim grew up'), 'back to a hill suburb: the suburb link is not shown'); }
 
-  // ── 6. Present and print (098: the question boxes and the quiet "Tim's read" button are the only controls) ──
+  // ── 6. Present and print (098: the question boxes are the only controls, and Finish in the top bar is the way out) ──
   await p.goto(PB + 'appraisals/' + fromProp.id + '/present'); await wait(p, 900);
-  out.present = await p.evaluate(() => ({ controls: [...document.querySelectorAll('#main input, #main select, #main textarea, #main button:not([data-apv-nav]):not([data-theme-toggle])')].filter(x => !x.closest('.qa-box, [data-ways]') && x.id !== 'apReadGo').length, navs: document.querySelectorAll('#main button[data-apv-nav]').length, flag: !!document.querySelector('#main .agent-flag'), tools: !!document.querySelector('#apvTools'),
-    notes: document.querySelector('#main').innerText.includes('Weak point'), nav: (() => { const n = document.getElementById('pNav'); return !!n && getComputedStyle(n).display !== 'none' && !n.hidden; })(), body: parseFloat(getComputedStyle(document.querySelector('.apv-doc')).fontSize), exit: !!document.querySelector('.apv-exit a') }));
+  out.present = await p.evaluate(() => ({ controls: [...document.querySelectorAll('#main input, #main select, #main textarea, #main button:not([data-apv-nav]):not([data-theme-toggle])')].filter(x => !x.closest('.qa-box, [data-ways]') ).length, navs: document.querySelectorAll('#main button[data-apv-nav]').length, flag: !!document.querySelector('#main .agent-flag'), tools: !!document.querySelector('#apvTools'),
+    notes: document.querySelector('#main').innerText.includes('Weak point'), nav: (() => { const n = document.getElementById('pNav'); return !!n && getComputedStyle(n).display !== 'none' && !n.hidden; })(), body: parseFloat(getComputedStyle(document.querySelector('.apv-doc')).fontSize), exit: document.querySelectorAll('.apv-top-row .apv-fin').length === 1 && !document.querySelector('.apv-exit, #apReadGo, #apTimRead') }));
   expect(out.present.controls === 0 && !out.present.flag && !out.present.tools && !out.present.notes && !out.present.nav && out.present.body >= 19 && out.present.exit, 'presentation: no editing, no private notes, no menu, large type: ' + JSON.stringify(out.present));
   expect(out.present.navs >= 3, 'presentation: the only buttons are the sample\'s plan arrows and dots (they move the strip, nothing is saved): ' + out.present.navs);
   expect(!banned(await docText(p)), 'presentation: no "as is", fee or commission');
@@ -240,7 +240,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   out.print = await p.evaluate(() => ({ top: getComputedStyle(document.querySelector('header.top')).display, plans: getComputedStyle(document.querySelector('.apv-plans')).flexWrap }));
   expect(out.print.top === 'none' && out.print.plans === 'wrap', 'print: no top bar, every plan on the page: ' + JSON.stringify(out.print));
   await p.emulateMedia({ media: 'screen' });
-  await p.click('.apv-exit a'); await wait(p, 700);
+  await p.click('.apv-fin'); await wait(p, 700);
   expect((await at(p)) === '/portal/appraisals/' + fromProp.id && !(await p.evaluate(() => document.body.classList.contains('apv-present'))), 'finishing goes back to Tim\'s page');
   // the Print button on Tim's page opens every method, then prints
   await p.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });

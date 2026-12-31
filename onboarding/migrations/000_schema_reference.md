@@ -2888,3 +2888,10 @@ signer's name. `vendor_sign` and `agent_sign_in_person` aren't changed: both alr
 agreement as it is now), or `signing_page_old` for a page that doesn't send `address` and `legal_choice`, so the page goes live first. Not looked at: Tim's own countersignature (the terms are fixed by then), and a signature made by
 tapping (119, `snapshot.tap`, which only `vendor_signup_agree` can make and which has its own check). `agreement_version` isn't compared: a change of version needs a plan for the agreements still open.
 Practice run: `tests/signing-check-practice.sql`. Local: `node onboarding/tests/signing-check-local.js` (with two connections at once, and 119's own test with 126 on top).
+
+## 127: how a page ends (built 31 December 2026, NOT applied; needs 122, nothing from 125 or 126)
+
+`appraisal_snapshot_build` seals look 19 (it was 18), and nothing else changes. From look 19 the page draws the key documents, as one quiet list, above each page's last step, and page one's button says "Customising Your Campaign".
+No stored row changes: a copy already sent keeps its look and draws exactly as it was sent (tests/page-endings-core.test.js checks looks 1 to 18 letter for letter against 94d1e8b). The page goes live first, then 127.
+
+Undo: `127_page_endings_undo.sql`; it stops once an appraisal has been sent at look 19. Practice run: `tests/page-endings-practice.sql` (from `page-endings-rollback.js`). Local: `node onboarding/tests/page-endings-local.js`.

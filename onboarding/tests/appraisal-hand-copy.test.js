@@ -85,7 +85,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
       lede: (D.querySelector('.apv-evidence .apv-lede') || {}).textContent || '' }; });
 
 
-  const text = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild, .apv-jump').forEach(x => x.remove()); return d.textContent.replace(/\s+/g, ' '); });
+  const text = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild, .apv-jump, .apv-pages').forEach(x => x.remove()); return d.textContent.replace(/\s+/g, ' '); });
   const OWN = ['How I would sell it', 'My opinion of price', "I'd recommend a deadline sale, with offers due after the third open home", 'Offers any time: I bring every one to you', 'My recommendation is marked.'];
   const NEWW = ['Recommended marketing method', 'Your campaign', 'The price opinion', 'A deadline sale is recommended', 'Offers any time: every one is brought to you', 'The recommended method is marked.'];
   const own = (t, label) => { OWN.forEach(w => expect(t.includes(w), label + ': keeps Tim\'s own "' + w + '"')); NEWW.forEach(w => expect(!t.includes(w), label + ': never "' + w + '"')); };

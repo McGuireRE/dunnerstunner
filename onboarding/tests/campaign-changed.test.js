@@ -3,7 +3,7 @@
 // Done clears it; the appraisal's own history says it too. Nothing is sent: the mock writes what would have gone (localStorage apMail).
 const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB, wait, db, edit, signIn, has, text } = K; const out = {}; let X;
 (async () => {
-  X = await K.open(); const { expect, errs } = X, p = (await X.mk(390)).p, v = (await X.mk(390)).p;
+  X = await K.open({ old: true }); const { expect, errs } = X, p = (await X.mk(390)).p, v = (await X.mk(390)).p;
   await signIn(p, TIM, K.SEED()); await K.ready(p); await K.send(p);
   await signIn(v, CO, await db(p)); await v.goto(OB + '?appraisal=' + AV); await wait(v, 2200);
   const ans = (k, val) => v.evaluate(async ([av, k, val]) => { const d = JSON.parse(localStorage.getItem('mockdb')), r = await window.supabase.createClient('x', 'y').rpc('vendor_priorities_save', { p_snapshot: d.appraisal_snapshots[0].id, p_key: k, p_value: val }); return (r.error && r.error.message) || 'ok'; }, [AV, k, val]);

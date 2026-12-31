@@ -68,6 +68,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   const b = await chromium.launch();
   const mk = async (w, scheme) => {
     const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000); await require('./both-pages.js')(ctx);
+    await ctx.addInitScript(() => { try { localStorage.setItem('mockNo128', '1'); } catch (_) {} });   // the database before 128: the set below is what an appraisal sent then was asked with
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
@@ -100,42 +101,19 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
 
   const X = await mk(390); const p = X.p;
   await signIn(p, TIM, SEED());
-  // ── B. the editor on the appraisal's set-up ──
+  // ── B. the set an appraisal had before 128 ── (its editor went with 128, which has its own: asks-own.test.js). The set-up keeps it, untouched ──
   await p.goto(PB + 'appraisals/' + AV + '/setup'); await wait(p, 1500);
   out.setupDefaults = await p.evaluate(() => ({ heading: document.querySelector('#apsCloseHeading').value, button: document.querySelector('#apsCloseButton').value, sign: document.querySelector('#apsCloseSignoff').value,
-    blurb: document.querySelector('#apsCloseBlurb').value, title: document.querySelector('#apsPriTitle').value, pre: document.querySelector('#apsPriPre').value, thanks: document.querySelector('#apsPriThanks').value,
-    qs: [...document.querySelectorAll('#apsPriList .aps-pri')].map(x => x.dataset.priKey) }));
+    blurb: document.querySelector('#apsCloseBlurb').value }));
   const S0 = out.setupDefaults;
   expect(S0.heading === 'When you\'re ready, so is Tim' && S0.button === 'Let\'s talk about next steps' && S0.sign === 'Looking forward to working with you' && S0.blurb === "You're welcome to ask about my fee. Once you're ready to choose an agent, we'll sit down with everyone who's deciding, go through it properly and settle it that day, in writing. You're welcome to get legal advice first.",
     'the panel\'s standard words: ' + JSON.stringify([S0.heading, S0.button, S0.sign]));
-  expect(S0.title === 'Your priorities' && S0.pre === Q.DEFAULT_PREAMBLE && S0.thanks === Q.DEFAULT_THANKS && S0.qs.length === 9, 'the standard set in the editor');
-  expect(await p.evaluate(() => document.querySelector('#apsPriT8').disabled && /never offer names of agents/.test(document.querySelector('[data-pri-i="8"]').textContent)), 'the preferred-agent question is locked to open text, with the reason');
-  expect(await p.evaluate(() => [...document.querySelectorAll('[data-pri-choices]:not([hidden]) .aps-pri-note')].length >= 1 && document.querySelector('[data-pri-choices]:not([hidden]) .aps-pri-note').textContent === 'Keep anything about other agents as open text.'), 'the reminder beside tap choices');
-  // the counts toward pre-set: 1 Motivation, 2 Time, 3 Price, 6 Time, the rest None
-  expect(JSON.stringify(await p.evaluate(() => [...Array(9).keys()].map(i => document.querySelector('#apsPriN' + i).value))) === JSON.stringify(['motivation', 'time', 'price', 'none', 'none', 'time', 'none', 'none', 'none']), 'counts toward pre-set on the standard nine');
-  // reset first (after a change), then edit, add, remove, reorder, switch off
-  await p.fill('#apsPriQ0', 'RB changed then reset'); await click(p, '#apsPriReset'); await wait(p, 150);
-  expect(await p.evaluate(() => document.querySelector('#apsPriQ0').value) === 'What\'s prompting the move?', 'reset brings back the standard questions');
-  await p.fill('#apsPriTitle', 'RB Your priorities'); await p.fill('#apsPriThanks', 'RB Thank you. Tim will be in touch shortly to talk through the next step.');
-  await p.fill('#apsPriQ0', 'RB What\'s prompting the move?');
-  await click(p, '#apsPriAdd'); await wait(p, 150);
-  await p.fill('#apsPriQ9', 'RB How did you find this appraisal?'); await p.selectOption('#apsPriT9', 'choice'); await wait(p, 100);
-  await p.fill('#apsPriC9', 'RB Clear\nRB Too long'); await p.fill('#apsPriH9', 'RB a helper line'); await p.selectOption('#apsPriN9', 'none');
-  await click(p, '[data-aps-pri-up="9"]'); await wait(p, 150);   // it moves above the preferred-agent question
-  await click(p, '[data-aps-pri-rm="4"]'); await wait(p, 150);   // "other properties" goes
-  await p.evaluate(() => { const c = document.querySelector('#apsPriOn5'); if (c.checked) c.click(); });   // "met everyone" switched off (it is 6th now)
-  out.editor = await p.evaluate(() => [...document.querySelectorAll('#apsPriList .aps-pri')].map((x, i) => x.dataset.priKey + (document.querySelector('#apsPriOn' + i).checked ? '' : ':off')));
-  const addedKey = out.editor[7];
-  expect(out.editor.join(',') === `pri_prompt,pri_date,pri_price,pri_most_or_sooner,pri_ready,pri_met_all:off,pri_deciders,${addedKey},pri_preferred` && /^pri_c_[a-z0-9]{6,12}$/.test(addedKey), 'edited, added, removed, reordered and switched off: ' + out.editor.join(','));
-  // preview as the seller saves nothing
-  await p.evaluate(() => document.querySelector('#apsPriPreview').click()); await wait(p, 400);
-  out.preview = await ov(p);
-  expect(out.preview && out.preview.preview && out.preview.title === 'RB Your priorities', 'the preview opens the overlay as the seller sees it: ' + JSON.stringify(out.preview));
-  await qa(p, 'start'); await wait(p, 150); await p.fill('#qaText', 'RB preview typing'); await qa(p, 'next'); await wait(p, 300);
-  out.previewAt = (await ov(p)).at;
-  await p.keyboard.press('Escape'); await wait(p, 200);
-  let d = await db(p);
-  expect(out.previewAt === '2 of 8' && !(d.appraisal_priorities || []).length && !(d.qa_answers || []).some(a => a.source === 'appraisal_priorities') && !JSON.parse(await p.evaluate(() => localStorage.getItem('mockPriCalls') || '[]')).length, 'the preview moves on but saves nothing (8 questions on show): ' + out.previewAt);
+  expect(!(await p.$('#apsPri')) && !!(await p.$('#apsAsk')), 'the old editor is gone, Questions is in its place');
+  const addedKey = 'pri_c_rbadded01';
+  { const s = Q.priSet({}); s.title = 'RB Your priorities'; s.thanks = 'RB Thank you. Tim will be in touch shortly to talk through the next step.'; s.qs[0].text = 'RB What\'s prompting the move?';
+    const k = x => s.qs.find(q => q.key === x); k('pri_met_all').off = true; const own = { key: addedKey, text: 'RB How did you find this appraisal?', type: 'choice', choices: ['RB Clear', 'RB Too long'], help: 'RB a helper line', counts: 'none' };
+    s.qs = ['pri_prompt', 'pri_date', 'pri_price', 'pri_most_or_sooner', 'pri_ready', 'pri_met_all', 'pri_deciders'].map(k).concat(own, k('pri_preferred')); const set = Q.priSet(s); expect(set.qs.length === 9, 'the set: ' + set.qs.map(q => q.key)); await edit(p, `d.appraisal_views[0].setup.priorities = ${JSON.stringify(set)};`); }
+  await p.reload(); await wait(p, 1500); let d = await db(p);
   // the panel's words and start date
   await p.fill('#apsCloseSignoff', 'RB Looking forward to working with you'); await p.fill('#apsStart', '2027-02-15');
   await p.fill('#apsCloseBlurb', S0.blurb.replace('the fee can wait.', 'the fee can wait, 2%.'));
@@ -150,7 +128,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   expect(R.setup.closer.signoff === 'RB Looking forward to working with you' && R.setup.startDate === '2027-02-15' && R.setup.priorities.title === 'RB Your priorities' && R.setup.priorities.qs.length === 9
     && R.setup.priorities.qs[7].choices.join('|') === 'RB Clear|RB Too long' && R.setup.priorities.qs[7].help === 'RB a helper line' && R.setup.priorities.qs[5].off === true, 'saved with the set-up: ' + JSON.stringify(out.saved.qs));
   expect(out.saved.last.type === 'closer' && out.saved.last.start === '2027-02-15' && out.saved.last.signoff === 'RB Looking forward to working with you' && !('priorities' in out.saved.last), 'the panel written last with its start; the questions never written into the sections');
-  await p.locator('#apsPri').screenshot({ path: path.join(__dirname, 'out', 'appraisal_pri_editor_390_light.png') });
+  await p.locator('#apsAsk').screenshot({ path: path.join(__dirname, 'out', 'appraisal_pri_questions_390_light.png') });
   expect(!(await side(p)), 'the set-up screen at 390 px: no sideways scroll');
 
   // ── A. the panel, live ──
@@ -169,28 +147,29 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
     return { sents: sents.length, figure: sents.filter(x => /[0-9$%]|per ?cent/i.test(x)), commission: /commission/i.test(t) }; });
   expect(out.feeFig.sents >= 1 && !out.feeFig.figure.length && !out.feeFig.commission, 'no fee, rate or commission figure anywhere on the page: ' + JSON.stringify(out.feeFig));
   out.chips = await p.evaluate(() => [...document.querySelectorAll('.apv-jump .apv-chip')].map(x => x.textContent));
-  expect(out.chips.slice(-2).join() === 'Next step,Documents', 'a jump chip: ' + out.chips.join('|'));
+  expect(out.chips.slice(-2).join() === 'Documents,Next step', 'a jump chip: ' + out.chips.join('|'));
   expect(!(await side(p)), '390 light: no sideways scroll');
   await p.locator('#apvDoc .apv-cp').screenshot({ path: path.join(__dirname, 'out', 'appraisal_pri_panel_390_light.png') });
   // 098: on Tim's own page the button opens Your campaign for the property (the set-up keeps the preview of the questions)
-  await click(p, '#apvDoc [data-pri-open]'); await wait(p, 300); expect(/four quick questions/.test(await p.evaluate(() => document.querySelector('#apvPage').textContent)), 'since 119 the button there says what sellers get');
+  await click(p, '#apvDoc [data-pri-open]'); await wait(p, 300); expect(/Their questions pop up here/.test(await p.evaluate(() => document.querySelector('#apvPage').textContent)), 'the button there says what sellers get');
   await click(p, '#apOwnPlan'); await wait(p, 1500);
   expect(new URL(p.url()).pathname.endsWith('properties/' + P1 + '/campaign') && await p.evaluate(() => !!document.querySelector('#cpPage')), 'on Tim\'s page the button under it opens Your campaign: ' + p.url());
 
   // ── B. a template: Tim's words and questions, copied to a new appraisal; later edits never reach it ──
   await p.goto(PB + 'appraisals/templates'); await wait(p, 1500);
   d = await db(p); const t0 = d.appraisal_templates[0];
+  await edit(p, `const t = d.appraisal_templates.find(t => t.id === '${t0.id}'); t.setup.priorities = ${JSON.stringify(Q.priSet({ qs: Q.priSet({}).qs.map((q, i) => i ? q : Object.assign({}, q, { text: 'RB-TPL What\'s prompting it?' })) }))};`);
   await p.goto(PB + 'appraisals/templates/' + t0.id); await wait(p, 1800);
-  expect(await p.evaluate(() => !!document.querySelector('#apsPri') && !!document.querySelector('#apsCloseHeading') && !document.querySelector('#apsStart')), 'a template has the same editors (no start date: that belongs to one appraisal)');
-  await p.fill('#apsCloseHeading', 'RB-TPL When you\'re ready'); await p.fill('#apsPriQ0', 'RB-TPL What\'s prompting it?');
+  expect(await p.evaluate(() => !!document.querySelector('#apsCloseHeading') && !document.querySelector('#apsStart')), 'a template has the same editors (no start date: that belongs to one appraisal)');
+  await p.fill('#apsCloseHeading', 'RB-TPL When you\'re ready');
   await click(p, '#apsSave'); await wait(p, 1200);
   d = await db(p); let t1 = d.appraisal_templates.find(t => t.id === t0.id);
   expect(t1.setup.closer.heading === 'RB-TPL When you\'re ready' && t1.setup.priorities.qs[0].text === 'RB-TPL What\'s prompting it?', 'the template keeps its panel words and questions');
   out.made = await p.evaluate(async ([tid, pid]) => { const sb = window.supabase.createClient('x', 'y'); const r = await sb.rpc('agent_appraisal_create', { p_property: pid, p_address: null, p_kind: 'standard', p_different: true, p_template: tid }); return r.data; }, [t0.id, P1]);
   d = await db(p); const nA = d.appraisal_views.find(v => v.id === (out.made && out.made.appraisal_id));
   expect(nA && nA.setup.priorities && nA.setup.priorities.qs[0].text === 'RB-TPL What\'s prompting it?' && nA.setup.closer.heading === 'RB-TPL When you\'re ready', 'a new appraisal copies the template\'s set and words');
-  await p.goto(PB + 'appraisals/templates/' + t0.id); await wait(p, 1800);
-  await p.fill('#apsPriQ0', 'RB-TPL changed later'); await click(p, '#apsSave'); await wait(p, 1200);
+  await edit(p, `d.appraisal_templates.find(t => t.id === '${t0.id}').setup.priorities.qs[0].text = 'RB-TPL changed later';`);
+  await p.goto(PB + 'appraisals/templates/' + t0.id); await wait(p, 1800); await click(p, '#apsSave'); await wait(p, 1200);
   d = await db(p);
   expect(d.appraisal_views.find(v => v.id === nA.id).setup.priorities.qs[0].text === 'RB-TPL What\'s prompting it?', 'a later template edit never changes an appraisal already started');
 
@@ -201,8 +180,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
   expect(S && S.content.look >= 8 && S.content.sections.some(s => s.type === 'closer' && s.start === '2027-02-15') && !JSON.stringify(S.content).includes('RB What\'s prompting') && !JSON.stringify(S.content).includes('feePreamble'), 'sealed (look 8 from 050, 9 from 051) with the panel; the questions are not part of the sealed copy');
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 2000);
-  out.same = (await drawn(p)) === live;
-  expect(out.same, 'the copy sealed now draws exactly as the live page did');
+  { const c = await panel(p); out.same = JSON.stringify(c) === JSON.stringify(P); }
+  expect(out.same, 'the copy sealed then has the same closing panel as the live page (the price moved to a page of its own since)');
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 2200);
   await click(p, '#apPriSuggest'); await wait(p, 1500);
   out.priAi = JSON.parse(await p.evaluate(() => localStorage.getItem('mockPriAi') || '[]'));

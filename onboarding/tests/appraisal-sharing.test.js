@@ -108,7 +108,7 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   const link = d.person_links.find(l => l.source === 'named_share'), who = link && d.crm_contacts.find(c => c.id === link.contact_id);
   expect(who && who.marketing_consent === 'unknown' && !who.legal_name && d.crm_relationships.some(r => r.to_contact_id === who.id && r.relationship === 'lawyer'), 'into People once, beside Jo, not for marketing: ' + JSON.stringify(who));
   // the other owner sees the list too, and may stop it; sharing with the same person again is refused in words
-  await seller(KIT); expect(await has('.qa-box'), 'an owner has the question boxes (098)'); expect(/Sam Taylor Jo's lawyer/.test(await txt('#apvShares')) && /Every owner Tim sent this to can see this list/.test(await txt('#apvShare')), 'Kit sees who can see it: ' + await txt('#apvShares'));
+  await seller(KIT); await p.evaluate(() => document.querySelector('.apv-next button').click()); await wait(500); expect(await has('.ask-ov .ask-q'), 'an owner is asked the questions between the pages (128)'); await p.keyboard.press('Escape'); await wait(300); expect(/Sam Taylor Jo's lawyer/.test(await txt('#apvShares')) && /Every owner Tim sent this to can see this list/.test(await txt('#apvShare')), 'Kit sees who can see it: ' + await txt('#apvShares'));
   await p.click('#apvShareGo'); await wait(300); await p.fill('#apsName', 'Sam Taylor'); await pickAs('Lawyer'); await p.fill('#apsEmail', SAM); expect(/Sam Taylor can already open this, until 14 February/.test(await press()), 'twice: ' + await note('apsGo'));
   await p.click('#apsCancel'); await wait(500); expect(await has('#apvShares'), 'Cancel goes back');
 
