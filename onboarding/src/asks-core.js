@@ -126,7 +126,8 @@
   const ORDER = [['price', 'price'], ['campaign', '2']];
   const closedOn = (F, page, A, G, pages) => { const P = (pages || ['1', 'price', '2', '3']), to = P.indexOf(String(page)); for (const [g, p] of ORDER) { const at = P.indexOf(P.includes(p) ? p : ['2', '3'].find(x => P.includes(x))); if (at > 0 && at <= to && waiting(F, g, A, G).length) return g; } return ''; };
   // several people's gates as one: the latest word on each. A "changed" since taken back (no) is as if it was never said
-  const joinGates = L => { const o = {}; (L || []).forEach(g => Object.keys(g || {}).forEach(k => { if (!o[k] || !(new Date(g[k].at) < new Date(o[k].at))) o[k] = g[k]; })); if (o.changed && o.changed.no) delete o.changed; return o; };
+  // whole: with the taken back one left in, for joining again
+  const joinGates = (L, whole) => { const o = {}; (L || []).forEach(g => Object.keys(g || {}).forEach(k => { if (!o[k] || !(new Date(g[k].at) < new Date(o[k].at))) o[k] = g[k]; })); if (!whole && o.changed && o.changed.no) delete o.changed; return o; };
   // an answer the database has read and won't take. Anything else (no signal, signed out, a timeout) is only not yet
   const refused = e => /^(P0001|22|23)/.test(String((e && e.code) || '')) && !/^(Agent only|Not found)\.?$/.test(String((e && e.message) || ''));
 

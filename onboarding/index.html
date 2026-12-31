@@ -17110,7 +17110,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   const ORDER = [['price', 'price'], ['campaign', '2']];
   const closedOn = (F, page, A, G, pages) => { const P = (pages || ['1', 'price', '2', '3']), to = P.indexOf(String(page)); for (const [g, p] of ORDER) { const at = P.indexOf(P.includes(p) ? p : ['2', '3'].find(x => P.includes(x))); if (at > 0 && at <= to && waiting(F, g, A, G).length) return g; } return ''; };
   // several people's gates as one: the latest word on each. A "changed" since taken back (no) is as if it was never said
-  const joinGates = L => { const o = {}; (L || []).forEach(g => Object.keys(g || {}).forEach(k => { if (!o[k] || !(new Date(g[k].at) < new Date(o[k].at))) o[k] = g[k]; })); if (o.changed && o.changed.no) delete o.changed; return o; };
+  // whole: with the taken back one left in, for joining again
+  const joinGates = (L, whole) => { const o = {}; (L || []).forEach(g => Object.keys(g || {}).forEach(k => { if (!o[k] || !(new Date(g[k].at) < new Date(o[k].at))) o[k] = g[k]; })); if (!whole && o.changed && o.changed.no) delete o.changed; return o; };
   // an answer the database has read and won't take. Anything else (no signal, signed out, a timeout) is only not yet
   const refused = e => /^(P0001|22|23)/.test(String((e && e.code) || '')) && !/^(Agent only|Not found)\.?$/.test(String((e && e.message) || ''));
 
@@ -17172,21 +17173,29 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     // an answer said here and not sent, when a different one has been saved since: theirs to settle, never written over
     const clash = (p, has) => !A.same(p.was, has) && !A.same(p.v, has), saves = async f => { try { return await f(); } catch (e) { return { ok: false, offline: H.netErr(e), refused: A.refused(e), why: said(e) }; } };
     // what a read says is saved, for the person or the room it is for. One owner's own, given on their own link, is never on Tim's screen in front of the
-    // others (alone): it isn't asked again there and isn't shown. The two that decide what is asked next are asked again, as acting on them would tell
-    const ALONE = { alone: true }, TELLS = ['pri_spoke', 'pri_met_all'], hadOf = d => { const h = Object.assign({}, d.answers || {}); (d.alone || []).forEach(k => { delete h[k]; }); return h; };
+    // others (alone: only which they are): it isn't asked again there and isn't shown. The two that decide what is asked next are asked again, as acting on them would tell
+    const ALONE = { alone: true }, TELLS = ['pri_spoke', 'pri_met_all'];
+    // a popup's record, with when it was said (t). ago: how long it waited here, so a late one never goes over a newer one, and this device's clock needn't be right
+    const wire = p => { const o = Object.assign({}, p, { ago: Math.max(0, Date.now() - (p.t || Date.now())) }); delete o.t; return o; };
+    const asGates = p => { const o = {}, at = new Date(p.t || Date.now()).toISOString(); if (p.gate) { o[p.gate] = Object.assign({}, p, { at }); delete o[p.gate].gate; } if (p.ready === false || p.quote || p.changed === false) o.changed = { at, no: true }; else if (p.changed) o.changed = { at }; return o; };
 
     /* what was left unsent by an appraisal no longer on the screen goes as soon as it can, from any page */
     let LINE = null, sweeping = false, again = null, gap = 30000;
-    const keepsHere = () => { const L = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(KEEP) === 0) L.push(k.slice(KEEP.length)); } } catch (_) { } return L; }, unsent = k => Object.keys(kept.read(k).a || {}).length;
+    const keepsHere = () => { const L = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(KEEP) === 0) L.push(k.slice(KEEP.length)); } } catch (_) { } return L; };
+    // what is still here for one appraisal: how many wait for signal, and the ones that won't go by themselves (stuck: 'old', a newer answer has been saved since; 'no', it was refused)
+    const unsent = k => { const a = kept.read(k).a || {}, L = Object.keys(a).map(q => ({ key: q, stuck: a[q].stuck || '', q: cap(String((a[q].v || {}).q || '')), says: A.words(a[q].v) })); return { waiting: L.filter(x => !x.stuck).length, stuck: L.filter(x => x.stuck) }; };
+    const clear = (k, q) => { const v = kept.read(k); if (v.a) delete v.a[q]; kept.write(k, v); };
     async function sweep() {
       if (sweeping || !LINE) return; clearTimeout(again); const all = keepsHere().filter(k => !(NOW && NOW.keep === k)); if (!all.length) return; const mine = all.filter(k => LINE.mine(k)); let later = !LINE.in(); sweeping = true;
-      for (const k of mine) { const l = LINE.line(k), no = []; let has = null, sent = 0; try { has = hadOf(await l.read()); } catch (e) { if (A.refused(e)) kept.write(k, {}); else later = true; continue; }
-        for (let n = 0; n < 100 && !(NOW && NOW.keep === k); n++) { const P = kept.read(k), a = P.a || {}, g = (P.g || [])[0], q = Object.keys(a).find(x => !no.includes(x) && !clash(a[x], has[x])); if (!q && !g) break; const at = q ? a[q] : g, r = await saves(() => q ? l.save(q, at.v) : l.gate(at));
-          if (!r.ok && !r.refused) { later = true; break; } if (q && !r.ok) { no.push(q); continue; } sent++; const now = kept.read(k); if (q) { if ((now.a || {})[q] && A.same(now.a[q].v, at.v)) delete now.a[q]; } else if (now.g && JSON.stringify(now.g[0]) === JSON.stringify(g)) now.g.shift(); kept.write(k, now); }
+      for (const k of mine) { const l = LINE.line(k); let has = null, sent = 0; try { has = (await l.read()).answers || {}; }
+        catch (e) { if (A.refused(e) || (LINE.whole(k) && /^Not found\.?$/.test(e.message || ''))) kept.write(k, {}); else if (!/^Not found\.?$/.test(e.message || '')) later = true; continue; }   // his own, and gone for good: nothing left to save it to. A seller's may be opened to them again: tried once a visit
+        const mark = (q, why) => { const v = kept.read(k); if (v.a && v.a[q] && v.a[q].stuck !== why) { v.a[q].stuck = why; kept.write(k, v); sent++; } };
+        for (let n = 0; n < 100 && !(NOW && NOW.keep === k); n++) { const P = kept.read(k), a = P.a || {}, g = (P.g || [])[0]; Object.keys(a).filter(x => clash(a[x], has[x])).forEach(x => mark(x, 'old')); const q = Object.keys(a).find(x => a[x].stuck !== 'no' && !clash(a[x], has[x])); if (!q && !g) break; const at = q ? a[q] : g, r = await saves(() => q ? l.save(q, at.v) : l.gate(wire(g)));
+          if (!r.ok && !r.refused) { later = true; break; } if (q && !r.ok) { mark(q, 'no'); continue; } sent++; if (q) has[q] = at.v; const now = kept.read(k); if (q) { if ((now.a || {})[q] && A.same(now.a[q].v, at.v)) delete now.a[q]; } else if (now.g && JSON.stringify(now.g[0]) === JSON.stringify(g)) now.g.shift(); kept.write(k, now); }
         if (sent) document.dispatchEvent(new CustomEvent('asks-sent', { detail: k })); }
       sweeping = false; if (later) { again = setTimeout(sweep, gap); gap = Math.min(gap * 2, 600000); } else gap = 30000;
     }
-    // L: { in(): someone is signed in, mine(k): it was theirs, line(k): { read, save, gate } }
+    // L: { in(): someone is signed in, mine(k): it was theirs, whole(k): kept while Tim presented, line(k): { read, save, gate } }
     const sends = L => { LINE = L; setTimeout(sweep, 3000); window.addEventListener('online', sweep); document.addEventListener('visibilitychange', () => { if (!document.hidden) sweep(); }); };
 
     function attach(o) {
@@ -17202,21 +17211,26 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         if (!t) { if (n) n.remove(); return; } const tabs = doc.querySelector('.apv-pages'); if (!n && tabs) { tabs.insertAdjacentHTML('afterend', '<p class="ask-note no-print" data-ask-saved role="status"></p>'); n = doc.querySelector('[data-ask-saved]'); } if (n && n.textContent !== t) n.textContent = t; };
       async function send() {
         if (look) { pend = { a: {}, g: [] }; return true; } if (going && going !== 'off') return going; clearTimeout(timer);
-        going = (async () => { while (waiting()) { const k = Object.keys(pend.a)[0], at = k ? pend.a[k] : pend.g[0]; const r = await saves(() => k ? o.save(k, at.v) : o.gate(at));
+        going = (async () => {
+          // tried before: something newer may have been saved since, by them or by someone else, so look first
+          if (tries && Object.keys(pend.a).length) { try { had = (await o.read()).answers || {}; newer(); } catch (e) { signal = H.netErr(e); return false; } }
+          while (waiting()) { const k = Object.keys(pend.a)[0], at = k ? pend.a[k] : pend.g[0]; const r = await saves(() => k ? o.save(k, at.v) : o.gate(wire(at)));
           // only a plain no from the database lets go of an answer, and then it is asked again. Anything else is kept, and tried again
-          if (r.ok || r.refused) { if (k) { if (pend.a[k] === at) delete pend.a[k]; } else pend.g.shift(); if (!r.ok) lost(k, at, r.why); stash(); } else { signal = !!r.offline; return false; } } return true; })();
+          if (r.ok || r.refused) { if (k) { if (r.ok) had[k] = at.v; if (pend.a[k] === at) delete pend.a[k]; else if (r.ok && pend.a[k]) pend.a[k].was = at.v; } else pend.g.shift(); if (!r.ok) lost(k, at, r.why); stash(); } else { signal = !!r.offline; return false; } } return true; })();
         const ok = await going; going = ok ? null : 'off'; tries = ok ? 0 : tries + 1; if (!dead) { note(); if (!ok) timer = setTimeout(send, Math.min(15000 * Math.pow(2, tries - 1), 240000)); } return ok;
       }
       function lost(k, at, why) { const off = /isn.t on this appraisal/.test(why); told = { k: off ? '' : k || '', t: 'One answer didn\'t save: ' + said({ message: why }) }; if (!k || off || !ans[k] || !A.same(ans[k], at.v)) return; draft[k] = at.v; if (had[k]) ans[k] = had[k]; else delete ans[k]; ready(); }
+      // kept here, and a different answer saved since: that one stands until this is asked again, with what was typed still in its box
+      function newer() { let n = 0; Object.keys(pend.a).forEach(k => { const p = pend.a[k]; if (clash(p, had[k])) { draft[k] = p.v; delete pend.a[k]; delete ans[k]; n++; } }); if (n) { stash(); ready(); } }
       const back = () => { if (waiting()) send(); }, put = (k, v) => { ans[k] = v; delete draft[k]; if (told && (!told.k || told.k === k)) told = null; if (!look) { pend.a[k] = { v, was: (pend.a[k] || {}).was !== undefined ? pend.a[k].was : had[k] || null }; stash(); } if (G.changed && ['pri_close', 'pri_o_sign'].includes(k) && v.choice === 'Not today') mark({ changed: false }); else send(); };
       // the last word counts: not ready, or a quote promised, takes back a change of mind
       const at = p => { if (p.gate) { G[p.gate] = Object.assign({}, p); delete G[p.gate].gate; } if (p.ready === false || p.quote || p.changed === false) delete G.changed; else if (p.changed) G.changed = true; };
-      const mark = p => { at(p); if (!look) { pend.g.push(p); stash(); } send(); };
+      const mark = p => { p = Object.assign({ t: Date.now() }, p); at(p); if (!look) { pend.g.push(p); stash(); } send(); };
 
       /* reading: the set, and what is known. An answer kept here and not sent goes over the saved one, unless a newer one has come in since */
       let had = {}, reading = null;
-      const load = () => reading = reading || (async () => { let d; try { d = await o.read(); names = ((await o.names()) || []).map(n => n || 'The other owner'); } catch (e) { reading = null; throw e; } F = d.face || { mode: 'none', still: false, qs: [] }; had = hadOf(d); ans = Object.assign({}, had); if (tim) (d.alone || []).forEach(k => { if (!TELLS.includes(k)) ans[k] = ALONE; }); G = Object.assign({}, d.gates || {});
-        Object.keys(pend.a).forEach(k => { const p = pend.a[k]; if (clash(p, had[k])) { draft[k] = p.v; delete pend.a[k]; delete ans[k]; } else ans[k] = p.v; }); pend.g.forEach(at); stash(); if (waiting()) send();
+      const load = () => reading = reading || (async () => { let d; try { d = await o.read(); names = ((await o.names()) || []).map(n => n || 'The other owner'); } catch (e) { reading = null; throw e; } F = d.face || { mode: 'none', still: false, qs: [] }; had = d.answers || {}; ans = Object.assign({}, had); if (tim) (d.alone || []).forEach(k => { if (!TELLS.includes(k)) ans[k] = ALONE; }); G = A.joinGates([d.gates || {}].concat(pend.g.map(asGates)));
+        newer(); Object.keys(pend.a).forEach(k => { delete pend.a[k].stuck; ans[k] = pend.a[k].v; }); stash(); if (waiting()) send();
         if (basic && !A.waiting(F, 'price', ans, G).length) delete doc.dataset.on; ready(); return true; })();
       // a basic appraisal is one page, unless something is asked before its price: that is read first
       const basic = !look && !doc.dataset.on && doc.dataset.priced !== undefined; if (basic) doc.dataset.on = '1'; load().catch(() => null);
@@ -17337,7 +17351,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     // o: { id } one appraisal's own, or nothing for his defaults. Saves as he types
     async function editor(host, o) {
       o = o || {}; host.innerHTML = '<p class="small">Loading...</p>'; let S, V = null, said0 = {}, G0 = {}, bad = null;
-      try { if (o.id) { const [v, d, r] = await Promise.all([sb.from('appraisal_views').select('id,status,setup,asks,property_id').eq('id', o.id), sb.rpc('agent_ask_defaults'), sb.rpc('agent_ask_read', { p_appraisal: o.id }).then(x => x, () => null)]); if (v.error || d.error) throw v.error || d.error; V = (v.data || [])[0]; if (!V) throw new Error('Not found'); if (r && !r.error && r.data) { said0 = r.data.answers || {}; G0 = r.data.gates || {}; }
+      try { if (o.id) { const [v, d, r] = await Promise.all([sb.from('appraisal_views').select('id,status,setup,asks,property_id').eq('id', o.id), sb.rpc('agent_ask_defaults'), sb.rpc('agent_ask_read', { p_appraisal: o.id }).then(x => x, () => null)]); if (v.error || d.error) throw v.error || d.error; V = (v.data || [])[0]; if (!V) throw new Error('Not found'); if (r && !r.error && r.data) { said0 = r.data.latest || {}; G0 = A.joinGates([r.data.gates]); }
           V.basic = (V.setup || {}).basic === true; S = A.clean(V.asks || (V.basic ? Object.assign({}, d.data, { mode: 'none' }) : d.data)); } else { const d = await sb.rpc('agent_ask_defaults'); if (d.error) throw d.error; S = A.clean(d.data); } } catch (e) { bad = e; }
       if (!host.isConnected) return; if (bad || !S) { host.innerHTML = `<p class="small">${H.netErr(bad) ? 'This needs signal.' : 'This didn\'t open.'}</p><button type="button" class="btn ghost" data-again>Try again</button>`; host.querySelector('[data-again]').addEventListener('click', () => editor(host, o)); return; }
       const sent = !!V && V.status === 'sent', one1 = !!V; let own = !!V && !!V.asks, timer = null, going = Promise.resolve(), saved = JSON.stringify(S), n = 0, bads = [];
@@ -17381,7 +17395,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       H.main().innerHTML = `<div class="view-pad" id="aqPage"><span class="agent-flag af-plain">Only you see this</span><h1>${id ? 'Questions for this appraisal' : 'Your default questions'}</h1><p class="lede">${id ? 'If you know an answer already, tick it and note it here. That question is never asked.' : 'Each pops up from the button to the next page of an appraisal. Every new appraisal starts with these, and you can change them for one home.'}</p><div id="aqHost"></div><div class="toolbar">${id ? H.plink(`appraisals/${id}`, 'Open the appraisal', 'btn ghost') : H.plink('appraisals', 'All appraisals', 'btn ghost')}</div></div>`;
       H.top(); await editor($('#aqHost'), id ? { id } : {});
     }
-    return { attach, editor, sends, unsent, defaults: () => page(), set: id => page(id) };
+    return { attach, editor, sends, unsent, clear, defaults: () => page(), set: id => page(id) };
   };
 })();
 
@@ -40268,8 +40282,11 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   function apAskLine(keep) {
     const at = keep.indexOf('|'), id = keep.slice(0, at), aid = keep.slice(at + 1), put = async (whose, fn, p) => { let e = null; try { e = (await sb.rpc(fn, p)).error; } catch (x) { e = x; } return priSaid(e, whose); };
     if (id === 'p') return { read: async () => { const { data, error } = await sb.rpc('agent_ask_read', { p_appraisal: aid }); if (error) throw error; return data; }, save: (k, v) => put('The', 'agent_ask_answer', { p_appraisal: aid, p_key: k, p_value: v }), gate: p => put('The', 'agent_ask_gate', { p_appraisal: aid, p }) };
-    return { read: async () => { const { data: x, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: id }); if (error || !x) throw error || new Error('please try again'); return { face: x.asks, answers: Object.assign({}, x.answers, x.shared), gates: x.gates, campaign: x.campaign }; },
-      save: (k, v) => apPriMine({ sid: id }).save(k, v), gate: p => put('Your', 'vendor_ask_gate', { p_snapshot: id, p }) };
+    // two owners can use one device: someone else may have signed in, in another tab, since this page was opened. What one of them said is never read or saved as the other's
+    const them = async () => { let r = null; try { r = await sb.auth.getSession(); } catch (e) { r = { error: e }; } const s = r && r.data && r.data.session; if (String((s && s.user && s.user.email) || '').toLowerCase() !== aid) throw (r && r.error) || new Error('Please sign in again'); };
+    const mine = async f => { try { await them(); } catch (e) { return Object.assign(priSaid(e, 'Your'), { refused: false }); } return f(); };
+    return { them, read: async () => { await them(); const { data: x, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: id }); if (error || !x) throw error || new Error('please try again'); return { face: x.asks, answers: Object.assign({}, x.answers, x.shared), gates: x.gates, campaign: x.campaign }; },
+      save: (k, v) => mine(() => apPriMine({ sid: id }).save(k, v)), gate: p => mine(() => put('Your', 'vendor_ask_gate', { p_snapshot: id, p })) };
   }
 
   // 119: a seller's last page, on the newest version only: locked until Tim opens it for them, and the questions before a fee discussion
@@ -40281,7 +40298,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
         if (e || !r || !r.prelisting_id) { b.disabled = false; return say(netErr(e) ? 'No signal. Try again when you have signal.' : apTryAgain(site, 'That didn\'t open.')); } apNotify(r.event_id); return viewPrelisting(r.prelisting_id, true); } };
     // 128: from look 20 every question pops up from the button to the next page, and their answers save as they go
     if (pops) { const keep = `${sid}|${em.toLowerCase()}`, line = apAskLine(keep), P = AP_PRI; apPriOff();
-      return AKU.attach(Object.assign({ doc, mode: 'vendor', keep, save: line.save, gate: line.gate, fee: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); return data; },
+      return AKU.attach(Object.assign({ doc, mode: 'vendor', keep, save: line.save, gate: line.gate, fee: async p => { await line.them(); const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); return data; },
         read: async () => { const x = await line.read(); if (P) { P.boxes = true; P.campaign = x.campaign; } if (okId(x.campaign) && doc.isConnected) SGU.campaign(doc); return x; } }, way)); }
     SGU.ask(Object.assign({ doc,
       send: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); apPriMine({ sid }).finish(); return data; },
@@ -40721,13 +40738,14 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
       const st = r => `<p class="small" data-pri-row="${esc(r.id)}" style="margin:0 0 4px"><strong translate="no">${esc(who(r.email, r))}</strong>: ${esc(r.finished_at ? 'finished ' + fmtDT(r.finished_at) : 'started ' + fmtDT(r.started_at))}${r.with_tim_at ? ' <span class="pill" data-pri-inperson>With you in person</span>' : ''}${r.finished_at && !r.seen_at ? ` <button class="btn link" type="button" data-pri-seen="${esc(r.id)}">Done: take it off Needs you</button>` : ''}</p>`;
       const told = N.list.filter(x => x.how !== 'none').length, owed = N.rows.filter(r => r.quote_at && !r.quote_done_at), here = AKU.unsent('p|' + rec.id);
       return `<h2>What they've told you</h2><p class="small" style="margin:0 0 6px">Only you see this. ${plink(`appraisals/${rec.id}/questions`, rec.status === 'sent' ? 'See the questions' : 'Change the questions', 'btn link')}</p>
-        ${here ? `<p class="small" data-pri-unsent>${here === 1 ? 'One answer isn\'t saved yet. It\'s' : here + ' answers aren\'t saved yet. They\'re'} kept on this device, and will save when there's signal.</p>` : ''}${owed.map(r => `<div class="card note tight" data-pri-quote="${esc(r.id)}"><p style="margin:0"><strong>Prepare a quote</strong>${r.together ? '' : ` for <span translate="no">${esc(who(r.email, r))}</span>`}. You said you would, ${esc(fmtDT(r.quote_at))}.</p><button type="button" class="btn ghost" data-pri-quoted="${esc(r.id)}">Quote done</button></div>`).join('')}
+        ${here.waiting ? `<p class="small" data-pri-unsent>${here.waiting === 1 ? 'One answer isn\'t saved yet. It\'s' : here.waiting + ' answers aren\'t saved yet. They\'re'} kept on this device, and will save when there's signal.</p>` : ''}${here.stuck.map(x => `<div class="card note tight" data-pri-stuck="${esc(x.key)}"><p style="margin:0"><strong>${esc(x.q)}</strong> ${esc(x.says)}</p><p class="small" style="margin:2px 0 0">${x.stuck === 'old' ? 'Kept on this device and not saved, because a newer answer came in first.' : 'Kept on this device and not saved, because that question has changed since, or isn\'t asked here now.'}</p><button type="button" class="btn ghost" data-pri-clear="${esc(x.key)}">Clear it</button></div>`).join('')}${owed.map(r => `<div class="card note tight" data-pri-quote="${esc(r.id)}"><p style="margin:0"><strong>Prepare a quote</strong>${r.together ? '' : ` for <span translate="no">${esc(who(r.email, r))}</span>`}. You said you would, ${esc(fmtDT(r.quote_at))}.</p><button type="button" class="btn ghost" data-pri-quoted="${esc(r.id)}">Quote done</button></div>`).join('')}
         ${N.rows.map(st).join('')}${N.main ? apPriTri(rec, N.main, null, null, N.sug) : ''}
         ${told ? `<details class="acc" open><summary>Their answers</summary><div class="in"><ol class="ap-pri-ans">${N.list.map(item).join('')}${more.map(a => `<li data-pri-ans="${esc(a.question_key)}"><p class="small" style="margin:0"><strong>${esc((a.value || {}).q || a.question_key)}</strong></p><p style="margin:2px 0">${esc(QA.answerWords(a.value))}</p>${line(a, true)}</li>`).join('')}</ol></div></details>` : '<p class="small" id="apPriNone">No answers yet.</p>'}`; };
     box.innerHTML = N ? news() + (rows.length ? `<details class="acc"><summary>From an earlier version</summary><div class="in">${rows.map(person).join('<hr class="soft" style="margin:12px 0">')}</div></details>` : '') : `<h2>Your priorities</h2><p class="small" style="margin:0 0 6px">Only you see this. Each person who opens the questions from their appraisal shows here, with the wording they saw, and anyone who answered with you while you presented.</p>
       ${rows.length ? rows.map(person).join('<hr class="soft" style="margin:12px 0">') : '<p class="small" id="apPriNone">No answers yet.</p>'}
       <div class="toolbar"><button class="btn ghost" type="button" id="apPriSuggest">Suggest answers from what they've told you</button></div><p class="small" style="margin:0">Drafted only from what they've told you in writing and the What I heard lines you ticked for them. Nothing shows to them until you tick it.</p>`;
     const again = () => { apPriCard(rec, sd); if ($('#apTimRead')) apRead($('#apTimRead'), rec, sd); }; apPriTicks(box, again);
+    $$('[data-pri-clear]', box).forEach(b => b.addEventListener('click', () => { AKU.clear('p|' + rec.id, b.dataset.priClear); again(); }));
     // an answer kept on this device from presenting has gone: the card shows it
     if (!box._sent) { box._sent = e => { if (!box.isConnected) document.removeEventListener('asks-sent', box._sent); else if (e.detail === 'p|' + rec.id) again(); }; document.addEventListener('asks-sent', box._sent); }
     $$('[data-pri-show]', box).forEach(c => c.addEventListener('change', async () => { c.disabled = true;
@@ -44514,7 +44532,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     } else if (PITCH_ON) boot().catch(console.error);
   });
   // 128: answers to an appraisal's popups kept on this device go from whatever page is open, for the person who gave them
-  { const me = () => OFF.on ? '' : String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase(); AKU.sends({ in: () => !!me(), mine: k => !!me() && (k.indexOf('p|') === 0 ? !!IS_AGENT : k.slice(k.indexOf('|') + 1) === me()), line: apAskLine }); }
+  { const me = () => OFF.on ? '' : String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase(); AKU.sends({ in: () => !!me(), whole: k => k.indexOf('p|') === 0, mine: k => !!me() && (k.indexOf('p|') === 0 ? !!IS_AGENT : k.slice(k.indexOf('|') + 1) === me()), line: apAskLine }); }
   I18N.init(); I18N.setHooks({ pick: c => chooseLang(c) });
   if (APP_TRANSLATION) { const l0 = readLocalLang(); if (l0 && l0 !== 'en') chooseLang(l0, { fromRecord: true }); }
 

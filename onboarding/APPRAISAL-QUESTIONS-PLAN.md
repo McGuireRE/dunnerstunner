@@ -25,7 +25,8 @@ Tim, 31 December 2026. The clickable drawing is the spec: https://claude.ai/arti
 - Answers go where they always have: `qa_answers`, on a row of `appraisal_priorities` (`gates`, `quote_at`, `quote_done_at` are new).
 - An answer is let go only when the database reads it and says no (P0001, 22, 23), and then it is asked again. Anything else (no signal, a sign-in run out, a timeout) is kept on the device and sent from any page once it can, never over a newer one.
 - What an owner said alone on their own link is never on the screen while Tim presents (`alone` from `agent_ask_read`): it isn't asked again there, except the two that decide what is asked next, which are asked in the room.
-- Where people are (`gates`) goes by time: the last word counts, whoever's row it is on.
+- Before it resends anything it reads again: a different answer saved since stands, and the question is asked again. One that can't go by itself is on his card, with "Clear it". What one owner says is only ever saved under that owner's sign-in.
+- Where people are (`gates`) goes by when it was said (`ago`: how long it waited on the device): the last word counts, whoever's row it is on.
 - No price page: its questions come before the next page there is.
 - Tests: `asks.test.js` (presenting), `asks-room.test.js` (one owner's own, no way stuck, the sealed file), `asks-kept.test.js` (nothing lost), `asks-seller.test.js`, `asks-own.test.js`, `asks-look-core.test.js` (older looks unchanged), `asks-rollback.js` and `asks-practice.sql` (the practice run).
 
