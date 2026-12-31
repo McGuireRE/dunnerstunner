@@ -2149,6 +2149,8 @@ body:not(.pnav-on) .apl-tot { padding-right: 66px; }   /* clear of the light and
 .apl-exb .btn { position: relative; width: auto; }
 .apl-file { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .apl-exb .btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* look 19: page three is the fee and the agreement alone. The documents, and the one chip to them, are on the other two */
+@media screen { .apv-doc[data-ends][data-on="3"] :is(.apv-docs, .apv-jump) { display: none; } }
 @media screen { .apv-doc[data-on="1"] :is(.apv-page, .apv-chip):is([data-page="2"], [data-page="3"]), .apv-doc[data-on="2"] :is(.apv-page, .apv-chip):is([data-page="1"], [data-page="3"]), .apv-doc[data-on="3"] :is(.apv-page, .apv-chip):is([data-page="1"], [data-page="2"]) { display: none; } }
 
 .apv-doc .apv-plans { align-items: flex-start; gap: 14px; padding: 4px 2px 8px; margin: 0; scrollbar-width: none; }

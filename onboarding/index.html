@@ -2157,6 +2157,8 @@ body:not(.pnav-on) .apl-tot { padding-right: 66px; }   /* clear of the light and
 .apl-exb .btn { position: relative; width: auto; }
 .apl-file { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .apl-exb .btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* look 19: page three is the fee and the agreement alone. The documents, and the one chip to them, are on the other two */
+@media screen { .apv-doc[data-ends][data-on="3"] :is(.apv-docs, .apv-jump) { display: none; } }
 @media screen { .apv-doc[data-on="1"] :is(.apv-page, .apv-chip):is([data-page="2"], [data-page="3"]), .apv-doc[data-on="2"] :is(.apv-page, .apv-chip):is([data-page="1"], [data-page="3"]), .apv-doc[data-on="3"] :is(.apv-page, .apv-chip):is([data-page="1"], [data-page="2"]) { display: none; } }
 
 .apv-doc .apv-plans { align-items: flex-start; gap: 14px; padding: 4px 2px 8px; margin: 0; scrollbar-width: none; }
@@ -13119,8 +13121,7 @@ window.JOURNEY_MEDIA_HINTS = {
   /* ───────── look 16 (Tim, 28 December 2026): the sellers' pages. "each next page should logically be attractive to them" ───────── */
   const PAGE_NAMES = ['Where it sits in the market', 'What it takes to get it seen', 'The finer details'];
   // page three (look 17, 119): the sign-up page. Locked here, always: signup-ui.js fills it when Tim presents, or has opened it for the seller reading it
-  const LOCKED_HEAD = '<h2 class="apv-page-h">' + PAGE_NAMES[2] + '</h2>', LOCKED_BOX = '<div data-signup-box><div class="apv-card"><h3 class="apv-h3">Tim will open this with you</h3><p>This page is for when you\'re talking it through together, in person or on a call.</p></div></div>';
-  const lastPage = html => '<div class="apv-page no-print" data-page="3">' + html + '</div>';
+  const LOCKED_PAGE = '<div class="apv-page no-print" data-page="3"><h2 class="apv-page-h">' + PAGE_NAMES[2] + '</h2><div data-signup-box><div class="apv-card"><h3 class="apv-h3">Tim will open this with you</h3><p>This page is for when you\'re talking it through together, in person or on a call.</p></div></div></div>';
   const PAGE_OF = { byline: 1, intro: 1, pvideo: 1, heard: 1, prep: 1, opinion: 1, ranges: 1, home: 2, buyers: 2, method: 2, wave: 2, campaign: 2, methods: 2, methodcards: 2, plans: 2, panel: 2, reviews: 2, closer: 2, docs: 0 };
   // the page a section goes on: its own; a heading's (and any line under it) is that of the part it introduces; the note is page one, and words
   // with nothing after them follow what came before, or close page two
@@ -13239,12 +13240,12 @@ window.JOURNEY_MEDIA_HINTS = {
     // each section heading gets an anchor, and a chip in the jump bar
     const nav = []; let k = 0;
     // look 16: page one is where the home sits in the market and ends at the price; page two is what it takes to get it seen. Both are in the
-    // one document (print has both), and the key documents show whichever is open. Look 19: they come above each page's last step, which is page one's
-    // way to page two, page two's closing panel, and page three's agreement
+    // one document (print has both), and the key documents show whichever is open. Look 19: they come above the last step of
+    // page one (the way to page two) and of page two (the closing panel). Page three is the fee and the agreement, so it opens on them, with no documents over it (styles.html)
     const pick = (n, but) => keep(parts.filter((p, j) => on2[j] === n && !(but && but(p)))).join(''), two = paged ? pick(2) : '', last = p => OLD_LOOK >= 19 && /^<section class="apv-cp"/.test(p), closing = parts.filter((p, j) => on2[j] === 2 && last(p)).join('');
     const pg1 = h => '<div class="apv-page" data-page="1">' + h + '</div>', pg2 = h => '<div class="apv-page" data-page="2">' + h + '</div>', h2 = '<h2 class="apv-page-h">' + esc(PAGE_NAMES[1]) + '</h2>', docs = two ? pick(0) : '';
-    const above = !two ? '' : (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + (OLD_LOOK >= 19 ? pg1(pick(1)) + pg2(h2 + pick(2, last)) + lastPage(LOCKED_HEAD) : pg1(pick(1) + nextPage()) + pg2(h2 + two) + (OLD_LOOK >= 17 ? lastPage(LOCKED_HEAD + LOCKED_BOX) : ''));
-    const end = two && OLD_LOOK >= 19 ? pg1(nextPage()) + (closing ? pg2(closing) : '') + lastPage(LOCKED_BOX) : '';
+    const above = !two ? '' : (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + (OLD_LOOK >= 19 ? pg1(pick(1)) + pg2(h2 + pick(2, last)) : pg1(pick(1) + nextPage()) + pg2(h2 + two) + (OLD_LOOK >= 17 ? LOCKED_PAGE : ''));
+    const end = two && OLD_LOOK >= 19 ? pg1(nextPage()) + (closing ? pg2(closing) : '') + LOCKED_PAGE : '';
     const body = two ? above + docs + end : (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + keep(parts).join(''), cut2 = body.indexOf('data-page="2"'), cut0 = above.length, cutEnd = cut0 + docs.length;
     const anchored = body.replace(/<h2>([\s\S]*?)<\/h2>/g, (m, inner, off) => { const id = 'apv-s' + (++k), label = navLabel(inner.replace(/<[^>]+>/g, '').trim()); nav.push([id, label, !two || (off >= cut0 && off < cutEnd) ? 0 : off > cut2 ? 2 : 1]); return '<h2 id="' + id + '">' + inner + '</h2>'; });
     const logo = brand.light ? '<span class="apv-logo"><img class="logo-light" src="' + esc(brand.light) + '" alt="McGuire Real Estate">' + (brand.dark ? '<img class="logo-dark" src="' + esc(brand.dark) + '" alt="McGuire Real Estate">' : '') + '</span>' : '';
@@ -13255,7 +13256,7 @@ window.JOURNEY_MEDIA_HINTS = {
     // the last word on {{reach}}: anywhere it was not drawn as words above (a heading, a label, a caption), it becomes how to reach Tim
     // as the switches allow, or nothing; it never shows as typed, and the phone never shows with Call and Text off
     const tabs = two ? '<div class="apv-pages no-print" role="group" aria-label="Pages">' + PAGE_NAMES.slice(0, OLD_LOOK >= 17 ? 3 : 2).map((t, n) => '<button type="button" class="apv-pagetab" data-apv-nav data-apv-page="' + (n + 1) + '" aria-pressed="' + (n ? 'false' : 'true') + '">' + esc(t) + '</button>').join('') + '</div>' : '';
-    return ('<article class="apv-doc"' + (two ? ' data-on="1"' : '') + '>' + top + heroHtml + tabs + anchored + '</article>').replace(/\{\{reach\}\}/g, () => esc(reachText()));
+    return ('<article class="apv-doc"' + (two ? ' data-on="1"' + (OLD_LOOK >= 19 ? ' data-ends' : '') : '') + '>' + top + heroHtml + tabs + anchored + '</article>').replace(/\{\{reach\}\}/g, () => esc(reachText()));
   }
 
   /* ───────── LW3 phase C (034): comparables, the price dots and the Dunedin market report ───────── */

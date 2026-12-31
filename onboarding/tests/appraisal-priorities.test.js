@@ -169,7 +169,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
     return { sents: sents.length, figure: sents.filter(x => /[0-9$%]|per ?cent/i.test(x)), commission: /commission/i.test(t) }; });
   expect(out.feeFig.sents >= 1 && !out.feeFig.figure.length && !out.feeFig.commission, 'no fee, rate or commission figure anywhere on the page: ' + JSON.stringify(out.feeFig));
   out.chips = await p.evaluate(() => [...document.querySelectorAll('.apv-jump .apv-chip')].map(x => x.textContent));
-  expect(out.chips.slice(-2).join() === 'Next step,Documents', 'a jump chip: ' + out.chips.join('|'));
+  expect(out.chips.slice(-2).join() === 'Documents,Next step', 'a jump chip: ' + out.chips.join('|'));
   expect(!(await side(p)), '390 light: no sideways scroll');
   await p.locator('#apvDoc .apv-cp').screenshot({ path: path.join(__dirname, 'out', 'appraisal_pri_panel_390_light.png') });
   // 098: on Tim's own page the button opens Your campaign for the property (the set-up keeps the preview of the questions)
