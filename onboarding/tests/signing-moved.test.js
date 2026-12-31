@@ -90,8 +90,8 @@ const K = require('./quick-kit.js'), { P } = K, sellers = require('fs').readFile
 
   await step('while it saves', false, async X => {
     const { p, k, expect, change, signHere, sigs, ag, Q } = X, g = await out(X);
-    // his page has looked, and is saving the owners, when the answer changes on a phone: written as the second owner's name is
-    await change(`let n = w[1].legal_name; Object.defineProperty(w[1], 'legal_name', { enumerable: true, configurable: true, get: () => n, set: v => { n = v; a.legal = Object.assign({}, a.legal, { choice: 'have' }); } });`, g.id);
+    // his page has looked, and is saving the owners, when the answer changes on a phone: written as the second owner's place in the list is
+    await change(`let n = 7; Object.defineProperty(w[1], 'position', { enumerable: true, configurable: true, get: () => n, set: v => { n = v; a.legal = Object.assign({}, a.legal, { choice: 'have' }); } });`, g.id);
     await signHere(); await k.wait(3000); expect(!(await sigs()).length && STOP.test(await Q.errText()) && await p.locator('[name="tLegal"][value="have"]').isChecked(), 'stopped, and shown it: ' + await Q.errText()); await signHere(); await k.wait(3500); const s = await sigs(); expect(s.length === 1 && s[0].snapshot.front_page.legal === 'Received' && (await ag()).legal.choice === 'have', 'then signed to it'); });
 
   await step('further on, on their phone', false, async X => {

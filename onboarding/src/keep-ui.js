@@ -13,6 +13,7 @@
 //     a kind with local: true is kept on this device until he taps its page's own Save (it reaches someone, or can't be taken back), which then says
 //     .put(kind, id, srv)      what the database holds now, so what went with that Save is let go of
 //     .leave()                 the page is about to go: what waits is sent, and nothing is marked, as he left by his own tap
+//     .began(kind, id)         what the database held when he began on each of the words still waiting
 //     .drop(kind, id)          this record is finished with (the lead closed, the appraisal sent): nothing of it is kept
 //     .home()                  fills Home's part (#pKeep)
 //     .waiting()               how many records hold words the database hasn't got, for signing out
@@ -333,6 +334,6 @@
       wordsKept: () => wordsKeep(), wordsAside, wordsTurn,
       // Buyer-safe has gone on or off: the card with his words is taken out of the page, or put back
       wordsHush: () => { const M = W && ON.get(W.key); if (!M) return; if (H.hushed()) { if (cutCard(W.key)) banner(W.key); } else if (M.hushed) { M.hushed = false; banner(W.key); } },
-      wordsSaved, whoSays, wordsLeft: () => W ? W.left.length : 0, wordsLeave: () => wordsLeave(), hand, put: saved, forget, jump: k => { const r = JUMP && read(JUMP); return r && r.kind === k ? r : null; }, held: (k, id) => { const r = read(`${k}:${id}`); return r ? Object.assign({}, r.srv, r.v) : {}; }, peek: (k, id) => { const r = read(`${k}:${id}`); return r && K.pending(r) ? r.v : null; }, clash: (k, id) => { const r = read(`${k}:${id}`); return r ? K.clashes(r).length : 0; }, kind: (k, d) => { KINDS[k] = d; }, mount, leave, home, start, sync, flushAll: () => { ON.forEach(M => { if (M.page) M.scan('click'); }); return Promise.all([...ON.keys()].map(flush)); }, drop: (k, id) => { const key = `${k}:${id}`; ON.delete(key); clearTimeout(T[key]); gone(key); paint(key); }, waiting: () => all().filter(K.pending).length, has: (k, id) => ON.has(`${k}:${id}`), count: () => all().filter(r => r.cut || K.pending(r)).length };
+      wordsSaved, whoSays, wordsLeft: () => W ? W.left.length : 0, wordsLeave: () => wordsLeave(), hand, put: saved, forget, jump: k => { const r = JUMP && read(JUMP); return r && r.kind === k ? r : null; }, held: (k, id) => { const r = read(`${k}:${id}`); return r ? Object.assign({}, r.srv, r.v) : {}; }, began: (k, id) => { const r = read(`${k}:${id}`); return r && K.pending(r) ? r.base : null; }, peek: (k, id) => { const r = read(`${k}:${id}`); return r && K.pending(r) ? r.v : null; }, clash: (k, id) => { const r = read(`${k}:${id}`); return r ? K.clashes(r).length : 0; }, kind: (k, d) => { KINDS[k] = d; }, mount, leave, home, start, sync, flushAll: () => { ON.forEach(M => { if (M.page) M.scan('click'); }); return Promise.all([...ON.keys()].map(flush)); }, drop: (k, id) => { const key = `${k}:${id}`; ON.delete(key); clearTimeout(T[key]); gone(key); paint(key); }, waiting: () => all().filter(K.pending).length, has: (k, id) => ON.has(`${k}:${id}`), count: () => all().filter(r => r.cut || K.pending(r)).length };
   };
 })();
