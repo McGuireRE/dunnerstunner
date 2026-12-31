@@ -29,7 +29,7 @@ const wNew = NEW.writeStandard(SETUP_A, ranges, ctx), wOld = OLD.writeStandard(S
 // the one addition: the opinion of price carries Tim's price wording (setup.priceWording, the agreed default when not set)
 // and (Tim, 30 November 2026) the campaign heading is about the recommendation: "Recommended marketing method", not "How I would sell it"
 // and (Tim, 1 December 2026, look 5) the stored wording is about the seller: each new phrase the set-up writes is put back to its old words
-const OLD_OF = [['The price opinion', 'My opinion of price'], ['The recommended method is marked.', 'My recommendation is marked.'], ['Offers any time: every one is brought to you', 'Offers any time: I bring every one to you'],
+const OLD_OF = [['The price estimate', 'My opinion of price'], ['The recommended method is marked.', 'My recommendation is marked.'], ['Offers any time: every one is brought to you', 'Offers any time: I bring every one to you'],
   ['to show how your home could be presented.', 'to show you how I would present your home.']].concat(NEW.METHODS.map(m => [NEW.methodSentence(SETUP_A.campaign, m.key), OLD.methodSentence(SETUP_A.campaign, m.key)]));
 const unWord = j => OLD_OF.reduce((t, [n, o]) => t.split(n).join(o), j);
 // and (049, look 7) Key documents is written last: taken off before comparing
@@ -199,7 +199,7 @@ feeLine.heard.lines[0].text = 'You asked how I work.'; expect(NEW.checkSections(
 // even if one got through, heard and buyers draw as plain text: never a live link or markup
 const sneak = JSON.parse(JSON.stringify(EMPTY)); sneak.heard.lines = [{ text: 'See [my page](https://x.example.test) and https://y.example.test **now** <b>x</b>', ticked: true }]; sneak.buyers = { text: '[my page](https://x.example.test)', tags: [], ticked: true };
 const hs = draw(sneak, {}).h;
-expect(!/<a /.test(hs.slice(hs.indexOf('apv-heard'), hs.indexOf('The price opinion'))) && /\[my page\]\(https:\/\/x\.example\.test\)/.test(hs) && /&lt;b&gt;/.test(hs) && !/<strong>now/.test(hs), 'heard and buyers are escaped plain text: no anchor, no bold, no markup');
+expect(!/<a /.test(hs.slice(hs.indexOf('apv-heard'), hs.indexOf('The price estimate'))) && /\[my page\]\(https:\/\/x\.example\.test\)/.test(hs) && /&lt;b&gt;/.test(hs) && !/<strong>now/.test(hs), 'heard and buyers are escaped plain text: no anchor, no bold, no markup');
 // parking once, preferring the count
 const pk = NEW.homeFacts([{ key: 'pPark', value: 'Off-street', value_id: 'p1', source: 'tim' }, { key: 'parking_spaces', value: '2', value_id: 'p2', source: 'tim' }], null).map(x => x.key);
 expect(pk.includes('parking_spaces') && !pk.includes('pPark'), 'parking shows once, the count preferred: ' + pk);

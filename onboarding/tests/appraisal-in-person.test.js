@@ -76,7 +76,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   const click = (p, sel) => p.evaluate(s => document.querySelector(s).click(), sel);
   const panel = p => p.evaluate(() => { const c = document.querySelector('#apvDoc .apv-cp'); if (!c) return null;
     return { order: [...c.children].map(x => x.tagName.toLowerCase() + '.' + (x.className || '')), heading: c.querySelector('h2').textContent, blurb: [...c.querySelectorAll('.apv-cp-blurb')].map(x => x.textContent).join('\n\n'),
-      ranges: [...c.querySelectorAll('.apv-cp-r')].map(x => x.textContent), tiles: [...c.querySelectorAll('.apv-cp-tile')].map(x => x.textContent), button: c.querySelector('.apv-cp-btn').textContent, sign: c.querySelector('.apv-cp-sign').textContent,
+      ranges: [...c.querySelectorAll('.apv-cp-r')].map(x => x.textContent), tiles: [...c.querySelectorAll('.apv-cp-tile')].map(x => x.textContent), button: c.querySelector('.apv-cp-btn').textContent, sign: (c.querySelector('.apv-cp-sign') || { textContent: '' }).textContent,
       last: !c.nextElementSibling, text: c.textContent }; });
   let d;
 
@@ -84,9 +84,9 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   const A0 = { core: fs.readFileSync(path.join(__dirname, '..', 'src', 'appraisal-core.js'), 'utf8') };
   // ── A. the page's two standard blurbs are the database's, word for word ──
   const lit = re => { const m = re.exec(A0.core); return m ? m[1].replace(/\\'/g, "'") : ''; };
-  const OLD = lit(/const CLOSER_BLURB_OLD = '((?:[^'\\]|\\.)*)';/), NEW = lit(/\n    feeBlurb: '((?:[^'\\]|\\.)*)',\n/);
-  expect(NEW === "You're welcome to ask about my fee. Once you're ready to choose an agent, we'll sit down with everyone who's deciding, go through it properly and settle it that day, in writing. You're welcome to get legal advice first.", 'the standard blurb since 119, as drawn for Tim');
-  expect(/^Until you've decided who you want representing you/.test(OLD) && mig.includes("select '" + OLD.replace(/'/g, "''") + "'::text") && fs.readFileSync(path.join(__dirname, '..', 'migrations', '119_sign_up_page.sql'), 'utf8').includes("select '" + NEW.replace(/'/g, "''") + "'::text"), 'the database holds the same two blurbs');
+  const OLD = lit(/const CLOSER_BLURB_OLD = '((?:[^'\\]|\\.)*)';/), B17 = lit(/const CLOSER_BLURB_17 = '((?:[^'\\]|\\.)*)';/), NEW = lit(/\n    feeBlurb: '((?:[^'\\]|\\.)*)',\n/);
+  expect(B17 === "You're welcome to ask about my fee. Once you're ready to choose an agent, we'll sit down with everyone who's deciding, go through it properly and settle it that day, in writing. You're welcome to get legal advice first.", 'the standard blurb of looks 17 to 19, still the one the database stores'); expect(NEW === "Once you are ready to sign with an agent, we'll sit down with everyone who's deciding, go through the agreement, including the exact costs, and settle it in writing that day.", 'the standard blurb from look 20, in Tim\'s own words (1 January 2027)');
+  expect(/^Until you've decided who you want representing you/.test(OLD) && mig.includes("select '" + OLD.replace(/'/g, "''") + "'::text") && fs.readFileSync(path.join(__dirname, '..', 'migrations', '119_sign_up_page.sql'), 'utf8').includes("select '" + B17.replace(/'/g, "''") + "'::text"), 'the database holds the same two blurbs');
   expect(!/—/.test(NEW) && !/[0-9$%]/.test(NEW), 'no em dash and no figure in the new blurb');
 
   const X = await mk(390); const p = X.p;
@@ -98,7 +98,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
       old9: bl(9, { type: 'closer', feeBlurb: A.CLOSER_BLURB_OLD }), oldLive: bl(0, { type: 'closer', feeBlurb: A.CLOSER_BLURB_OLD + '\n' }, true), setupOld: A.closerOf({ closer: { feeBlurb: A.CLOSER_BLURB_OLD } }).feeBlurb, setupOwn: A.closerOf({ closer: { feeBlurb: 'RB mine' } }).feeBlurb }; });
   const L = out.looks;
   expect(L.l8 === OLD && L.l9 === OLD, 'a copy sealed at look 8 or 9 with no words draws the earlier standard blurb, word for word');
-  expect(/the fee can wait/.test(L.l10) && L.l10 !== OLD && L.live === NEW, 'look 10 keeps the softer blurb, and the live page draws the one since 119');
+  expect(/the fee can wait/.test(L.l10) && L.l10 !== OLD && L.live === NEW, 'look 10 keeps the softer blurb, and the live page draws his from look 20');
   expect(L.own9 === 'RB my own words.' && L.own10 === 'RB my own words.' && L.old9 === OLD, 'words a copy holds are drawn as sealed');
   expect(L.oldLive === NEW && L.setupOld === NEW && L.setupOwn === 'RB mine', 'a live set-up holding the earlier standard words takes the new; Tim\'s own are kept');
 
@@ -112,7 +112,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   const SU = out.setup, iOrd = SU.hs.indexOf('Sections and their order'), iClose = SU.hs.indexOf('The closing panel');
   expect(/^Extra paragraph before the closing panel \(optional/.test(SU.label) && !SU.hs.includes('Closing paragraph'), 'the field is "Extra paragraph before the closing panel (optional)": ' + SU.label);
   expect(/^Extra paragraph before the closing panel \(optional\)/.test(SU.order), 'and so is its block in Sections and their order: ' + SU.order);
-  expect(SU.hint === 'This is the blurb above your price and the button. Fees can be mentioned here in words.' && SU.described === 'apsCloseBlurbHint', 'the blurb\'s hint, read with the field');
+  expect(SU.hint === 'This is the blurb above the button. Fees can be mentioned here in words.' && SU.described === 'apsCloseBlurbHint', 'the blurb\'s hint, read with the field');
   expect(iOrd >= 0 && iClose === iOrd + 1, 'the closing panel comes right after Sections and their order: ' + SU.hs.join(' | '));
   expect(SU.blurb === NEW, 'the set-up shows the softer standard blurb');
   expect(SU.jumps[0] === 'Closing panel and its blurb', 'a jump link at the top: ' + SU.jumps.join('|'));
@@ -121,7 +121,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   expect(out.jumped === 'apsCloseBlurb', 'the jump link takes Tim straight to the blurb: ' + out.jumped);
   // Tim pastes the blurb into the extra paragraph, and changes other things too
   await p.fill('#apsLo0', '520000'); await p.fill('#apsHi0', '560000');
-  await p.fill('#apsW_price', 'RB What buyers are likely to pay'); await p.fill('#apsW_closing', NEW); await p.fill('#apsCloseHeading', 'RB When you are ready');
+  await p.fill('#apsW_price', 'RB What buyers are likely to pay'); await p.fill('#apsW_closing', B17); await p.fill('#apsCloseHeading', 'RB When you are ready');
   await p.fill('#apsNote', 'RB a note kept through the error.');
   await click(p, '#apsSave'); await wait(p, 800);
   out.feeErr = await p.evaluate(() => { const f = document.querySelector('#apsW_closing'), e = document.querySelector('#apsW_closingFeeErr'), m = document.querySelector('#apsSave') && document.querySelector('#apsSave').closest('.toolbar').parentElement.innerText;
@@ -130,7 +130,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   const FW = 'Fees can only be mentioned in the closing panel\'s blurb (under Closing panel). Please move these words there.';
   expect(out.feeErr.invalid === 'true' && out.feeErr.inline === FW && out.feeErr.role === 'alert' && out.feeErr.described === 'apsW_closingFeeErr' && out.feeErr.focus === 'apsW_closing', 'the field that failed is marked, focused and says where fees can go: ' + JSON.stringify(out.feeErr));
   expect(out.feeErr.msg.includes('"Headings and standard wording: extra paragraph before the closing panel" mentions fees. ' + FW + ' Everything else you changed is still here.'), 'the save message names the field: ' + out.feeErr.msg.slice(0, 400));
-  expect(out.feeErr.kept.join('|') === 'RB What buyers are likely to pay|RB When you are ready|RB a note kept through the error.|' + NEW.slice(0, 30), 'none of Tim\'s other edits is lost');
+  expect(out.feeErr.kept.join('|') === 'RB What buyers are likely to pay|RB When you are ready|RB a note kept through the error.|' + B17.slice(0, 30), 'none of Tim\'s other edits is lost');
   d = await db(p);
   expect(!((d.appraisal_views[0].setup || {}).words || {}).price, 'nothing saved while the fee words are in the wrong place');
   if (!(await side(p))) await shot(p, '#apsWords', 'fee_error_390_light'); else expect(false, 'the set-up at 390 with the error: no sideways scroll');
@@ -163,7 +163,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   await p.goto(PB + 'appraisals/templates/' + t0.id); await wait(p, 1800);
   out.tpl = await p.evaluate(() => ({ label: document.querySelector('label[for="apsW_closing"]').textContent.replace(/\s+/g, ' ').trim(), hint: (document.querySelector('#apsCloseBlurbHint') || {}).textContent,
     hs: [...document.querySelectorAll('#apsPage h2')].map(h => h.textContent.trim()), blurb: document.querySelector('#apsCloseBlurb').value }));
-  expect(/^Extra paragraph before the closing panel \(optional/.test(out.tpl.label) && /^This is the blurb above your price/.test(out.tpl.hint || '') && out.tpl.hs.indexOf('The closing panel') === out.tpl.hs.indexOf('Sections and their order') + 1 && out.tpl.blurb === NEW,
+  expect(/^Extra paragraph before the closing panel \(optional/.test(out.tpl.label) && /^This is the blurb above the button/.test(out.tpl.hint || '') && out.tpl.hs.indexOf('The closing panel') === out.tpl.hs.indexOf('Sections and their order') + 1 && out.tpl.blurb === NEW,
     'the template screen: the same label, hint and place, and the new standard blurb: ' + JSON.stringify(out.tpl.hs));
   await p.fill('#aptName', 'RB tpl renamed'); await p.fill('#apsW_closing', 'RB our commission is fair');
   await click(p, '#apsSave'); await wait(p, 800);

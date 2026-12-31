@@ -92,7 +92,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   const click = (p, sel) => p.evaluate(s => document.querySelector(s).click(), sel);
   const panel = p => p.evaluate(() => { const c = document.querySelector('#apvDoc .apv-cp'); if (!c) return null;
     return { order: [...c.children].map(x => x.tagName.toLowerCase() + '.' + (x.className || '')), heading: c.querySelector('h2').textContent, blurb: [...c.querySelectorAll('.apv-cp-blurb')].map(x => x.textContent).join('\n\n'),
-      ranges: [...c.querySelectorAll('.apv-cp-r')].map(x => x.textContent), tiles: [...c.querySelectorAll('.apv-cp-tile')].map(x => x.textContent), button: c.querySelector('.apv-cp-btn').textContent, sign: c.querySelector('.apv-cp-sign').textContent,
+      ranges: [...c.querySelectorAll('.apv-cp-r')].map(x => x.textContent), tiles: [...c.querySelectorAll('.apv-cp-tile')].map(x => x.textContent), button: c.querySelector('.apv-cp-btn').textContent, sign: (c.querySelector('.apv-cp-sign') || { textContent: '' }).textContent,
       last: !c.nextElementSibling, text: c.textContent }; });
   const ov = p => p.evaluate(() => { const o = document.querySelector('.qa-ov'); if (!o || o.hidden) return null; return { title: o.querySelector('.qa-title').textContent, at: (o.querySelector('.qa-at') || {}).textContent || '', q: (o.querySelector('.qa-q') || {}).textContent || '',
     pre: (o.querySelector('.qa-pre') || {}).textContent || '', thanks: (o.querySelector('.qa-thanks') || {}).textContent || '', chips: [...o.querySelectorAll('.qa-chip')].map(x => x.textContent), sug: (o.querySelector('.qa-sug') || {}).textContent || '',
@@ -106,7 +106,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   out.setupDefaults = await p.evaluate(() => ({ heading: document.querySelector('#apsCloseHeading').value, button: document.querySelector('#apsCloseButton').value, sign: document.querySelector('#apsCloseSignoff').value,
     blurb: document.querySelector('#apsCloseBlurb').value }));
   const S0 = out.setupDefaults;
-  expect(S0.heading === 'When you\'re ready, so is Tim' && S0.button === 'Let\'s talk about next steps' && S0.sign === 'Looking forward to working with you' && S0.blurb === "You're welcome to ask about my fee. Once you're ready to choose an agent, we'll sit down with everyone who's deciding, go through it properly and settle it that day, in writing. You're welcome to get legal advice first.",
+  expect(S0.heading === 'When you\'re ready, so is Tim' && S0.button === 'Let\'s talk about next steps' && S0.sign === '' && S0.blurb === "Once you are ready to sign with an agent, we'll sit down with everyone who's deciding, go through the agreement, including the exact costs, and settle it in writing that day.",
     'the panel\'s standard words: ' + JSON.stringify([S0.heading, S0.button, S0.sign]));
   expect(!(await p.$('#apsPri')) && !!(await p.$('#apsAsk')), 'the old editor is gone, Questions is in its place');
   const addedKey = 'pri_c_rbadded01';
@@ -136,10 +136,10 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   const live = await drawn(p);
   out.panel = await panel(p);
   const P = out.panel;
-  expect(P && P.order.join(',') === 'h2.,p.apv-cp-blurb,div.apv-cp-range,ul.apv-cp-tiles,p.apv-cp-act no-print,p.apv-cp-sign', 'the order: heading, blurb, range, tiles, button, sign-off: ' + JSON.stringify(P && P.order));
+  expect(P && P.order.join(',') === 'h2.,p.apv-cp-blurb,ul.apv-cp-tiles,p.apv-cp-act no-print,p.apv-cp-sign', 'the order: heading, blurb, the start he set, button, the sign-off he wrote: ' + JSON.stringify(P && P.order));
   expect(P && P.heading === 'When you\'re ready, so is Tim' && P.button === 'Request a fee discussion' && P.sign === 'RB Looking forward to working with you' && P.blurb === S0.blurb, 'Tim\'s words, the standard ones where he left them');
-  expect(P && P.ranges.join('|') === 'As it is$520,000 to $560,000|With the work done$565,000 to $610,000', 'both ranges, named: ' + JSON.stringify(P && P.ranges));
-  expect(P && P.tiles.length === 2 && P.tiles[0] === 'Proposed start15 February 2027' && /^Marketing expenses\$[\d,]+.*incl\. GST$/.test(P.tiles[1]), 'two tiles (120: the way of selling is theirs to pick, so its tile is gone) from the records: ' + JSON.stringify(P && P.tiles));
+  expect(P && !P.ranges.length, 'the range is on the price\'s own page, not here: ' + JSON.stringify(P && P.ranges));
+  expect(P && P.tiles.length === 1 && P.tiles[0] === 'Proposed start15 February 2027', 'the start he set, and no marketing expenses (Tim, 1 January 2027: "Nothing more"): ' + JSON.stringify(P && P.tiles));
   expect(P && P.last, 'the panel ends the appraisal');
   // every sentence on the page that names a fee, a rate or commission holds no figure (the buyer-visit graph's percentages are not fees)
   out.feeFig = await p.evaluate(() => { const D = document.querySelector('#apvDoc'), t = D.innerText.replace(/Ways to pay[\s\S]*?recommends them on merit\./, '');   // 118: what paying through List Now costs isn't Tim's fee
@@ -180,8 +180,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
   expect(S && S.content.look >= 8 && S.content.sections.some(s => s.type === 'closer' && s.start === '2027-02-15') && !JSON.stringify(S.content).includes('RB What\'s prompting') && !JSON.stringify(S.content).includes('feePreamble'), 'sealed (look 8 from 050, 9 from 051) with the panel; the questions are not part of the sealed copy');
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 2000);
-  { const c = await panel(p); out.same = JSON.stringify(c) === JSON.stringify(P); }
-  expect(out.same, 'the copy sealed then has the same closing panel as the live page (the price moved to a page of its own since)');
+  { const c = await panel(p); out.same = c && ['heading', 'blurb', 'button', 'sign'].every(k => c[k] === P[k]) && c.ranges.join('|') === 'As it is$520,000 to $560,000|With the work done$565,000 to $610,000' && c.tiles.length === 2 && c.tiles[0] === P.tiles[0] && /^Marketing expenses\$[\d,]+.*incl\. GST$/.test(c.tiles[1]); }
+  expect(out.same, 'a copy sent before look 20 keeps both ranges, named, and the marketing expenses, with the same words: ' + S.content.look);
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 2200);
   await click(p, '#apPriSuggest'); await wait(p, 1500);
   out.priAi = JSON.parse(await p.evaluate(() => localStorage.getItem('mockPriAi') || '[]'));

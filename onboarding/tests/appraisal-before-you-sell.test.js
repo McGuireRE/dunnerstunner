@@ -128,14 +128,14 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   out.stored = { prep: R.setup.prep.map(x => x.what + '/' + x.tag), secs: R.sections.map(s => s.type === 'heading' ? 'h:' + s.text : s.type) };
   expect(out.stored.prep.join('|') === 'RB paint the front door/plan|RB declutter the hallway/rec|RB tidy the garden/rec', 'kept with the set-up, in Tim\'s order: ' + out.stored.prep.join('|'));
   const pi = out.stored.secs.indexOf('prep');
-  expect(pi >= 0 && out.stored.secs[pi + 1] === 'h:The price opinion', 'written as one section, directly above the price heading: ' + out.stored.secs.join(','));
+  expect(pi >= 0 && out.stored.secs[pi + 1] === 'h:The price estimate', 'written as one section, directly above the price heading: ' + out.stored.secs.join(','));
 
   // ── the appraisal, live ──
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 2000); await shot(p, 'live');
   const live = await drawn(p);
   out.heads = await heads(p); out.chips = await chips(p);
   const hp = out.heads.indexOf('Before you sell');
-  expect(hp >= 0 && out.heads[hp + 1] === 'The price opinion' && out.heads.indexOf('The price evidence at a glance') < hp, 'drawn directly above the price, after the evidence: ' + out.heads.join('|'));
+  expect(hp >= 0 && out.heads[hp + 1] === 'The price estimate' && out.heads.indexOf('The price evidence at a glance') < hp, 'drawn directly above the price, after the evidence: ' + out.heads.join('|'));
   expect(out.chips.includes('Before you sell'), 'a jump chip: ' + out.chips.join('|'));
   out.items = await prepRead(p);
   expect(JSON.stringify(out.items) === JSON.stringify([{ tag: 'Your plan', what: 'RB paint the front door', why: 'RB the first thing buyers see.', dl: 'Rough cost=About $2,500;Who can do it=A painter' },

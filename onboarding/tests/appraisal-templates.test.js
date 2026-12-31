@@ -277,7 +277,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
     'an auction and Tim\'s own sentence survive the switch, so the page agrees with itself: ' + JSON.stringify(out.afterSwitch));
   expect(nC.setup.plan === plan0 && JSON.stringify(out.afterSwitch.prep) === '["RB-OWN fix the side gate"]' && nC.sections.some(x => x.type === 'prep' && x.items[0].what === 'RB-OWN fix the side gate'), 'the recommended plan and his own Before you sell item survive');
   expect(/^RB-OWN letter/.test(nC.setup.note) && nC.sections.some(x => x.type === 'para' && /^RB-OWN letter/.test(x.text)), 'a letter Tim changed survives');
-  expect(heads2.includes('The price opinion') && !heads2.includes('RB What buyers will pay') && nC.fields.ranges[0].low === 610000, 'the template\'s wording replaced Pine Hill\'s, the range kept');
+  expect(heads2.includes('The price estimate') && !heads2.includes('RB What buyers will pay') && nC.fields.ranges[0].low === 610000, 'the template\'s wording replaced Pine Hill\'s, the range kept');
   // Rest of Dunedin keeps the line too: it only ever shows in the Pine Hill suburbs, and this home is in Dalmore
   expect(nC.setup.dalmore === true && hasDal(nC), 'Rest of Dunedin in Dalmore: the Dalmore line still shows');
   expect(await p.evaluate(() => /The line about where you live shows/.test(document.querySelector('#apsHill').textContent)), 'and the set-up says so');
