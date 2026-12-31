@@ -6,7 +6,7 @@ const G = [['a:wt', 'a:wtDetail'], ['a:gst', 'a:gstNo'], ['c:ask', 'c:askBasis']
 t('only he changed it: his goes', () => { const r = go({ 'a:pBed': '3' }, { 'a:pBed': '4' }, { 'a:pBed': '3' }); eq(r.put, { 'a:pBed': '4' }); eq([r.took, r.his, r.two], [[], ['a:pBed'], []]); });
 t('only an owner changed it: theirs stays, and comes to his page', () => { const r = go({ 'a:pBed': '3' }, { 'a:pBed': '3' }, { 'a:pBed': '5' }); eq(r.put, { 'a:pBed': '5' }); eq([r.took, r.his, r.two], [['a:pBed'], [], []]); });
 t('each changed something else: both are kept', () => { const r = go({ 'a:pBed': '3', 'c:lim': '1' }, { 'a:pBed': '3', 'c:lim': '2' }, { 'a:pBed': '5', 'c:lim': '1' }); eq(r.put, { 'a:pBed': '5', 'c:lim': '2' }); eq(r.two, []); });
-t('both changed it: his choice, and it is in neither list', () => { const r = go({ 'a:pBed': '3' }, { 'a:pBed': '4' }, { 'a:pBed': '5' }); eq([r.took, r.his, r.two], [[], [], [['a:pBed']]]); });
+t('both changed it: his choice', () => { const r = go({ 'a:pBed': '3' }, { 'a:pBed': '4' }, { 'a:pBed': '5' }); eq([r.took, r.his, r.two], [[], ['a:pBed'], [['a:pBed']]]); });
 t('both changed it to the same thing', () => eq(go({ 'a:pBed': '3' }, { 'a:pBed': '4' }, { 'a:pBed': '4' }).two, []));
 t('an answer an owner took away stays away', () => { const r = go({ 'a:pLove': 'Sun' }, { 'a:pLove': 'Sun' }, {}); eq(r.put, {}); eq(r.took, ['a:pLove']); });
 t('nothing there and an empty box are the same', () => eq(go({}, { 'a:pLove': '' }, { 'a:pLove': null }).his, []));
