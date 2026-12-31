@@ -15,7 +15,7 @@
   const LEN = { lead: 200, text: 300, choice: 80, about: 200, note: 300, answer: 2000 }, MAX_QS = 40, MIN_CH = 2, MAX_CH = 12, MAX_AMOUNT = 100000000;
   // the button each gate is on, the popup's heading, and the page it opens
   const GATE = { price: { button: 'See price estimate', head: 'Before we get to price', page: 'price' }, campaign: { button: 'Customising Your Campaign', head: 'Exactly what you want', page: '2' },
-    fee: { button: 'Request a fee discussion', head: 'Where you\'re at', page: '3' }, others: { button: 'Still seeing other agents', head: '', page: 'others' } };
+    fee: { button: 'I\'m ready to go through the agreement', head: 'Where you\'re at', page: '3' }, others: { button: 'Still seeing other agents', head: '', page: 'others' } };
   const STEPS = [['What you\'ve heard so far', 'So that I can build on it, and not repeat it.'], ['What you made of it', 'So that your campaign has the parts you liked, and the parts that were missed.'], ['What feels right to you', 'So that we can work out something fair to both of us.']];
   const STILL = 'Still one or two to go', NO_DATE = 'No particular date', NOT_SURE = 'Not sure yet';
   const QUOTE = 'I\'ll prepare a quote for you, based on what you\'ve told me.', READY = 'Actually, I\'m comfortable listing my property today';

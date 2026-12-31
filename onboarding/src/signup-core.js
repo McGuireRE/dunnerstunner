@@ -11,6 +11,8 @@
   const missing = d => RULES.filter(([k]) => !d || d[k] !== true).map(r => r[2]), joined = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
   // 128: from look 20 there are two, and a quote for a seller who isn't ready or still has agents to see
   const says2 = d => (d.changed ? 'They changed their mind. ' : '') + (d.yes === true ? 'Everyone can be there, and they\'re ready to sign.' : d.quote === true ? d.ready === false ? 'Not ready to sign yet, so they\'re expecting your quote.' : 'Still seeing other agents, so they\'re expecting your quote.' : d.everyone === false ? 'Someone who\'s deciding can\'t be there yet.' : 'They didn\'t say if they\'re ready.');
+  // what they tapped: the button says something else from look 20
+  const asked = d => d && d.v === 2 ? 'asked to go through the agreement' : 'asked for a fee discussion';
   const says = d => d && d.v === 2 ? says2(d) : d && d.yes === true ? 'Ready on all counts.' : `Not yet, because ${joined(missing(d))}.`;
 
   // The terms, folded. n: the summary's number in the database (0 to 7 are the plain-English guide's own parts, so its words start the summary). A
@@ -37,6 +39,6 @@
     return [near(lo * 0.85), lo, hi, near(hi * 1.1)].filter((p, i, a) => a.indexOf(p) === i); };
   // the whole of his range, every option in it: { lo, hi }, or null before there is one
   const span = ranges => { const R = (ranges || []).filter(r => r && +r.low > 0 && +r.high > 0); return R.length ? { lo: Math.min(...R.map(r => +r.low)), hi: Math.max(...R.map(r => +r.high)) } : null; };
-  const API = { WHEN, NOT_YET, RULES, missing, says, PARTS, clausesOf, titleOf, clauseWords, draftOf, prices, span };
+  const API = { WHEN, NOT_YET, RULES, missing, says, asked, PARTS, clausesOf, titleOf, clauseWords, draftOf, prices, span };
   root.SGN = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

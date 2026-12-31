@@ -39,7 +39,8 @@ let X;
 
   // ── from their own list, and from the appraisal ──
   await o.goto(OB); await wait(o, 1800); out.home = await text(o, '#main'); expect(await has(o, '[data-opencp]') && await has(o, '[data-openap]'), 'their page lists the campaign with the appraisal: ' + out.home); await o.click('[data-opencp]'); await wait(o, 1200); expect(await has(o, '#cvPage'), 'and it opens');
-  await o.goto(OB); await wait(o, 1800); await o.click('[data-openap]'); await wait(o, 1800); await o.evaluate(() => document.querySelector('.apv-next button').click()); await o.click('.apv-doc [data-plan-open]'); await wait(o, 1800); expect(await has(o, '#cvPage'), '"Let\'s plan your campaign" opens it now, under the fee discussion button');
+  await o.goto(OB); await wait(o, 1800); await o.click('[data-openap]'); await wait(o, 1800); await o.evaluate(() => document.querySelector('.apv-next button').click()); expect(await text(o, '.apv-cp .apv-cp-btn') === 'I\'m ready to go through the agreement' && !(await has(o, '[data-plan-open]')), 'the closing card ends on its one button: ' + await text(o, '.apv-cp'));
+  const L20 = await db(o); await edit(o, 'd.appraisal_snapshots[0].content.look = 19;'); await o.goto(OB + '?appraisal=' + AV); await wait(o, 2500); await o.evaluate(() => document.querySelector('.apv-next button').click()); expect(await text(o, '.apv-cp .apv-cp-btn') === 'Request a fee discussion', 'one sent before keeps its button'); await o.click('.apv-doc [data-plan-open]'); await wait(o, 1800); expect(await has(o, '#cvPage'), 'and its way into the campaign'); await o.evaluate(s => localStorage.setItem('mockdb', s), JSON.stringify(L20));
 
   // ── D. comments ──
   await o.goto(LINK); await wait(o, 1800); await o.click('#cvPage [data-cpsay][data-title="First open home"]'); const id = await o.evaluate(() => document.querySelector('.cp-form textarea').id);

@@ -16,7 +16,7 @@ const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB,
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 2200);
   expect(!(await has(p, '.qa-box')) && await has(p, '#apTimRead'), 'his own page: no boxes, and his read under the closing panel');
   expect(/Only you see this/.test(await text(p, '#apTimRead')) && await p.evaluate(() => !!(document.querySelector('#apvDoc').compareDocumentPosition(document.querySelector('#apTimRead')) & 4)), 'the read comes after the appraisal');
-  expect(await text(p, '.apv-cp .apv-cp-btn') === 'Request a fee discussion' && await text(p, '#apOwnPlan') === 'Open Your campaign', 'the button\'s new words (119), and the way into Your campaign under it');
+  expect(await text(p, '.apv-cp .apv-cp-btn') === 'I\'m ready to go through the agreement' && await text(p, '#apOwnPlan') === 'Open Your campaign', 'the button\'s new words (119), and the way into Your campaign under it');
 
   // ── A. what they said while he presented, before 128 (since then each is a popup: asks.test.js). It stays on file, and on his page ──
   const said = (p, who, k, v) => p.evaluate(async ([a, w, k, v]) => { const r = await window.supabase.createClient('x', 'y').rpc('agent_priorities_in_person_save', { p_appraisal: a, p_who: w, p_key: k, p_value: v }); return (r.error && r.error.message) || 'ok'; }, [AV, who, k, v]);

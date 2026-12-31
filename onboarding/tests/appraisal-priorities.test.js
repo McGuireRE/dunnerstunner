@@ -137,7 +137,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   out.panel = await panel(p);
   const P = out.panel;
   expect(P && P.order.join(',') === 'h2.,p.apv-cp-blurb,ul.apv-cp-tiles,p.apv-cp-act no-print,p.apv-cp-sign', 'the order: heading, blurb, the start he set, button, the sign-off he wrote: ' + JSON.stringify(P && P.order));
-  expect(P && P.heading === 'When you\'re ready, so is Tim' && P.button === 'Request a fee discussion' && P.sign === 'RB Looking forward to working with you' && P.blurb === S0.blurb, 'Tim\'s words, the standard ones where he left them');
+  expect(P && P.heading === 'When you\'re ready, so is Tim' && P.button === 'I\'m ready to go through the agreement' && P.sign === 'RB Looking forward to working with you' && P.blurb === S0.blurb, 'Tim\'s words, the standard ones where he left them');
   expect(P && !P.ranges.length, 'the range is on the price\'s own page, not here: ' + JSON.stringify(P && P.ranges));
   expect(P && P.tiles.length === 1 && P.tiles[0] === 'Proposed start15 February 2027', 'the start he set, and no marketing expenses (Tim, 1 January 2027: "Nothing more"): ' + JSON.stringify(P && P.tiles));
   expect(P && P.last, 'the panel ends the appraisal');
@@ -145,7 +145,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   out.feeFig = await p.evaluate(() => { const D = document.querySelector('#apvDoc'), t = D.innerText.replace(/Ways to pay[\s\S]*?recommends them on merit\./, '');   // 118: what paying through List Now costs isn't Tim's fee
     const sents = [...D.querySelectorAll('p, li, h2, h3, td, th, dd, figcaption')].map(x => x.closest('.apv-pay') ? '' : x.textContent.replace(/\s+/g, ' ')).filter(x => /\b(fees?|commissions?|rates? of)\b/i.test(x));
     return { sents: sents.length, figure: sents.filter(x => /[0-9$%]|per ?cent/i.test(x)), commission: /commission/i.test(t) }; });
-  expect(out.feeFig.sents >= 1 && !out.feeFig.figure.length && !out.feeFig.commission, 'no fee, rate or commission figure anywhere on the page: ' + JSON.stringify(out.feeFig));
+  expect(out.feeFig.sents === 0 && !out.feeFig.commission, 'since the button is about the agreement, nothing on the page mentions a fee, rate or commission: ' + JSON.stringify(out.feeFig));
   out.chips = await p.evaluate(() => [...document.querySelectorAll('.apv-jump .apv-chip')].map(x => x.textContent));
   expect(out.chips.slice(-2).join() === 'Documents,Next step', 'a jump chip: ' + out.chips.join('|'));
   expect(!(await side(p)), '390 light: no sideways scroll');
@@ -180,8 +180,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
   expect(S && S.content.look >= 8 && S.content.sections.some(s => s.type === 'closer' && s.start === '2027-02-15') && !JSON.stringify(S.content).includes('RB What\'s prompting') && !JSON.stringify(S.content).includes('feePreamble'), 'sealed (look 8 from 050, 9 from 051) with the panel; the questions are not part of the sealed copy');
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 2000);
-  { const c = await panel(p); out.same = c && ['heading', 'blurb', 'button', 'sign'].every(k => c[k] === P[k]) && c.ranges.join('|') === 'As it is$520,000 to $560,000|With the work done$565,000 to $610,000' && c.tiles.length === 2 && c.tiles[0] === P.tiles[0] && /^Marketing expenses\$[\d,]+.*incl\. GST$/.test(c.tiles[1]); }
-  expect(out.same, 'a copy sent before look 20 keeps both ranges, named, and the marketing expenses, with the same words: ' + S.content.look);
+  { const c = await panel(p); out.same = c && ['heading', 'blurb', 'sign'].every(k => c[k] === P[k]) && c.button === 'Request a fee discussion' && c.ranges.join('|') === 'As it is$520,000 to $560,000|With the work done$565,000 to $610,000' && c.tiles.length === 2 && c.tiles[0] === P.tiles[0] && /^Marketing expenses\$[\d,]+.*incl\. GST$/.test(c.tiles[1]); }
+  expect(out.same, 'a copy sent before look 20 keeps both ranges, named, and the marketing expenses, with the same words and the button it was sent with: ' + S.content.look);
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 2200);
   await click(p, '#apPriSuggest'); await wait(p, 1500);
   out.priAi = JSON.parse(await p.evaluate(() => localStorage.getItem('mockPriAi') || '[]'));
