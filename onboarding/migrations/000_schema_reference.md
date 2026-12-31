@@ -2875,7 +2875,7 @@ Undo: `124_private_notes_undo.sql`, after the old page is back. Practice run: `t
 ## 125: an area report counts every suburb it names (built 31 December 2026, not live)
 
 `area_report_lines` reads the sales of every suburb in `area_report_units(suburbs)`, not only the ones saved, so a report saved before its suburb was joined to others (a `one_suburb` group) counts all that its heading
-names: on his screen, in the preview and in a new copy. `agent_area_report_make` then keeps them all in `area_reports.suburbs`, his own first (left as saved if that would pass 16). `area_report_since` and
+names: on his screen, in the preview and in a new copy. `agent_area_report_make` then keeps them all in `area_reports.suburbs`, his own first (left as saved if that would pass 16; its copies still count them all, but sales in the ones not kept never show as "since"). `area_report_since` and
 `agent_area_reports` are unchanged: until it is updated, "N sales since" is about the suburbs its copy covers. Nothing stored changes when it is applied, and sealed copies never do. No page change.
 
 Undo: `125_area_report_joined_undo.sql`. Practice run: `tests/area-joined-practice.sql`. Local: `node onboarding/tests/area-joined-local.js`.
