@@ -236,24 +236,29 @@ begin
     if jsonb_typeof(p->'here') = 'array' then one := one || jsonb_build_object('here', (select coalesce(jsonb_agg(left(public.ap_one(e), 120)), '[]'::jsonb) from (select e from jsonb_array_elements(p->'here') e where public.ap_one(e) <> '' limit 12) z)); end if;
     g := g || jsonb_build_object(gt, one);
   end if;
-  if p->'changed' = 'true'::jsonb then g := g || jsonb_build_object('changed', jsonb_build_object('at', now())); elsif p->'ready' = 'false'::jsonb or p->'quote' = 'true'::jsonb then g := g - 'changed'; end if;
+  -- a change of mind counts until they say not ready, or he promises a quote, and the last word wins whoever's row it is on (no: taken back)
+  if p->'ready' = 'false'::jsonb or p->'quote' = 'true'::jsonb or p->'changed' = 'false'::jsonb then g := g || jsonb_build_object('changed', jsonb_build_object('at', clock_timestamp(), 'no', true));
+  elsif p->'changed' = 'true'::jsonb then g := g || jsonb_build_object('changed', jsonb_build_object('at', clock_timestamp())); end if;
   update public.appraisal_priorities set gates = g, updated_at = now(),
     finished_at = case when gt in ('fee', 'others') or p->'quote' = 'true'::jsonb then coalesce(finished_at, now()) else finished_at end,
     quote_at = case when p->'quote' = 'true'::jsonb and (quote_at is null or quote_done_at is not null) then now() else quote_at end,
-    quote_done_at = case when p->'quote' = 'true'::jsonb then null when p->'changed' = 'true'::jsonb and quote_at is not null then coalesce(quote_done_at, now()) else quote_done_at end
+    quote_done_at = case when p->'quote' = 'true'::jsonb then null when gt = 'fee' and p->'ready' = 'true'::jsonb and p->'everyone' = 'true'::jsonb and quote_at is not null then coalesce(quote_done_at, now()) else quote_done_at end
    where id = rid;
 end $f$;
 
--- presenting: the questions, what any of the owners has already said (nobody is asked twice), and where they are
+-- presenting: the questions, what has already been said (nobody is asked twice), and where they are. What was said in the room comes before one owner's own;
+-- alone: the ones only an owner on their own has answered, which his screen never shows the others. Where they are is only ever what was said in the room
 create function public.agent_ask_read(p_appraisal uuid) returns jsonb language plpgsql stable security definer set search_path = public as $f$
-declare v public.appraisal_views; ans jsonb; g jsonb := '{}'::jsonb; r record;
+declare v public.appraisal_views; ans jsonb; g jsonb; own jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   v := public.ap_pri_view(p_appraisal);
-  select coalesce(jsonb_object_agg(z.question_key, z.value), '{}'::jsonb) into ans from (select distinct on (a.question_key) a.question_key, a.value from public.qa_answers a join public.appraisal_priorities x on x.id = a.source_ref
-    where a.source = 'appraisal_priorities' and x.chain_id = public.ap_pri_chain(v.id) order by a.question_key, a.answered_at desc) z;
-  for r in select x.gates from public.appraisal_priorities x where x.chain_id = public.ap_pri_chain(v.id) order by x.updated_at loop g := g || r.gates; end loop;
-  return jsonb_build_object('face', public.ask_face(public.ask_for(v), true), 'answers', ans, 'gates', g);
+  select coalesce(jsonb_object_agg(z.question_key, z.value), '{}'::jsonb), coalesce(jsonb_agg(z.question_key order by z.question_key) filter (where not z.together), '[]'::jsonb) into ans, own
+    from (select distinct on (a.question_key) a.question_key, a.value, x.together from public.qa_answers a join public.appraisal_priorities x on x.id = a.source_ref
+    where a.source = 'appraisal_priorities' and x.chain_id = public.ap_pri_chain(v.id) order by a.question_key, x.together desc, a.answered_at desc) z;
+  select coalesce(jsonb_object_agg(z.key, z.value), '{}'::jsonb) into g from (select distinct on (e.key) e.key, e.value from public.appraisal_priorities x cross join jsonb_each(x.gates) e
+    where x.chain_id = public.ap_pri_chain(v.id) and x.together order by e.key, (e.value->>'at')::timestamptz desc) z where not (z.key = 'changed' and z.value ? 'no');
+  return jsonb_build_object('face', public.ask_face(public.ask_for(v), true), 'answers', ans, 'alone', own, 'gates', g);
 end $f$;
 -- answered with Tim in the room: for all of them together, whether or not anyone's email is on file yet
 create function public.agent_ask_answer(p_appraisal uuid, p_key text, p_value jsonb) returns jsonb language plpgsql security definer set search_path = public as $f$
@@ -290,10 +295,11 @@ end $f$;
 -- a seller's own link. The page draws popups only for a copy sealed at look 20 or later, and so does this
 create function public.ask_look(s public.appraisal_snapshots) returns boolean language sql immutable set search_path = public as $f$ select case when jsonb_typeof(s.content->'look') = 'number' then (s.content->>'look')::numeric >= 20 else false end $f$;
 create function public.ask_gates_of(p_chain uuid, p_email text) returns jsonb language plpgsql stable security definer set search_path = public as $f$
-declare g jsonb := '{}'::jsonb; r record;
+declare g jsonb;
 begin
-  -- what was said with the others first, then their own over it. Who was in the room is Tim's own note
-  for r in select x.gates from public.appraisal_priorities x where x.id = any (public.ap_pri_shared(p_chain, p_email)) or (x.chain_id = p_chain and x.email = p_email) order by x.together desc, x.updated_at loop g := g || r.gates; end loop;
+  -- the last word on each, of what was said with the others and on their own. Who was in the room is Tim's own note
+  select coalesce(jsonb_object_agg(z.key, z.value), '{}'::jsonb) into g from (select distinct on (e.key) e.key, e.value from public.appraisal_priorities x cross join jsonb_each(x.gates) e
+    where x.id = any (public.ap_pri_shared(p_chain, p_email)) or (x.chain_id = p_chain and x.email = p_email) order by e.key, (e.value->>'at')::timestamptz desc) z where not (z.key = 'changed' and z.value ? 'no');
   return case when g ? 'fee' then jsonb_set(g, '{fee}', (g->'fee') - 'here') else g end;
 end $f$;
 create function public.vendor_ask_gate(p_snapshot uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $f$
@@ -319,7 +325,7 @@ begin
   if last.id is not null and last.snapshot_id = s.id and last.detail = det and last.at > now() - interval '1 day' then return jsonb_build_object('yes', yes, 'event_id', case when last.notified_at is null then last.id end); end if;   -- the same again, its answer lost
   if (select count(*) from public.appraisal_events where chain_id = s.chain_id and actor = em and kind = 'fee_asked' and at > now() - interval '1 day') >= 10 then raise exception 'You''ve asked a few times today. Please call Tim'; end if;
   insert into public.appraisal_events (snapshot_id, chain_id, property_id, kind, actor, detail) values (s.id, s.chain_id, s.property_id, 'fee_asked', em, det) returning id into ev;
-  perform public.ask_gate_put(public.ap_pri_row(s, em, public.ap_pri_for(s.appraisal_id)), jsonb_strip_nulls(jsonb_build_object('gate', 'fee', 'skipped', p->'skipped', 'ready', p->'ready', 'everyone', p->'everyone', 'changed', p->'changed', 'quote', p->'quote')));
+  perform public.ask_gate_put(public.ap_pri_row(s, em, public.ap_pri_for(s.appraisal_id)), jsonb_strip_nulls(jsonb_build_object('gate', 'fee', 'skipped', p->'skipped', 'ready', p->'ready', 'everyone', p->'everyone', 'changed', nullif(p->'changed', 'false'::jsonb), 'quote', p->'quote')));
   return jsonb_build_object('yes', yes, 'event_id', ev);
 end $f$;
 

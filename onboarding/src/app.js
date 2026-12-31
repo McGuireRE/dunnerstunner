@@ -17602,9 +17602,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!present) { if (okId(rec.property_id) && !basic && !$('#apOwnPlan')) { doc.insertAdjacentHTML('afterend', '<p class="no-print"><button type="button" class="btn ghost" id="apOwnPlan">Open Your campaign</button></p>'); $('#apOwnPlan').addEventListener('click', () => cpGo(rec.property_id)); } return; }
       const names = String((rec.setup || {}).preparedFor || rec.prepared_for || '').split(/\s*(?:,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean).slice(0, 6), pg = SGU.present(rec, { doc });
       // 128: every question pops up from the button to the next page. What they say here is for all of them together. An appraisal with no home on it yet has nowhere to keep an answer, so nothing is asked
-      const call = async (fn, p) => { const { data, error } = await sb.rpc(fn, Object.assign({ p_appraisal: rec.id }, p)); if (error) throw error; return data; }, kept = (fn, p) => call(fn, p).then(() => ({ ok: true }), e => priSaid(e, 'The'));
-      if (!basic) SGU.campaign(doc);
-      AKU.attach({ doc, mode: 'tim', keep: 'p|' + rec.id, read: async () => okId(rec.property_id) ? call('agent_ask_read').catch(e => { if (e && e.code === 'PGRST202') return {}; throw e; }) : {}, save: (k, v) => kept('agent_ask_answer', { p_key: k, p_value: v }), gate: p => kept('agent_ask_gate', { p }),
+      if (!basic) SGU.campaign(doc); const line = apAskLine('p|' + rec.id);
+      AKU.attach({ doc, mode: 'tim', keep: 'p|' + rec.id, save: line.save, gate: line.gate, read: async () => okId(rec.property_id) ? line.read().catch(e => { if (e && e.code === 'PGRST202') return {}; throw e; }) : {},
         names: async () => { const ns = okId(rec.property_id) ? ((await hush(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, open: () => { if (pg) pg.open(); } });
     }
     // presenting a basic appraisal: it ends on the way to the agreement, once one is started for that home (Tim, 31 December 2026). Until then it ends at the documents
@@ -18095,6 +18094,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
       try { im.setAttribute('href', await toData(u)); } catch (_) { const f = im.closest('.apv-cher'); if (f) f.classList.add('failed'); im.remove(); } }
     $$('video', doc).forEach(v => { const p = v.getAttribute('poster'); v.replaceWith(Object.assign(document.createElement('p'), { className: 'small', textContent: p ? '(A video. Its still frame is shown below.)' : '(A video, not included in this file.)' })); });
     $$('.apv-suburb', doc).forEach(x => x.classList.add('all'));   // the file keeps every sale on show: it has no "Show all" button
+    if (APPR.sealedLook(s.content) >= 20) $$('.apv-doc', doc).forEach(x => x.removeAttribute('data-on'));   // 128: every page on show, the price too: the file has no tabs
     $$('.no-print, button', doc).forEach(x => x.remove()); $$('.mk-other.on', doc).forEach(x => x.classList.remove('on')); $$('.mk-canopen', doc).forEach(x => x.classList.remove('mk-canopen'));
     const styles = $$('style').map(x => x.textContent).join('\n');
     const rec = { format: 'mre.appraisal-seal/1', version: s.version, sealed_at: s.sealed_at, seal_sha256: s.seal_sha256, permanent_link: apVersionUrl(s.chain_id, s.version), files: s.files, content: s.content };
@@ -18237,6 +18237,14 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     PLU.attach(o);
   }
 
+  // 128: where the answers to one appraisal's popups are read and saved. keep: 'p|<appraisal>' while Tim presents, '<sent copy>|<email>' for a seller on their own link
+  function apAskLine(keep) {
+    const at = keep.indexOf('|'), id = keep.slice(0, at), aid = keep.slice(at + 1), put = async (whose, fn, p) => { let e = null; try { e = (await sb.rpc(fn, p)).error; } catch (x) { e = x; } return priSaid(e, whose); };
+    if (id === 'p') return { read: async () => { const { data, error } = await sb.rpc('agent_ask_read', { p_appraisal: aid }); if (error) throw error; return data; }, save: (k, v) => put('The', 'agent_ask_answer', { p_appraisal: aid, p_key: k, p_value: v }), gate: p => put('The', 'agent_ask_gate', { p_appraisal: aid, p }) };
+    return { read: async () => { const { data: x, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: id }); if (error || !x) throw error || new Error('please try again'); return { face: x.asks, answers: Object.assign({}, x.answers, x.shared), gates: x.gates, campaign: x.campaign }; },
+      save: (k, v) => apPriMine({ sid: id }).save(k, v), gate: p => put('Your', 'vendor_ask_gate', { p_snapshot: id, p }) };
+  }
+
   // 119: a seller's last page, on the newest version only: locked until Tim opens it for them, and the questions before a fee discussion
   function apVendorLast(d, site, seller, ranges, pops) {
     const doc = $('#apvDoc'); if (!seller || (d.newest && d.newest.snapshot_id !== d.snapshot_id)) return;
@@ -18245,10 +18253,9 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
       proceed: async (b, say) => { b.disabled = true; let r = null, e = null; try { const x = await sb.rpc('vendor_appraisal_proceed', { p_snapshot: sid }); r = x.data; e = x.error; } catch (x) { e = x; }
         if (e || !r || !r.prelisting_id) { b.disabled = false; return say(netErr(e) ? 'No signal. Try again when you have signal.' : apTryAgain(site, 'That didn\'t open.')); } apNotify(r.event_id); return viewPrelisting(r.prelisting_id, true); } };
     // 128: from look 20 every question pops up from the button to the next page, and their answers save as they go
-    if (pops) { const mine = apPriMine({ sid }), P = AP_PRI; apPriOff();
-      return AKU.attach(Object.assign({ doc, mode: 'vendor', keep: `${sid}|${em.toLowerCase()}`, save: mine.save, fee: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); return data; },
-        read: async () => { const x = await mine.load(); if (P) { P.boxes = true; P.campaign = x.campaign; } if (okId(x.campaign) && doc.isConnected) SGU.campaign(doc); return { face: x.asks, answers: Object.assign({}, x.answers, x.shared), gates: x.gates }; },
-        gate: async p => { let e = null; try { e = (await sb.rpc('vendor_ask_gate', { p_snapshot: sid, p })).error; } catch (x) { e = x; } return priSaid(e, 'Your'); } }, way)); }
+    if (pops) { const keep = `${sid}|${em.toLowerCase()}`, line = apAskLine(keep), P = AP_PRI; apPriOff();
+      return AKU.attach(Object.assign({ doc, mode: 'vendor', keep, save: line.save, gate: line.gate, fee: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); return data; },
+        read: async () => { const x = await line.read(); if (P) { P.boxes = true; P.campaign = x.campaign; } if (okId(x.campaign) && doc.isConnected) SGU.campaign(doc); return x; } }, way)); }
     SGU.ask(Object.assign({ doc,
       send: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); apPriMine({ sid }).finish(); return data; },
       // Your campaign, once he has shared it with them (their answers' boxes know)
@@ -18586,7 +18593,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     return QA.open(Object.assign({ opener, set: null }, apPriMine(c)));
   }
   const priFail = (e, what) => new Error(netErr(e) ? 'This didn\'t ' + what + ': there\'s no signal. Try again when you have signal.' : 'This didn\'t ' + what + ': ' + String((e && e.message) || 'please try again').replace(/\.?$/, '.'));
-  const priSaid = (e, whose) => e ? { ok: false, offline: netErr(e), message: netErr(e) ? 'That didn\'t save: there\'s no signal. ' + whose + ' answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true };
+  const priSaid = (e, whose) => e ? { ok: false, offline: netErr(e), refused: ASK.refused(e), why: String(e.message || 'please try again'), message: netErr(e) ? 'That didn\'t save: there\'s no signal. ' + whose + ' answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true };
   // the seller's own answers on a copy sent to them: the one-at-a-time screen (a copy sealed at look 13 or below) and the boxes share it
   const apPriMine = c => ({
     load: async () => { const { data, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: c.sid }); if (error || !data) throw priFail(error, 'open'); return data; },
@@ -18655,8 +18662,8 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   async function apAsks(rec, P) {
     if (rec.status === 'sent' && !rec.asks) return null; let set = rec.asks || null;
     if (!set) { try { const { data, error } = await sb.rpc('agent_ask_defaults'); if (error || !data) return null; set = APPR.isBasic(rec.setup) ? Object.assign({}, data, { mode: 'none' }) : data; } catch (_) { return null; } }
-    const rows = P.rows.filter(r => (r.qset || {}).v === 2), A = {}, G = {}, up = (x, y) => (x < y ? -1 : x > y ? 1 : 0), on = r => ['time', 'motivation', 'price'].some(k => ((r.corners || {})[k] || {}).on);
-    P.ans.slice().sort((x, y) => up(x.answered_at, y.answered_at)).forEach(a => { A[a.question_key] = a.value; }); rows.slice().sort((x, y) => up(x.updated_at, y.updated_at)).forEach(r => Object.assign(G, r.gates || {}));
+    const rows = P.rows.filter(r => (r.qset || {}).v === 2), A = {}, G = ASK.joinGates(rows.map(r => r.gates)), up = (x, y) => (x < y ? -1 : x > y ? 1 : 0), on = r => ['time', 'motivation', 'price'].some(k => ((r.corners || {})[k] || {}).on);
+    P.ans.slice().sort((x, y) => up(x.answered_at, y.answered_at)).forEach(a => { A[a.question_key] = a.value; });
     const main = rows.slice().sort((x, y) => (on(y) - on(x)) || ((y.together === true) - (x.together === true)) || up(y.updated_at, x.updated_at))[0] || null;
     return { set, rows, A, G, main, list: ASK.told(set, A, G), sug: ASK.triangle(set, A, (rec.fields || {}).ranges || []), sign: ASK.saidNo(A, G) ? 'not today' : ASK.saidYes(A, G) || (G.fee && G.fee.ready) ? 'yes' : 'not said yet' };
   }
@@ -18685,15 +18692,17 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
       const line = (a, own) => own && N.rows.length < 2 ? '' : `<p class="small" style="margin:0">${own ? '' : `${esc(ASK.words(a.value))}: `}${N.rows.length > 1 ? `<span translate="no">${esc(who((P0.rows.find(r => r.id === a.source_ref) || {}).email, P0.rows.find(r => r.id === a.source_ref)))}</span>, ` : ''}${esc(fmtDT(a.answered_at))}</p>`;
       const item = x => { const L = by(x.key); return `<li data-pri-ans="${esc(x.key)}"><p class="small" style="margin:0"><strong>${esc(x.text)}</strong></p><p style="margin:2px 0"${x.how === 'none' || x.how === 'skipped' ? ' class="small"' : ''}>${esc(x.says)}</p>${x.how === 'known' ? '<p class="small" style="margin:0">You knew this, so it isn\'t asked.</p>' : L.map((a, i) => line(a, !i)).join('')}</li>`; };
       const st = r => `<p class="small" data-pri-row="${esc(r.id)}" style="margin:0 0 4px"><strong translate="no">${esc(who(r.email, r))}</strong>: ${esc(r.finished_at ? 'finished ' + fmtDT(r.finished_at) : 'started ' + fmtDT(r.started_at))}${r.with_tim_at ? ' <span class="pill" data-pri-inperson>With you in person</span>' : ''}${r.finished_at && !r.seen_at ? ` <button class="btn link" type="button" data-pri-seen="${esc(r.id)}">Done: take it off Needs you</button>` : ''}</p>`;
-      const told = N.list.filter(x => x.how !== 'none').length, owed = N.rows.filter(r => r.quote_at && !r.quote_done_at);
+      const told = N.list.filter(x => x.how !== 'none').length, owed = N.rows.filter(r => r.quote_at && !r.quote_done_at), here = AKU.unsent('p|' + rec.id);
       return `<h2>What they've told you</h2><p class="small" style="margin:0 0 6px">Only you see this. ${plink(`appraisals/${rec.id}/questions`, rec.status === 'sent' ? 'See the questions' : 'Change the questions', 'btn link')}</p>
-        ${owed.map(r => `<div class="card note tight" data-pri-quote="${esc(r.id)}"><p style="margin:0"><strong>Prepare a quote</strong>${r.together ? '' : ` for <span translate="no">${esc(who(r.email, r))}</span>`}. You said you would, ${esc(fmtDT(r.quote_at))}.</p><button type="button" class="btn ghost" data-pri-quoted="${esc(r.id)}">Quote done</button></div>`).join('')}
+        ${here ? `<p class="small" data-pri-unsent>${here === 1 ? 'One answer isn\'t saved yet. It\'s' : here + ' answers aren\'t saved yet. They\'re'} kept on this device, and will save when there's signal.</p>` : ''}${owed.map(r => `<div class="card note tight" data-pri-quote="${esc(r.id)}"><p style="margin:0"><strong>Prepare a quote</strong>${r.together ? '' : ` for <span translate="no">${esc(who(r.email, r))}</span>`}. You said you would, ${esc(fmtDT(r.quote_at))}.</p><button type="button" class="btn ghost" data-pri-quoted="${esc(r.id)}">Quote done</button></div>`).join('')}
         ${N.rows.map(st).join('')}${N.main ? apPriTri(rec, N.main, null, null, N.sug) : ''}
         ${told ? `<details class="acc" open><summary>Their answers</summary><div class="in"><ol class="ap-pri-ans">${N.list.map(item).join('')}${more.map(a => `<li data-pri-ans="${esc(a.question_key)}"><p class="small" style="margin:0"><strong>${esc((a.value || {}).q || a.question_key)}</strong></p><p style="margin:2px 0">${esc(QA.answerWords(a.value))}</p>${line(a, true)}</li>`).join('')}</ol></div></details>` : '<p class="small" id="apPriNone">No answers yet.</p>'}`; };
     box.innerHTML = N ? news() + (rows.length ? `<details class="acc"><summary>From an earlier version</summary><div class="in">${rows.map(person).join('<hr class="soft" style="margin:12px 0">')}</div></details>` : '') : `<h2>Your priorities</h2><p class="small" style="margin:0 0 6px">Only you see this. Each person who opens the questions from their appraisal shows here, with the wording they saw, and anyone who answered with you while you presented.</p>
       ${rows.length ? rows.map(person).join('<hr class="soft" style="margin:12px 0">') : '<p class="small" id="apPriNone">No answers yet.</p>'}
       <div class="toolbar"><button class="btn ghost" type="button" id="apPriSuggest">Suggest answers from what they've told you</button></div><p class="small" style="margin:0">Drafted only from what they've told you in writing and the What I heard lines you ticked for them. Nothing shows to them until you tick it.</p>`;
-    apPriTicks(box, () => { apPriCard(rec, sd); if ($('#apTimRead')) apRead($('#apTimRead'), rec, sd); });
+    const again = () => { apPriCard(rec, sd); if ($('#apTimRead')) apRead($('#apTimRead'), rec, sd); }; apPriTicks(box, again);
+    // an answer kept on this device from presenting has gone: the card shows it
+    if (!box._sent) { box._sent = e => { if (!box.isConnected) document.removeEventListener('asks-sent', box._sent); else if (e.detail === 'p|' + rec.id) again(); }; document.addEventListener('asks-sent', box._sent); }
     $$('[data-pri-show]', box).forEach(c => c.addEventListener('change', async () => { c.disabled = true;
       const { error } = await sb.rpc('agent_priorities_show', { p_id: c.dataset.priId, p_key: c.dataset.priShow, p_on: c.checked }); c.disabled = false;
       if (error) { c.checked = !c.checked; toast(netErr(error) ? 'Not saved: no signal.' : error.message, 'err'); } }));
@@ -22477,6 +22486,8 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
       viewPitch();
     } else if (PITCH_ON) boot().catch(console.error);
   });
+  // 128: answers to an appraisal's popups kept on this device go from whatever page is open, for the person who gave them
+  { const me = () => OFF.on ? '' : String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase(); AKU.sends({ in: () => !!me(), mine: k => !!me() && (k.indexOf('p|') === 0 ? !!IS_AGENT : k.slice(k.indexOf('|') + 1) === me()), line: apAskLine }); }
   I18N.init(); I18N.setHooks({ pick: c => chooseLang(c) });
   if (APP_TRANSLATION) { const l0 = readLocalLang(); if (l0 && l0 !== 'en') chooseLang(l0, { fromRecord: true }); }
 

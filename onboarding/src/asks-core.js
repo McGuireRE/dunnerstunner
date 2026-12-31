@@ -122,8 +122,23 @@
   const skipped = (G, gate, k) => !!(G && G[gate] && Array.isArray(G[gate].skipped) && G[gate].skipped.includes(k));
   const waiting = (F, gate, A, G) => live(F, gate, A, G).filter(q => !q.keep && !(A || {})[q.key] && !skipped(G, gate, q.key));
   // the first gate still closed on the way to a page, or '' when the way is open. The fee's own (who's here, ready to sign) is the page's to ask each time
+  // An appraisal without one of those pages asks its questions before the next page it does have
   const ORDER = [['price', 'price'], ['campaign', '2']];
-  const closedOn = (F, page, A, G, pages) => { const P = (pages || ['1', 'price', '2', '3']), to = P.indexOf(String(page)); for (const [g, p] of ORDER) if (P.includes(p) && P.indexOf(p) <= to && waiting(F, g, A, G).length) return g; return ''; };
+  const closedOn = (F, page, A, G, pages) => { const P = (pages || ['1', 'price', '2', '3']), to = P.indexOf(String(page)); for (const [g, p] of ORDER) { const at = P.indexOf(P.includes(p) ? p : ['2', '3'].find(x => P.includes(x))); if (at > 0 && at <= to && waiting(F, g, A, G).length) return g; } return ''; };
+  // several people's gates as one: the latest word on each. A "changed" since taken back (no) is as if it was never said
+  const joinGates = L => { const o = {}; (L || []).forEach(g => Object.keys(g || {}).forEach(k => { if (!o[k] || !(new Date(g[k].at) < new Date(o[k].at))) o[k] = g[k]; })); if (o.changed && o.changed.no) delete o.changed; return o; };
+  // an answer the database has read and won't take. Anything else (no signal, signed out, a timeout) is only not yet
+  const refused = e => /^(P0001|22|23)/.test(String((e && e.code) || '')) && !/^(Agent only|Not found)\.?$/.test(String((e && e.message) || ''));
+
+  // what is wrong with one of his questions as he has it: clean() would leave something of it out. '' when it is all kept
+  function lacks(q) {
+    const own = KEY_RE.test(q.key), L = Array.isArray(q.choices) ? q.choices : [];
+    if (!one(q.text)) return own ? 'It needs its wording, or it isn\'t kept.' : 'It goes back to its standard words while this is blank.';
+    if (q.gate !== 'others' && !one(q.lead)) return own ? 'Add a lead-in, so they know why you\'re asking.' : 'It goes back to its standard lead-in while this is blank.';
+    if (['choice', 'many'].includes(q.type) && !q.locked) { if (L.some(c => one(c.t).length > LEN.choice)) return `Keep each choice under ${LEN.choice} letters. A longer one isn't kept.`; if (L.some(c => one(c.d).length > LEN.about)) return `Keep what follows the colon under ${LEN.about} letters. Anything longer isn't kept.`;
+      if (new Set(L.map(c => one(c.t)).filter(Boolean)).size < MIN_CH) return own ? 'Add at least two choices. Until then it asks for a typed answer.' : 'Add at least two choices. Until then it keeps its standard ones.'; if (L.length > MAX_CH) return `Only the first ${MAX_CH} choices are kept.`; }
+    return '';
+  }
 
   // ── his side ──
   // every question in a set beside what is known of it: { key, gate, text, says, how: 'told' | 'known' | 'skipped' | 'none' }
@@ -148,6 +163,6 @@
       out[corner] = best ? { met: best.met, why: best.why } : { met: null, why: 'Not answered yet' }; });
     return out;
   }
-  const API = { MODES, GATES, TYPES, TYPE_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, MAX_AMOUNT, GATE, STEPS, STILL, NO_DATE, NOT_SURE, QUOTE, READY, STANDARD, newKey, clean, asDefault, face, answerOf, same, words, comma, pick, saidNo, saidYes, stillSeeing, live, waiting, closedOn, skipped, told, triangle };
+  const API = { MODES, GATES, TYPES, TYPE_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, MAX_AMOUNT, GATE, STEPS, STILL, NO_DATE, NOT_SURE, QUOTE, READY, STANDARD, newKey, lacks, clean, asDefault, face, answerOf, same, words, comma, pick, saidNo, saidYes, stillSeeing, live, waiting, closedOn, joinGates, refused, skipped, told, triangle };
   root.ASK = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
