@@ -3,7 +3,7 @@
 -- NOT applied. Tests: tests/one-process-rollback.js, tests/one-process-local.js (with the two-at-once test). Undo: 138_one_process_undo.sql.
 --
 -- No new table or column, and no stored row is changed by this file. No signed-record trigger is touched, and nothing sealed or signed is read differently.
--- New: agent_home_start and agent_home_agree (Tim's only). Replaced, checked first: ask_for and appraisal_asks_kept, for one kind of appraisal that doesn't exist until this is live
+-- New: agent_home_start and agent_home_agree (Tim's only), and agreements_offers_then_fee, a trigger that stops an agreement begun this way going out with no fee. Replaced, checked first: ask_for and appraisal_asks_kept, for one kind of appraisal that doesn't exist until this is live
 -- (setup.basic with setup.extras, a list): its questions are asked only once he adds them, and it is sent saying so. agent_quick_list (122) stays as it is: the page that called it may still be open somewhere.
 set local lock_timeout = '5s';
 do $x$ begin
@@ -114,7 +114,7 @@ end $$;
 -- "On to the agreement": this appraisal's home gets its draft agreement, with the owners on its file, or the draft already begun. His fee is never put on here: an owner can read
 -- their own agreement's record, and he shows it when he is ready. Tapping it twice, or on two devices, makes one agreement
 create function public.agent_home_agree(p_appraisal uuid) returns jsonb language plpgsql security definer set search_path = public as $$
-declare me text := lower(coalesce(auth.jwt()->>'email', 'agent')); v public.appraisal_views; pid uuid; pr public.properties; ag public.agreements; gid uuid; x record; pos int; ans jsonb; made boolean := false; j jsonb; q jsonb; n int := 0;
+declare me text := lower(coalesce(auth.jwt()->>'email', 'agent')); v public.appraisal_views; pid uuid; pr public.properties; ag public.agreements; gid uuid; x record; m public.agreement_people; taken uuid[] := '{}'; pos int; ans jsonb; made boolean := false; j jsonb; q jsonb; n int := 0;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into v from public.appraisal_views where id = p_appraisal; if not found then raise exception 'That appraisal isn''t on file any more'; end if;
@@ -152,11 +152,21 @@ begin
     update public.agreements set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('quick', jsonb_build_object('v', coalesce(ag.config->'quick'->'v', '2'::jsonb), 'appraisal', v.id)) where id = ag.id; n := 1;
   end if;
 
-  -- the home's owners who aren't on it yet. One who is there, by name or by email, is left exactly as the agreement has them
+  -- the home's owners who aren't on it yet. One who is there, by name or by email, is left exactly as the agreement has them. Nobody is ever left off without a word: an owner with no
+  -- name yet, and two who share an email or a name, are said, and nothing is made
+  select lower(btrim(o.email)) email into x from public.property_people o where o.property_id = pid and o.role = 'owner' and btrim(o.legal_name) = '' and btrim(o.email) <> ''
+    and not exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and lower(btrim(p.email)) = lower(btrim(o.email))) order by o.position, o.created_at limit 1;
+  if found then raise exception 'Add the full legal name for % on the home''s page first', x.email using detail = 'property ' || pid::text; end if;
   select coalesce(max(p.position), 0) into pos from public.agreement_people p where p.agreement_id = ag.id;
   for x in select o.legal_name, o.pref_name, lower(btrim(o.email)) email, o.phone from public.property_people o where o.property_id = pid and o.role = 'owner' and btrim(o.legal_name) <> '' order by o.position, o.created_at loop
-    if exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and (public.norm_name(p.legal_name) = public.norm_name(x.legal_name) or (x.email <> '' and lower(btrim(p.email)) = x.email))) then continue; end if;
-    pos := pos + 1; n := 1; insert into public.agreement_people (agreement_id, position, legal_name, pref_name, email, phone) values (ag.id, pos, btrim(x.legal_name), x.pref_name, x.email, x.phone);
+    m := null; select * into m from public.agreement_people p where p.agreement_id = ag.id and public.norm_name(p.legal_name) = public.norm_name(x.legal_name) order by (p.id = any(taken)), p.position limit 1;
+    if m.id is null and x.email <> '' then select * into m from public.agreement_people p where p.agreement_id = ag.id and lower(btrim(p.email)) = x.email order by p.position limit 1;
+      if m.id is not null and btrim(m.legal_name) <> '' and (m.id = any(taken) or not public.same_person_name(m.legal_name, x.legal_name)) then
+        raise exception '% and % share an email. Leave one of them empty', btrim(m.legal_name), btrim(x.legal_name) using detail = 'property ' || pid::text; end if; end if;
+    if m.id = any(taken) then raise exception '% is on this home''s file twice. Check the owners', btrim(x.legal_name) using detail = 'property ' || pid::text; end if;
+    if m.id is null then pos := pos + 1; n := 1;
+      insert into public.agreement_people (agreement_id, position, legal_name, pref_name, email, phone) values (ag.id, pos, btrim(x.legal_name), x.pref_name, x.email, x.phone) returning * into m; end if;
+    taken := taken || m.id;
   end loop;
 
   j := jsonb_build_object('property_id', pid, 'agreement_id', ag.id, 'appraisal_id', v.id);
@@ -164,5 +174,16 @@ begin
   return j;
 end $$;
 
+-- and the other side of that: an agreement begun this way never goes to a lawyer, to the owners or to be signed before its fee is on it, whatever the page does. Only ever a draft's first
+-- step out, and only one begun this way (config.quick.v is 2, which nothing had before this). After 119's own look at a choice of fees, which says more (triggers go by name)
+create function public.agreement_fee_first() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if old.status = 'draft' and new.status in ('sent', 'parked', 'signed') and new.config->'quick'->>'v' is not distinct from '2' and public.fee_missing(new.config) is not null then
+    raise exception 'The fee isn''t on the agreement yet. Tap "Proceed to quote" first'; end if;
+  return new;
+end $$;
+create trigger agreements_offers_then_fee before update of status on public.agreements for each row execute function public.agreement_fee_first();
+
+revoke all on function public.agreement_fee_first() from public, anon, authenticated;
 revoke all on function public.agent_home_start(uuid, uuid, text, boolean, jsonb, uuid, boolean), public.agent_home_agree(uuid) from public, anon, authenticated;
 grant execute on function public.agent_home_start(uuid, uuid, text, boolean, jsonb, uuid, boolean), public.agent_home_agree(uuid) to authenticated;

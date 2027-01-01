@@ -112,7 +112,7 @@ begin
 end $$;
 
 create function public.agent_home_agree(p_appraisal uuid) returns jsonb language plpgsql security definer set search_path = public as $$
-declare me text := lower(coalesce(auth.jwt()->>'email', 'agent')); v public.appraisal_views; pid uuid; pr public.properties; ag public.agreements; gid uuid; x record; pos int; ans jsonb; made boolean := false; j jsonb; q jsonb; n int := 0;
+declare me text := lower(coalesce(auth.jwt()->>'email', 'agent')); v public.appraisal_views; pid uuid; pr public.properties; ag public.agreements; gid uuid; x record; m public.agreement_people; taken uuid[] := '{}'; pos int; ans jsonb; made boolean := false; j jsonb; q jsonb; n int := 0;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into v from public.appraisal_views where id = p_appraisal; if not found then raise exception 'That appraisal isn''t on file any more'; end if;
@@ -146,10 +146,19 @@ begin
     update public.agreements set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('quick', jsonb_build_object('v', coalesce(ag.config->'quick'->'v', '2'::jsonb), 'appraisal', v.id)) where id = ag.id; n := 1;
   end if;
 
+  select lower(btrim(o.email)) email into x from public.property_people o where o.property_id = pid and o.role = 'owner' and btrim(o.legal_name) = '' and btrim(o.email) <> ''
+    and not exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and lower(btrim(p.email)) = lower(btrim(o.email))) order by o.position, o.created_at limit 1;
+  if found then raise exception 'Add the full legal name for % on the home''s page first', x.email using detail = 'property ' || pid::text; end if;
   select coalesce(max(p.position), 0) into pos from public.agreement_people p where p.agreement_id = ag.id;
   for x in select o.legal_name, o.pref_name, lower(btrim(o.email)) email, o.phone from public.property_people o where o.property_id = pid and o.role = 'owner' and btrim(o.legal_name) <> '' order by o.position, o.created_at loop
-    if exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and (public.norm_name(p.legal_name) = public.norm_name(x.legal_name) or (x.email <> '' and lower(btrim(p.email)) = x.email))) then continue; end if;
-    pos := pos + 1; n := 1; insert into public.agreement_people (agreement_id, position, legal_name, pref_name, email, phone) values (ag.id, pos, btrim(x.legal_name), x.pref_name, x.email, x.phone);
+    m := null; select * into m from public.agreement_people p where p.agreement_id = ag.id and public.norm_name(p.legal_name) = public.norm_name(x.legal_name) order by (p.id = any(taken)), p.position limit 1;
+    if m.id is null and x.email <> '' then select * into m from public.agreement_people p where p.agreement_id = ag.id and lower(btrim(p.email)) = x.email order by p.position limit 1;
+      if m.id is not null and btrim(m.legal_name) <> '' and (m.id = any(taken) or not public.same_person_name(m.legal_name, x.legal_name)) then
+        raise exception '% and % share an email. Leave one of them empty', btrim(m.legal_name), btrim(x.legal_name) using detail = 'property ' || pid::text; end if; end if;
+    if m.id = any(taken) then raise exception '% is on this home''s file twice. Check the owners', btrim(x.legal_name) using detail = 'property ' || pid::text; end if;
+    if m.id is null then pos := pos + 1; n := 1;
+      insert into public.agreement_people (agreement_id, position, legal_name, pref_name, email, phone) values (ag.id, pos, btrim(x.legal_name), x.pref_name, x.email, x.phone) returning * into m; end if;
+    taken := taken || m.id;
   end loop;
 
   j := jsonb_build_object('property_id', pid, 'agreement_id', ag.id, 'appraisal_id', v.id);
@@ -157,6 +166,15 @@ begin
   return j;
 end $$;
 
+create function public.agreement_fee_first() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if old.status = 'draft' and new.status in ('sent', 'parked', 'signed') and new.config->'quick'->>'v' is not distinct from '2' and public.fee_missing(new.config) is not null then
+    raise exception 'The fee isn''t on the agreement yet. Tap "Proceed to quote" first'; end if;
+  return new;
+end $$;
+create trigger agreements_offers_then_fee before update of status on public.agreements for each row execute function public.agreement_fee_first();
+
+revoke all on function public.agreement_fee_first() from public, anon, authenticated;
 revoke all on function public.agent_home_start(uuid, uuid, text, boolean, jsonb, uuid, boolean), public.agent_home_agree(uuid) from public, anon, authenticated;
 grant execute on function public.agent_home_start(uuid, uuid, text, boolean, jsonb, uuid, boolean), public.agent_home_agree(uuid) to authenticated;
 
@@ -169,8 +187,8 @@ grant execute on function public.agent_home_start(uuid, uuid, text, boolean, jso
   if coalesce(( b_views = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.appraisal_views q)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no appraisal changed'); end if;
   if coalesce(( b_asks = (select md5(coalesce(string_agg(public.ask_for(q)::text, '|' order by q.id), '')) from public.appraisal_views q)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('every appraisal asks what it asked'); end if;
   if coalesce(( b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('ask_for', 'appraisal_asks_kept', 'agent_home_start', 'agent_home_agree'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no other function changed'); end if;
-  if coalesce(( b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no trigger changed'); end if;
+    and p.proname not in ('ask_for', 'appraisal_asks_kept', 'agent_home_start', 'agent_home_agree', 'agreement_fee_first'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no other function changed'); end if;
+  if coalesce(( b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal and tgname <> 'agreements_offers_then_fee')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no trigger changed'); end if;
   if coalesce(( b_pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no policy changed'); end if;
   if coalesce(( b_tab = (select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) from information_schema.columns c where c.table_schema = 'public')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no table and no column added'); end if;
   if coalesce(( (select bool_and(not has_function_privilege('anon', p.oid, 'execute') and has_function_privilege('authenticated', p.oid, 'execute') and p.prosecdef and p.proconfig = array['search_path=public']) and count(*) = 2 from pg_proc p where p.proname in ('agent_home_start', 'agent_home_agree'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nobody signed out can call them'); end if;
@@ -259,6 +277,30 @@ grant execute on function public.agent_home_start(uuid, uuid, text, boolean, jso
   update public.agreements set status = 'sent' where id = ag; begin execute  format('select public.agent_home_agree(%L)', aid); bad := bad || E'\n' || upper('one already with them') || ' WAS ALLOWED'; exception when others then if position('already with them to sign' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('one already with them') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   insert into public.appraisal_views (title, setup) values ('RB no home', '{"v":1}') returning id into a2; begin execute  format('select public.agent_home_agree(%L)', a2); bad := bad || E'\n' || upper('an appraisal with no home') || ' WAS ALLOWED'; exception when others then if position('Choose the home' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an appraisal with no home') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; begin execute  format('select public.agent_home_agree(%L)', gen_random_uuid()); bad := bad || E'\n' || upper('one that isn''t there') || ' WAS ALLOWED'; exception when others then if position('isn''t on file' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('one that isn''t there') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   insert into public.properties (address) values ('4 Rbone Street, Rbvale') returning id into p2; insert into public.appraisal_views (property_id, title, setup) values (p2, 'RB full', '{"v":1}') returning id into a2; begin execute  format('select public.agent_home_agree(%L)', a2); bad := bad || E'\n' || upper('a home with no owner') || ' WAS ALLOWED'; exception when others then if position('full legal name' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a home with no owner') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+
+  -- ── never out without its fee, and only one begun this way is asked ──
+  if coalesce(( not has_function_privilege('anon', 'public.agreement_fee_first()', 'execute') and not has_function_privilege('authenticated', 'public.agreement_fee_first()', 'execute')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the fee check is nobody''s to call'); end if;
+  insert into public.properties (address) values ('5 Rbone Street, Rbvale') returning id into p2; insert into public.property_people (property_id, position, legal_name, email) values (p2, 1, 'Ash Rbfee', 'rb-ash@example.com'); insert into public.appraisal_views (property_id, title, setup) values (p2, 'RB quote', '{"v":1}') returning id into a2;
+  ag := (public.agent_home_agree(a2)->>'agreement_id')::uuid;
+  begin execute  format('select public.agent_send_to_lawyer(%L, %L, %L, %L)', ag, 'Rb Lawyer', '', 'rb-lawyer@example.com'); bad := bad || E'\n' || upper('to a lawyer with no fee') || ' WAS ALLOWED'; exception when others then if position('Proceed to quote' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('to a lawyer with no fee') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  begin execute  format('update public.agreements set status = ''sent'' where id = %L', ag); bad := bad || E'\n' || upper('to their phones with no fee') || ' WAS ALLOWED'; exception when others then if position('Proceed to quote' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('to their phones with no fee') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; begin execute  format('update public.agreements set status = ''signed'' where id = %L', ag); bad := bad || E'\n' || upper('signed with no fee') || ' WAS ALLOWED'; exception when others then if position('Proceed to quote' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('signed with no fee') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  update public.agreements set config = config || '{"aboveType":"whole","min":"1111"}' where id = ag; begin execute  format('update public.agreements set status = ''sent'' where id = %L', ag); bad := bad || E'\n' || upper('with only part of one') || ' WAS ALLOWED'; exception when others then if position('Proceed to quote' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('with only part of one') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  if coalesce(( (select status = 'draft' from public.agreements where id = ag) and not exists (select 1 from public.lawyer_links where agreement_id = ag)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('still a draft, and with no lawyer'); end if;
+  update public.agreements set config = config || '{"pct":"8.8"}' where id = ag; update public.agreements set status = 'parked' where id = ag; if coalesce(( (select status = 'parked' from public.agreements where id = ag)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('with its fee it goes'); end if;
+  update public.agreements set config = config - 'pct' where id = ag; update public.agreements set status = 'sent' where id = ag; if coalesce(( (select status = 'sent' from public.agreements where id = ag)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('one already out is not asked again'); end if;
+  insert into public.agreements (property_id, address, status, config) values (p2, '5 Rbone Street, Rbvale', 'draft', '{"quick":{"v":1}}') returning id into ag; update public.agreements set status = 'sent' where id = ag;
+  insert into public.agreements (property_id, address, status, config) values (p2, '5 Rbone Street, Rbvale', 'draft', '{}') returning id into ag; update public.agreements set status = 'sent' where id = ag; if coalesce(( (select status = 'sent' from public.agreements where id = ag)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nor one begun another way'); end if;
+
+  -- ── owners who share an email or a name, or have no name yet: said, never left off ──
+  insert into public.properties (address) values ('6 Rbone Street, Rbvale') returning id into p2; insert into public.appraisal_views (property_id, title, setup) values (p2, 'RB pair', '{"v":1}') returning id into a2;
+  insert into public.property_people (property_id, position, legal_name, email) values (p2, 1, 'Jo Rbpair', 'rb-pair@example.com'), (p2, 2, 'Lee Rbpair', 'rb-pair@example.com');
+  begin execute  format('select public.agent_home_agree(%L)', a2); bad := bad || E'\n' || upper('two owners, one email') || ' WAS ALLOWED'; exception when others then if position('Jo Rbpair and Lee Rbpair share an email' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('two owners, one email') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; if coalesce(( not exists (select 1 from public.agreements where property_id = p2)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and no agreement'); end if;
+  update public.property_people set email = '' where property_id = p2 and position = 2; ag := (public.agent_home_agree(a2)->>'agreement_id')::uuid; if coalesce(( (select string_agg(legal_name || email, '|' order by position) from public.agreement_people where agreement_id = ag) = 'Jo Rbpairrb-pair@example.com|Lee Rbpair'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('put right, both are on it'); end if;
+  insert into public.property_people (property_id, position, legal_name, email) values (p2, 3, 'Kit Rbpair', 'RB-pair@example.com'); begin execute  format('select public.agent_home_agree(%L)', a2); bad := bad || E'\n' || upper('one added later with the same email') || ' WAS ALLOWED'; exception when others then if position('share an email' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('one added later with the same email') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  update public.property_people set legal_name = '', email = 'rb-kit@example.com' where property_id = p2 and position = 3; begin execute  format('select public.agent_home_agree(%L)', a2); bad := bad || E'\n' || upper('an owner with an email and no name') || ' WAS ALLOWED'; exception when others then if position('full legal name for rb-kit@example.com' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an owner with an email and no name') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
+  update public.property_people set role = 'former' where property_id = p2 and position = 3; if coalesce(( public.agent_home_agree(a2)->>'agreement_id' = ag::text and (select count(*) from public.agreement_people where agreement_id = ag) = 2), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('not when they aren''t an owner'); end if;
+  update public.agreement_people set legal_name = 'Jo Alex Rbpair' where agreement_id = ag and position = 1; if coalesce(( public.agent_home_agree(a2)->>'agreement_id' = ag::text and (select count(*) from public.agreement_people where agreement_id = ag) = 2), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same person, their name written in full on the agreement'); end if;
+
 
   -- ── sent with its questions taken off: it goes saying nothing is asked ──
   insert into public.appraisal_views (property_id, title, setup, asks, sections) values (p2, 'RB sent', '{"v":1,"basic":true,"extras":["up"],"noSales":"None near."}', public.ask_set(public.ask_defaults()), '[{"type":"para","text":"Inspected in person."},{"type":"para","text":"None near."}]') returning id into a2;

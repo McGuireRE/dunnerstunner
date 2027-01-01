@@ -89,7 +89,7 @@
        the set-up's and Sections' own, as on a step: this only opens the places they are drawn in, and says which of their groups to show (data-x). Done goes back to Add more */
     async function extra(id, k) {
       const A = window.APPR, seq = H.seq(), r = await load(id), back = base(id) + '/add'; if (seq !== H.seq()) return; if (!r) return H.missing(); if (!(r.setup && r.setup.v) || locked(r)) return noSteps(r);
-      if (!S.X[k] || !A.isShort(r.setup) || (A.EXTRA_KEYS.includes(k) && !A.hasExtra(r.setup, k))) return H.instead(A.isBasic(r.setup) ? back : base(id) + '/steps');
+      if (!S.X[k] || !A.isBasic(r.setup) || (A.EXTRA_KEYS.includes(k) && !A.hasExtra(r.setup, k))) return H.instead(A.isBasic(r.setup) ? back : base(id) + '/steps');
       const n = S.XSTEP[k] || A.extraStep(k), set = k === 'comps' || S.extraKeys(k).length > 0, sec = S.extraSec(k).length > 0, name = S.XNAME[k] || A.extraName(k), own = A.EXTRA_KEYS.includes(k);
       H.header(r.address || 'Appraisal', '', 0); document.body.classList.remove('apv-present');
       H.main().innerHTML = `<div class="view-pad st st-x" id="stPage" data-n="${n}" data-x="${k}"><div class="st-main"><span class="agent-flag af-plain">Only you see this</span><h1>${esc(name)}</h1>

@@ -26,8 +26,8 @@ __MIGRATION__
   CHECK('no appraisal changed', b_views = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.appraisal_views q));
   CHECK('every appraisal asks what it asked', b_asks = (select md5(coalesce(string_agg(public.ask_for(q)::text, '|' order by q.id), '')) from public.appraisal_views q));
   CHECK('no other function changed', b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('ask_for', 'appraisal_asks_kept', 'agent_home_start', 'agent_home_agree')));
-  CHECK('no trigger changed', b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal));
+    and p.proname not in ('ask_for', 'appraisal_asks_kept', 'agent_home_start', 'agent_home_agree', 'agreement_fee_first')));
+  CHECK('no trigger changed', b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal and tgname <> 'agreements_offers_then_fee'));
   CHECK('no policy changed', b_pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public'));
   CHECK('no table and no column added', b_tab = (select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) from information_schema.columns c where c.table_schema = 'public'));
   CHECK('nobody signed out can call them', (select bool_and(not has_function_privilege('anon', p.oid, 'execute') and has_function_privilege('authenticated', p.oid, 'execute') and p.prosecdef and p.proconfig = array['search_path=public']) and count(*) = 2 from pg_proc p where p.proname in ('agent_home_start', 'agent_home_agree')));
@@ -116,6 +116,30 @@ __MIGRATION__
   update public.agreements set status = 'sent' where id = ag; REFUSED('one already with them', format('select public.agent_home_agree(%L)', aid), 'already with them to sign');
   insert into public.appraisal_views (title, setup) values ('RB no home', '{"v":1}') returning id into a2; REFUSED('an appraisal with no home', format('select public.agent_home_agree(%L)', a2), 'Choose the home'); REFUSED('one that isn''t there', format('select public.agent_home_agree(%L)', gen_random_uuid()), 'isn''t on file');
   insert into public.properties (address) values ('4 Rbone Street, Rbvale') returning id into p2; insert into public.appraisal_views (property_id, title, setup) values (p2, 'RB full', '{"v":1}') returning id into a2; REFUSED('a home with no owner', format('select public.agent_home_agree(%L)', a2), 'full legal name');
+
+  -- ── never out without its fee, and only one begun this way is asked ──
+  CHECK('the fee check is nobody''s to call', not has_function_privilege('anon', 'public.agreement_fee_first()', 'execute') and not has_function_privilege('authenticated', 'public.agreement_fee_first()', 'execute'));
+  insert into public.properties (address) values ('5 Rbone Street, Rbvale') returning id into p2; insert into public.property_people (property_id, position, legal_name, email) values (p2, 1, 'Ash Rbfee', 'rb-ash@example.com'); insert into public.appraisal_views (property_id, title, setup) values (p2, 'RB quote', '{"v":1}') returning id into a2;
+  ag := (public.agent_home_agree(a2)->>'agreement_id')::uuid;
+  REFUSED('to a lawyer with no fee', format('select public.agent_send_to_lawyer(%L, %L, %L, %L)', ag, 'Rb Lawyer', '', 'rb-lawyer@example.com'), 'Proceed to quote');
+  REFUSED('to their phones with no fee', format('update public.agreements set status = ''sent'' where id = %L', ag), 'Proceed to quote'); REFUSED('signed with no fee', format('update public.agreements set status = ''signed'' where id = %L', ag), 'Proceed to quote');
+  update public.agreements set config = config || '{"aboveType":"whole","min":"1111"}' where id = ag; REFUSED('with only part of one', format('update public.agreements set status = ''sent'' where id = %L', ag), 'Proceed to quote');
+  CHECK('still a draft, and with no lawyer', (select status = 'draft' from public.agreements where id = ag) and not exists (select 1 from public.lawyer_links where agreement_id = ag));
+  update public.agreements set config = config || '{"pct":"8.8"}' where id = ag; update public.agreements set status = 'parked' where id = ag; CHECK('with its fee it goes', (select status = 'parked' from public.agreements where id = ag));
+  update public.agreements set config = config - 'pct' where id = ag; update public.agreements set status = 'sent' where id = ag; CHECK('one already out is not asked again', (select status = 'sent' from public.agreements where id = ag));
+  insert into public.agreements (property_id, address, status, config) values (p2, '5 Rbone Street, Rbvale', 'draft', '{"quick":{"v":1}}') returning id into ag; update public.agreements set status = 'sent' where id = ag;
+  insert into public.agreements (property_id, address, status, config) values (p2, '5 Rbone Street, Rbvale', 'draft', '{}') returning id into ag; update public.agreements set status = 'sent' where id = ag; CHECK('nor one begun another way', (select status = 'sent' from public.agreements where id = ag));
+
+  -- ── owners who share an email or a name, or have no name yet: said, never left off ──
+  insert into public.properties (address) values ('6 Rbone Street, Rbvale') returning id into p2; insert into public.appraisal_views (property_id, title, setup) values (p2, 'RB pair', '{"v":1}') returning id into a2;
+  insert into public.property_people (property_id, position, legal_name, email) values (p2, 1, 'Jo Rbpair', 'rb-pair@example.com'), (p2, 2, 'Lee Rbpair', 'rb-pair@example.com');
+  REFUSED('two owners, one email', format('select public.agent_home_agree(%L)', a2), 'Jo Rbpair and Lee Rbpair share an email'); CHECK('and no agreement', not exists (select 1 from public.agreements where property_id = p2));
+  update public.property_people set email = '' where property_id = p2 and position = 2; ag := (public.agent_home_agree(a2)->>'agreement_id')::uuid; CHECK('put right, both are on it', (select string_agg(legal_name || email, '|' order by position) from public.agreement_people where agreement_id = ag) = 'Jo Rbpairrb-pair@example.com|Lee Rbpair');
+  insert into public.property_people (property_id, position, legal_name, email) values (p2, 3, 'Kit Rbpair', 'RB-pair@example.com'); REFUSED('one added later with the same email', format('select public.agent_home_agree(%L)', a2), 'share an email');
+  update public.property_people set legal_name = '', email = 'rb-kit@example.com' where property_id = p2 and position = 3; REFUSED('an owner with an email and no name', format('select public.agent_home_agree(%L)', a2), 'full legal name for rb-kit@example.com');
+  update public.property_people set role = 'former' where property_id = p2 and position = 3; CHECK('not when they aren''t an owner', public.agent_home_agree(a2)->>'agreement_id' = ag::text and (select count(*) from public.agreement_people where agreement_id = ag) = 2);
+  update public.agreement_people set legal_name = 'Jo Alex Rbpair' where agreement_id = ag and position = 1; CHECK('the same person, their name written in full on the agreement', public.agent_home_agree(a2)->>'agreement_id' = ag::text and (select count(*) from public.agreement_people where agreement_id = ag) = 2);
+
 
   -- ── sent with its questions taken off: it goes saying nothing is asked ──
   insert into public.appraisal_views (property_id, title, setup, asks, sections) values (p2, 'RB sent', '{"v":1,"basic":true,"extras":["up"],"noSales":"None near."}', public.ask_set(public.ask_defaults()), '[{"type":"para","text":"Inspected in person."},{"type":"para","text":"None near."}]') returning id into a2;

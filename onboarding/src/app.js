@@ -5899,6 +5899,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // one short process (Tim, 2 January 2027: "proceed to quote"): an agreement begun from an appraisal has no fee on it, and shows none, until he taps that. The owners can read their own
   // agreement, so nothing of his fee is written to it before then either
   const tFeeHeld = t => ((t.c || {}).quick || {}).v === 2 && !t.quoted && !t.offered && !t.locked && (t.ag.status || 'draft') === 'draft' && feeBlank(t.c), FEE_FIRST = 'Tap "Proceed to quote" first, so the fee is on the agreement.';
+  // and it goes to nobody before then, their lawyer included (138's agreement_fee_first says the same)
+  const tNoFee = t => tFeeHeld(t) ? FEE_FIRST : ((t.c || {}).quick || {}).v === 2 && !t.offered && window.FEE.missing(t.c) ? `Fill in ${window.FEE.missing(t.c)} first, so the fee is on the agreement.` : '';
   const tFeeQuote = () => { T.quoted = true; return tFeeStart(); };
   async function tFeeStart() {
     const t = T, box = $('#tFeeBoxes'), draft = () => (T.ag.status || 'draft') === 'draft' && !T.ag.sent_at && !T.locked && !T.offered; if (!box || T.feeDone || !draft() || !feeBlank(T.c) || tFeeHeld(T)) return;
@@ -6112,7 +6114,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const n = $('#tLawN').value.trim(), fm = $('#tLawF').value.trim(), e = $('#tLawE').value.trim(), ph = $('#tLawP').value.trim();
       if (!n || !EMAIL_RE.test(e)) return tErr('Add the lawyer\'s name and email.');
       if (ph && !LAW_PHONE_RE.test(ph)) return tErr('Check the lawyer\'s phone number (digits, spaces and + only).');
-      tCollect(); limSure(); { const me = T; if (!(await tSave())) return T === me && tOn() ? undefined : toast('Not sent to the lawyer: you left the page first. Open the agreement and send it again.', 'err', 6000); }
+      tCollect(); { const e = tNoFee(T); if (e) return tErr(e); } limSure(); { const me = T; if (!(await tSave())) return T === me && tOn() ? undefined : toast('Not sent to the lawyer: you left the page first. Open the agreement and send it again.', 'err', 6000); }
       await must(sb.rpc('agent_send_to_lawyer', lawArgs({ a: T.id, l_name: n, l_firm: fm, l_email: e }, ph)));
       const { data, error } = await sb.functions.invoke('notify', { body: { type: 'lawyer', agreement_id: T.id } });
       toast(error || (data && data.ok === false) ? 'Saved, but the lawyer email didn\'t send. Try again from the agreement page.' : 'Sent to ' + n, error || (data && data.ok === false) ? 'err' : 'ok');
