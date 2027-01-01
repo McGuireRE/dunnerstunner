@@ -18,7 +18,7 @@ Six jobs, migrations 129 to 134. Nothing here is a yes to go live: that is Tim's
 
 ## Before
 1. Write the step on the plan. Check main is still the commit the batch was cut from; never force a push.
-2. Live, read only: the last migration is 128; no agreement is out for signing (if one is, see "The gap check"); no library update is running.
+2. Live, read only: the last migration is 128; no agreement is out for signing (if one is, see "The gap check"); no library update is running; his usual minimum is still the $10,000 his "Yes, on everywhere" was about (it was at 7pm on 1 January). The page starts whatever is saved in his usual fee.
 3. Ask Tim not to make or send an agreement or an appraisal, or change the questions, until he is told. Allow 40 minutes.
 
 ## The order
@@ -46,20 +46,25 @@ Database first, functions second, pages last: every older page works with the ne
 
 ## The gap check
 Read only: any agreement sent or signed from when 133 went on until the ten minutes are up and Tim has reopened the portal on both devices. One sent from an older page has never shown the questions, so `home_questions` goes to false on it, by its id, and it can be signed as it was sent. Drafts need nothing.
+Only ever one sent from an older page:
+- Sent before GitHub published: from an older page. False.
+- Sent after: ask Tim which device he used and whether the portal had been reopened on it. Not reopened: false. Reopened: leave it. The new page can properly send one with heating still to answer, and the sellers are asked on their phone.
+- Not sure: leave it. They are asked, and nothing is lost.
+If he held off as asked, there are none.
 
 ## Undo: check first, then the same steps backwards
-**0. Before anything moves, look (read only).** If either finds one, don't undo: leave it all on and put a fix forward.
+**0. Ask Tim to hold off, then look (read only), before anything moves.** Look again just before the undo files, as an older page can save too. If either finds one, don't undo: leave it all on and put a fix forward.
 - Anything at the new prices: the conditions at the top of 132_marketing_list_undo.sql (an appraisal sent at look 21; `book` on a seller's list, a home's package or an agreement's campaign). **Saving one new agreement is enough**, as its campaign carries the price list's number. So a full undo is really only for the first hour, before Tim carries on.
 - An agreement signed with the heating answers: the older PDF would leave them out.
 
-If both are clear, every state on the way back is one it passed through on the way in. Ask Tim to hold off again first.
+If both are clear, every state on the way back is one it passed through on the way in.
 1. Main back to the older pages (a new commit that reverts, never a force push), and the two copies. Wait the ten minutes, and have Tim reopen the portal.
 2. `doc-prefill`, `agreement-pdf`, `notify`, `sales-report` back to the pins they have now: e3001074, 823c8f6d, 705f4989, f48029ab.
 3. The undo files: 134, 133, 132, 131, 130, 129.
 
 Afterwards: a set of questions with some of each can all be skipped; times readers chose are kept, unread; heating answers on drafts and property files stay, unlisted.
 
-One job alone: the pages are built as one, so take it out with a new commit on main, then its own functions and undo file (130 needs 129; 131 needs 130).
+One job alone: the pages are built as one, so take it out with a new commit on main, then its own functions and undo file (130 needs 129; 131 needs 130). The marketing list meets the same stop as a full undo: one saved agreement and it can only be fixed forward.
 
 ## Practice runs on live (one "ready" covers them; each in its own call, nothing left behind)
 | File in onboarding/tests | Checks |

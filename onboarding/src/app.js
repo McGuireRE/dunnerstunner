@@ -1234,10 +1234,11 @@
     </div>
     ${warm ? WARMUI.html('a', ANS, { locked: othersSigned() }) : ''}
     ${f.area('pLove', 'In your own words, what will buyers love?', { optional: true, ph: 'Morning sun in the kitchen, the quiet street, the walk to the park...' })}
+    ${warm ? '</div><div>' : ''}
     <h2>What stays with the house</h2><p class="small">Chattels included in the sale. Tap to change.</p>
     ${f.chips('chattels', CHATTELS, CHATTELS_DEFAULT)}
     ${f.text('chatOther', 'Anything else staying or going? <span class="opt">(optional)</span>', { ph: 'For example: garden shed stays, dining light goes with us' })}
-    </div><div>
+    ${warm ? '' : '</div><div>'}
     <h2>Work done on the property</h2><p class="small">Renovations, additions or repairs, especially anything that needed a building consent.</p>
     <div class="choices two">${f.radio('work', 'no', 'None I know of', '', '')}${f.radio('work', 'yes', 'Yes', '', '')}</div>
     <div class="reveal" data-reveal="work=yes">${f.area('workDetail', 'What was done, roughly when, and was it consented?')}</div>
@@ -5093,7 +5094,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const src = el.hasAttribute('data-c') ? 'c' : 'an', k = el.getAttribute('data-' + src), tgt = src === 'c' ? T.c : T.an; if (src === 'c' && T.offered && window.FEE.KEYS.includes(k)) return;   // the owners are choosing: a fee box drawn before that is no fee
       if (el.type === 'radio') { if (el.checked) tgt[k] = el.value; }
       else if (el.type === 'checkbox') tgt[k] = el.checked;
-      else tgt[k] = el.value.trim();
+      else tgt[k] = el.id === 't_min' ? tFeeMin(el) : el.value.trim();
     });
     const multi = {}; let any = false;
     $$('[data-tmulti]', root).forEach(el => { any = true; (multi[el.dataset.tmulti] ||= []); if (el.checked) multi[el.dataset.tmulti].push(el.value); });
@@ -5803,12 +5804,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // "tick to include at my discretion", "i want the fee to be unambiguous and clear")
   const FEE_INC = { two: ['A second rate, above a higher price', ['thr2', 'pct2']], least: ['A minimum fee', ['min']] }, FEE_SAY = { thr2: 'Up to a price of', min: 'Never less than, plus GST' };
   const tFeeBoxes = () => { const t = aboveType(T.c), inc = Object.entries(FEE_INC).filter(([id]) => id !== 'two' || t === 'pct'), out = inc.flatMap(x => x[1][1]), on = ([id, [, ks]]) => (T.feeOpen || {})[id] || ks.some(k => !blankV(T.c[k]));
+    T.feeSure = num(T.c.min) > 0 ? T.c.min : '';
     const box = ([k, l]) => TF.text('c', k, FEE_SAY[k] || l, { im: 'decimal', ...(k === 'thr' && t !== 'split' ? { d: '250000' } : {}) });
     T.feeOn = Object.fromEntries(inc.map(x => [x[0], !!on(x)]));
     return `<div class="row2">${FEE_BOXES[t].filter(b => !out.includes(b[0])).map(box).join('')}</div>${inc.map(x => `<div class="sg-offer"><label class="aps-show"><input type="checkbox" id="tFeeInc_${x[0]}" data-fee-inc="${x[0]}" data-nodirty${on(x) ? ' checked' : ''}><span><strong>${x[1][0]}</strong></span></label>${on(x) ? `<div class="row2">${FEE_BOXES[t].filter(b => x[1][1].includes(b[0])).map(box).join('')}</div>` : ''}</div>`).join('')}`; };
+  // the minimum goes only when he unticks it. With its box emptied the last one he had in it stays (T.feeSure), so leaving the page never drops it unseen, and tFeeGap
+  // still stops him going on until he fills it in or unticks it
+  const tFeeMin = el => el.value.trim() || T.feeSure || '', tFeeTake = box => $$('[data-c]', box).forEach(i => { T.c[i.dataset.c] = i.id === 't_min' ? tFeeMin(i) : i.value.trim(); });
   // ticked: its boxes open, the minimum with his usual one in it. Unticked: its figures come off the agreement
   async function tFeeInc(c, calc) {
-    const t = T, id = c.dataset.feeInc, yes = c.checked, box = $('#tFeeBoxes'), ks = FEE_INC[id][1], take = () => $$('[data-c]', box).forEach(i => { T.c[i.dataset.c] = i.value.trim(); }), draw = to => { box.innerHTML = tFeeBoxes(); calc(); const i = document.getElementById(to); if (i) i.focus({ preventScroll: true }); };
+    const t = T, id = c.dataset.feeInc, yes = c.checked, box = $('#tFeeBoxes'), ks = FEE_INC[id][1], take = () => tFeeTake(box), draw = to => { box.innerHTML = tFeeBoxes(); calc(); const i = document.getElementById(to); if (i) i.focus({ preventScroll: true }); };
     take(); (T.feeOpen = T.feeOpen || {})[id] = yes; if (!yes) ks.forEach(k => { delete T.c[k]; }); draw(yes ? 't_' + ks[0] : c.id);
     if (yes && id === 'least') await tFeeLeast(calc); if (T === t && box.isConnected) box.dispatchEvent(new Event('change', { bubbles: true }));
   }
@@ -5820,11 +5825,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // ticked with nothing in it: a tick never stands for a term that isn't there
   // T.feeOn is the ticks as the page last drew them, so one that was on when he opened it counts as well. T.feeOpen is only what he has tapped
-  const tFeeGap = t => { const o = t.feeOn || {}, c = t.c, no = k => !(num(c[k]) > 0); return t.offered ? '' : (o.least || !blankV(c.min)) && no('min') ? 'Fill in the minimum fee, or untick it.' : o.two && aboveType(c) === 'pct' && no('thr2') && no('pct2') ? 'Fill in the second rate, or untick it.' : ''; };
+  const tFeeGap = t => { const o = t.feeOn || {}, c = t.c, no = k => !(num(c[k]) > 0); return t.offered ? '' : (o.least || !blankV(c.min)) && (no('min') || (t === T && $('#t_min') && blankV($('#t_min').value))) ? 'Fill in the minimum fee, or untick it.' : o.two && aboveType(c) === 'pct' && no('thr2') && no('pct2') ? 'Fill in the second rate, or untick it.' : ''; };
   const tFeePart = () => `<div id="tFeeBoxes">${T.offered ? `<p id="tFeeOffered">You've offered ${esc(window.FEE.full(T.offered).replace(/^A/, 'a'))}. ${window.FEE.missing(T.c) ? 'The fee goes on the agreement once they\'ve all chosen the same one.' : `They've all chosen ${esc(window.FEE.words(T.c))}.`} To change it, use "Your fee for them" on the appraisal.</p>` : tFeeBoxes()}</div>${T.offered ? '' : '<p class="small" id="tFeeFrom" role="status"></p>'}
       ${T.offered ? '' : `<details class="sg-fold" id="tFeeHow"><summary>Change how the fee works</summary>${TF.select('c', 'aboveType', 'The fee is', [['whole', 'A percentage of the sale price'], ['none', 'One set amount, at any price'], ['split', 'One percentage up to a price, and another above it'], ['pct', 'A set fee up to a price, plus a percentage above it'], ['amount', 'A set fee up to a price, plus a set amount above it']], 'pct')}</details>`}`;
-  const tFeeShape = calc => { if ($('#t_aboveType')) $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; $$('#tFeeBoxes [data-c]').forEach(i => { T.c[i.dataset.c] = i.value.trim(); }); feeReshape(T.c, to); if (T.feeOpen) T.feeOpen.two = false; $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); });
-    const box = $('#tFeeBoxes'); if (box) box.addEventListener('change', e => { if (e.target.dataset.feeInc) { e.stopPropagation(); tFeeInc(e.target, calc); } }); setTimeout(() => tFeeLeast(calc), 0); };
+  const tFeeShape = calc => { if ($('#t_aboveType')) $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; tFeeTake($('#tFeeBoxes')); feeReshape(T.c, to); if (T.feeOpen) T.feeOpen.two = false; $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); });
+    const box = $('#tFeeBoxes'); if (box) box.addEventListener('change', e => { if (e.target.id === 't_min' && num(e.target.value) > 0) T.feeSure = e.target.value.trim(); if (e.target.dataset.feeInc) { e.stopPropagation(); tFeeInc(e.target, calc); } }); setTimeout(() => tFeeLeast(calc), 0); };
   // a draft with no fee on it starts as a percentage of the whole price, and fills in from the home's appraisal, or else his usual fee (Tim, 1:40pm and 1:41pm,
   // 1 January 2027). A set price of 250,000 alone is what a blank one used to start with, so it isn't a fee. It goes in once, as if he had typed it, so it saves
   // and can be undone like anything else here. Never over a figure of his, and never on one that is sent, signed or being chosen from
@@ -17516,7 +17521,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 119: his fee for these sellers. Not touched, it follows his usual one, and nothing is kept here
     let feeSet = tpl || !S.fee ? null : S.fee;
     let feeUsual = { usual: {}, kicker: {} };
-    const drawFee = f => { const h = $('#apsFee'); if (!h) return; SGU.feeBox(h, { id: 'apsF', fee: f || feeUsual.usual, usual: feeUsual.usual, kicker: feeUsual.kicker, ranges: apsRanges((rec.fields || {}).ranges), changed: v => { feeSet = v; feeNote(); } }); feeNote(); }, feeNow = () => SGU.filled(feeSet, (rec.fields || {}).ranges) || feeUsual.usual;
+    // his usual fee not read: nothing is drawn to type over, or what he typed would be kept as this home's fee without the minimum he never saw
+    const drawFee = f => { const h = $('#apsFee'); if (!h) return; if (feeUsual.bad) { h.innerHTML = `<p class="small" id="apsFeeLost">Your usual fee didn't load. <button type="button" class="btn link" id="apsFeeAgain">Try again</button></p>`; const n = $('#apsFeeNote'); if (n) n.textContent = ''; $('#apsFeeAgain').addEventListener('click', async e => { e.target.disabled = true; feeUsual = await SGU.usual(); drawFee(feeNow()); }); return; } SGU.feeBox(h, { id: 'apsF', fee: f || feeUsual.usual, usual: feeUsual.usual, kicker: feeUsual.kicker, ranges: apsRanges((rec.fields || {}).ranges), changed: v => { feeSet = v; feeNote(); } }); feeNote(); }, feeNow = () => SGU.filled(feeSet, (rec.fields || {}).ranges) || feeUsual.usual;
     const feeNote = () => { const n = $('#apsFeeNote'); if (!n) return; const link = plink('settings/fee', 'your usual fee', 'btn link'); n.innerHTML = feeSet ? `Set for this home. <button type="button" class="btn link" id="apsFeeUsual">Go back to your usual fee</button>` : `This is ${link}. Change anything here and it's for this home only.`;
       const b = $('#apsFeeUsual'); if (b) b.addEventListener('click', async () => { feeSet = null; feeUsual = await SGU.usual(); drawFee(); $('#apsFee').dispatchEvent(new Event('change', { bubbles: true })); }); };
     const feeIn = tpl ? null : SGU.usual().then(u => { feeUsual = u; drawFee(feeNow()); });
