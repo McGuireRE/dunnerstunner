@@ -679,6 +679,10 @@
     if (String(s.methodFigure || '').trim() && (wayOf(s.method) || {}).fig && !wayFigure(s, s.method)) return 'The figure beside the way of selling needs to be one amount, such as 620,000.';
     if (s.basis && s.basis !== 'comparables') return 'Only comparables can be used for now.';
     if (!s.plan) return 'Choose the marketing plan you recommend.';
+    return wordsCheck(s, rs);
+  }
+  // every word a set-up puts on their page, checked the same way whichever way it was begun
+  function wordsCheck(s, rs) {
     // {{reach}} goes in paragraphs (the note, method text, price wording), never in a name or heading, where dropping it would leave
     // something odd
     if ([s.preparedFor].concat(rs.map(r => r.option)).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
@@ -709,7 +713,43 @@
     if ([s.preparedFor, s.noSales].concat(rs.map(r => r.option)).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
     if (noSalesOf(s).length > 1000) return 'Keep why there are no comparable sales under 1,000 characters.';
     for (const t of [s.preparedFor, s.noSales, s.priceWording, wordsOf(s).price].concat(rs.map(r => r.option))) { const w = wordingProblem(t); if (w) return w; }
-    return contactProblem(s.noSales) || docsProblem(s.docs) || '';
+    const no = contactProblem(s.noSales) || docsProblem(s.docs); if (no || !extrasOf(s).length) return no || '';
+    for (const k of extrasOf(s)) { const n = o.draft ? '' : extraNeeds(s, k); if (n) return extraName(k) + ' still needs ' + n + '.'; }
+    const c = s.campaign || {}; if (hasExtra(s, 'how') && c.kind === 'weeks' && !(Math.round(+c.weeks) >= 1 && Math.round(+c.weeks) <= MAX_WEEKS)) return 'Choose a number of weeks from 1 to ' + MAX_WEEKS + '. For longer, choose sections and bare land.';
+    if (hasExtra(s, 'how') && String(s.methodFigure || '').trim() && (wayOf(s.method) || {}).fig && !wayFigure(s, s.method)) return 'The figure beside the way of selling needs to be one amount, such as 620,000.';
+    return wordsCheck(shortSetup(s), rs);
+  }
+  /* One short process for every home (Tim, 2 January 2027). Every appraisal starts as the short one above, and grows by what he adds: setup.extras, a list of the keys
+     below, in the order sellers read them. What an extra says is in the set-up as it always was; only the ones on the list are written on their page. One begun before
+     this has no list, and stays exactly as it was */
+  const EXTRAS = [
+    { page: 'Page one: where it sits in the market', items: [['note', 'What they told you, and your note', 2], ['head', 'Header photo or video', 1], ['prep', 'What to do before selling', 4]] },
+    { page: 'Page two: what gets it seen', items: [['how', 'How it sells, and the weeks', 5], ['home', 'Their home as a listing', 6], ['buy', 'Buyers for this home', 6], ['mkt', 'Marketing', 6], ['rev', 'Your reviews', 6]] },
+    { page: 'Page three: the finer details', items: [['ask', 'Questions for them', 0], ['up', 'Fee discussion and sign-up page', 7]] }];   // the number: the set-up step that holds its boxes
+  const EXTRA_KEYS = EXTRAS.flatMap(g => g.items.map(x => x[0])), extraRow = k => EXTRAS.flatMap(g => g.items).find(x => x[0] === k) || [], extraName = k => extraRow(k)[1] || '', extraStep = k => extraRow(k)[2] || 0;
+  const isShort = s => isBasic(s) && Array.isArray(s.extras), extrasOf = s => isShort(s) ? EXTRA_KEYS.filter(k => s.extras.includes(k)) : [], hasExtra = (s, k) => extrasOf(s).includes(k);
+  // what one that is added can't be sent without, in his words, or ''. Never guessed: the weeks are asked every time
+  const extraNeeds = (s, k) => k === 'how' ? !(s.campaign || {}).kind ? 'how long the campaign should be' : wayOf(s.method) || s.method === OPEN ? '' : 'the way of selling' : k === 'mkt' ? s.plan ? '' : 'the marketing you recommend' : '';
+  // added, with nothing in it to show them yet: it isn't on their page, and never holds the appraisal up
+  const extraEmpty = (s, k) => { const b = phaseB(Object.assign({}, s, { home: Object.assign({}, s.home, { on: true }) })).before, no = t => !b.some(x => x.type === t); return k === 'prep' ? !prepItems(s.prep).length : k === 'home' ? no('home') : k === 'buy' ? no('buyers') : false; };
+  // his usual extras for a home: everything his template says, and nothing it has nothing for. tpl: the template's own set-up, for the two parts it switches on
+  const usualExtras = (s, tpl) => EXTRA_KEYS.filter(k => k === 'home' ? !!((tpl || {}).home || {}).on : k === 'rev' ? !!((tpl || {}).reviews || {}).on : ['prep', 'buy'].includes(k) ? !extraEmpty(s, k) : true);
+  // the list put into a set-up, with the switches the other screens read kept in step: a header only once one is added (until then 'own', with nothing of his: no default is drawn, here or in
+  // the copy they are sent), and the mockup listing and reviews
+  function putExtras(s, list) {
+    const on = EXTRA_KEYS.filter(k => (list || []).includes(k)), had = extrasOf(s).includes('head'), o = Object.assign({}, s, { extras: on });
+    if (!on.includes('head')) o.header = 'own'; else if (!had) o.header = (s.headerOpt || {}).asset && !(s.headerOpt || {}).clip ? 'own' : 'claude';
+    o.home = Object.assign({}, s.home, { on: on.includes('home') }); o.reviews = Object.assign({}, s.reviews, { on: on.includes('rev') }); return o;
+  }
+  // the other way: the mockup listing or the reviews switched on or off on their own screen
+  const extrasFrom = s => isShort(s) ? extrasOf(s).filter(k => k !== 'home' && k !== 'rev').concat((s.home || {}).on ? 'home' : [], (s.reviews || {}).on ? 'rev' : []) : undefined;
+  // the set-up as far as their page goes: what belongs to an extra that isn't added is left out of it, never lost
+  function shortSetup(s) {
+    const h = k => hasExtra(s, k), o = Object.assign({}, s, { home: Object.assign({}, s.home, { on: h('home') }), reviews: { on: h('rev') } });
+    if (!h('note')) { o.note = BASIC_NOTE; delete o.heard; delete o.intro; delete o.pvideo; } else if (o.note == null) o.note = DEFAULT_NOTE;
+    if (!h('head')) { o.header = 'own'; o.headerOpt = {}; } if (!h('prep')) o.prep = []; if (!h('buy')) o.buyers = {};
+    if (!h('how')) { delete o.campaign; delete o.methodText; delete o.methodFigure; } if (!h('up')) { delete o.closer; delete o.startDate; }
+    return o;
   }
   const WORD_HEADS = ['price', 'sell', 'methods', 'plans', 'panelTitle'];
   function wordsProblem(W) {
@@ -859,6 +899,7 @@
   // 048: the order, the blocks switched off and the wording come from the set-up (a copy of its template's); with none of them set,
   // exactly the sections written before templates.
   function writeStandard(s, ranges, ctx) {
+    const all = s, short = extrasOf(all), h = k => !isBasic(all) || short.includes(k); if (short.length) s = shortSetup(all);
     const c = ctx || {}, book = c.book || planPick(s).book, pick = planFor(s, book), m = wayOf(s.method) || { key: '', name: '' }, who = String(s.preparedFor || '').trim(), W = wordsOf(s), off = offOf(s);
     const fields = { ranges: (ranges || []).map((r, i) => ({ key: r.key || String.fromCharCode(65 + i), option: String(r.option || '').trim(), involves: '', low: Math.round(+r.low), high: Math.round(+r.high) })),
       method: { name: m.name, key: m.key, text: String(s.methodText || '').trim() } };
@@ -870,14 +911,14 @@
     const inc = c.cat && c.cat.CATALOGUE && c.cat.CATALOGUE[0] ? 'Every plan includes: ' + c.cat.CATALOGUE[0].items.map(i => i.name).join(', ') + '.' : '';
     // LW3 phase B (036): only what Tim has ticked or uploaded is written; with none of it, the sections are exactly as phase A wrote them
     const b = phaseB(s), pi = prepItems(s.prep), closing = paras(W.closing);
-    if (isBasic(s)) {
-      const nt = paras(BASIC_NOTE), none = noSalesOf(s);
+    const seen = INSPECTED[s.inspected] ? [{ type: 'para', text: INSPECTED[s.inspected] }] : [], none = noSalesOf(s), noneSaid = none ? [{ type: 'heading', text: NO_SALES_HEADING }, { type: 'para', text: none }] : [];
+    if (isBasic(s) && !short.length) {
+      const nt = paras(BASIC_NOTE); if (isShort(s)) b.header = null;
       fields.method = { name: '', key: '', text: '' };
       return { title: (c.address ? c.address + ': ' : '') + 'Market Appraisal', fields, sections: (b.header ? [b.header] : []).concat(
         { type: 'byline', text: (who ? 'Prepared for ' + who + ' by Tim McGuire' : 'Prepared by Tim McGuire') + ', McGuire Real Estate, ' + longDate(c.preparedOn) },
         { type: 'heading', text: NOTE_HEADING }, nt.map((t, i) => i ? { type: 'para', text: t } : { type: 'para', cls: 'lede', text: t }),
-        none ? [{ type: 'heading', text: NO_SALES_HEADING }, { type: 'para', text: none }] : [],
-        { type: 'heading', text: W.price }, INSPECTED[s.inspected] ? { type: 'para', text: INSPECTED[s.inspected] } : [],
+        noneSaid, { type: 'heading', text: W.price }, seen,
         Object.assign({ type: 'opinion' }, priceWording ? { wording: priceWording } : {}), { type: 'docs', items: docsOf(s) }) };
     }
     const blocks = {
@@ -895,10 +936,17 @@
       // 049: Key documents, always there (the REA guides can't be removed)
       docs: [{ type: 'docs', items: docsOf(s) }],
     };
+    // a short one that has grown: only what he has added, and of that only what is ready. The price says how he inspected the home, and any reason there are no sales comes before it
+    if (isBasic(all)) {
+      if (!h('how') || extraNeeds(s, 'how')) { blocks.sell = []; blocks.methods = []; fields.method = { name: '', key: '', text: '' }; } if (!h('mkt') || extraNeeds(s, 'mkt')) blocks.plans = [];
+      const two = ['home', 'buyers', 'sell', 'methods', 'plans', 'reviews'].some(k => blocks[k].length && !(k === 'methods' && off.includes(k))); if (!two) blocks.panel = blocks.closing = [];
+      blocks.price.splice(1, 0, ...seen); const at = orderOf(s).find(k => k === 'price' || (k === 'prep' && blocks.prep.length)); blocks[at] = noneSaid.concat(blocks[at]);
+    }
+    const hides = isBasic(all) ? off.filter(k => k === 'methods' || k === 'panel') : off;   // he has added it here, whatever his template leaves out
     const sections = [{ type: 'byline', text: (who ? 'Prepared for ' + who + ' by Tim McGuire' : 'Prepared by Tim McGuire') + ', McGuire Real Estate, ' + longDate(c.preparedOn) }]
-      .concat(b.pvideo ? [b.pvideo] : [], ...orderOf(s).filter(k => !off.includes(k)).map(k => blocks[k]));
+      .concat(b.pvideo ? [b.pvideo] : [], ...orderOf(s).filter(k => !hides.includes(k)).map(k => blocks[k]));
     // 050: the closing panel, always last (its words; the start date Tim proposed, if any)
-    { const w = closerOf(s); sections.push(Object.assign({ type: 'closer' }, w, ISO_DAY.test(String(s.startDate || '')) ? { start: s.startDate } : {})); }
+    if (h('up')) { const w = closerOf(s); sections.push(Object.assign({ type: 'closer' }, w, ISO_DAY.test(String(s.startDate || '')) ? { start: s.startDate } : {})); }
     if (b.header) sections.unshift(b.header);
     return { title: (c.address ? c.address + ': ' : '') + 'Market Appraisal', sections, fields };
   }
@@ -1431,11 +1479,13 @@
     // page one (the way to page two) and of page two (the closing panel). Page three is the fee and the agreement, so it opens on them, with no documents over it (styles.html)
     const pick = (n, but) => keep(parts.filter((p, j) => on2[j] === n && !(but && but(p)))).join(''), two = paged ? pick(2) : '', last = p => OLD_LOOK >= 19 && /^<section class="apv-cp"/.test(p), closing = parts.filter((p, j) => on2[j] === 2 && last(p)).join('');
     const pg1 = h => '<div class="apv-page" data-page="1">' + h + '</div>', pg2 = h => '<div class="apv-page" data-page="2">' + h + '</div>', h2 = '<h2 class="apv-page-h">' + esc(PAGE_NAMES[1]) + '</h2>', docs = two ? pick(0) : '';
+    // page three comes with the closing panel: every appraisal has one, but for a short one nobody has added it to. With that panel and nothing else beside it there is no page two: the panel ends the price
+    const three = secs.some(s => s.type === 'closer'), bare2 = two && OLD_LOOK >= 20 && three && !pick(2, last), LAST = three ? LOCKED_PAGE : '';
     // look 20: the price is its own page between them, with the documents and the way to page two under it. With no page two (a basic appraisal) the two parts
     // are there, all on one page unless a question goes before the price
     const price = OLD_LOOK >= 20 && paged ? pick('price') : '', pgP = h => '<div class="apv-page" data-page="price">' + h + '</div>', one = two ? '' : price && pick(1) ? pg1(pick(1) + nextPrice()) + pgP(price + pick(0)) : '';
-    const above = !two ? '' : (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + (price ? pg1(pick(1) + nextPrice()) + pgP(price) + pg2(h2 + pick(2, last)) : OLD_LOOK >= 19 ? pg1(pick(1)) + pg2(h2 + pick(2, last)) : pg1(pick(1) + nextPage()) + pg2(h2 + two) + (OLD_LOOK >= 17 ? LOCKED_PAGE : ''));
-    const end = two && OLD_LOOK >= 19 ? (price ? pgP(nextPage()) : pg1(nextPage())) + (closing ? pg2(closing) : '') + LOCKED_PAGE : '';
+    const above = !two ? '' : (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + (bare2 ? pg1(pick(1) + nextPrice()) + pgP(price) : price ? pg1(pick(1) + nextPrice()) + pgP(price) + pg2(h2 + pick(2, last)) : OLD_LOOK >= 19 ? pg1(pick(1)) + pg2(h2 + pick(2, last)) : pg1(pick(1) + nextPage()) + pg2(h2 + two) + (OLD_LOOK >= 17 ? LOCKED_PAGE : ''));
+    const end = bare2 ? pgP(closing) + LOCKED_PAGE : two && OLD_LOOK >= 19 ? (price ? pgP(nextPage()) : pg1(nextPage())) + (closing ? pg2(closing) : '') + LAST : '';
     const body = two ? above + docs + end : (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + (one || keep(parts).join('')), cut2 = body.indexOf('data-page="2"'), cut0 = above.length, cutEnd = cut0 + docs.length;
     const inDocs = off => two ? off >= cut0 && off < cutEnd : /<section class="apv-docs"[^>]*>$/.test(body.slice(0, off)), pageAt = off => { const m = body.slice(0, off).match(/<div class="apv-page[^>]* data-page="[^"]+"/g); return m ? /data-page="([^"]+)"$/.exec(m[m.length - 1])[1] : 0; };
     const anchored = body.replace(/<h2>([\s\S]*?)<\/h2>/g, (m, inner, off) => { const id = 'apv-s' + (++k), label = navLabel(inner.replace(/<[^>]+>/g, '').trim()); nav.push([id, label, price ? inDocs(off) ? 'docs' : pageAt(off) : !two || (off >= cut0 && off < cutEnd) ? 0 : off > cut2 ? 2 : 1]); return '<h2 id="' + id + '">' + inner + '</h2>'; });
@@ -1447,7 +1497,7 @@
     // the last word on {{reach}}: anywhere it was not drawn as words above (a heading, a label, a caption), it becomes how to reach Tim
     // as the switches allow, or nothing; it never shows as typed, and the phone never shows with Call and Text off
     const tab = (t, n, on) => '<button type="button" class="apv-pagetab" data-apv-nav data-apv-page="' + n + '" aria-pressed="' + on + '">' + esc(t) + '</button>';
-    const tabs = two ? '<div class="apv-pages no-print"' + (price ? ' data-four' : '') + ' role="group" aria-label="Pages">' + PAGE_NAMES.slice(0, OLD_LOOK >= 17 ? 3 : 2).map((t, n) => tab(t, n + 1, !n) + (price && !n ? tab(PRICE_PAGE, 'price', false) : '')).join('') + '</div>' : '';
+    const tabs = two ? '<div class="apv-pages no-print"' + (price ? (bare2 || !three ? '' : ' data-four') : '') + ' role="group" aria-label="Pages">' + PAGE_NAMES.slice(0, OLD_LOOK >= 17 && three ? 3 : 2).map((t, n) => bare2 && n === 1 ? '' : tab(t, n + 1, !n) + (price && !n ? tab(PRICE_PAGE, 'price', false) : '')).join('') + '</div>' : '';
     return ('<article class="apv-doc"' + (two ? ' data-on="1"' + (OLD_LOOK >= 19 ? ' data-ends' : '') : '') + (price ? ' data-priced' : '') + '>' + top + heroHtml + tabs + anchored + '</article>').replace(/\{\{reach\}\}/g, () => esc(reachText()));
   }
 
@@ -1958,7 +2008,7 @@
     METHODS, WAYS, WAYS_HEADING, OPEN, wayOf, wayFigure, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_BLURB_10, CLOSER_BLURB_17, FEE_BUTTON, FEE_BUTTON_19, CLOSER_BUTTON_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt, contactProblem, planPreview: c => planBuyers(Object.assign({ stage: STAGES.buyers, people: [] }, c)),
-    DEFAULT_NOTE, BASIC_NOTE, INSPECTED, isBasic, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
+    DEFAULT_NOTE, BASIC_NOTE, INSPECTED, isBasic, isShort, EXTRAS, EXTRA_KEYS, extraName, extraStep, extrasOf, hasExtra, extraNeeds, extraEmpty, usualExtras, putExtras, extrasFrom, shortSetup, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,
     shownComps, compsInOrder, isShown, phaseB, checkSections, adRefusals, adCta, sendAdProblem, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
 })();
