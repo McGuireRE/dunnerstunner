@@ -9,7 +9,7 @@
 // The rules shared with the page (the spaces of a home, the most a plan holds, the words advertising can't use) come from the page's own
 // file, so there is one copy of each.
 import "../onboarding/src/buyers-core.js";
-import { answerByTool, factWords, HOME_FACT_KEYS, MODEL_DRAFT, NEVER_SEND, roomsWording, scrubAd, toolUseOf, wordingProblem } from "./prefill_shared.ts";
+import { answerByTool, factKeys, factWords, MODEL_DRAFT, NEVER_SEND, roomsWording, scrubAd, toolUseOf, wordingProblem } from "./prefill_shared.ts";
 const BUYD = (globalThis as any).BUYD;
 
 export const BUYER_PLAN_PARTS = ["buyers", "summary"];
@@ -68,7 +68,7 @@ export function planInputs(part: string, raw: PlanRaw, usesOnly = false): PlanIn
   const story = pick(/^story_/), ideal = pick(/^(ib_|ideal_for$)/), mind = say(BUYD.wordsText(d), 3000);
   const notes = (raw.visitNotes || []).map((n) => say(n, 4000)).filter(Boolean).slice(0, 5);
   const facts: Record<string, string> = {};
-  HOME_FACT_KEYS.forEach((k) => { const f = (raw.facts || []).find((x) => x && x.key === k && x.value_id && x.source !== "relab"); if (!f) return;
+  factKeys(raw.facts).forEach((k) => { const f = (raw.facts || []).find((x) => x && x.key === k && x.value_id && x.source !== "relab"); if (!f) return;
     const v = say(factWords(k, f.display || (Array.isArray(f.value) ? (f.value as unknown[]).join(", ") : String(f.value ?? ""))), 300); if (v && !/^(unknown|n\/?a|none|-)$/i.test(v)) facts[k] = v; });
   const words = roomsWording(raw.rooms || []);
   const spaces: Record<string, string> = {};

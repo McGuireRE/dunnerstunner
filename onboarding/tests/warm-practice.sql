@@ -16,7 +16,7 @@ begin
   insert into public.agreement_people (agreement_id, legal_name, email, position, user_id) values (se, 'Robin Rbone', 'rb-one@example.com', 1, u[2]) returning id into per;
   insert into public.agreements (ref, address, status, sent_at, config, answers) values ('RB-133-BACK', '13 Rbwarm Street, Rbvale', 'draft', now(), '{"pct":"2"}', '{}') returning id into dsent;
   select md5(coalesce(string_agg(s.id::text || s.snapshot::text || s.snapshot_sha256, ',' order by s.id), '')) into sigs from public.signatures s;
-  select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc), ',' order by p.oid::regprocedure::text)) into fns from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname not in ('desc_keys', 'fv_composed_keys', 'fv_compose', 'agent_property_export');
+  select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc), ',' order by p.oid::regprocedure::text)) into fns from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname not in ('profile_sync_draft', 'desc_keys', 'fv_composed_keys', 'fv_compose', 'agent_property_export');
   select md5(string_agg((to_jsonb(a) - 'updated_at')::text, ',' order by a.id)) into ags from public.agreements a; select md5(string_agg((to_jsonb(p) - 'updated_at')::text, ',' order by p.id)) into files from public.properties p; select count(*) into facts from public.property_fact_values;
 
 set local lock_timeout = '5s';
@@ -31,8 +31,31 @@ create function public.warm_keys() returns text[] language sql immutable set sea
 create or replace function public.desc_keys() returns text[] language sql immutable as $$ select array['pType','pYear','pBed','pBath','pFloor','pLand','pBuild','pPark','hCeil','hUnder','hWalls','hHeat','hWin','pHeat','pLove','chattels','chatOther'] $$;
 insert into public.profile_keys (key, label, grp, position, vendor, ql_column)
   select k.key, k.label, h.grp, k.position, h.vendor, null from public.profile_keys h, (values ('hCeil', 'Ceiling insulation', 85), ('hUnder', 'Underfloor insulation', 86), ('hWalls', 'Wall insulation', 87), ('hHeat', 'Heating', 88), ('hWin', 'Windows', 89)) k(key, label, position)
-   where h.key = 'pHeat';
+   where h.key = 'pHeat'
+  on conflict (key) do update set label = excluded.label, grp = excluded.grp, position = excluded.position, vendor = excluded.vendor;   -- put back on after its undo
 update public.profile_keys set label = 'Heating and insulation notes' where key = 'pHeat';
+
+CREATE OR REPLACE FUNCTION public.profile_sync_draft(p_property uuid, p_key text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare f public.property_fact_values; ag public.agreements;
+begin
+  if coalesce(current_setting('app.profile_backfill', true), '') = 'on' or not (p_key = any (public.desc_keys())) then return; end if;
+  select v.* into f from public.property_profile c join public.property_fact_values v on v.id = c.value_id where c.property_id = p_property and c.key = p_key;
+  if f.id is null or f.value is null then return; end if;
+  for ag in select * from public.agreements a where a.property_id = p_property and a.status = 'draft' and a.signed_at is null
+              and (a.home_questions or not (p_key = any (public.warm_keys())))
+              and not exists (select 1 from public.agreement_people x where x.agreement_id = a.id and x.signed_at is not null) loop
+    if (ag.answers ->> p_key) is not distinct from (f.value #>> '{}') then continue; end if;
+    begin
+      update public.agreements set answers = coalesce(answers, '{}'::jsonb) || jsonb_build_object(p_key, case when jsonb_typeof(f.value) in ('string', 'array') then f.value else to_jsonb(f.value #>> '{}') end)
+       where id = ag.id and status = 'draft';
+    exception when others then perform public.shared_note('profile_sync_draft', jsonb_build_object('agreement', ag.id, 'key', p_key, 'error', sqlerrm)); end;
+  end loop;
+end $function$;
 
 create function public.warm_line(d jsonb) returns jsonb language sql immutable set search_path = public as $$
   select case when x.t is null then d -> 'pHeat' else to_jsonb(x.t || coalesce('. ' || nullif(btrim(d ->> 'pHeat'), ''), '')) end
@@ -147,7 +170,7 @@ end $function$;
 
 revoke execute on function public.warm_keys(), public.warm_line(jsonb), public.fv_warm(jsonb, text[], text[]) from public, anon, authenticated;
 
-  if coalesce(( (select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc), ',' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname not in ('desc_keys', 'fv_composed_keys', 'fv_compose', 'agent_property_export', 'warm_keys', 'warm_line', 'fv_warm')) = fns), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no other function changed'); end if;
+  if coalesce(( (select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc), ',' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname not in ('profile_sync_draft', 'desc_keys', 'fv_composed_keys', 'fv_compose', 'agent_property_export', 'warm_keys', 'warm_line', 'fv_warm')) = fns), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no other function changed'); end if;
   if coalesce(( (select md5(string_agg((to_jsonb(a) - 'updated_at' - 'home_questions')::text, ',' order by a.id)) from public.agreements a) = ags), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no agreement says anything else'); end if;
   if coalesce(( (select md5(string_agg((to_jsonb(p) - 'updated_at')::text, ',' order by p.id)) from public.properties p) = files and (select count(*) from public.property_fact_values) = facts), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no property file does'); end if;
   if coalesce(( (select home_questions and answers->>'pHeat' = 'Above and below' from public.agreements where id = dr)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a draft nobody has been sent is asked them, and keeps its words'); end if;
@@ -168,6 +191,12 @@ revoke execute on function public.warm_keys(), public.warm_line(jsonb), public.f
   if coalesce(( (select count(*) = 5 and bool_and(v.source = 'agreement') from public.property_profile c join public.property_fact_values v on v.id = c.value_id where c.property_id = pid and c.key = any (public.warm_keys()))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('each a fact with where it came from'); end if;
   j := public.agent_property_export(pid, false); if coalesce(( j->'property'->'description'->>'heating' = 'Ceiling insulation: Yes; blanket or segments; about 2016. Underfloor insulation: Concrete floor. Wall insulation: Not sure. Heating: Heat pump (lounge) · Wood burner (lounge). Windows: Double; frames: timber. Above and below'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the export says all of it'); end if;
   if coalesce(( public.warm_line('{"pHeat":"Woodfire"}') = '"Woodfire"' and public.warm_line('{}') is null and public.warm_line('{"hHeat":"Heat pump"}') = '"Heating: Heat pump"'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and only the older words where there are no others'); end if;
+
+  insert into public.agreements (ref, property_id, address, status, sent_at, config, answers, home_questions) values ('RB-133-OLD', pid, '9 Rbwarm Street, Rbvale', 'draft', now(), '{"pct":"2"}', '{"pHeat":"One box"}', false) returning id into old1;
+  perform public.agent_profile_set(pid, 'hHeat', '"Pellet fire"'); perform public.agent_profile_set(pid, 'pBed', '"4"');
+  perform public.profile_sync_draft(pid, 'hHeat'); perform public.profile_sync_draft(pid, 'pBed');   -- as a First visit, or his choice on the file, does
+  if coalesce(( (select answers->>'hHeat' = 'Pellet fire' and answers->>'pBed' = '4' from public.agreements where id = dr)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a fact on the file goes onto a draft that is asked'); end if;
+  if coalesce(( (select not (answers ?| public.warm_keys()) and answers->>'pBed' = '4' from public.agreements where id = old1)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and never one of the five onto one that isn''t'); end if;
 
   -- a First visit's taps
   perform public.agent_fv_start(fv, p2, '17 Rbwarm Street, Rbvale', 'address', null, now());

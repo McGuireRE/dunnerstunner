@@ -83,9 +83,11 @@
   const heatSays = v => { if (v.h === NONE) return 'No fixed heating.'; const p = [v.on === 'Not sure' ? 'what it runs on is not known to the Client' : v.on ? 'runs on ' + low(v.on) : '', list(v.out), list(v.rooms), v.off ? low(OFF) : ''].filter(Boolean).join('; '); return (v.h === OTHER ? up(v.what) || 'Other heating' : v.h) + (p ? ` (${p})` : '') + '.' + own(v.w); };
   function winSays(v) {
     const o = [], f = Object.keys(v.f), g = Object.keys(v.g);
-    if (v.a === 'Not sure') o.push('Glazing: not known to the Client.'); else if (v.a !== 'A mix') o.push(v.a + ' glazed.'); else if (!g.length) o.push('A mix of glazing.'); else g.forEach(k => o.push(`${k} glazed${at(v.g[k])}.`));
+    if (v.a === 'Not sure') o.push('Glazing: not known to the Client.'); else if (v.a !== 'A mix') o.push(v.a + ' glazed.'); else if (!g.length) o.push('A mix of glazing.'); else g.forEach(k => o.push(v.g[k].length ? `${k} glazed${at(v.g[k])}.` : `Partly ${low(k)} glazed.`));   // in a mix, one with no rooms is never said of the whole home
     if (v.retro) o.push('Double glazing fitted into the older frames.');
-    f.forEach(k => o.push(k === 'Not sure' ? 'Frames: not known to the Client.' : `${k} frames${f.length > 1 ? at(v.f[k]) : ''}.`)); if (v.w) o.push(own(v.w).trim()); return o;
+    if (f.length < 2) f.forEach(k => o.push(k === 'Not sure' ? 'Frames: not known to the Client.' : `${k} frames.`));
+    else { const some = f.filter(k => !v.f[k].length); f.filter(k => v.f[k].length).forEach(k => o.push(`${k} frames${at(v.f[k])}.`)); if (some.length) o.push(some.length < 2 ? `Some ${low(some[0])} frames.` : up(list(some)) + ' frames.'); }
+    if (v.w) o.push(own(v.w).trim()); return o;
   }
   // words that aren't one of the answers (nothing on a page makes any) are printed as they stand, never left out
   function rows(an) {
@@ -97,7 +99,7 @@
   /* in a few words */
   const insShort = v => v.a === SLAB ? 'concrete floor' : [low(v.a), v.kind && v.kind !== 'Not sure' ? low(v.kind) : '', v.year ? 'about ' + v.year : ''].filter(Boolean).join(', ');
   const heatShort = v => { const p = [v.on && v.on !== 'Not sure' ? low(v.on) : '', list(v.out), list(v.rooms), v.off ? low(OFF) : ''].filter(Boolean).join('; '); return (v.h === OTHER ? name(v.what) || 'Other heating' : v.h) + (p ? ` (${p})` : ''); };
-  const winShort = v => { const g = Object.keys(v.g), f = Object.keys(v.f).filter(k => k !== 'Not sure'); return [v.a === 'Not sure' ? 'Glazing not sure' : v.a !== 'A mix' ? v.a + ' glazed' : g.length ? up(and(g.map(k => low(k) + at(v.g[k])))) + ' glazed' : 'A mix of glazing', v.retro ? low(RETRO) : '', f.length ? and(f.map(low)) + ' frames' : ''].filter(Boolean).join(', '); };
+  const winShort = v => { const g = Object.keys(v.g), f = Object.keys(v.f).filter(k => k !== 'Not sure'); return [v.a === 'Not sure' ? 'Glazing not sure' : v.a !== 'A mix' ? v.a + ' glazed' : g.length ? up(and(g.map(k => v.g[k].length ? low(k) + at(v.g[k]) : 'partly ' + low(k)))) + ' glazed' : 'A mix of glazing', v.retro ? low(RETRO) : '', f.length ? and(f.map(low)) + ' frames' : ''].filter(Boolean).join(', '); };
   const shorts = an => { const v = k => parse(k, (an || {})[k]), o = [], i = INS.filter(v).map(k => `${low(PLACE[k])} ${insShort(v(k))}`); if (i.length) o.push(['Insulation', up(i.join('; '))]); if (v('hHeat')) o.push(['Heating', up(v('hHeat').map((x, n) => n ? low(heatShort(x)) : heatShort(x)).join(', '))]); if (v('hWin')) o.push(['Windows', winShort(v('hWin'))]); return o; };
   const short = an => { const o = shorts(an), n = String((an || {}).pHeat || '').trim(); return n ? o.concat([[o.length ? 'Heating and insulation notes' : 'Heating and insulation', n]]) : o; };
 

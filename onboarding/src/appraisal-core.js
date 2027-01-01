@@ -912,7 +912,9 @@
       if (typeof window !== 'undefined' && window.WARM && window.WARM.KEYS.includes(k)) v = window.WARM.fact(k, x.value);   // 133: in a few words, without the owner's own
       v = String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); if (!v || /^(unknown|n\/?a|none|-)$/i.test(v)) return;
       if ((k === 'pFloor' || k === 'pLand') && /^\d+(\.\d+)?$/.test(v)) v = Number(v).toLocaleString('en-NZ') + ' m²';
-      out.push({ key: k, label: k === 'pHeat' && out.some(y => y.key === 'hHeat') ? 'Heating notes' : label, value: v }); });
+      out.push({ key: k, label, value: v }); });
+    // 133: once any of the five is answered, pHeat is the owner's "Anything else?" note, not a fact about the home
+    if ((facts || []).some(x => x && /^h(Ceil|Under|Walls|Heat|Win)$/.test(x.key) && x.value_id)) { const i = out.findIndex(x => x.key === 'pHeat'); if (i >= 0) out.splice(i, 1); }
     // parking once: the count when there is one, otherwise the description
     return out.some(x => x.key === 'parking_spaces') ? out.filter(x => x.key !== 'pPark') : out;
   }

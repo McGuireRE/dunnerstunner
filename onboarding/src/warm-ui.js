@@ -19,9 +19,9 @@
   const blank = k => W.INS.includes(k) ? { a: '', kind: '', year: '', how: '', w: '' } : k === 'hHeat' ? [] : { a: '', g: {}, f: {}, retro: false, w: '' };
 
   const more = {
-    ins: (k, v) => !SOME.includes(v.a) ? '' : `<div class="wm-more">${q('How do you know?')}${chips(k, 'how', W.HOW, x => v.how === x, 'How do you know?')}${q('What kind?', 1)}${chips(k, 'kind', W.KIND, x => v.kind === x, 'What kind?')}${q('Roughly what year?', 1)}${box('year', v.year, 'Roughly what year?', { num: 1, max: 4 })}${words('w', v.w, W.LABEL[k])}</div>`,
+    ins: (k, v) => !SOME.includes(v.a) ? '' : `<div class="wm-more">${q('How do you know?')}${chips(k, 'how', W.HOW, x => v.how === x, W.LABEL[k] + ': How do you know?')}${q('What kind?', 1)}${chips(k, 'kind', W.KIND, x => v.kind === x, W.LABEL[k] + ': What kind?')}${q('Roughly what year?', 1)}${box('year', v.year, W.LABEL[k] + ': Roughly what year?', { num: 1, max: 12 })}${words('w', v.w, W.LABEL[k])}</div>`,
     heat: (k, l) => W.HEAT.map(h => l.find(x => x.h === h)).filter(x => x && x.h !== W.NONE).map(x => `<div class="wm-more" data-wheat="${esc(x.h)}"><div class="wm-h">${esc(x.h === W.OTHER ? 'Other heating' : x.h)}</div>${x.h === W.OTHER ? q('What is it?') + box('what:' + x.h, x.what, 'What is it?', { max: 80 }) : ''}
-      ${x.h === 'Central heating' ? q('What does it run on?') + chips(k, 'on:' + x.h, W.ON, y => x.on === y, 'What does it run on?') + q('How does the heat come out?') + chips(k, 'out:' + x.h, W.OUT, y => x.out.includes(y), 'How does the heat come out?') : ''}${q('Where?')}${rooms(k, 'room:' + x.h, x.rooms, x.off, 'Where?')}${words('w:' + x.h, x.w, x.h)}</div>`).join(''),
+      ${x.h === 'Central heating' ? q('What does it run on?') + chips(k, 'on:' + x.h, W.ON, y => x.on === y, x.h + ': What does it run on?') + q('How does the heat come out?') + chips(k, 'out:' + x.h, W.OUT, y => x.out.includes(y), x.h + ': How does the heat come out?') : ''}${q('Where?')}${rooms(k, 'room:' + x.h, x.rooms, x.off, x.h + ': Where?')}${words('w:' + x.h, x.w, x.h)}</div>`).join(''),
     win: (k, v) => !v.a ? '' : `<div class="wm-more">${v.a === 'A mix' ? `${q('Which do you have?')}${chips(k, 'g', W.MIX, x => !!v.g[x], 'Which do you have?')}<div data-wsub="g">${sub.g(k, v)}</div>` : ''}${q('Frames', 1)}${chips(k, 'f', W.FRAME, x => !!v.f[x], 'Frames')}<div data-wsub="f">${sub.f(k, v)}</div><div data-wsub="retro">${sub.retro(k, v)}</div>${words('w', v.w, 'Windows')}</div>`,
   };
   const which = (k, n, x, got) => `<div class="wm-l"><span>${esc(x)}</span><span>: </span><span>which rooms?</span></div>` + rooms(k, n + 'r:' + x, got, undefined, x);
@@ -40,6 +40,8 @@
     return `<div class="wm-all"><h3>Insulation</h3><div class="card tight">${W.INS.map(p).join('')}</div><h3>Heating</h3><div class="card tight">${p('hHeat')}</div><h3>Windows</h3><div class="card tight">${p('hWin')}</div>
       <label class="f" for="wm_note">Anything else? <span class="opt">(optional)</span></label><input type="text" id="wm_note" data-${mark}="pHeat" value="${esc((an || {}).pHeat || '')}"></div>`;
   }
+  // "c. 2016" is 2016, and nothing has been done yet next year
+  const aYear = x => { const y = (/\d{4}/.exec(x) || [''])[0]; return +y > new Date().getFullYear() ? '' : y; };
   const flip = (a, x, yes) => yes ? (a.includes(x) ? a : a.concat(x)) : a.filter(y => y !== x);
   // one tap or one letter typed: what is kept changes first, then the detail under it is drawn, so whoever listens on the page reads the new answer
   function wireOne(el) {
@@ -51,8 +53,9 @@
         if (f === 'a') { if (yes && x === W.NONE) { v.now = [{ h: x }]; only('a', x); } else { v.now = n.filter(y => y.h !== W.NONE && y.h !== x); if (yes) { v.now.push({ h: x, what: '', on: '', out: [], rooms: [], off: false, w: '' }); $$('[data-wf="a"]', el).forEach(i => { if (i.value === W.NONE) i.checked = false; }); } } keep(); room.innerHTML = more.heat(k, v.now); return; }
         const y = n.find(z => z.h === h); if (!y) return; if (typed) y[f] = x; else if (f === 'on') y.on = one(x); else if (f === 'out') y.out = flip(y.out, x, yes); else if (x === W.OFF) y.off = yes; else y.rooms = flip(y.rooms, x, yes); return keep();
       }
-      if (f === 'a') { if (s === 'ins') v.now = SOME.includes(x) ? Object.assign(n, { a: x }) : Object.assign(blank(k), { a: x }); else v.now = Object.assign(n, { a: x, g: x === 'A mix' ? n.g : {}, retro: x === 'Double' && n.retro }); keep(); room.innerHTML = more[s](k, v.now); return; }
-      if (typed) n[f] = f === 'year' ? x.replace(/\D/g, '') : x; else if (s === 'ins') n[f] = one(x); else if (f === 'retro') n.retro = yes;
+      if (f === 'a') { if (s === 'ins') { if (SOME.includes(n.a)) v.was = n; v.now = SOME.includes(x) ? Object.assign(SOME.includes(n.a) ? n : v.was || n, { a: x }) : Object.assign(blank(k), { a: x }); }   // a slip onto None and back loses nothing
+       else v.now = Object.assign(n, { a: x, g: x === 'A mix' ? n.g : {}, retro: x === 'Double' && n.retro }); keep(); room.innerHTML = more[s](k, v.now); return; }
+      if (typed) n[f] = f === 'year' ? aYear(x) : x; else if (s === 'ins') n[f] = one(x); else if (f === 'retro') n.retro = yes;
       else if (f === 'g') { if (yes) n.g[x] = []; else delete n.g[x]; if (!n.g.Double) n.retro = false; part2('g'); part2('retro'); }
       else if (f === 'f') { if (yes && x === 'Not sure') { n.f = { [x]: [] }; only('f', x); } else { delete n.f['Not sure']; if (yes) { n.f[x] = []; $$('[data-wf="f"]', el).forEach(i => { if (i.value === 'Not sure') i.checked = false; }); } else delete n.f[x]; } part2('f'); }
       else if (f === 'gr' || f === 'fr') { const o = n[f[0]]; if (o[h]) o[h] = flip(o[h], x, yes); }
@@ -60,7 +63,7 @@
     };
     el.addEventListener('input', e => { if (e.target.dataset.wf) set(e.target); });
     // a year left half typed says nothing, so it doesn't stay on the page looking as if it does
-    el.addEventListener('change', e => { if (e.target.dataset.wf === 'year') e.target.value = W.year(e.target.value); });
+    el.addEventListener('change', e => { if (e.target.dataset.wf === 'year') e.target.value = W.year(aYear(e.target.value)); });
     el.addEventListener('click', e => { const b = e.target.closest('[data-wwords]'); if (!b) return; const d = document.createElement('div'); d.innerHTML = q('In your own words', 1) + box(b.dataset.wwords, '', b.dataset.wlabel + ': in your own words'); b.replaceWith(d); $('input', d).focus(); });
   }
   // the first one still to answer, shown where it is. True when there is one

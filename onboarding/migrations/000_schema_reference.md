@@ -2913,6 +2913,6 @@ No new table. Rules: `src/asks-core.js`, the same as the database's (`tests/asks
 - Five more keys in `agreements.answers`, `properties.description` and the home's profile (`profile_keys`), each plain words in the one form `src/warm-core.js` writes and reads: `hCeil`, `hUnder`, `hWalls`, `hHeat`, `hWin`.
   `pHeat` stays, as "Anything else?" (its profile label is now "Heating and insulation notes"). Nothing typed before is moved or changed.
 - Functions: `warm_keys`, `warm_line` (the one line for the export), `fv_warm` (a First visit's taps in the same words as the page: `tests/warm-local.js` compares 4,000 made-up visits). Nobody can call these from outside.
-- Changed: `desc_keys`, `fv_composed_keys`, `fv_compose` (five facts, each with its rooms, in place of the one joined line), `agent_property_export`.
+- Changed: `desc_keys`, `fv_composed_keys`, `fv_compose` (five facts, each with its rooms, in place of the one joined line), `agent_property_export`, and `profile_sync_draft` (none of the five goes onto a draft that isn't asked them).
 - No backfill: a home visited before gets the five when a room or a tap on that visit is next saved.
 - Go-live: this first (the older page takes no notice of it), then every function that builds the agreement's PDF and `doc-prefill`, then the page. Tests: `warm-local.js`, `warm-practice.sql` (made by `warm-rollback.js`), `warm-core.test.js`, `heating-questions.test.js`.

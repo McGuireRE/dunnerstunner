@@ -490,7 +490,7 @@ class Sched {
     this.p.drawLine({ start: { x: 50, y: this.y + 1 }, end: { x: W - 50, y: this.y + 1 }, thickness: 0.4, color: rgb(0.88, 0.86, 0.83) }); this.y -= 8;
   }
   // one heading with several lines under it, each wrapped by itself
-  lines(k: string, v: string[]) { this.kv(k, v.join("\n")); }
+  lines(k: string, v: string[]) { const all = wrap(v.join("\n"), this.F, 9, 330); for (let i = 0; i < all.length; i += 50) this.kv(k, all.slice(i, i + 50).join("\n")); }   // never longer than a page
   para(s: string, size = 9, color = BLACK) { const lines = wrap(s, this.F, size, W - 100); this.need(lines.length * (size + 3) + 6); lines.forEach((l) => { this.p.drawText(l, { x: 50, y: this.y, size, font: this.F, color }); this.y -= size + 3; }); this.y -= 6; }
   bullet(s: string) { const lines = wrap(s, this.F, 9, W - 120); this.need(lines.length * 12 + 2); lines.forEach((l, i) => { if (i === 0 && !/^[✓☐]/.test(s)) this.p.drawText("•", { x: 56, y: this.y, size: 9, font: this.F, color: BLACK }); this.p.drawText(l, { x: 68, y: this.y, size: 9, font: this.F, color: BLACK }); this.y -= 12; }); this.y -= 2; }
   money(name: string, detail: string, amount: string, bold = false) {

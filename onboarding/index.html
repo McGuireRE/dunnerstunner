@@ -12920,7 +12920,9 @@ window.JOURNEY_MEDIA_HINTS = {
       if (typeof window !== 'undefined' && window.WARM && window.WARM.KEYS.includes(k)) v = window.WARM.fact(k, x.value);   // 133: in a few words, without the owner's own
       v = String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); if (!v || /^(unknown|n\/?a|none|-)$/i.test(v)) return;
       if ((k === 'pFloor' || k === 'pLand') && /^\d+(\.\d+)?$/.test(v)) v = Number(v).toLocaleString('en-NZ') + ' m²';
-      out.push({ key: k, label: k === 'pHeat' && out.some(y => y.key === 'hHeat') ? 'Heating notes' : label, value: v }); });
+      out.push({ key: k, label, value: v }); });
+    // 133: once any of the five is answered, pHeat is the owner's "Anything else?" note, not a fact about the home
+    if ((facts || []).some(x => x && /^h(Ceil|Under|Walls|Heat|Win)$/.test(x.key) && x.value_id)) { const i = out.findIndex(x => x.key === 'pHeat'); if (i >= 0) out.splice(i, 1); }
     // parking once: the count when there is one, otherwise the description
     return out.some(x => x.key === 'parking_spaces') ? out.filter(x => x.key !== 'pPark') : out;
   }
@@ -20067,9 +20069,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   const heatSays = v => { if (v.h === NONE) return 'No fixed heating.'; const p = [v.on === 'Not sure' ? 'what it runs on is not known to the Client' : v.on ? 'runs on ' + low(v.on) : '', list(v.out), list(v.rooms), v.off ? low(OFF) : ''].filter(Boolean).join('; '); return (v.h === OTHER ? up(v.what) || 'Other heating' : v.h) + (p ? ` (${p})` : '') + '.' + own(v.w); };
   function winSays(v) {
     const o = [], f = Object.keys(v.f), g = Object.keys(v.g);
-    if (v.a === 'Not sure') o.push('Glazing: not known to the Client.'); else if (v.a !== 'A mix') o.push(v.a + ' glazed.'); else if (!g.length) o.push('A mix of glazing.'); else g.forEach(k => o.push(`${k} glazed${at(v.g[k])}.`));
+    if (v.a === 'Not sure') o.push('Glazing: not known to the Client.'); else if (v.a !== 'A mix') o.push(v.a + ' glazed.'); else if (!g.length) o.push('A mix of glazing.'); else g.forEach(k => o.push(v.g[k].length ? `${k} glazed${at(v.g[k])}.` : `Partly ${low(k)} glazed.`));   // in a mix, one with no rooms is never said of the whole home
     if (v.retro) o.push('Double glazing fitted into the older frames.');
-    f.forEach(k => o.push(k === 'Not sure' ? 'Frames: not known to the Client.' : `${k} frames${f.length > 1 ? at(v.f[k]) : ''}.`)); if (v.w) o.push(own(v.w).trim()); return o;
+    if (f.length < 2) f.forEach(k => o.push(k === 'Not sure' ? 'Frames: not known to the Client.' : `${k} frames.`));
+    else { const some = f.filter(k => !v.f[k].length); f.filter(k => v.f[k].length).forEach(k => o.push(`${k} frames${at(v.f[k])}.`)); if (some.length) o.push(some.length < 2 ? `Some ${low(some[0])} frames.` : up(list(some)) + ' frames.'); }
+    if (v.w) o.push(own(v.w).trim()); return o;
   }
   // words that aren't one of the answers (nothing on a page makes any) are printed as they stand, never left out
   function rows(an) {
@@ -20081,7 +20085,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   /* in a few words */
   const insShort = v => v.a === SLAB ? 'concrete floor' : [low(v.a), v.kind && v.kind !== 'Not sure' ? low(v.kind) : '', v.year ? 'about ' + v.year : ''].filter(Boolean).join(', ');
   const heatShort = v => { const p = [v.on && v.on !== 'Not sure' ? low(v.on) : '', list(v.out), list(v.rooms), v.off ? low(OFF) : ''].filter(Boolean).join('; '); return (v.h === OTHER ? name(v.what) || 'Other heating' : v.h) + (p ? ` (${p})` : ''); };
-  const winShort = v => { const g = Object.keys(v.g), f = Object.keys(v.f).filter(k => k !== 'Not sure'); return [v.a === 'Not sure' ? 'Glazing not sure' : v.a !== 'A mix' ? v.a + ' glazed' : g.length ? up(and(g.map(k => low(k) + at(v.g[k])))) + ' glazed' : 'A mix of glazing', v.retro ? low(RETRO) : '', f.length ? and(f.map(low)) + ' frames' : ''].filter(Boolean).join(', '); };
+  const winShort = v => { const g = Object.keys(v.g), f = Object.keys(v.f).filter(k => k !== 'Not sure'); return [v.a === 'Not sure' ? 'Glazing not sure' : v.a !== 'A mix' ? v.a + ' glazed' : g.length ? up(and(g.map(k => v.g[k].length ? low(k) + at(v.g[k]) : 'partly ' + low(k)))) + ' glazed' : 'A mix of glazing', v.retro ? low(RETRO) : '', f.length ? and(f.map(low)) + ' frames' : ''].filter(Boolean).join(', '); };
   const shorts = an => { const v = k => parse(k, (an || {})[k]), o = [], i = INS.filter(v).map(k => `${low(PLACE[k])} ${insShort(v(k))}`); if (i.length) o.push(['Insulation', up(i.join('; '))]); if (v('hHeat')) o.push(['Heating', up(v('hHeat').map((x, n) => n ? low(heatShort(x)) : heatShort(x)).join(', '))]); if (v('hWin')) o.push(['Windows', winShort(v('hWin'))]); return o; };
   const short = an => { const o = shorts(an), n = String((an || {}).pHeat || '').trim(); return n ? o.concat([[o.length ? 'Heating and insulation notes' : 'Heating and insulation', n]]) : o; };
 
@@ -20138,9 +20142,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   const blank = k => W.INS.includes(k) ? { a: '', kind: '', year: '', how: '', w: '' } : k === 'hHeat' ? [] : { a: '', g: {}, f: {}, retro: false, w: '' };
 
   const more = {
-    ins: (k, v) => !SOME.includes(v.a) ? '' : `<div class="wm-more">${q('How do you know?')}${chips(k, 'how', W.HOW, x => v.how === x, 'How do you know?')}${q('What kind?', 1)}${chips(k, 'kind', W.KIND, x => v.kind === x, 'What kind?')}${q('Roughly what year?', 1)}${box('year', v.year, 'Roughly what year?', { num: 1, max: 4 })}${words('w', v.w, W.LABEL[k])}</div>`,
+    ins: (k, v) => !SOME.includes(v.a) ? '' : `<div class="wm-more">${q('How do you know?')}${chips(k, 'how', W.HOW, x => v.how === x, W.LABEL[k] + ': How do you know?')}${q('What kind?', 1)}${chips(k, 'kind', W.KIND, x => v.kind === x, W.LABEL[k] + ': What kind?')}${q('Roughly what year?', 1)}${box('year', v.year, W.LABEL[k] + ': Roughly what year?', { num: 1, max: 12 })}${words('w', v.w, W.LABEL[k])}</div>`,
     heat: (k, l) => W.HEAT.map(h => l.find(x => x.h === h)).filter(x => x && x.h !== W.NONE).map(x => `<div class="wm-more" data-wheat="${esc(x.h)}"><div class="wm-h">${esc(x.h === W.OTHER ? 'Other heating' : x.h)}</div>${x.h === W.OTHER ? q('What is it?') + box('what:' + x.h, x.what, 'What is it?', { max: 80 }) : ''}
-      ${x.h === 'Central heating' ? q('What does it run on?') + chips(k, 'on:' + x.h, W.ON, y => x.on === y, 'What does it run on?') + q('How does the heat come out?') + chips(k, 'out:' + x.h, W.OUT, y => x.out.includes(y), 'How does the heat come out?') : ''}${q('Where?')}${rooms(k, 'room:' + x.h, x.rooms, x.off, 'Where?')}${words('w:' + x.h, x.w, x.h)}</div>`).join(''),
+      ${x.h === 'Central heating' ? q('What does it run on?') + chips(k, 'on:' + x.h, W.ON, y => x.on === y, x.h + ': What does it run on?') + q('How does the heat come out?') + chips(k, 'out:' + x.h, W.OUT, y => x.out.includes(y), x.h + ': How does the heat come out?') : ''}${q('Where?')}${rooms(k, 'room:' + x.h, x.rooms, x.off, x.h + ': Where?')}${words('w:' + x.h, x.w, x.h)}</div>`).join(''),
     win: (k, v) => !v.a ? '' : `<div class="wm-more">${v.a === 'A mix' ? `${q('Which do you have?')}${chips(k, 'g', W.MIX, x => !!v.g[x], 'Which do you have?')}<div data-wsub="g">${sub.g(k, v)}</div>` : ''}${q('Frames', 1)}${chips(k, 'f', W.FRAME, x => !!v.f[x], 'Frames')}<div data-wsub="f">${sub.f(k, v)}</div><div data-wsub="retro">${sub.retro(k, v)}</div>${words('w', v.w, 'Windows')}</div>`,
   };
   const which = (k, n, x, got) => `<div class="wm-l"><span>${esc(x)}</span><span>: </span><span>which rooms?</span></div>` + rooms(k, n + 'r:' + x, got, undefined, x);
@@ -20159,6 +20163,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     return `<div class="wm-all"><h3>Insulation</h3><div class="card tight">${W.INS.map(p).join('')}</div><h3>Heating</h3><div class="card tight">${p('hHeat')}</div><h3>Windows</h3><div class="card tight">${p('hWin')}</div>
       <label class="f" for="wm_note">Anything else? <span class="opt">(optional)</span></label><input type="text" id="wm_note" data-${mark}="pHeat" value="${esc((an || {}).pHeat || '')}"></div>`;
   }
+  // "c. 2016" is 2016, and nothing has been done yet next year
+  const aYear = x => { const y = (/\d{4}/.exec(x) || [''])[0]; return +y > new Date().getFullYear() ? '' : y; };
   const flip = (a, x, yes) => yes ? (a.includes(x) ? a : a.concat(x)) : a.filter(y => y !== x);
   // one tap or one letter typed: what is kept changes first, then the detail under it is drawn, so whoever listens on the page reads the new answer
   function wireOne(el) {
@@ -20170,8 +20176,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         if (f === 'a') { if (yes && x === W.NONE) { v.now = [{ h: x }]; only('a', x); } else { v.now = n.filter(y => y.h !== W.NONE && y.h !== x); if (yes) { v.now.push({ h: x, what: '', on: '', out: [], rooms: [], off: false, w: '' }); $$('[data-wf="a"]', el).forEach(i => { if (i.value === W.NONE) i.checked = false; }); } } keep(); room.innerHTML = more.heat(k, v.now); return; }
         const y = n.find(z => z.h === h); if (!y) return; if (typed) y[f] = x; else if (f === 'on') y.on = one(x); else if (f === 'out') y.out = flip(y.out, x, yes); else if (x === W.OFF) y.off = yes; else y.rooms = flip(y.rooms, x, yes); return keep();
       }
-      if (f === 'a') { if (s === 'ins') v.now = SOME.includes(x) ? Object.assign(n, { a: x }) : Object.assign(blank(k), { a: x }); else v.now = Object.assign(n, { a: x, g: x === 'A mix' ? n.g : {}, retro: x === 'Double' && n.retro }); keep(); room.innerHTML = more[s](k, v.now); return; }
-      if (typed) n[f] = f === 'year' ? x.replace(/\D/g, '') : x; else if (s === 'ins') n[f] = one(x); else if (f === 'retro') n.retro = yes;
+      if (f === 'a') { if (s === 'ins') { if (SOME.includes(n.a)) v.was = n; v.now = SOME.includes(x) ? Object.assign(SOME.includes(n.a) ? n : v.was || n, { a: x }) : Object.assign(blank(k), { a: x }); }   // a slip onto None and back loses nothing
+       else v.now = Object.assign(n, { a: x, g: x === 'A mix' ? n.g : {}, retro: x === 'Double' && n.retro }); keep(); room.innerHTML = more[s](k, v.now); return; }
+      if (typed) n[f] = f === 'year' ? aYear(x) : x; else if (s === 'ins') n[f] = one(x); else if (f === 'retro') n.retro = yes;
       else if (f === 'g') { if (yes) n.g[x] = []; else delete n.g[x]; if (!n.g.Double) n.retro = false; part2('g'); part2('retro'); }
       else if (f === 'f') { if (yes && x === 'Not sure') { n.f = { [x]: [] }; only('f', x); } else { delete n.f['Not sure']; if (yes) { n.f[x] = []; $$('[data-wf="f"]', el).forEach(i => { if (i.value === 'Not sure') i.checked = false; }); } else delete n.f[x]; } part2('f'); }
       else if (f === 'gr' || f === 'fr') { const o = n[f[0]]; if (o[h]) o[h] = flip(o[h], x, yes); }
@@ -20179,7 +20186,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     };
     el.addEventListener('input', e => { if (e.target.dataset.wf) set(e.target); });
     // a year left half typed says nothing, so it doesn't stay on the page looking as if it does
-    el.addEventListener('change', e => { if (e.target.dataset.wf === 'year') e.target.value = W.year(e.target.value); });
+    el.addEventListener('change', e => { if (e.target.dataset.wf === 'year') e.target.value = W.year(aYear(e.target.value)); });
     el.addEventListener('click', e => { const b = e.target.closest('[data-wwords]'); if (!b) return; const d = document.createElement('div'); d.innerHTML = q('In your own words', 1) + box(b.dataset.wwords, '', b.dataset.wlabel + ': in your own words'); b.replaceWith(d); $('input', d).focus(); });
   }
   // the first one still to answer, shown where it is. True when there is one
@@ -26962,10 +26969,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!an.titleOk) return 'Confirm ownership on page 1.';
     for (const k of ['work', 'wt', 'meth', 'def']) if (!an[k]) return 'Answer the property questions on page 1 (work done, leaks, methamphetamine, defects).';
     for (const k of ['work', 'wt', 'meth', 'def']) if (an[k] === 'yes' && !String(an[k + 'Detail'] || '').trim()) return 'Add details for anything answered Yes on page 1.';
-    { const w = WARMUI.gap(t.ag, an); if (w) return `Answer the ${w} question on page 1.`; }   // 133
-    if (WARMUI.on(t.ag, an) && window.WARM.pump(an)) return 'A heat pump stays with the house, but it isn\'t under Heating. Fix that on page 1.';
-    return '';
+    if (!tHasSigned(t)) { const w = WARMUI.gap(t.ag, an); if (w) return `Answer the ${w} question on page 1.`; }   // 133. Once one of them has signed, the terms are fixed: nothing here stops the next one
+    return tPumpGap(t);
   }
+  const tHasSigned = t => (t.people || []).some(x => x.signed_at);
+  const tPumpGap = t => !tHasSigned(t) && WARMUI.on(t.ag, t.an) && window.WARM.pump(t.an) ? 'A heat pump stays with the house, but it isn\'t under Heating. Fix that on page 1.' : '';
   function tReadyToSign() {
     const an = T.an, gap = tFilled(T); if (gap) return gap;
     if (window.FEE.missing(T.c)) return 'The owners haven\'t all chosen the same fee yet.';
@@ -27616,6 +27624,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const unsigned = T.people.filter(p => (p.legal_name || '').trim() && !p.signed_at);
       if (T.quick) { const e = tFilled(T); if (e) return tErr(e); }   // 122: the short page asks for everything Next asks for, ownership and the four questions too
       for (const p of [0, 1]) { const e = tValidate(p); if (e) return tErr(e + ` (page ${p + 1})`); }
+      { const e = tPumpGap(T); if (e) return tErr(e); }   // 133: asked about before it goes to them
       if (unsigned.some(p => !EMAIL_RE.test(p.email || ''))) return tErr('Add an email on page 1 for everyone still to sign, so they can sign in.');
       // signing at a distance: each person needs their own email (Tim, 26 November 2026); the database refuses a shared one too (029)
       { const named_ = T.people.filter(p => (p.legal_name || '').trim()), ems = named_.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);

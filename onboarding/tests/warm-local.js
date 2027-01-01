@@ -17,5 +17,6 @@ try {
   need(!bad && full > 4000, `a First visit says the same on the page and in the database: ${V.length} made-up visits, ${full} answers, ${bad} different`);
   q('drop table t_in'); need(q("select string_agg(k, ',') from unnest(public.warm_keys()) k") === W.KEYS.join(','), 'the same five'); need(q("select string_agg(label, ',' order by position) from public.profile_keys where key = any (public.warm_keys())") === W.KEYS.map(k => W.LABEL[k]).join(','), 'under the same names');
   q(M('133_heating_questions_undo.sql'), '-1'); need(q(look) === before, 'the undo puts everything back'); q(M('133_heating_questions.sql'), '-1');
+  q("insert into public.properties (address) values ('1 Rbagain Street'); insert into public.property_fact_values (property_id, key, value, source) select id, 'hHeat', '\"Heat pump\"', 'tim' from public.properties where address = '1 Rbagain Street'"); q(M('133_heating_questions_undo.sql'), '-1'); q(M('133_heating_questions.sql'), '-1'); need(q("select count(*) from public.profile_keys where key = any (public.warm_keys())") === '5', 'and it goes back on after an undo that left answers behind');
 } catch (e) { console.log(String(e.stderr || e.stack || e).slice(0, 3000)); process.exitCode = 1; } finally { sh(['dropdb', '--force', DB]); }
 console.log(process.exitCode ? 'FAILED' : 'PASS');

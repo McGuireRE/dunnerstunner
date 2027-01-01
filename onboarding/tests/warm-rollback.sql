@@ -16,12 +16,12 @@ begin
   insert into public.agreement_people (agreement_id, legal_name, email, position, user_id) values (se, 'Robin Rbone', 'rb-one@example.com', 1, u[2]) returning id into per;
   insert into public.agreements (ref, address, status, sent_at, config, answers) values ('RB-133-BACK', '13 Rbwarm Street, Rbvale', 'draft', now(), '{"pct":"2"}', '{}') returning id into dsent;
   select md5(coalesce(string_agg(s.id::text || s.snapshot::text || s.snapshot_sha256, ',' order by s.id), '')) into sigs from public.signatures s;
-  select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc), ',' order by p.oid::regprocedure::text)) into fns from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname not in ('desc_keys', 'fv_composed_keys', 'fv_compose', 'agent_property_export');
+  select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc), ',' order by p.oid::regprocedure::text)) into fns from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname not in ('profile_sync_draft', 'desc_keys', 'fv_composed_keys', 'fv_compose', 'agent_property_export');
   select md5(string_agg((to_jsonb(a) - 'updated_at')::text, ',' order by a.id)) into ags from public.agreements a; select md5(string_agg((to_jsonb(p) - 'updated_at')::text, ',' order by p.id)) into files from public.properties p; select count(*) into facts from public.property_fact_values;
 
 __MIGRATION__
 
-  CHECK('no other function changed', (select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc), ',' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname not in ('desc_keys', 'fv_composed_keys', 'fv_compose', 'agent_property_export', 'warm_keys', 'warm_line', 'fv_warm')) = fns);
+  CHECK('no other function changed', (select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc), ',' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname not in ('profile_sync_draft', 'desc_keys', 'fv_composed_keys', 'fv_compose', 'agent_property_export', 'warm_keys', 'warm_line', 'fv_warm')) = fns);
   CHECK('no agreement says anything else', (select md5(string_agg((to_jsonb(a) - 'updated_at' - 'home_questions')::text, ',' order by a.id)) from public.agreements a) = ags);
   CHECK('no property file does', (select md5(string_agg((to_jsonb(p) - 'updated_at')::text, ',' order by p.id)) from public.properties p) = files and (select count(*) from public.property_fact_values) = facts);
   CHECK('a draft nobody has been sent is asked them, and keeps its words', (select home_questions and answers->>'pHeat' = 'Above and below' from public.agreements where id = dr));
@@ -42,6 +42,12 @@ __MIGRATION__
   CHECK('each a fact with where it came from', (select count(*) = 5 and bool_and(v.source = 'agreement') from public.property_profile c join public.property_fact_values v on v.id = c.value_id where c.property_id = pid and c.key = any (public.warm_keys())));
   j := public.agent_property_export(pid, false); CHECK('the export says all of it', j->'property'->'description'->>'heating' = 'Ceiling insulation: Yes; blanket or segments; about 2016. Underfloor insulation: Concrete floor. Wall insulation: Not sure. Heating: Heat pump (lounge) · Wood burner (lounge). Windows: Double; frames: timber. Above and below');
   CHECK('and only the older words where there are no others', public.warm_line('{"pHeat":"Woodfire"}') = '"Woodfire"' and public.warm_line('{}') is null and public.warm_line('{"hHeat":"Heat pump"}') = '"Heating: Heat pump"');
+
+  insert into public.agreements (ref, property_id, address, status, sent_at, config, answers, home_questions) values ('RB-133-OLD', pid, '9 Rbwarm Street, Rbvale', 'draft', now(), '{"pct":"2"}', '{"pHeat":"One box"}', false) returning id into old1;
+  perform public.agent_profile_set(pid, 'hHeat', '"Pellet fire"'); perform public.agent_profile_set(pid, 'pBed', '"4"');
+  perform public.profile_sync_draft(pid, 'hHeat'); perform public.profile_sync_draft(pid, 'pBed');   -- as a First visit, or his choice on the file, does
+  CHECK('a fact on the file goes onto a draft that is asked', (select answers->>'hHeat' = 'Pellet fire' and answers->>'pBed' = '4' from public.agreements where id = dr));
+  CHECK('and never one of the five onto one that isn''t', (select not (answers ?| public.warm_keys()) and answers->>'pBed' = '4' from public.agreements where id = old1));
 
   -- a First visit's taps
   perform public.agent_fv_start(fv, p2, '17 Rbwarm Street, Rbvale', 'address', null, now());

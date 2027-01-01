@@ -5375,10 +5375,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!an.titleOk) return 'Confirm ownership on page 1.';
     for (const k of ['work', 'wt', 'meth', 'def']) if (!an[k]) return 'Answer the property questions on page 1 (work done, leaks, methamphetamine, defects).';
     for (const k of ['work', 'wt', 'meth', 'def']) if (an[k] === 'yes' && !String(an[k + 'Detail'] || '').trim()) return 'Add details for anything answered Yes on page 1.';
-    { const w = WARMUI.gap(t.ag, an); if (w) return `Answer the ${w} question on page 1.`; }   // 133
-    if (WARMUI.on(t.ag, an) && window.WARM.pump(an)) return 'A heat pump stays with the house, but it isn\'t under Heating. Fix that on page 1.';
-    return '';
+    if (!tHasSigned(t)) { const w = WARMUI.gap(t.ag, an); if (w) return `Answer the ${w} question on page 1.`; }   // 133. Once one of them has signed, the terms are fixed: nothing here stops the next one
+    return tPumpGap(t);
   }
+  const tHasSigned = t => (t.people || []).some(x => x.signed_at);
+  const tPumpGap = t => !tHasSigned(t) && WARMUI.on(t.ag, t.an) && window.WARM.pump(t.an) ? 'A heat pump stays with the house, but it isn\'t under Heating. Fix that on page 1.' : '';
   function tReadyToSign() {
     const an = T.an, gap = tFilled(T); if (gap) return gap;
     if (window.FEE.missing(T.c)) return 'The owners haven\'t all chosen the same fee yet.';
@@ -6029,6 +6030,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const unsigned = T.people.filter(p => (p.legal_name || '').trim() && !p.signed_at);
       if (T.quick) { const e = tFilled(T); if (e) return tErr(e); }   // 122: the short page asks for everything Next asks for, ownership and the four questions too
       for (const p of [0, 1]) { const e = tValidate(p); if (e) return tErr(e + ` (page ${p + 1})`); }
+      { const e = tPumpGap(T); if (e) return tErr(e); }   // 133: asked about before it goes to them
       if (unsigned.some(p => !EMAIL_RE.test(p.email || ''))) return tErr('Add an email on page 1 for everyone still to sign, so they can sign in.');
       // signing at a distance: each person needs their own email (Tim, 26 November 2026); the database refuses a shared one too (029)
       { const named_ = T.people.filter(p => (p.legal_name || '').trim()), ems = named_.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);

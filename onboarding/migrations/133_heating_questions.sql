@@ -23,8 +23,32 @@ create function public.warm_keys() returns text[] language sql immutable set sea
 create or replace function public.desc_keys() returns text[] language sql immutable as $$ select array['pType','pYear','pBed','pBath','pFloor','pLand','pBuild','pPark','hCeil','hUnder','hWalls','hHeat','hWin','pHeat','pLove','chattels','chatOther'] $$;
 insert into public.profile_keys (key, label, grp, position, vendor, ql_column)
   select k.key, k.label, h.grp, k.position, h.vendor, null from public.profile_keys h, (values ('hCeil', 'Ceiling insulation', 85), ('hUnder', 'Underfloor insulation', 86), ('hWalls', 'Wall insulation', 87), ('hHeat', 'Heating', 88), ('hWin', 'Windows', 89)) k(key, label, position)
-   where h.key = 'pHeat';
+   where h.key = 'pHeat'
+  on conflict (key) do update set label = excluded.label, grp = excluded.grp, position = excluded.position, vendor = excluded.vendor;   -- put back on after its undo
 update public.profile_keys set label = 'Heating and insulation notes' where key = 'pHeat';
+
+-- a fact on the home's file goes onto a draft as it did, but never one of the five onto a draft that isn't asked them: that one keeps its one box
+CREATE OR REPLACE FUNCTION public.profile_sync_draft(p_property uuid, p_key text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare f public.property_fact_values; ag public.agreements;
+begin
+  if coalesce(current_setting('app.profile_backfill', true), '') = 'on' or not (p_key = any (public.desc_keys())) then return; end if;
+  select v.* into f from public.property_profile c join public.property_fact_values v on v.id = c.value_id where c.property_id = p_property and c.key = p_key;
+  if f.id is null or f.value is null then return; end if;
+  for ag in select * from public.agreements a where a.property_id = p_property and a.status = 'draft' and a.signed_at is null
+              and (a.home_questions or not (p_key = any (public.warm_keys())))
+              and not exists (select 1 from public.agreement_people x where x.agreement_id = a.id and x.signed_at is not null) loop
+    if (ag.answers ->> p_key) is not distinct from (f.value #>> '{}') then continue; end if;
+    begin
+      update public.agreements set answers = coalesce(answers, '{}'::jsonb) || jsonb_build_object(p_key, case when jsonb_typeof(f.value) in ('string', 'array') then f.value else to_jsonb(f.value #>> '{}') end)
+       where id = ag.id and status = 'draft';
+    exception when others then perform public.shared_note('profile_sync_draft', jsonb_build_object('agreement', ag.id, 'key', p_key, 'error', sqlerrm)); end;
+  end loop;
+end $function$;
 
 -- all of it on one line, for the property export
 create function public.warm_line(d jsonb) returns jsonb language sql immutable set search_path = public as $$

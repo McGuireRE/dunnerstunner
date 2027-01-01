@@ -91,6 +91,26 @@ begin
   values (p_property, coalesce(auth.jwt()->>'email', 'agent'), 'exported', jsonb_build_object('schema', 'mre.property/1', 'items', jsonb_array_length(items), 'public_records', jsonb_array_length(recs), 'details', coalesce(p_details, false)));
   return out;
 end $function$;
+CREATE OR REPLACE FUNCTION public.profile_sync_draft(p_property uuid, p_key text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare f public.property_fact_values; ag public.agreements;
+begin
+  if coalesce(current_setting('app.profile_backfill', true), '') = 'on' or not (p_key = any (public.desc_keys())) then return; end if;
+  select v.* into f from public.property_profile c join public.property_fact_values v on v.id = c.value_id where c.property_id = p_property and c.key = p_key;
+  if f.id is null or f.value is null then return; end if;
+  for ag in select * from public.agreements a where a.property_id = p_property and a.status = 'draft' and a.signed_at is null
+              and not exists (select 1 from public.agreement_people x where x.agreement_id = a.id and x.signed_at is not null) loop
+    if (ag.answers ->> p_key) is not distinct from (f.value #>> '{}') then continue; end if;
+    begin
+      update public.agreements set answers = coalesce(answers, '{}'::jsonb) || jsonb_build_object(p_key, case when jsonb_typeof(f.value) in ('string', 'array') then f.value else to_jsonb(f.value #>> '{}') end)
+       where id = ag.id and status = 'draft';
+    exception when others then perform public.shared_note('profile_sync_draft', jsonb_build_object('agreement', ag.id, 'key', p_key, 'error', sqlerrm)); end;
+  end loop;
+end $function$;
 create or replace function public.desc_keys() returns text[] language sql immutable as $$ select array['pType','pYear','pBed','pBath','pFloor','pLand','pBuild','pPark','pHeat','pLove','chattels','chatOther'] $$;
 update public.profile_keys set label = 'Heating' where key = 'pHeat';
 drop function public.fv_warm(jsonb, text[], text[]);
