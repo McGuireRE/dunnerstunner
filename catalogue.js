@@ -1,5 +1,6 @@
 /* McGuire Real Estate shared marketing catalogue: used by the packages page and the onboarding system.
-   Edit prices here once and both update. */
+   Edit prices here once and both update. When a price changes, put BOOK up by one and the old price in OLD_BOOKS: a list
+   somebody has already chosen keeps the prices it was chosen at (plan-core.js), and only new ones take today's. */
 /* Price catalogue (all prices incl. GST, current to October 2026) ── */
 var CATALOGUE = [
   { sec: 'Always included', note: 'No charge', items: [
@@ -26,7 +27,7 @@ var CATALOGUE = [
     { id: 'audience', name: 'Trade Me Audience Boost', desc: 'Extra exposure for your Trade Me listing', sup: 'Trade Me', price: 199 },
   ]},
   { sec: 'realestate.co.nz upgrades', note: 'Standard listing included. Choose one upgrade', items: [
-    { id: 'rc_bronze', group: 'rc', name: 'realestate.co.nz Bronze', desc: 'Feature until sold, Showcase Carousel 3 weeks, 3 refreshes', sup: 'realestate.co.nz', price: 289 },
+    { id: 'rc_bronze', group: 'rc', name: 'realestate.co.nz Bronze', desc: 'Feature until sold, Showcase Carousel 3 weeks, 3 refreshes', sup: 'realestate.co.nz', price: 85 },
     { id: 'rc_silver', group: 'rc', name: 'realestate.co.nz Silver', desc: 'Premium Feature 4 weeks, Feature until sold, Showcase Carousel 4 weeks, 4 refreshes', sup: 'realestate.co.nz', price: 275 },
     { id: 'rc_gold',   group: 'rc', name: 'realestate.co.nz Gold', desc: 'Premium Feature 6 weeks, Feature until sold, Showcase Carousel 6 weeks, 12 refreshes', sup: 'realestate.co.nz', price: 449 },
     { id: 'rc_plat',   group: 'rc', name: 'realestate.co.nz Platinum', desc: 'Premium Feature and Showcase Carousel until sold, 19 refreshes over 8 weeks, Digital Exposure included', sup: 'realestate.co.nz', price: 849 },
@@ -77,7 +78,15 @@ var PACKAGES = {
     items: { ...BASE, rc_bronze: 1, m_launch: 1, s2: 1 } },
   premium: { name: 'Premium', price: 6000, tagline: 'Professional photo and video, combined with targeted print and social to maximise reach.',
     items: { ...BASE, rc_silver: 1, rc_dx: 1, m_pv: 1, s2: 1, star4: 2, star2: 2 } },
-  elite: { name: 'Elite', price: 11000, tagline: 'Full media production, a strong print presence and an extended social campaign.',
+  elite: { name: 'Elite', price: 12000, tagline: 'Full media production, a strong print presence and an extended social campaign.',
     items: { ...BASE, rc_plat: 1, m_full: 1, s3: 1, star4: 1, star2: 1, starfull: 1, odt8: 1, odt4: 1, odt2: 1 } },
 };
 
+/* Which price list a choice was made from. 1: until 1 January 2027. 2: Elite $12,000 and realestate.co.nz Bronze $85 (Tim, 1 January 2027).
+   A choice with no number on it was made from list 1. */
+var BOOK = 2;
+var OLD_BOOKS = { 1: { items: { rc_bronze: 289 }, packages: { elite: 11000 } } };
+function bookPrice(kind, key, book) {
+  for (var b = book >= 1 ? Math.floor(book) : 1; b < BOOK; b++) { var o = (OLD_BOOKS[b] || {})[kind] || {}; if (o[key] !== undefined) return o[key]; }
+  return ((kind === 'packages' ? PACKAGES : ITEMS)[key] || {}).price || 0;
+}

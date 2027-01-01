@@ -18,12 +18,12 @@ const is = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) errs.push
     const k = await K.kit(b, errs, { scheme }), p = k.p, expect = (c, m) => { if (!c) errs.push(scheme + ': ' + m); };
     const shot = async n => { await p.evaluate(() => scrollTo(0, 0)); await p.screenshot({ path: `${OUT}steps_${n}_${scheme}.png` }); };
     const fine = async w => { expect(!(await k.side()), 'sideways scroll: ' + w); expect(!/\u2014/.test(await p.evaluate(() => document.getElementById('main').innerText)), w + ': an em dash'); };
-    const pick = (n, v) => p.click(`label:has(input[name="${n}"][value="${v}"])`), next = async ms => { await p.click('#next'); await k.wait(ms || 2600); };
+    const pick = (n, v) => p.click(n === 'apsPlan' ? `#apsPlan [data-pkg="${v}"]` : `label:has(input[name="${n}"][value="${v}"])`), next = async ms => { await p.click('#next'); await k.wait(ms || 2600); };
     const heads = () => p.evaluate(() => [...document.querySelectorAll('#stPage h2')].filter(h => h.offsetParent).map(h => h.textContent.trim())), at = k.where;
     const s = K.seed(); s.property_documents = []; await k.signIn(s); await k.go('appraisals/new/' + ID.P14, 1500);
     // a new appraisal opens at step 1
     await p.click('#apsStartProp'); await k.wait(3000); const id = ((await at()).match(/^appraisals\/([^/]+)\/step\/1$/) || [])[1]; expect(!!id, 'starts at step 1: ' + await at()); const av = async () => (await k.db()).appraisal_views.find(x => x.id === id);
-    { const h = await heads(); expect(h.includes('The home') && h.includes('Who it\'s for') && h.includes('Header photo or video') && !h.includes('Your range') && !h.includes('Header image or video') && !h.includes('What I heard from you'), 'step 1 shows only its own: ' + h.join(' | ')); }
+    { const h = await heads(); expect(h[0] === 'Your fee for them' && h.includes('The home') && h.includes('Who it\'s for') && h.includes('Header photo or video') && !h.includes('Your range') && !h.includes('Header image or video') && !h.includes('What I heard from you'), 'step 1 shows only its own: ' + h.join(' | ')); }
     expect(await p.locator('#pNav').isHidden() && await p.locator('#next').isVisible(), 'its own bar at the foot'); await fine('step 1'); await shot('1');
     // it can't be ticked without who it's for; he can leave it
     await p.fill('#apsFor', ''); await next(); expect(/still needs who it's for/.test(await k.text('#stMsg')), 'needs a name: ' + await k.text('#stMsg')); expect(!((await av()).setup.steps), 'not ticked'); await p.click('#stLater'); await k.wait(2500); expect(/step\/2$/.test(await at()), 'left for later: ' + await at());
@@ -48,7 +48,7 @@ const is = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) errs.push
     // from another step he is told what is waiting, and where
     await k.go(`appraisals/${id}/check`, 2500); expect(/Typed, but not in it yet/.test(await k.text('#stCheck')) && /step 6/.test(await k.text('#stHeld')), 'Check and send says so: ' + await k.text('#stHeld')); await shot('check_held');
     await k.go(`appraisals/${id}/step/6`, 3000); await p.fill('#absAdBody', 'A bright home by the park.'); await shot('6'); await next(3200); r = await av(); expect(/step\/7$/.test(await at()) && r.setup.home.ad.body === 'A bright home by the park.' && r.setup.plan === 'premium' && r.sections.length > 5, 'saved, and the appraisal written: ' + JSON.stringify([await at(), r.setup.home, r.setup.plan, r.sections.length, await k.text('#stMsg')]));
-    { const h = await heads(); expect(String(h) === String(['Key documents', 'The closing panel', 'Your fee for them', 'Questions']), 'step 7: ' + h.join(' | ')); } await fine('step 7'); await shot('7');
+    { const h = await heads(); expect(String(h) === String(['Key documents', 'The closing panel', 'Questions']), 'step 7: ' + h.join(' | ')); } await fine('step 7'); await shot('7');
     // the hub, the home's page and the list all lead here
     await k.go(`appraisals/${id}/steps`, 1500); expect(/6 of 7 done/.test(await k.text('#stHub')) && /Next: Details and sign-up/.test(await k.text('#stHub')), 'the hub: ' + (await k.text('#stHub')).slice(0, 200)); await fine('the hub'); await shot('hub');
     await k.go('properties/' + ID.P14, 2500); await p.click('#pf-apr > summary'); expect(/6 of 7 done/.test(await k.text('#apsTile .st-card')), 'the progress card: ' + await k.text('#apsTile')); await fine('the property'); await p.locator('#apsTile').scrollIntoViewIfNeeded(); await p.screenshot({ path: `${OUT}steps_card_${scheme}.png` }); await p.click('#apsTile .st-card .btn.primary'); await k.wait(2800); expect(/step\/7$/.test(await at()), 'Carry on: ' + await at());

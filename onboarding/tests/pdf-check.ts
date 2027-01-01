@@ -82,6 +82,11 @@ const fee = (await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, conf
 expect(fee.includes("a $650 administration fee (including GST)") && !fee.includes("a $575 administration fee"), "the Vendor Guide uses the agreement's fee");
 const nofee = (await text(await NEW.buildAgreementPdf({ ...base, ag: { ...ag, config: { ...config, adminOn: false } }, sigs: [], appendix: { set: NEW.APPENDIX_SET, reaGuide: null } }), "fee-none")).replace(/\s+/g, " ");
 expect(nofee.includes("marketing costs; no administration fee applies to your agreement."), "no administration fee: the Vendor Guide says so");
+// 133: insulation, heating and windows, each answer on its own line of Schedule 1, and what was typed before kept under them. Without them the one line stands as it always did
+const warmAg = { ...ag, answers: { ...ag.answers, hCeil: "Yes; blanket or segments; about 2016; certificate or invoice", hUnder: "Concrete floor", hWalls: "Not sure", hHeat: "Central heating (runs on diesel; radiators; lounge) · Wood burner (lounge)", hWin: "A mix: triple (main bedroom), double (lounge); frames: thermally broken aluminium", pHeat: "RBOLDWORDS" } };
+const warmT = (await text(await NEW.buildAgreementPdf({ ...base, ag: warmAg, sigs: [], appendix: { set: NEW.APPENDIX_SET, reaGuide: null } }), "warm")).replace(/\s+/g, " ");
+for (const w of ["Ceiling: insulated (blanket or segments, about 2016). The Client has a certificate or invoice.", "Underfloor: concrete floor.", "Walls: not known to the Client.", "Central heating (runs on diesel; radiators; lounge).", "Wood burner (lounge).", "Triple glazed (main bedroom).", "Double glazed (lounge).", "Thermally broken aluminium frames.", "RBOLDWORDS"]) expect(warmT.includes(w), "the agreement says: " + w);
+expect(!/Heating and insulation [^n]/.test(warmT) && /Heating and insulation /.test(nofee), "the one line only where the questions weren't asked");
 
 // 3. Guide files missing: an unsigned draft gets the Vendor Guide and Complaints, and nothing about the REA guide
 serve({ agency: { file: "test-guide.pdf", version: "TEST-1" } }, {});

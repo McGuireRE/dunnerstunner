@@ -20,6 +20,7 @@ lbx = read('lightbox-core.js')
 drg = read('drag-order-core.js')   # the shared drag-to-reorder engine (Tim, 15 December 2026)
 addr = read('add-core.js')   # the one Add button: a card's + and its short menu (Tim, 28 December 2026)
 stp = read('step-scale-core.js')   # the shared step scale (066, Tim, 16 December 2026: the seven-step comparison on the comparables)
+warmc, warmui = read('warm-core.js'), read('warm-ui.js')   # 133: insulation, heating and windows: the answers and the agreement's words, then the questions on a page
 twoh = read('two-hands-core.js')   # an agreement Tim and an owner change at the same moment: whose change goes where
 keepc, keepui = read('keep-core.js'), read('keep-ui.js')   # 113: pages that save as Tim types (the rules, then the one copy of the store, line, undo and marks)
 uns = read('unsaved-core.js')   # what is typed on a page and not saved yet (Tim, 26 December 2026), for the question asked on leaving
@@ -34,7 +35,7 @@ arc = read('area-report-core.js')   # 086: the area report's one drawing, for Ti
 pipe, pipeui = read('pipeline-core.js'), read('pipeline-ui.js')   # 107: the pipeline map, suburbs, What's nearby and LockedOn (rules, then the pages)
 ltag, profui = read('lead-tag-core.js'), read('profile-ui.js')   # 105: the Lead tag's rules; 106: the circle picture and header on a person's or a home's page
 prosc, prosui = read('pros-core.js'), read('pros-ui.js')   # 115: Professionals beside People: lawyers, agents and trades (rules, then the pages)
-aplc, planui = read('plan-core.js'), read('plan-ui.js')   # the marketing plan sellers build on page two of an appraisal: the rules and the money, then the pages
+aplc, packui, planui = read('plan-core.js'), read('pack-ui.js'), read('plan-ui.js')   # (pack-ui: the open list with the packages as buttons, on every screen) the marketing plan sellers build on page two of an appraisal: the rules and the money, then the pages
 feec, feeg, sgnc, sgnui = read('fee-core.js'), read('fee-graph.js'), read('signup-core.js'), read('signup-ui.js')   # 119: the fee's rules, then the appraisal's last page (the sign-up page): its rules and words, then the screens
 cool = read('cool-core.js')   # how long owners have to change their mind, and the words for it (the PDF uses it too)
 askc, askui = read('asks-core.js'), read('asks-ui.js')   # 128: the questions between an appraisal's pages: the rules and the standard questions, then the popups and where Tim prepares them
@@ -167,6 +168,7 @@ html = f'''<!doctype html>
 {aplc}
 </script>
 <script>
+{packui}
 {planui}
 </script>
 <script>
@@ -233,6 +235,12 @@ html = f'''<!doctype html>
 </script>
 <script>
 {keepc}
+{warmc}
+</script>
+<script>
+{warmui}
+</script>
+<script>
 {twoh}
 </script>
 <script>
@@ -269,7 +277,7 @@ print('built', os.path.normpath(out), len(html), 'bytes')
 
 # The portal bundle: the styles and page markup go in first, then each script runs as its own script element, in the same
 # order as index.html, so the app behaves the same. It runs only after the shell has said it is the portal (window.MRE_PORTAL).
-parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, addr, stp, uns, qa, mkt, appr, plists, fvcore, tlc, tiles, shp, byd, arc, cpn, pipe, pipeui, ltag, apst, stepui, aplc, planui, feec, cool, feeg, sgnc, sgnui, askc, askui, wayui, qkc, qkui, docc, docui, rlc, rlui, boxui, docany, profui, prosc, prosui, shic, shiui, clu, keepc, twoh, keepui, ptime, ptc, pptime, srch, srchui, lck, dyc, js]   # every script of index.html, in its order (the signing and negotiation cores too)
+parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, addr, stp, uns, qa, mkt, appr, plists, fvcore, tlc, tiles, shp, byd, arc, cpn, pipe, pipeui, ltag, apst, stepui, aplc, packui, planui, feec, cool, feeg, sgnc, sgnui, askc, askui, wayui, qkc, qkui, docc, docui, rlc, rlui, boxui, docany, profui, prosc, prosui, shic, shiui, clu, keepc, warmc, warmui, twoh, keepui, ptime, ptc, pptime, srch, srchui, lck, dyc, js]   # every script of index.html, in its order (the signing and negotiation cores too)
 bundle = ('/* McGuire Real Estate portal: built by onboarding/src/build.py from onboarding/src. Do not edit by hand. */\n'
           '(function () {\n'
           '  if (!window.MRE_PORTAL) return;\n'

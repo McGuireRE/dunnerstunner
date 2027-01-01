@@ -241,10 +241,12 @@
         <details class="sg-fold"${shut(act)}><summary>A trust or company, someone acting for them, or GST</summary><div class="choices">${[['Owners', 'They own it personally'], ['Trustee', 'As trustees of a trust'], ['Director', 'As directors of a company'], ['Authorised signatory, agent or attorney', 'On someone else\'s behalf']].map(([v, t]) => H.TF.radio('an', 'capacity', v, t, '', 'Owners')).join('')}</div>
           <div data-treveal="an:capacity:Trustee|Director|Authorised signatory, agent or attorney">${H.TF.text('an', 'entity', 'Name of the trust, company or person they act for')}</div><div class="f">GST registered for this sale?</div><div class="choices two">${H.TF.radio('an', 'gst', 'no', 'No', '', 'no')}${H.TF.radio('an', 'gst', 'yes', 'Yes', '', 'no')}</div><div data-treveal="an:gst:yes">${H.TF.text('an', 'gstNo', 'GST number', { im: 'numeric' })}</div></details>
         <div class="card qk-qs">${QS.map(([k, q, more, dl]) => `<div class="qk-q" role="radiogroup" aria-labelledby="qq_${k}"><span id="qq_${k}"><strong>${q}</strong><span class="small">${more}</span></span><div class="ipick two choices">${radio(k, 'no', 'No')}${radio(k, 'yes', 'Yes')}</div></div><div data-treveal="an:${k}:yes">${H.TF.area('an', k + 'Detail', dl)}</div>`).join('')}</div>
+        ${window.WARMUI.on(T.ag, an) ? window.WARMUI.html('an', an) : ''}<div id="tPump"></div>
         <details class="sg-fold" id="qtWait"><summary>Can wait</summary><div class="qk-wait">${[['rooms', 'Rooms and sizes'], ['title', 'Title reference'], ['mkt', 'Marketing'], ['buyers', 'Interested buyers'], ['access', 'Access notes']].map(([k, t]) => `<button class="btn link" type="button" data-qkchg="${k}">${t}</button>`).join('')}${H.plink(`properties/${T.ag.property_id}`, 'Photos', 'btn link')}${H.plink(`properties/${T.ag.property_id}/appraisal/new`, 'Questionnaire', 'btn link')}</div></details>
         </div></div>`;
     }
     function tableBind(T) {
+      H.warm(() => { T.an.chattels = (T.an.chattels || []).filter(x => x !== 'Heat pump'); $('[data-qkrow="stays"] strong').textContent = T.an.chattels.concat(T.an.chatOther ? [T.an.chatOther] : []).join(', ') || 'Nothing listed'; });
       const fee = () => { const cfg = Object.assign({}, T.c); $$('#tFeeBoxes [data-c]').forEach(i => { cfg[i.dataset.c] = i.value.trim(); }); const m = T.offered ? F.missing(T.c) : F.missing(cfg), ask = parseFloat(String(cfg.ask || '').replace(/[^0-9.]/g, '')) || 0;
         $('#qtFee').textContent = m ? T.offered ? 'Still being chosen' : 'Not filled in yet' : F.full(T.offered ? T.c : cfg); $('#qtEx').textContent = m ? '' : cfg.appr === 'pending' || !ask ? 'The dollar example comes with the appraisal' : `At ${cash(ask)}: ${cash(F.at(T.offered ? T.c : cfg, ask))} plus GST`; };
       fee(); ['input', 'change'].forEach(e => $('#qtFeeBox').addEventListener(e, fee)); H.feeShape(fee);
@@ -284,7 +286,7 @@
       H.main().innerHTML = `<div class="view-pad qk" id="qkPage">${T.page === 'table' ? tableHTML(T) : H.page3()}<div class="err"></div><div id="tKeepSlot"></div></div>`;
       if (T.page === 'table') tableBind(T); else { H.bind3(); signBind(); } H.reveals(); if (!T.people.some(p => p.signed_at)) H.tKeep();
       const saved = async f => { H.collect(); if (await H.save()) f(); };
-      if (T.page === 'table') { H.actions(true, 'Save and close', 'Next'); H.steer(() => saved(() => { H.saved(); H.agentDetail(T.id); }), async () => { H.collect(); const e = H.validate(0) || H.validate(1) || H.filled(T); if (e) return H.err(Q.missing(e)); saved(() => H.show('sign')); }); }
+      if (T.page === 'table') { H.actions(true, 'Save and close', 'Next'); H.steer(() => { H.collect(); const g = H.feeGap(); if (g) return H.err(g); saved(() => { H.saved(); H.agentDetail(T.id); }); }, async () => { H.collect(); const e = H.validate(0) || H.validate(1) || H.filled(T); if (e) return H.err(Q.missing(e)); saved(() => H.show('sign')); }); }
       else if (T.people.some(p => p.signed_at)) { H.actions(true, '', 'Close'); H.steer(null, () => H.agentDetail(T.id)); }
       else { H.actions(true, 'Back', 'Save and close'); H.steer(() => saved(() => H.show('table')), () => saved(() => { H.saved(); H.agentDetail(T.id); })); }
       H.top();

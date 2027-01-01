@@ -75,13 +75,13 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
 
   // ── 1. a seller shares it ──
   await p.goto(PB); await at(at0); await p.evaluate(s => { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); }, SEED()); await as(TIM); await p.goto(PB); await wait(900);
-  const sent = await rpc('agent_appraisal_send', { p_id: AV, p_recipients: [JO, KIT], p_subject: 'Your appraisal', p_body: 'Hello [the appraisal link]' });
+  const sent = await rpc('agent_appraisal_send', { p_id: AV, p_recipients: [JO, KIT], p_subject: 'Your appraisal', p_body: 'Hello [the appraisal link]', p_extras: { book: 2 } });
   expect(sent.data && sent.data.version === 1 && !(await db()).appraisal_snapshots[0].content.whats_changed, 'version 1 sent, with no "What\'s changed": ' + JSON.stringify(sent));
   const S1 = sent.data.snapshot_id;
   await at('2027-01-14T20:00:00Z'); await seller(JO);
   expect(/Want advice from someone you trust\? Share this appraisal with your lawyer, accountant or a family member\. Only the person you name can open it\./.test(await txt('#apvShare')), 'the card: ' + await txt('#apvShare'));
   expect(await p.evaluate(() => { const y = i => document.querySelector(i).getBoundingClientRect().top; return y('#apvDoc') < y('#apvShare'); }), 'near the foot, under the appraisal');
-  expect(!(await has('#apvShares')) && !(await has('#apvProceed')) && await has('#apvDoc [data-pri-open]') && await has('[data-plan-build="custom"]'), 'the seller\'s own page is as it was');
+  expect(!(await has('#apvShares')) && !(await has('#apvProceed')) && await has('#apvDoc [data-pri-open]') && await has('#aplPack [data-tick]'), 'the seller\'s own page is as it was');
   await look('01-seller-card', '#apvShare');
   await p.click('#apvShareGo'); await wait();
   expect(/anyone except another real estate agent/.test(await txt('#apvShare')) && !(await has('#apsAg')) && !(await has('[name=apsFor]')), 'the form: not an agent, no agreement to send yet');

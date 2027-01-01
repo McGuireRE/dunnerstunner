@@ -84,6 +84,7 @@ const dialogs = []; let dlgNo = false;
     await ctx.route(PK + '/onboarding/**', r => r.fulfill({ contentType: 'text/html', body: html }));
     await ctx.route(PK + '/portal**', r => r.fulfill({ contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
+    await ctx.route(PK + '/onboarding/src/plan-core.js', r => r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(ROOT, 'onboarding', 'src', 'plan-core.js'), 'utf8') }));
     await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message));
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Not found|net::ERR|Agent only|sent copy never changes/.test(m.text())) errs.push('console: ' + m.text()); });
@@ -167,14 +168,14 @@ const dialogs = []; let dlgNo = false;
   out.refused = await p.evaluate(async ([s, m]) => { const c = window.supabase.createClient(); const r = await c.functions.invoke('repo-link', { body: { snapshot: s, bucket: 'appraisal-media', path: m } }); return r.error ? r.error.status : 200; }, [snap.id, M3]);
   expect(out.refused === 403, 'a photo outside the copy: refused (' + out.refused + ')');
   // 118: Build your own is on the page itself now (appraisal-plan.test.js); a copy sent before still links to the packages page builder
-  expect(!(await p.$('#apvBuild')) && !!(await p.$('[data-plan-build="custom"]')), 'built on the page'); await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.appraisal_snapshots[0].content.look = 15; localStorage.setItem('mockdb', JSON.stringify(d)); }); await p.reload(); await wait(p, 2000);
+  expect(!(await p.$('#apvBuild')) && !!(await p.$('#aplPack [data-tick]')), 'built on the page'); await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); const c = d.appraisal_snapshots[0].content; c.look = 15; c.sections.forEach(s => { if (s.type === 'plans') { delete s.book; delete s.start; } }); localStorage.setItem('mockdb', JSON.stringify(d)); }); await p.reload(); await wait(p, 2000);
   const build = await p.getAttribute('#apvBuild', 'href'); out.build = build;
   expect(build === PK + '/?ap=' + AV + '&from=premium#custom', 'Build your own: the packages page builder, with the way back');
 
   // ── 3. Build your own, and back ──
   // an ordinary visitor with #custom gets the packages page exactly as before
   await p.goto(PK + '/#custom'); await wait(p, 700);
-  expect(await p.evaluate(() => document.getElementById('cover').classList.contains('active') && !document.getElementById('custom').classList.contains('active') && !document.getElementById('ap-back') && !document.getElementById('ap-save')), 'no ?ap=: the packages page as before, even with #custom');
+  expect(await p.evaluate(() => document.getElementById('custom').classList.contains('active') && !document.getElementById('cover').classList.contains('active') && !document.getElementById('ap-back') && !document.getElementById('ap-save')), 'no ?ap=: the packages page opens on its list (132), with nothing of an appraisal');
   await p.goto(build); await wait(p, 900); await shot(p, '5_builder');
   expect(await p.evaluate(() => document.getElementById('custom').classList.contains('active')), 'the builder opens at #custom');
   expect(/Back to your appraisal/.test(await p.textContent('#ap-back')) && (await p.getAttribute('#ap-back-link', 'href')) === 'onboarding/?appraisal=' + AV, '"Back to your appraisal" at the top of the builder');
