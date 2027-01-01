@@ -3,7 +3,7 @@
 // stages (TLC.STAGES) are not touched. The page: people-time.js.
 //   PTC.rows(goals, o)      goals: the leads as the page has them, open selling ones. o { today, tracks (agent_lead_tracks' leads), dnc(id), homePk(goal),
 //                           nzDay(time) }. Gives { rows, dnc }: a row a person (or a home nobody is on), and the rows left out as do not contact
-//   PTC.groups(rows, by, today)   by 'urgency' or 'progress': [[heading, rows]], the empty ones left out
+//   PTC.groups(rows, by, today)   by 'urgency' or 'progress': [[heading, rows]], the empty ones left out. by a day (TILES.dated, 137): one group, in that order
 //   PTC.beyond(goal, track, homePk)   its home is at Appraisal or further on, so Property has it
 //   PTC.span(rows, today)   the days the chart covers
 (function () {
@@ -43,7 +43,8 @@
     const all = [...by].map(([key, x]) => row(key, x.p, x.ls, o)); dnc = all.filter(r => r.cid && o.dnc(r.cid)); return { rows: all.filter(r => !dnc.includes(r)), dnc }; }
 
   const quiet = r => r.last || r.noted, cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-  function groups(rs, by, today) { const soon = (a, b) => cmp(a.next ? a.next.day : '~', b.next ? b.next.day : '~') || cmp(quiet(a), quiet(b)), week = C.add(today, 6);
+  function groups(rs, by, today) { if (window.TILES && window.TILES.dated(by)) { const T = window.TILES, k = r => Date.parse(T.dateOf(r.goals, by)) || 0, up = by === 'old' || by === 'updold' ? 1 : -1; return rs.length ? [[T.word(T.LEAD_BY, by), rs.slice().sort((a, b) => up * (k(a) - k(b)))]] : []; }
+    const soon = (a, b) => cmp(a.next ? a.next.day : '~', b.next ? b.next.day : '~') || cmp(quiet(a), quiet(b)), week = C.add(today, 6);
     const g = by === 'progress' ? [4, 3, 2, 1].map(k => [STEPS[k], rs.filter(r => r.step === k).sort(soon)])
       : [['Overdue', rs.filter(r => r.next && r.next.day < today).sort(soon)], ['Due this week', rs.filter(r => r.next && r.next.day >= today && r.next.day <= week).sort(soon)], ['No next step', rs.filter(r => !r.next).sort((a, b) => cmp(quiet(a), quiet(b)))], ['Coming up', rs.filter(r => r.next && r.next.day > week).sort(soon)]];
     return g.filter(x => x[1].length); }
