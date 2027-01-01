@@ -631,7 +631,7 @@
   // today's, so an Elite chosen at $11,000 stays there until he taps it again and nothing ever goes up by itself. No number: chosen before 1 January 2027
   function planBook(rec) {
     if (typeof APL === 'undefined') return undefined; const P = ((rec && rec.sections) || []).find(x => x && x.type === 'plans'), p = planPick(rec && rec.setup);
-    if (rec && rec.status === 'sent') return P ? P.book || 1 : p.book || APL.now();   // sent with no packages in it: nobody was shown a price, so it is the one he chose at, else today's
+    if (rec && rec.status === 'sent' && P) return P.book || 1;   // sent with no packages in it: nobody was shown a price, so it is as it was before it went
     const was = p.book || (P && p.plan && (P.items || []).some(i => i && i.rec && i.key === p.plan) ? P.book || 1 : 0); if (!was || !p.plan || (p.plan === 'custom' && !p.sel)) return APL.now();
     return APL.held(APL.recommended(p.plan, APL.bandOf((rec.fields || {}).ranges), p.sel), was);
   }

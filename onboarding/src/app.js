@@ -17866,11 +17866,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function apSendNow(rec, { to, sub, body, day, chg, shares }) {
     const extras = { validUntil: day }; if (chg) extras.whatChanged = chg; if ((shares || []).length) extras.shares = shares;   // 092
     try { if (okId(rec.property_id)) extras.subject = await apvSubject(rec); } catch (_) { }
-    extras.book = APPR.planBook(rec);   // 132: this page knows the open list (look 21), and which price list these packages are at
     extras.stdDocs = await apStdDocs();   // 049: the very REA guide files the live page offered
     await apCopySiteImages(rec);
     await hlCopyForSend(rec);   // 041: the header library clip, copied byte for byte into the appraisal's own header folder
     await apLibCopyForSend(rec);   // 051: each standard document's newest version, copied into the property's own docs folder
+    // 132: this page knows the open list (look 21), and which price list these packages are at. Changed on another device since he read it: he reads it again first
+    { const q = await sb.from('appraisal_views').select('id,setup,fields,sections').eq('id', rec.id), now = (q.data || [])[0], pick = r => JSON.stringify([APPR.planPick(r.setup), APPR.planBook(r)]);
+      if (q.error || !now) return { bad: 'Not sent: no signal. Nothing has changed. Try again when you have signal.' };
+      if (pick(now) !== pick(rec)) { Object.assign(rec, now); return { again: true, bad: 'Not sent. The marketing you recommend has changed since you opened this. Read the appraisal again, tick that you have, then send.' }; }
+      extras.book = APPR.planBook(now); }
     const { data, error } = await sb.rpc('agent_appraisal_send', { p_id: rec.id, p_recipients: to, p_subject: sub, p_body: body, p_extras: extras });
     if (error || !data) return { bad: netErr(error) ? 'Not sent: no signal. Nothing has changed. Try again when you have signal.' : 'Not sent: ' + ((error && error.message) || 'try again.') };
     JDIRTY = false;
@@ -17982,8 +17986,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // what the look draws beyond the appraisal's own record, frozen with it: their "Yours" figures (worked out as this page does) and
       // copies of Tim's picture and About images in the appraisal's own folder (the database adds the suburb's sales and his About and
       // contact as they are now, and seals the lot)
-      const { data, bad, mail: r } = await apSendNow(rec, { to, sub, body, day, chg, shares: shs.map(x => x.dataset.apsendshare) });
-      if (bad) { sb_.disabled = false; atBtn(sb_, bad, 'err'); return; }
+      const { data, bad, again: reread, mail: r } = await apSendNow(rec, { to, sub, body, day, chg, shares: shs.map(x => x.dataset.apsendshare) });
+      if (bad) { sb_.disabled = false; if (reread) $('#apRead').checked = false; atBtn(sb_, bad, 'err'); return; }
       const sm = data.share_mail_ids && data.share_mail_ids.length ? await apShareMail(data.share_mail_ids) : null;   // 092
       const lo = (data.left_out || []);
       $('#apSendDone').innerHTML = `<div class="card ${r.ok ? 'okc' : 'warnc'} tight" id="apSentNote"><p style="margin:0"><strong>${r.ok ? `Sent: version ${esc(data.version)}` : `Saved as sent (version ${esc(data.version)}), but the email didn't go`}</strong></p><p class="small" style="margin:6px 0 0">${esc(r.msg)}</p>
