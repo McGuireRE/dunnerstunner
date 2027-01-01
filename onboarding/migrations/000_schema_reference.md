@@ -1751,7 +1751,7 @@ tests/settings-where-practice.sql, built from it).
   (one text a day covering every suburb chosen).
 - Undo: drop `report_texts_suburbs_check` first, then the six functions (as create or replace) and `report_text_sold` (with its revoke) from
   071; the columns can stay. Before 077 is applied again, set `suburbs = array[suburb]` on every request with a suburb.
-- `text_log.sale_ids uuid[]`: the sales a sale text covered. A number is never texted the same sale twice, from any sign-up
+- `text_log.sale_ids uuid[]`: the sales a sale text covered (from 129, none that was over 35 days old when it was filed). A number is never texted the same sale twice, from any sign-up
   (one taken out of the library and added again counts as new); 071's shortcut (a
   second sign-up's mark moved on by the first one's text) is gone.
 Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/texts-suburbs-practice.sql, built from it; `--all-of-071` runs
@@ -2594,7 +2594,7 @@ No new table or column. `DATA-CARE-PLAN.md` is the brief, with how to undo it.
   the old date, with your corrections on it, so nothing was changed on this one".
 - `agent_sales_gaps(p_limit default 200)` (is_agent): `{left: {sales, bathrooms, photos}, months, sales: [{id, address, suburb, sold_on, price, needs}]}`,
   newest first: homes with no bathroom count, any sale with no photos, less what was looked at.
-- `agent_sales_run_start`: `from_month` is the earlier of last month and the last month a finished update reached, so failed updates leave no gap.
+- `agent_sales_run_start`: `from_month` is the earlier of last month and the last month a finished update reached, so failed updates leave no gap. (129: three months back, not last month.)
 - `agent_appraisal_send` refuses an advertisement (the sealed `home` section's `ad`) that holds `{{reach}}`, in the page's own words.
 - `appraisal_media_library_once`: a unique index on (`comp_id`, `file_name`) for a Sales library photo's name (`reinz_<number>_<hex>.jpg`) only. The
   refusal is code 23505, `duplicate key value violates unique constraint "appraisal_media_library_once"`; the page reads the index's name
@@ -2906,3 +2906,27 @@ No new table. Rules: `src/asks-core.js`, the same as the database's (`tests/asks
   `agent_ask_save`, `agent_ask_read`, `agent_ask_answer`, `agent_ask_gate`, `agent_ask_quote_done` (the agent), `vendor_ask_gate` (a recipient).
 - Changed: `appraisal_snapshot_build` (look 20), `ap_pri_for`, `ap_pri_answer`, `ap_pri_who`, `vendor_priorities_read`, `vendor_fee_ask`, `agent_appraisal_new_version`.
 - Go-live: the page first, then this. The `notify` function after it (mail-core.js). Tests: `asks-local.js`, `asks-practice.sql` (made by `asks-rollback.js`), `asks*.test.js`.
+
+## 129 The Sales library update looks back three months (NOT APPLIED)
+No new table, column or function. `agent_sales_run_start`: `from_month` is three months before this month (or, 095, the last month a finished
+update reached when that is longer ago). `agent_sales_run_finish`: after the 7th, the month three back closes off, once, if the run read it.
+Going on, it opens again any month closed under the old rule that is still being re-read (one row of `sales_runs`: November 2026); no sale is
+touched. `report_texts_run`: a sale more than 35 days old on the NZ day it was filed (`market_sales.created_at` less the date the text gives,
+which is the corrected one where Tim corrected it) is left out of the sale texts; it stays in the library, the report and its counts. A sale
+filed in time but texted a few days later still goes. It stops if any of the three functions has changed. Undo: 129_sales_look_back_undo.sql
+(puts all three back, and closes those months again as the old rule had).
+Tests: tests/sales-look-back-rollback.js/.sql (the practice run reads sales-look-back-practice.sql, built from it), sales-look-back.test.js
+(the run's scripts on a pretend REINZ page), sales-runs.test.js.
+
+## 130: the sale texts go once a week, Saturday 11am NZ time (built 1 January 2027, NOT applied; needs 129)
+
+No table or column. New `report_texts_weekly(at)`: is it the week's hour? The one place that says so. `report_texts_run` sends sale texts only then, one a number in six days (it was one in 20 hours), with the suburbs of every sign-up that
+number has; the rest of the run (first texts held back, unconfirmed requests) is as it was, daily. `report_text_sales`: every home while they all fit in 306 characters, otherwise a count for each chosen suburb. `report_text_confirm` and
+`report_texts_ask`: the words say Saturday. The job `report-texts-daily` is called at 22:00, 22:30, 23:00 and 23:30 UTC and goes on only at 11:00 here (and 11:30 on a Saturday).
+Undo: `130_saturday_texts_undo.sql`. Practice run: `tests/saturday-texts-practice.sql`. Notes: `SATURDAY-TEXTS-PLAN.md`.
+
+## 131: readers choose the time of their Saturday Sales Summary (built 1 January 2027, NOT applied; needs 130)
+`report_texts.text_hour` (9, 11, 13, 15 or 17; null: never chosen, so 11) and `text_hour_at`. `report_text_hour(number)` is the newest choice of any sign-up with the number. `report_texts_weekly(at)` is now any
+of the five Saturday hours and `report_texts_weekly(at, hour)` one of them. `report_texts_reply` takes a whole reply of 9, 11, 1, 3 or 5 to one of the sale texts (after the stop rule) and marks its row `TIME: n`;
+the door then calls `report_text_time_send(reply row)` for the answer (purpose `report_time`, which never moves a request's marks). `report_public_texts` takes `{hour}`; the page's state has `hour` and `hours`; the
+lead's texts have `hour`. The job runs `0,30 0-5,20-23 * * *` UTC behind its own condition. Undo: `131_text_time_undo.sql` (the columns stay). Practice run: `tests/text-time-practice.sql`.

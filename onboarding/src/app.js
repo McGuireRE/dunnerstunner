@@ -15548,9 +15548,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const startN = sold && t.sid && t.status === 'stopped' && t.checked_at ? ` <button class="btn link" type="button" data-rstxstart="${esc(t.sid)}" data-rstxmark="${esc(t.stop_mark || '')}">Turn texts back on</button>${t.last_stop_at ? ` <span class="small" data-rslast>Last stopped ${esc(rsDayShort(t.last_stop_at))}, ${esc(new Date(t.last_stop_at).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Pacific/Auckland' }).replace(/\s/g, '').toLowerCase())}.</span>` : ''}` : '';
     // 077: every suburb they chose (a page still on the older database: the one)
     const subs = Array.isArray(t.suburbs) && t.suburbs.length ? t.suburbs : [t.suburb];
-    return (sold ? `<b translate="no">${esc(subs.join(', '))}</b>, ` + esc(rsTxSt(t, false, t.texts_on === false, t.held === true, unsent('report_first'))) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN + startN;
+    // 131: when their Saturday text comes (a page on the older database: nothing)
+    const atN = t.hour ? `, Saturdays at ${t.hour > 12 ? t.hour - 12 + 'pm' : t.hour + 'am'}` : '';
+    return (sold ? `<b translate="no">${esc(subs.join(', '))}</b>, ` + esc(rsTxSt(t, false, t.texts_on === false, t.held === true, unsent('report_first')) + atN) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN + startN;
   };
-  const RS_TXT = { report_first: 'First text', report_sold: 'Sold text', report_call: 'Call text', report_again: 'Signed up again' };   // report_again (078): asked again while already on; the text only carries their own link
+  const RS_TXT = { report_first: 'First text', report_sold: 'Sold text', report_call: 'Call text', report_again: 'Signed up again', report_time: 'New time' };   // report_again (078): asked again while already on; the text only carries their own link
   const rsSentV = t => {
     const list = t && Array.isArray(t.sent) ? t.sent.slice(0, 5) : [];
     if (!list.length) return '';
@@ -15832,7 +15834,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-rstxstart]').forEach(b => b.addEventListener('click', async () => {
       if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Only if they\'ve asked you to. Tap again to turn their texts back on'; return; }
       const r = rsGone(b, await leadCall(b, 'agent_report_text_start', { p_signup: b.dataset.rstxstart, p_stop: b.dataset.rstxmark || null }, 'Turning on...'));
-      if (r) redraw(r.going === false ? 'Their texts are back on, but none go to anyone while texting is switched off or paused.' : 'Texts are back on. They get one when a sale is next published in their suburbs.'); }));
+      if (r) redraw(r.going === false ? 'Their texts are back on, but none go to anyone while texting is switched off or paused.' : 'Texts are back on. They get the next Saturday Sales Summary if there are new sales in their suburbs.'); }));
   }
   // after: what he is shown once something is saved, the page drawn again with this goal still open
   function goalBodyWire(G, whole) {
@@ -21343,7 +21345,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   }
   /* ───────── 062 SL2: the Sales library update run (Tim's storyboard, 10 December 2026) ─────────
      Every Saturday at 7pm, and whenever Tim asks, Claude reads the newest Dunedin sales from REINZ in Tim's own Chrome (a skill outside
-     this code: the portal cannot reach REINZ) and files them through agent_sales_import, re-reading this month and all of last month.
+     this code: the portal cannot reach REINZ) and files them through agent_sales_import, re-reading this month and the three before it (129).
      The portal keeps the record of each run (sales_runs): the button, the last-update line, the closed-off months and three Needs you
      rules. The button works only on a computer (Tim, 8 December 2026: "It should only work on a desktop asking me to open a claude
      accessible instance"); on a phone it shows as unavailable with its reason. */
@@ -21373,7 +21375,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     const comp = slrComputer(), last = R && R.last, open = R && R.open, closed = (R && R.closed) || [];
     const running = open && open.status === 'running', asked = open && open.status === 'requested';
     const lastLine = last ? `Last update ${slrWhen(last.finished_at)}. ${slrCounts(last)}${last.closed_month ? ' ' + slrMonthName(String(last.closed_month).slice(0, 7)) + ' closed off.' : ''}` : 'No update has run yet.';
-    const btn = `<button class="btn ${comp && !open ? 'primary' : 'ghost'}" type="button" id="slRunAsk"${!comp || running || asked ? ' disabled' : ''}${!comp ? ' aria-describedby="slRunPhone"' : ''}>Request an update</button>${qm('Reads the newest Dunedin sales from REINZ into your Sales library. It re-reads this month and all of last month. It also runs by itself every Saturday at 7pm. Your corrections, notes and removed sales are never touched.')}`;
+    const btn = `<button class="btn ${comp && !open ? 'primary' : 'ghost'}" type="button" id="slRunAsk"${!comp || running || asked ? ' disabled' : ''}${!comp ? ' aria-describedby="slRunPhone"' : ''}>Request an update</button>${qm('Reads the newest Dunedin sales from REINZ into your Sales library. It re-reads this month and the three before it. It also runs by itself every Saturday at 7pm. Your corrections, notes and removed sales are never touched.')}`;
     const panel = running ? `<p class="small sl-run-state" id="slRunState">An update has been running since ${esc(slrWhen(open.started_at, true))}.</p>`
       : asked ? (comp ? `<div class="sl-run-panel" id="slRunPanel"><p class="small" style="margin:0">Asked for at ${esc(slrWhen(open.requested_at, true))}. Open Claude on this computer, with Chrome open and REINZ signed in, and paste this line:</p>
           <div class="sl-run-copy"><code id="slRunLine" translate="no">${esc(SLR_LINE)}</code><button class="btn ghost" type="button" id="slRunCopy">Copy</button></div>

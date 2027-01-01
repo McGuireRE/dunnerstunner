@@ -47,7 +47,7 @@ window.TXF = (function () {
   const reach = c => [c && c.phone ? `call or text <a href="tel:${esc(String(c.phone).replace(/[^0-9+]/g, ''))}">${esc(c.phone)}</a>` : '', c && c.email ? `email <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''].filter(Boolean).join(', or ');
 
   // (090) the small line under what a text is: the database's own, or the same words here while it has none
-  const note = a => a.note || 'Sales are published after the agent records them, so a text can come days or weeks after the sold sign.';
+  const note = a => a.note || 'No new sales, no text. Sales are published after the agent records them, so a text can come days or weeks after the sold sign.';
   const PAUSED = 'Texts are paused just now, so nothing was sent and nothing was kept.';   // (078) the door said "off" when they tapped
 
   // the form stamp from "open": a page left open more than 12 hours asks for a fresh one first (the door takes one up to a day old).

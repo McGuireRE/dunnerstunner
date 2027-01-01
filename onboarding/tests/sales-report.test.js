@@ -38,7 +38,7 @@ const look = { header: { video: SB + '/storage/v1/object/sign/header-library/cli
   review: { reviewer: 'Rb T.', rating: 5, on: day(30), body: 'Rb was a pleasure to deal with. Invented words for a test.' },
   contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', photo_path: 'profile/rb.jpg', about: { heading: 'About Rb', body: 'Rb has sold homes in Rbvale for years.\n\nA second paragraph.', image_path: null } } };
 // (071) the texts card: its words as the database gives them; tx is the request's state as the door answers it
-const ASK_T = { heading: 'Know what\'s sold near you', line: 'A short text when a sale is published in the suburbs you choose, with a link to see the home and its price.', note: 'Sales are published after the agent records them, so a text can come days or weeks after the sold sign.', button: 'Text me about sales near me',
+const ASK_T = { heading: 'Know what\'s sold near you', line: 'The Saturday Sales Summary: one text a week, at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.', note: 'No new sales, no text. Sales are published after the agent records them, so a text can come days or weeks after the sold sign.', button: 'Text me about sales near me',
   words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
 let tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }, txReply = null, landSub = 'Rbvale', rowsNow = null;   // rowsNow (077): other sales for one check
 const txOut = () => Object.assign({ ask: ASK_T }, tx);
@@ -54,6 +54,7 @@ function fake(b) {
   if (b.action === 'texts') {
     if (txReply) { const r = txReply; txReply = null; return r; }
     if (b.stop === true) tx = Object.assign({}, tx, { state: 'stopped', checked: false });
+    else if (b.hour) tx = Object.assign({}, tx, { hour: +b.hour });   // 131
     else if (tx.state === 'on' && b.mobile === '') tx = Object.assign({}, tx, { suburb: b.suburbs[0], suburbs: b.suburbs });
     else tx = Object.assign({}, tx, { state: 'waiting', suburb: b.suburbs[0], suburbs: b.suburbs, mobile: b.mobile, checked: false, unchecked: false });
     return { ok: true, texts: txOut() };
@@ -416,6 +417,13 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     await p.waitForSelector('#txBox');
     expect(await p.textContent('#txBox [role="status"]') === 'Texts on for Rbvale.' && await p.textContent('#txChange') === 'Change suburbs' && await p.textContent('#txStop') === 'Stop texts', '071 card: on, with "Change suburbs" and "Stop texts"');
     expect(!(await side(p)), '071 card: on, no sideways scroll at 390');
+    // 131: the times, only when the door gives them; one tap keeps one
+    expect(!(await p.$('#txTimes')), '131 card: an older door, no times'); await ctx.close();
+    Object.assign(tx, { hours: [9, 11, 13, 15, 17], hour: 11 }); calls = []; ({ ctx, p, perr } = await open({ token: TOK })); await p.waitForSelector('#txTimes');
+    expect(await p.$$eval('#txTimes button', x => x.map(e => e.textContent + (e.getAttribute('aria-pressed') === 'true' ? '*' : '')).join()) === '9am,11am*,1pm,3pm,5pm' && !(await side(p)), '131 card: five times, 11am chosen');
+    await p.click('#txTimes [data-hour="9"]'); await p.waitForFunction(() => /Saved\./.test(document.querySelector('#txBox').innerText));
+    { const c = calls.filter(x => x.action === 'texts'); expect(c.length === 1 && c[0].hour === '9' && !('suburbs' in c[0]) && await p.textContent('#txTimes [aria-pressed="true"]') === '9am' && /Texts on for Rbvale\./.test(await p.textContent('#txBox')) && !perr.length, '131 card: 9am kept: ' + JSON.stringify(c)); }
+    delete tx.hours; delete tx.hour; calls = []; await ctx.close(); ({ ctx, p, perr } = await open({ token: TOK })); await p.waitForSelector('#txBox');
     await p.screenshot({ path: 'sales_report_texts_on_390.png' });
     // a checked mobile: "Ask Tim to call me" behaves as it always has
     { calls = []; await p.click('#callMe'); await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').innerText));
