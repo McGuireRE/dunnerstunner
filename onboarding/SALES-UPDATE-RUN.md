@@ -110,7 +110,7 @@ window.__subKey = s => (s || '').split(',')[0].trim().replace(/^(st\.?|saint)\s+
 // in one suburb and one is at the same number, or three or more are and the number is among theirs. A town not known here, or one the number disagrees with, is left blank: it isn't filed. Worked out afresh each time, as the library's list grows
 window.__place = () => { __rows.forEach(r => { if (r.placed) { r.Suburb = ''; r.placed = false; } }); const src = [...(window.__lib || []).map(l => ({ h: __home(l.a), s: l.s })), ...__rows.filter(r => r.Suburb).map(r => ({ h: __home(r.Address), s: r.Suburb.split(',')[0].trim() }))].filter(x => x.s), one = l => new Set(l.map(x => __subKey(x.s))).size === 1 ? l[0].s : '';
   for (const r of __rows.filter(r => !r.Suburb)) { const h = __home(r.Address), q = r.Address.split(',').map(t => t.trim()), rest = q.slice(__street(r.Address) === q[0] ? 1 : 2), town = rest.map(t => t.replace(/\b(rd|rural delivery)\s*\d+\b|\d+/gi, '').trim()).filter(t => t && !/^(dunedin|new zealand|nz|otago)$/i.test(t))[0] || '';
-    const st = src.filter(x => h.st && x.h.st === h.st), at = one(st.filter(x => h.base && x.h.base === h.base)), known = town && src.find(x => __subKey(x.s) === __subKey(town))?.s, all = one(st), by = st.map(x => +x.h.base).filter(Boolean), amid = st.length > 2 && +h.base >= Math.min(...by) - 20 && +h.base <= Math.max(...by) + 20, s = town ? (known && (!at || __subKey(at) === __subKey(known)) ? known : '') : at || amid ? all : ''; if (s) { r.Suburb = s; r.placed = true; } }
+    const st = src.filter(x => h.st && x.h.st === h.st), at = one(st.filter(x => h.base && x.h.base === h.base)), known = town && src.find(x => __subKey(x.s) === __subKey(town))?.s, all = one(st), by = st.map(x => +x.h.base).filter(Boolean), amid = !!h.base && st.length > 2 && +h.base >= Math.min(...by) - 20 && +h.base <= Math.max(...by) + 20, s = town ? (known && (!at || __subKey(at) === __subKey(known)) ? known : '') : at || amid ? all : ''; if (s) { r.Suburb = s; r.placed = true; } }
   return __rows.filter(r => r.placed).map(r => r.Address.split(',')[0] + ' > ' + r.Suburb); };
 'ok'
 ```
@@ -239,7 +239,7 @@ surely it, such as a suburb now written another way: it is neither filed nor cha
 
 `unsure` also holds REINZ's second records (seen on 1 January 2027: the council's record beside the agent's, often with another date, price or way of writing the address): a row for a home that is already held, or
 already in `todo`, within 90 days; or the council's row for the same street, day and price. When in doubt a sale is not filed and is named, never filed twice: a real one among them waits for Tim's word. A council's row
-never moves a held sale's date. `twoFigures` is a held sale whose price REINZ now shows both ways (the figure held, and another on the same home), or that only the council's row still matches while the agent's has moved: step 5a leaves it alone, and the message names it
+never moves a held sale's date. `twoFigures` is a held sale whose price REINZ now shows both ways (the figure held, and another on the same home), or that only the council's row still matches while the agent's has moved: step 5a leaves it alone, and the message names it (when the two prices are the same, it is the date that moved: say that)
 (Tim chose that for the first one, 1 January 2027). `noSuburb` and `noPrice` are rows that can't be filed for want of one. None of these are in the library, so their month won't agree, and the message says why.
 Every row read is matched, new, or in one of those lists. The lists are cut to three here (REINZ's row, then the sale it is like; in `moved`, REINZ's date, then the one held); `__unsure`, `__noSuburb`, `__noPrice` and `__placed` hold them all.
 Read `JSON.stringify(__placed)` before FILE (a part at a time if it is long): a suburb that looks wrong is taken out of `__todo` and named instead.
@@ -440,7 +440,7 @@ JSON.stringify({ err: r.error?.message || null, sales: r.data?.sales.length, mon
 GAPS (once for each month read; set MONTH first)
 ```js
 const MONTH = '2026-12', nrm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), hn = s => ((s || '').match(/\d+/g) || []).join('/'), seen = new Set();
-const street = s => { const q = s.split(',').map(t => t.trim()); return /^(lot|unit|flat)\s*\S+$/i.test(q[0]) && q[1] ? q[0] + ' ' + q[1] : q[0]; }; window.__gapState = { month: MONTH, done: 0, err: [], finished: false };
+const street = __street; window.__gapState = { month: MONTH, done: 0, err: [], finished: false };
 (async () => { const mine = __gaps.filter(g => g.sold_on.slice(0, 7) === MONTH && !g.r), total = __count()[0] || 0, pages = Math.ceil(total / 100); let read = true, cards = 0, out = 0;
   const one = new Date(MONTH + '-15T12:00:00').toLocaleDateString('en-US', { month: 'short' }) + " '" + MONTH.slice(2, 4), lab = (__dateBtn()?.innerText || '').trim();
   if (lab !== one + ' - ' + one) { __gapState.err.push('the search is on ' + (lab || 'no month') + ', not ' + MONTH); __gapState.finished = true; return; }
