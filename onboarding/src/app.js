@@ -5131,7 +5131,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const same = T.page, drawn = T, carry = T.keepPage === same && !T.undone; T.keepPage = same; T.undone = false; const mine = () => T === drawn && T.page === same;
     if (tAuto()) { const read = () => { tCollect(); return agTerms(T.c, T.an, T.CAMP, T.SCH); };
       KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), db()), slot: '#tKeepSlot', area, top, at, read, carry, saved: (v, ks, srv, data) => { if (T === drawn) { T.db = data.row; tSeen(data.row, ks); } },
-        draw: () => { if (!mine()) return; const y = scrollY; tCollect(); tPut(KEEP.held('agr', T.id)); T.undone = true; tShow(same); scrollTo(0, y); } }); }
+        draw: () => { if (!mine()) return; const y = scrollY; tCollect(); tPut(KEEP.held('agr', T.id)); T.feeOpen = null; T.undone = true; tShow(same); scrollTo(0, y); } }); }
     { const read = () => { tCollect(); return tHere(); }, was = T.id ? Object.assign({ address: T.db.address || '', people: agPeople(T.dbPeople) }, tAuto() ? {} : db()) : {};
       const put = T.put; T.put = null;
       KEEP.mount({ kind: 'agl', id: tLocalId(), name, path, srv: Object.assign(full(read), was), slot: '#tKeepNone', area, top, at: Object.assign({}, at, { address: '#tAddr', people: '#tPeople' }), read, carry, put, bare: true, draw: () => { } }); }
@@ -5360,7 +5360,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (c.appr !== 'pending' && !num(c.ask)) return 'Add the asking price or appraised value, or choose "Not yet" for the appraisal.';
     }
     if (p === 1) {
-      { const m = !t.offered && window.FEE.missing(c); if (m) return `Fill in the commission you agreed: ${m}.`; }   // 119: every shape of fee, and a second rate needs both its price and its percentage
+      { const m = !t.offered && window.FEE.missing(c); if (m) return `Fill in the commission you agreed: ${m}.`; const g = tFeeGap(t); if (g) return g; }   // 119: every shape of fee, and a second rate needs both its price and its percentage
       if ((an.interested || []).some(b => !b.name)) return 'Add a name for each interested buyer, or remove the empty one.';
       if (an.prior === 'yes') { const pe = priorCheck(an.priorAgencies); if (pe) return pe; }
     }
@@ -5790,13 +5790,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function tFeeInc(c, calc) {
     const t = T, id = c.dataset.feeInc, yes = c.checked, box = $('#tFeeBoxes'), ks = FEE_INC[id][1], take = () => $$('[data-c]', box).forEach(i => { T.c[i.dataset.c] = i.value.trim(); }), draw = to => { box.innerHTML = tFeeBoxes(); calc(); const i = document.getElementById(to); if (i) i.focus({ preventScroll: true }); };
     take(); (T.feeOpen = T.feeOpen || {})[id] = yes; if (!yes) ks.forEach(k => { delete T.c[k]; }); draw(yes ? 't_' + ks[0] : c.id);
-    if (yes && id === 'least' && blankV(T.c.min)) { const u = await SGU.usual(); if (T !== t || !box.isConnected || T.locked || T.offered || T.signing || !T.feeOpen.least) return; take(); if (blankV(T.c.min) && !blankV((u.usual || {}).min)) { T.c.min = u.usual.min; draw('t_min'); } }
-    box.dispatchEvent(new Event('change', { bubbles: true }));
+    if (yes && id === 'least') await tFeeLeast(calc); if (T === t && box.isConnected) box.dispatchEvent(new Event('change', { bubbles: true }));
   }
+  // the minimum is ticked and its box is empty: his usual one goes in. Asked again when the page is drawn, as he may have moved on before the answer came
+  async function tFeeLeast(calc) {
+    const t = T, box = $('#tFeeBoxes'), want = () => T === t && box && box.isConnected && !T.locked && !T.offered && !T.signing && (T.feeOpen || {}).least && !!$('#t_min') && blankV($('#t_min').value); if (!want()) return;
+    const u = await SGU.usual(); if (!want()) return; const min = (u.usual || {}).min; if (blankV(min)) { if (u.bad && $('#tFeeFrom')) $('#tFeeFrom').textContent = 'Your usual minimum didn\'t load. Type it in, or untick it.'; return; }
+    $('#t_min').value = T.c.min = min; calc(); box.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  // ticked with nothing in it: a tick never stands for a term that isn't there
+  const tFeeGap = t => { const o = t.feeOpen || {}, c = t.c, no = k => !(num(c[k]) > 0); return t.offered ? '' : (o.least || !blankV(c.min)) && no('min') ? 'Fill in the minimum fee, or untick it.' : o.two && aboveType(c) === 'pct' && no('thr2') && no('pct2') ? 'Fill in the second rate, or untick it.' : ''; };
   const tFeePart = () => `<div id="tFeeBoxes">${T.offered ? `<p id="tFeeOffered">You've offered ${esc(window.FEE.full(T.offered).replace(/^A/, 'a'))}. ${window.FEE.missing(T.c) ? 'The fee goes on the agreement once they\'ve all chosen the same one.' : `They've all chosen ${esc(window.FEE.words(T.c))}.`} To change it, use "Your fee for them" on the appraisal.</p>` : tFeeBoxes()}</div>${T.offered ? '' : '<p class="small" id="tFeeFrom" role="status"></p>'}
       ${T.offered ? '' : `<details class="sg-fold" id="tFeeHow"><summary>Change how the fee works</summary>${TF.select('c', 'aboveType', 'The fee is', [['whole', 'A percentage of the sale price'], ['none', 'One set amount, at any price'], ['split', 'One percentage up to a price, and another above it'], ['pct', 'A set fee up to a price, plus a percentage above it'], ['amount', 'A set fee up to a price, plus a set amount above it']], 'pct')}</details>`}`;
   const tFeeShape = calc => { if ($('#t_aboveType')) $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; $$('#tFeeBoxes [data-c]').forEach(i => { T.c[i.dataset.c] = i.value.trim(); }); feeReshape(T.c, to); if (T.feeOpen) T.feeOpen.two = false; $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); });
-    const box = $('#tFeeBoxes'); if (box) box.addEventListener('change', e => { if (e.target.dataset.feeInc) { e.stopPropagation(); tFeeInc(e.target, calc); } }); };
+    const box = $('#tFeeBoxes'); if (box) box.addEventListener('change', e => { if (e.target.dataset.feeInc) { e.stopPropagation(); tFeeInc(e.target, calc); } }); setTimeout(() => tFeeLeast(calc), 0); };
   // a draft with no fee on it starts as a percentage of the whole price, and fills in from the home's appraisal, or else his usual fee (Tim, 1:40pm and 1:41pm,
   // 1 January 2027). A set price of 250,000 alone is what a blank one used to start with, so it isn't a fee. It goes in once, as if he had typed it, so it saves
   // and can be undone like anything else here. Never over a figure of his, and never on one that is sent, signed or being chosen from
