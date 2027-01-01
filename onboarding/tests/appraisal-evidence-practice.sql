@@ -77,21 +77,21 @@ declare g public.agreements; u text; x jsonb; s public.appraisal_snapshots;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into g from public.agreements where id = p_id for no key update;
-  if g.id is null or g.status <> 'draft' or exists (select 1 from public.agreement_people where agreement_id = g.id and signed_at is not null) or exists (select 1 from public.lawyer_links where agreement_id = g.id)
+  if g.id is null or g.status not in ('draft', 'sent', 'parked') or exists (select 1 from public.agreement_people where agreement_id = g.id and signed_at is not null) or g.status = 'draft' and exists (select 1 from public.lawyer_links where agreement_id = g.id)
      or coalesce(g.config->>'appr', 'done') = 'pending' or coalesce(g.config->>'apprHow', '') <> '' or g.property_id is null or not public.timeline_in_cycle(g.property_id, g.created_at) then return null; end if;   -- (one from an earlier sale of the home is never touched)
   u := btrim(coalesce(g.config->>'apprUrl', ''));
-  if u = '' then x := public.agreement_appraisal_for(g.property_id);
+  if u = '' then if g.status <> 'draft' then return null; end if; x := public.agreement_appraisal_for(g.property_id);   -- one that is out to be signed never gains a link by itself
   elsif public.appraisal_link_on(u) is not null then   -- ours already: the newest version of that same appraisal, and its day if it has none
     select * into s from public.appraisal_snapshots v where v.chain_id = (substring(u from 'appraisal=([0-9a-f-]{36})'))::uuid and v.property_id = g.property_id and not public.appraisal_withdrawn(v.id) and (public.appraisal_reached(v.id) or public.appraisal_link_of(v.chain_id, v.version) = u) order by v.version desc limit 1;
     if s.id is not null then x := jsonb_build_object('link', public.appraisal_link_of(s.chain_id, s.version), 'on', public.appraisal_link_on(public.appraisal_link_of(s.chain_id, s.version)), 'version', s.version); end if;
   end if;
-  if x is null or (x->>'link' = u and g.config->>'apprOn' is not distinct from x->>'on') then return null; end if;
+  if x is null or (x->>'link' = u and (g.status <> 'draft' or g.config->>'apprOn' is not distinct from x->>'on')) then return null; end if;
   update public.agreements set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('appr', 'done', 'apprUrl', x->'link', 'apprOn', x->'on') where id = g.id returning * into g;
   perform public.log_event(g.id, coalesce(auth.jwt()->>'email', 'agent'), 'appraisal_link', jsonb_build_object('now', 'version ' || (x->>'version')));
   return to_jsonb(g);
 end $$;
 
-create or replace function public.appraisal_link_follows() returns trigger language plpgsql security definer set search_path = public as $$
+create or replace function public.appraisal_link_follows() returns trigger language plpgsql security definer set search_path = public set lock_timeout = '3s' as $$
 declare a record; s public.appraisal_snapshots; l text;
 begin
   select * into s from public.appraisal_snapshots where id = new.snapshot_id; l := public.appraisal_link_of(s.chain_id, s.version);

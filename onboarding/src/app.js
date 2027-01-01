@@ -5016,7 +5016,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let ag = { address: '', status: 'draft', config: { appr: 'done', ask: '', flat: '', thr: '250000', pct: '', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {} };
     let people = []; const days = {};   // the day each of our appraisal links was sent, as far as this page knows
     if (id) {
-      // 135: an appraisal he has sent for this home goes into a draft before the page reads it. It does nothing to one that is out, signed, or given another way
+      // 135: an appraisal he has sent for this home goes into a draft before the page reads it. On one that is out to be signed it only moves one of ours on to the version they have, if that was missed. It does nothing to one that is signed, or given another way
       if (PORTAL) { try { await sb.rpc('agent_agreement_appraisal', { p_id: id }); } catch (_) { } }
       ag = await must(sb.from('agreements').select('*').eq('id', id).single()); if (ag.config && ag.config.apprOn) days[ag.config.apprUrl] = ag.config.apprOn;
 
