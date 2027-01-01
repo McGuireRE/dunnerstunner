@@ -6,6 +6,13 @@ drop trigger appraisal_mail_follow on public.appraisal_mail;
 drop function public.appraisal_link_follows();
 drop function public.agent_agreement_appraisal(uuid);
 drop function public.agreement_appraisal_for(uuid);
+do $x$ declare d text := pg_get_functiondef('public.agreement_after()'::regprocedure); a text := $a$  if tg_op = 'UPDATE' and new.config is distinct from old.config and (new.config - '{appr,apprUrl,apprOn}'::text[]) is not distinct from (old.config - '{appr,apprUrl,apprOn}'::text[])
+     and row(new.property_id, new.status, new.address, new.answers) is not distinct from row(old.property_id, old.status, old.address, old.answers) then return new; end if;   -- only the appraisal's link moved (135): nothing else was said on the agreement, so the home's file keeps what it has
+$a$; b text := $b$$b$; begin
+  if md5((select prosrc from pg_proc where oid = 'public.agreement_after()'::regprocedure)) <> '9fc919656afb9193d2b1cd5b4430e9e0' then raise exception 'agreement_after has changed since 135 was written. Bring its new lines in first'; end if;
+  execute replace(d, a, b);
+  if md5((select prosrc from pg_proc where oid = 'public.agreement_after()'::regprocedure)) <> 'f6b153715727784e5d52e2445693536c' then raise exception '135 undo: agreement_after did not come out as written'; end if;
+end $x$;
 create or replace function public.guard_agreement_appr_link() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare nv jsonb := coalesce(new.config, '{}'::jsonb)->'apprUrl'; ov jsonb := case when tg_op = 'UPDATE' then coalesce(old.config, '{}'::jsonb)->'apprUrl' end;

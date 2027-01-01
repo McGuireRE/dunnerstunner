@@ -87,6 +87,18 @@ begin
   return to_jsonb(g);
 end $$;
 
+-- every change to an agreement copies its address, title, owners and answers on to the home's file (agreement_after). The link going in by itself is not such a change: opening an
+-- old draft would put back what the file has since had put right. Only the lines named here are added to that function
+do $x$ declare d text := pg_get_functiondef('public.agreement_after()'::regprocedure); a text := $a$if new.property_id is null then return new; end if;
+$a$; b text := $b$if new.property_id is null then return new; end if;
+  if tg_op = 'UPDATE' and new.config is distinct from old.config and (new.config - '{appr,apprUrl,apprOn}'::text[]) is not distinct from (old.config - '{appr,apprUrl,apprOn}'::text[])
+     and row(new.property_id, new.status, new.address, new.answers) is not distinct from row(old.property_id, old.status, old.address, old.answers) then return new; end if;   -- only the appraisal's link moved (135): nothing else was said on the agreement, so the home's file keeps what it has
+$b$; begin
+  if md5((select prosrc from pg_proc where oid = 'public.agreement_after()'::regprocedure)) <> 'f6b153715727784e5d52e2445693536c' then raise exception 'agreement_after has changed since 135 was written. Bring its new lines in first'; end if;
+  execute replace(d, a, b);
+  if md5((select prosrc from pg_proc where oid = 'public.agreement_after()'::regprocedure)) <> '9fc919656afb9193d2b1cd5b4430e9e0' then raise exception '135: agreement_after did not come out as written'; end if;
+end $x$;
+
 -- a newer version reaches them (its email has gone): every agreement for that home that names an earlier version of it, and that nobody has signed, names this one.
 -- Agreements are held one at a time in the order of their ids; someone signing at this moment is waited for, and then counts. Whatever happens here, the email stays
 -- recorded as sent, so it can never go twice: the agreement catches up when he opens it. The wait for someone else's hold on it is kept under the database's own cut-off for

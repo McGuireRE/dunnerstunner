@@ -1,11 +1,12 @@
 -- Rollback test for migration 135 (the written appraisal goes into the agreement). tests/appraisal-evidence-rollback.js puts the whole migration inside the block, so one
 -- statement applies it, runs the checks and then raises, which undoes it all. A line in CAPITALS means something was wrong. Invented homes and people only; no email.
 do $t$
-declare bad text := ''; n_ok int := 0; u uuid[]; agent text; owner1 text; owner2 text; j jsonb; td date := (now() at time zone 'Pacific/Auckland')::date; pid uuid; pid2 uuid; aid uuid; aid2 uuid; sid uuid; chain uuid; l text; dy text;
+declare bad text := ''; n_ok int := 0; u uuid[]; agent text; owner1 text; owner2 text; j jsonb; k text; td date := (now() at time zone 'Pacific/Auckland')::date; pid uuid; pid2 uuid; aid uuid; aid2 uuid; sid uuid; chain uuid; l text; dy text;
   d1 uuid; d2 uuid; s1 uuid; s2 uuid; s3 uuid; s4 uuid; o1 uuid; p1 uuid; p2 uuid; snap jsonb; b_agr text; b_sig text; b_snaps text; b_funcs text; b_trg text; b_pol text; b_tab text; old_at timestamptz;
   gone text := 'update public.appraisal_mail m set status = ''sending'' from public.appraisal_snapshots s where s.id = m.snapshot_id and s.appraisal_id = %L'; there text := 'update public.appraisal_mail m set status = ''sent'', sent_at = now() from public.appraisal_snapshots s where s.id = m.snapshot_id and s.appraisal_id = %L'; lost text := 'update public.appraisal_mail m set status = ''failed'', error = ''RB'' from public.appraisal_snapshots s where s.id = m.snapshot_id and s.appraisal_id = %L';
   ans jsonb := '{"guide":["0","1","2","3","4","5","6","7"],"acks":["0","1","2","3","4","5","6","7","8","9","10"],"pBed":"3"}';
 begin
+  perform set_config('lock_timeout', '3s', true);   -- on live it never waits behind anyone for long
   u := array['00000000-0000-4000-8000-000000001350', '00000000-0000-4000-8000-000000001351', '00000000-0000-4000-8000-000000001352']::uuid[];
   insert into auth.users (id, email) values (u[1], 'rb-u1@example.com'), (u[2], 'rb-u2@example.com'), (u[3], 'rb-u3@example.com');
   insert into public.agents (email, name) values ('rb-agent@example.com', 'RB Agent');
@@ -21,7 +22,7 @@ begin
   insert into public.agreements (ref, property_id, address, status, sent_at, legal, config, answers) values ('RB-135-OLD', pid, '9 Rbhome Street, Rbvale', 'draft', now(), '{"choice":"have"}', jsonb_build_object('pct', '1', 'appr', 'done', 'apprUrl', l || '1'), ans) returning id into o1;
   insert into public.agreement_people (agreement_id, legal_name, email, position, user_id, signed_at) values (o1, 'Robin Rbone', 'rb-one@example.com', 1, u[2], now()); update public.agreements set status = 'signed', signed_at = now() where id = o1;
   select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_agr from public.agreements q; select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_sig from public.signatures q; select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into b_snaps from public.appraisal_snapshots q;
-  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> 'guard_agreement_appr_link';
+  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('guard_agreement_appr_link', 'agreement_after');
   select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) into b_trg from pg_trigger where not tgisinternal; select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) into b_pol from pg_policies q where schemaname = 'public';
   select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) into b_tab from information_schema.columns c where c.table_schema = 'public';
 
@@ -31,7 +32,7 @@ __MIGRATION__
   CHECK('no agreement changed', b_agr = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.agreements q)); CHECK('no signature changed', b_sig = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.signatures q));
   CHECK('no sent copy changed', b_snaps = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.appraisal_snapshots q));
   CHECK('no other function changed', b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('guard_agreement_appr_link', 'appraisal_link_of', 'appraisal_link_on', 'agreement_appraisal_for', 'agent_agreement_appraisal', 'appraisal_link_follows', 'appraisal_reached')));
+    and p.proname not in ('guard_agreement_appr_link', 'agreement_after', 'appraisal_link_of', 'appraisal_link_on', 'agreement_appraisal_for', 'agent_agreement_appraisal', 'appraisal_link_follows', 'appraisal_reached')));
   CHECK('one trigger added and none changed', b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal and tgname <> 'appraisal_mail_follow'));
   CHECK('no policy changed', b_pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public'));
   CHECK('no table and no column added', b_tab = (select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) from information_schema.columns c where c.table_schema = 'public'));
@@ -42,8 +43,12 @@ __MIGRATION__
   insert into public.agreements (ref, property_id, address, status, config, answers) values ('RB-135-D1', pid, '9 Rbhome Street, Rbvale', 'draft', '{"pct":"1","appr":"done"}', ans) returning id into d1;
   CHECK('its email hasn''t gone: nothing goes in', public.agreement_appraisal_for(pid) is null and public.agent_agreement_appraisal(d1) is null); execute format(gone, aid); execute format(lost, aid); CHECK('its email failed: nothing goes in', public.agreement_appraisal_for(pid) is null and public.agent_agreement_appraisal(d1) is null and (select not config ? 'apprUrl' from public.agreements where id = d1)); execute format(gone, aid); execute format(there, aid);
   execute 'set local role authenticated'; j := public.agreement_appraisal_for(pid); execute 'reset role'; CHECK('the one sent to them, with its day', j = jsonb_build_object('link', l || '1', 'on', dy, 'version', 1)); CHECK('none for another home', public.agreement_appraisal_for(pid2) is null);
+  -- the home's file was put right after this draft was made: the link going in leaves it as it is, and a change of his own on the draft still goes across
+  update public.agreements set config = config || '{"title":"RB OLD 1"}' where id = d1; update public.properties set title_ref = 'RB NEW 2', owners_on_title = 'Robin Rbnew' where id = pid; select md5(to_jsonb(p)::text) into k from public.properties p where p.id = pid;
   execute 'set local role authenticated'; j := public.agent_agreement_appraisal(d1); execute 'reset role';
-  CHECK('put in when he opens it', j->'config' = jsonb_build_object('pct', '1', 'appr', 'done', 'apprUrl', l || '1', 'apprOn', dy) and (select to_jsonb(a) = j from public.agreements a where a.id = d1)); CHECK('and noted', (select count(*) = 1 from public.agreement_events where agreement_id = d1 and kind = 'appraisal_link' and detail->>'now' = 'version 1'));
+  CHECK('the link going in by itself puts nothing on the home''s file', k = (select md5(to_jsonb(p)::text) from public.properties p where p.id = pid));
+  CHECK('put in when he opens it', (j->'config') - 'title'::text = jsonb_build_object('pct', '1', 'appr', 'done', 'apprUrl', l || '1', 'apprOn', dy) and (select to_jsonb(a) = j from public.agreements a where a.id = d1)); CHECK('and noted', (select count(*) = 1 from public.agreement_events where agreement_id = d1 and kind = 'appraisal_link' and detail->>'now' = 'version 1'));
+  update public.agreements set config = config || '{"title":"RB HIS 3"}' where id = d1; CHECK('what he changes on a draft still goes across', (select title_ref = 'RB HIS 3' from public.properties where id = pid)); update public.agreements set config = config - 'title' where id = d1;
   CHECK('opened again: nothing to do', public.agent_agreement_appraisal(d1) is null and (select count(*) = 1 from public.agreement_events where agreement_id = d1 and kind = 'appraisal_link'));
   update public.agreements set config = config || '{"pct":"2"}' where id = d1; CHECK('his other changes leave it alone', (select config->>'apprUrl' = l || '1' and config->>'apprOn' = dy and config->>'pct' = '2' from public.agreements where id = d1));
   update public.agreements set config = config || '{"apprOn":"2001-01-01"}' where id = d1; CHECK('the day can''t be typed', (select config->>'apprOn' = dy from public.agreements where id = d1));
