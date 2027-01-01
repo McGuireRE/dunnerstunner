@@ -284,7 +284,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   const dId = await startFull(p, { p_property: P1, p_template: rest0.id }); await go(p, 'appraisals/' + dId + '/setup', 1500);
   d = await db(p); const nD = d.appraisal_views.find(v => v.id === dId);
   // written in Rbvale (the rest of Dunedin): no mention of where Tim lives
-  await p.fill('#apsLo0', '500000'); await p.fill('#apsHi0', '540000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"], #apsPlan [data-pkg]').click(); });
+  await p.fill('#apsLo0', '500000'); await p.fill('#apsHi0', '540000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"], #apsPlan [data-pkg="digital"]').click(); });
   await click(p, '#apsSave'); await wait(p, 1200);
   d = await db(p); const nD2 = d.appraisal_views.find(v => v.id === nD.id);
   // the property record's suburb (Liberton, from its earlier appraisal; its address names none) picks Pine Hill suburbs
@@ -295,7 +295,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   const eId = await startFull(p, { p_address: 'RB 31 Hilltop Road Dalmore Dunedin', p_template: rest0.id });
   await go(p, 'appraisals/' + eId + '/setup', 1500);
   expect(await p.evaluate(() => document.querySelector('#apsSuburb').value) === 'Dalmore', 'the set-up reads Dalmore from the address');
-  await p.fill('#apsLo0', '700000'); await p.fill('#apsHi0', '760000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"], #apsPlan [data-pkg]').click(); });
+  await p.fill('#apsLo0', '700000'); await p.fill('#apsHi0', '760000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"], #apsPlan [data-pkg="digital"]').click(); });
   await click(p, '#apsSave'); await wait(p, 1200);
   d = await db(p); const nE = d.appraisal_views.find(v => v.id === eId);
   expect(nE && nE.setup.template.id === rest0.id && hasDal(nE), 'a Dalmore address with no commas, from Rest of Dunedin: the Dalmore line on the appraisal: ' + JSON.stringify([nE && nE.setup.template, nE && nE.setup.suburb, nE && nE.setup.dalmore, (nE || {}).sections && nE.sections.length, await p.evaluate(() => [...document.querySelectorAll('.btn-note, .at-note')].map(x => x.textContent))]));
