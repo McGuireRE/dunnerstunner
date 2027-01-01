@@ -5006,7 +5006,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const ANY_HOME = 'Any address', campFor = (b, addr) => !b || b === ANY_HOME || addrNorm(b) === addrNorm(addr) || !!APPR.addrMatch(b, addr);
   const NO_CAT = 'The price list could not be loaded, so your campaign can\'t be used yet. Refresh the page and try again.';   // never put on an agreement unpriced
   async function viewTable(id, preset, page, fromProp, carry) {
-    let ag = { address: '', status: 'draft', config: { appr: 'done', ask: '', flat: '', thr: '250000', pct: '', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {} };
+    let ag = { address: '', status: 'draft', config: { appr: 'done', ask: '', aboveType: 'whole', pct: '', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {} };
     let people = [];
     if (id) {
       ag = await must(sb.from('agreements').select('*').eq('id', id).single());
@@ -5395,7 +5395,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad"><span class="agent-flag">${flag}</span>${tabs}${[tPage1, tPage2, tPage3][p]()}<div class="err"></div></div>`;
     [tBind1, tBind2, tBind3][p]();
     tReveals(); impBadges();
-    if (PORTAL && !T.locked) { tPortalExits(p); $('#main .view-pad').insertAdjacentHTML('beforeend', '<div id="tKeepSlot"></div>'); tKeep(); }
+    if (PORTAL && !T.locked) { tPortalExits(p); $('#main .view-pad').insertAdjacentHTML('beforeend', '<div id="tKeepSlot"></div>'); tKeep(); if (p === 1) tFeeStart(); }
     if (T.locked) {
       $$('input, select, textarea, button', main()).forEach(el => { if (el.closest('.ttabs') || el.hasAttribute('data-pdf') || el.hasAttribute('data-tp')) return; if (el.tagName === 'BUTTON') el.hidden = true; else el.disabled = true; });
       $$('.ttab', main()).forEach(b => b.disabled = false);
@@ -5780,9 +5780,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // changing the shape lets go of the figures that mean something else in the new one
   const feeReshape = (c, to) => { ['pct', 'aboveAmt', 'thr2', 'pct2', ...(FEE_BOXES[to].some(b => b[0] === 'flat') ? [] : ['flat']), ...(to === 'split' || !FEE_BOXES[to].some(b => b[0] === 'thr') ? ['thr'] : [])].forEach(k => { delete c[k]; }); c.aboveType = to; return c; };
   const tFeeBoxes = () => `<div class="row2">${FEE_BOXES[aboveType(T.c)].map(([k, l]) => TF.text('c', k, l, { im: 'decimal', ...(k === 'thr' && aboveType(T.c) !== 'split' ? { d: '250000' } : {}) })).join('')}</div>`;
-  const tFeePart = () => `<div id="tFeeBoxes">${T.offered ? `<p id="tFeeOffered">You've offered ${esc(window.FEE.full(T.offered).replace(/^A/, 'a'))}. ${window.FEE.missing(T.c) ? 'The fee goes on the agreement once they\'ve all chosen the same one.' : `They've all chosen ${esc(window.FEE.words(T.c))}.`} To change it, use "Your fee for them" on the appraisal.</p>` : tFeeBoxes()}</div>
+  const tFeePart = () => `<div id="tFeeBoxes">${T.offered ? `<p id="tFeeOffered">You've offered ${esc(window.FEE.full(T.offered).replace(/^A/, 'a'))}. ${window.FEE.missing(T.c) ? 'The fee goes on the agreement once they\'ve all chosen the same one.' : `They've all chosen ${esc(window.FEE.words(T.c))}.`} To change it, use "Your fee for them" on the appraisal.</p>` : tFeeBoxes()}</div>${T.offered ? '' : '<p class="small" id="tFeeFrom" role="status"></p>'}
       ${T.offered ? '' : `<details class="sg-fold" id="tFeeHow"><summary>Change how the fee works</summary>${TF.select('c', 'aboveType', 'The fee is', [['whole', 'A percentage of the sale price'], ['none', 'One set amount, at any price'], ['split', 'One percentage up to a price, and another above it'], ['pct', 'A set fee up to a price, plus a percentage above it'], ['amount', 'A set fee up to a price, plus a set amount above it']], 'pct')}</details>`}`;
   const tFeeShape = calc => { if ($('#t_aboveType')) $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; $$('#tFeeBoxes [data-c]').forEach(i => { T.c[i.dataset.c] = i.value.trim(); }); feeReshape(T.c, to); $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); }); };
+  // a draft with no fee on it starts as a percentage of the whole price, and fills in from the home's appraisal, or else his usual fee (Tim, 1:40pm and 1:41pm,
+  // 1 January 2027). A set price of 250,000 alone is what a blank one used to start with, so it isn't a fee. It goes in once, as if he had typed it, so it saves
+  // and can be undone like anything else here. Never over a figure of his, and never on one that is sent, signed or being chosen from
+  const feeBlank = c => ['whole', 'pct'].includes(aboveType(c)) && !['flat', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min'].some(k => !blankV(c[k])) && (blankV(c.thr) || num(c.thr) === 250000);
+  async function tFeeStart() {
+    const t = T, box = $('#tFeeBoxes'), draft = () => (T.ag.status || 'draft') === 'draft' && !T.ag.sent_at && !T.locked && !T.offered; if (!box || T.feeDone || !draft() || !feeBlank(T.c)) return;
+    const draw = () => { box.innerHTML = tFeeBoxes(); const s = $('#t_aboveType'); if (s) s.value = aboveType(T.c); }, say = h => { const n = $('#tFeeFrom'); if (n) n.innerHTML = h; };
+    feeReshape(T.c, 'whole'); draw(); let S = {}, bad = false; try { S = await SGU.startFee(T.ag.property_id); } catch (_) { bad = true; }
+    if (T !== t || !box.isConnected || !draft() || T.signing) return; const on = Object.assign({}, T.c); $$('#tFeeBoxes [data-c], #t_aboveType').forEach(i => { on[i.dataset.c] = i.value.trim(); }); if (!feeBlank(on) || aboveType(on) !== 'whole') { T.feeDone = true; return; }   // he got there first
+    if (bad) return say('Your usual fee didn\'t load. Open this page again when you have signal, or type it here.'); T.feeDone = true;
+    if (S.ask) return say(`${S.ask === 'choice' ? 'The appraisal offers a choice of fees.' : 'The fee on the appraisal isn\'t finished.'} ${S.rec.status === 'sent' ? plink(`appraisals/${S.rec.id}`, 'Open "Your fee for them"', 'btn link') : plink(`appraisals/${S.rec.id}/step/1`, 'Open "Your fee for them"', 'btn link')}, or type one here.`);
+    if (!S.fee) return say(`Set ${plink('settings/fee', 'your usual fee', 'btn link')} once, and it fills in here.`);
+    tFeeAs(S.fee, [T.c]); T.feeIn = true; draw(); say('Filled in for you. Change anything you agree differently.'); box.dispatchEvent(new Event('change', { bubbles: true }));
+  }
   function tPage2() {
     const pend = T.c.appr === 'pending';
     return `<h1>Discussion</h1>${impFlagsHTML()}
@@ -5823,7 +5837,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (T === t && !T.locked && !box.isConnected && !$('#mdevBox') && T.c.mdev === undefined && !T.mdevOff && !T.mdevTold && BUYD.agreed(d)) { T.mdevTold = true; toast('Buyer development is agreed for this home. Go back to Marketing if you want it in as Schedule 8.'); }
     if (T !== t || T.locked || !box.isConnected) return;
     const now = BUYD.agreed(d) ? BUYD.schedule8(d) : null; if (BUYD.has8(T.c.mdev)) T.mdevWas = T.c.mdev;   // unticked by mistake, a tick brings the same copy back
-    if (T.c.mdev === undefined && now && !T.mdevOff && (T.ag.status || 'draft') === 'draft' && !T.ag.sent_at && !String(T.c.flat || '').trim()) T.c.mdev = now;
+    if (T.c.mdev === undefined && now && !T.mdevOff && (T.ag.status || 'draft') === 'draft' && !T.ag.sent_at && (T.feeIn || !String(T.c.flat || '').trim())) T.c.mdev = now;
     const draw = (msg, focus) => {
       const m = T.c.mdev, on = BUYD.has8(m), moved = on && d && !BUYD.same(m, now), can = on ? m : now || T.mdevWas;
       if (!can && !(d && BUYD.hasPlan(d))) { box.innerHTML = bad ? `${MDEV_H}<p class="small">Buyer development couldn't be read, so Schedule 8 can't be offered just now. Check you have signal, then open this page again.</p>` : ''; return; }
@@ -17264,7 +17278,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
       <p class="small aps-jumps" id="apsJumps">Jump to: <a href="#apsCloseH" class="btn link" data-aps-jump="apsCloseBlurb">Closing panel and its blurb</a> · <a href="#apsAskH" class="btn link" data-aps-jump="apsAskH">Questions</a> · <a href="#apsOrdH" class="btn link" data-aps-jump="apsOrder">Sections and order</a></p>
       ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
-      <div class="aps-cols"><div class="aps-grp${tpl ? '' : ' st-late'}${stG(1)}">
+      <div class="aps-cols">${tpl ? '' : `<div class="aps-grp${stG(1)}"><h2 id="apsFeeH">Your fee for them</h2>
+      <div class="card tight" id="apsFeeCard"><p class="small" style="margin:0 0 6px"><strong>Only you see this.</strong> It never goes on their appraisal. It fills in the last page and the agreement, and you can change it any time before.</p><div id="apsFee"><p class="small">Loading your usual fee...</p></div>
+        <p class="small" id="apsFeeNote" style="margin:8px 0 0" role="status"></p></div></div>`}<div class="aps-grp${tpl ? '' : ' st-late'}${stG(1)}">
       ${tpl ? `<h2>The template</h2>
       <div class="card tight" id="aptCard"><p class="small" style="margin:0 0 6px">A template is never sent. A new appraisal starts as a copy of it, so changing it here never changes an appraisal already started.</p>
         <label class="f" for="aptName" style="margin-top:0">Name</label><input type="text" id="aptName" maxlength="80" value="${esc(rec.name)}">
@@ -17360,10 +17376,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="f" for="apsCloseSignoff">Sign-off line <span class="opt">(optional)</span></label><input type="text" id="apsCloseSignoff" maxlength="120" value="${esc(CW.signoff)}">
         <p class="small" style="margin:8px 0 0">Clear the heading, blurb or button and the standard words are used. The standard button, "${esc(APPR.CLOSER.button)}", shows to them as "${esc(APPR.FEE_BUTTON)}".</p></div>
       </div><div class="aps-grp${stG(7)}">
-      ${tpl ? '' : `<h2 id="apsFeeH">Your fee for them</h2>
-      <div class="card tight" id="apsFeeCard"><p class="small" style="margin:0 0 6px"><strong>Only you see this.</strong> It never goes on their appraisal. It fills in the last page when you open that for them, and you can change it any time before.</p><div id="apsFee"><p class="small">Loading your usual fee...</p></div>
-        <p class="small" id="apsFeeNote" style="margin:8px 0 0" role="status"></p></div>`}
-      </div><div class="aps-grp${stG(7)}">
       <h2 id="apsAskH" tabindex="-1">Questions</h2>
       <div class="card tight" id="apsAsk">${tpl ? `<p class="small" style="margin:0">Every appraisal starts with ${plink('appraisals/questions', 'your default questions', 'btn link')}, whichever template it's from.</p>` : `<p class="small" style="margin:0 0 6px">Each pops up from the button to the next page. If you know an answer already, tick it and that question isn't asked.</p><div id="apsAskHost"></div>`}</div>
       </div><div class="aps-grp${stG(8)}">
@@ -17414,12 +17426,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 119: his fee for these sellers. Not touched, it follows his usual one, and nothing is kept here
     let feeSet = tpl || !S.fee ? null : window.FEE.pick(S.fee);
     let feeUsual = { usual: {}, kicker: {} };
-    const drawFee = f => { const h = $('#apsFee'); if (!h) return; SGU.feeBox(h, { id: 'apsF', fee: f || feeUsual.usual, usual: feeUsual.usual, kicker: feeUsual.kicker, ranges: apsRanges((rec.fields || {}).ranges), changed: v => { feeSet = v; feeNote(); } }); feeNote(); };
+    const drawFee = f => { const h = $('#apsFee'); if (!h) return; SGU.feeBox(h, { id: 'apsF', fee: f || feeUsual.usual, usual: feeUsual.usual, kicker: feeUsual.kicker, ranges: apsRanges((rec.fields || {}).ranges), changed: v => { feeSet = v; feeNote(); } }); feeNote(); }, feeNow = () => SGU.filled(feeSet, (rec.fields || {}).ranges, feeUsual) || feeUsual.usual;
     const feeNote = () => { const n = $('#apsFeeNote'); if (!n) return; const link = plink('settings/fee', 'your usual fee', 'btn link'); n.innerHTML = feeSet ? `Set for this home. <button type="button" class="btn link" id="apsFeeUsual">Go back to your usual fee</button>` : `This is ${link}. Change anything here and it's for this home only.`;
       const b = $('#apsFeeUsual'); if (b) b.addEventListener('click', async () => { feeSet = null; feeUsual = await SGU.usual(); drawFee(); $('#apsFee').dispatchEvent(new Event('change', { bubbles: true })); }); };
-    if (!tpl) SGU.usual().then(u => { feeUsual = u; drawFee(feeSet); });
+    const feeIn = tpl ? null : SGU.usual().then(u => { feeUsual = u; drawFee(feeNow()); });
     // a fee already on the home's agreement is the one they see, whatever is typed here
-    if (!tpl && okId(rec.property_id)) SGU.onIt(rec.property_id).then(x => { const n = $('#apsFeeNote'); if (x && n && !window.FEE.same(x.fee, feeSet)) n.insertAdjacentHTML('beforebegin', `<p class="small" id="apsFeeOn">The agreement already has: ${esc(window.FEE.full(x.fee))}. They see that, not this. ${plink(`properties/${rec.property_id}/agreement/${x.id}/edit/2`, 'Change it there', 'btn link')}</p>`); }).catch(() => null);
+    if (!tpl && okId(rec.property_id)) Promise.all([SGU.onIt(rec.property_id), feeIn]).then(([x]) => { const n = $('#apsFeeNote'); if (x && n && !window.FEE.same(x.fee, feeNow())) n.insertAdjacentHTML('beforebegin', `<p class="small" id="apsFeeOn">The agreement already has: ${esc(window.FEE.full(x.fee))}. They see that, not this. ${plink(`properties/${rec.property_id}/agreement/${x.id}/edit/2`, 'Change it there', 'btn link')}</p>`); }).catch(() => null);
     // the set-up's own parts this screen writes, for an appraisal and a template alike
     const readCommon =() => { readShow(); readDocs(); const w = {}; ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { w[k] = $('#apsW_' + k).value.replace(/\s+/g, ' ').trim(); });
       w.methodsBlurb = $('#apsW_methodsBlurb').value.replace(/\s+/g, ' ').trim(); w.closing = $('#apsW_closing').value.trim();

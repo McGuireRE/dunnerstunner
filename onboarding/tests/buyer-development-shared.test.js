@@ -120,16 +120,17 @@ let B = null;
   expect(chg === true && d1.length > 20 && d1 === d2 && ((await ap()).setup.buyers.copy || {}).summary === 'Changed elsewhere.', 'the first appraisal is never drawn on the second\'s page: ' + [chg, d1.slice(0, 80), d2.slice(0, 80), J((await ap()).setup.buyers)].join('|'));
 
   // ── 4. the agreement's set-up ──
-  const fill = async () => { await p.fill('#t_flat', '12000'); await p.$eval('#t_pct', e => { e.value = '2.95'; e.dispatchEvent(new Event('input', { bubbles: true })); }); };
+  const fill = async () => { if (!(await p.locator('#t_flat').count())) { await p.click('#tFeeHow summary'); await p.selectOption('#t_aboveType', 'pct'); await p.fill('#t_thr', '250000'); } await p.fill('#t_flat', '12000'); await p.$eval('#t_pct', e => { e.value = '2.95'; e.dispatchEvent(new Event('input', { bubbles: true })); }); };
+  const same = c => J(Object.keys(c).sort().map(k => [k, c[k]]));   // the database keeps no order of its own
   const saveClose = async () => { await p.click('#tSaveClose'); await wait(1400); };
   await as(TIM, SEED({ buyer_plans: [], buyer_profiles: [] })); await go(edit()); await fill(); await saveClose(); const before = J(await cfg());   // the same set-up, saved for a home with no plan
   await as(TIM, SEED()); await go(edit());
   expect(await on('#mdevOn') === true && /The weekend gardener/.test(await txt('#mdevPv')) && (await txt('#mdevPv')).includes(BUYD.GUIDE), 'a new draft with an agreed plan: on, and what it says is there to read'); clean(await p.$eval('#mdevBox', e => e.innerHTML), 'in the agreement\'s set-up screen'); expect(!(await side()), 'the set-up: no sideways scroll'); await pic('#mdevCard', 'agreement_light');
   await tap('#mdevOn'); expect(await on('#mdevOn') === false && /left out/.test(await txt('#mdevSays')), 'left out'); await fill(); await saveClose();
-  expect(!('mdev' in await cfg()) && J(await cfg()) === before, 'left out: no key at all, the set-up is letter for letter what it was before Schedule 8 existed: ' + J(await cfg()).slice(0, 300));
+  expect(!('mdev' in await cfg()) && same(await cfg()) === same(JSON.parse(before)), 'left out: no key at all, the set-up is letter for letter what it was before Schedule 8 existed: ' + J(await cfg()).slice(0, 300));
   await go(edit()); expect(await on('#mdevOn') === false, 'the discussion is filled in: it never goes on by itself'); await tap('#mdevOn'); await saveClose();
   const m = (await cfg()).mdev; expect(BUYD.same(m, { buyers: [{ name: 'Someone like you', who: 'A joiner who never had enough bench space.', uses: [{ space: 'Garage', use: 'A bench along the back wall.' }] }, { name: 'The weekend gardener', who: 'Beds in the sun.', uses: [] }], summary: 'A home for people who make things.', vision: 'To find the person who will use that garage every day.', agreed_at: at(-60) }), 'ticked: the copy, and nothing else, is in the set-up: ' + J(m));
-  { const c = await cfg(); delete c.mdev; expect(J(c) === before, 'and the rest of the set-up is untouched'); }
+  { const c = await cfg(); delete c.mdev; expect(same(c) === same(JSON.parse(before)), 'and the rest of the set-up is untouched'); }
   // the plan moves on: the copy stays until he asks
   await put(`d.buyer_plans[0].summary = 'Newer.'; d.buyer_plans[0].version++;`); await go(edit()); expect(/has changed since this copy was made/.test(await txt('#mdevMoved')) && !/Newer\./.test(await txt('#mdevPv')), 'the plan has changed: said, and the copy stays'); await tap('#mdevNew'); expect(/Newer\./.test(await txt('#mdevPv')), 'the newest, when asked');
   await tap('#mdevOn'); await tap('#mdevOn'); expect(/Newer\./.test(await txt('#mdevPv')) && await on('#mdevOn'), 'unticked by mistake and ticked again'); await saveClose(); expect((await cfg()).mdev.summary === 'Newer.', 'saved');

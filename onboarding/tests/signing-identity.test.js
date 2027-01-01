@@ -34,7 +34,7 @@ const AGENT = 'agent-identity@example.com';
   await tick('[data-an=titleOk]'); await p.fill('#t_ask', '1150000'); await p.fill('#t_pBed', '5'); await p.fill('#t_pBath', '2');
   for (const k of ['work', 'wt', 'meth', 'def']) await tick(`input[name=t_an_${k}][value=no]`);
   await p.click('#next'); await p.waitForTimeout(400);
-  await p.fill('#t_flat', '10000'); await p.fill('#t_pct', '3.5'); await p.click('#next'); await p.waitForTimeout(400);
+  await p.click('#tFeeHow summary'); await p.selectOption('#t_aboveType', 'pct'); await p.fill('#t_flat', '10000'); await p.fill('#t_thr', '250000'); await p.fill('#t_pct', '3.5'); await p.click('#next'); await p.waitForTimeout(400);
   await tick('[data-tmulti=guide]'); await tick('[data-tmulti=acks]'); await tick('input[name=tLegal][value=have]');
   const people = (await db()).agreement_people, maggie = people.find(x => /Margaret/.test(x.legal_name)), peter = people.find(x => /Peter/.test(x.legal_name));
   expect(maggie && peter && !peter.email, 'Peter is on the agreement with no email');
