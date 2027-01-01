@@ -1749,7 +1749,7 @@ function renderBuilder() {
                 <button type="button" aria-label="More" onclick="step('${i.id}', 1, event)">+</button>
               </div>` : ''}
           </div>
-          <div class="b-price ${i.fixed || i.poa || dxOff ? 'inc' : ''}">${priceTxt}${i.qty && q ? `<div class="b-desc">${fmt(i.price * q)}</div>` : ''}</div>
+          <div class="b-price ${i.fixed || i.poa || dxOff ? 'inc' : ''}">${priceTxt}${i.qty && q ? `<div class="b-desc">${fmt(priceOf(i, sel) * q)}</div>` : ''}</div>
         </div>`;
       }).join('')}
     </section>`).join('');
