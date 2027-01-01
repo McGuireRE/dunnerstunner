@@ -2176,7 +2176,7 @@ div.apl-l, .apl-l:has(input:disabled) { cursor: default; }
 .apv-doc .apv-packs .apv-card { break-inside: avoid; } .apv-doc .apv-packs h4 { margin: 0 0 4px; }
 @media print { .pk { display: none; } }
 body.pnav-on .apl-tot { bottom: calc(57px + env(safe-area-inset-bottom, 0px)); padding-bottom: 14px; } body.pnav-on .pk .apl-tot { bottom: var(--pk-bot, 57px); }
-body:not(.pnav-on) .apl-tot { padding-right: 66px; } @media (max-width: 900px) { body.apv-present .pk .apl-tot { padding-right: 66px; } }   /* clear of the light and dark button in the corner */
+body:not(.pnav-on) .apl-tot { padding-right: 66px; } @media (min-width: 900px) { body:not(.pnav-on):not(.apv-present) .pk .apl-tot { padding-right: var(--pk-in); } } @media (max-width: 900px) { body.apv-present .pk .apl-tot { padding-right: 66px; } }   /* clear of the light and dark button in the corner */
 .apl-tot #aplTot .small { display: block; margin: 0; }
 .apl-tot .apv-cp-btn, .apl-tot .btn { margin-top: 8px; }
 .apl-n { font-size: 22px; font-variant-numeric: tabular-nums; }

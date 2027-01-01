@@ -2184,7 +2184,7 @@ div.apl-l, .apl-l:has(input:disabled) { cursor: default; }
 .apv-doc .apv-packs .apv-card { break-inside: avoid; } .apv-doc .apv-packs h4 { margin: 0 0 4px; }
 @media print { .pk { display: none; } }
 body.pnav-on .apl-tot { bottom: calc(57px + env(safe-area-inset-bottom, 0px)); padding-bottom: 14px; } body.pnav-on .pk .apl-tot { bottom: var(--pk-bot, 57px); }
-body:not(.pnav-on) .apl-tot { padding-right: 66px; } @media (max-width: 900px) { body.apv-present .pk .apl-tot { padding-right: 66px; } }   /* clear of the light and dark button in the corner */
+body:not(.pnav-on) .apl-tot { padding-right: 66px; } @media (min-width: 900px) { body:not(.pnav-on):not(.apv-present) .pk .apl-tot { padding-right: var(--pk-in); } } @media (max-width: 900px) { body.apv-present .pk .apl-tot { padding-right: 66px; } }   /* clear of the light and dark button in the corner */
 .apl-tot #aplTot .small { display: block; margin: 0; }
 .apl-tot .apv-cp-btn, .apl-tot .btn { margin-top: 8px; }
 .apl-n { font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -27676,7 +27676,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const draw = () => {
       $('#tPeople').innerHTML = T.people.map((p, i) => `<div class="card tight" data-i="${i}">
         <div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Person ${i + 1}</h3>${p.signed_at ? '<span class="signed-badge">Signed</span>' : `<button class="btn link" type="button" data-rm="${i}">Remove</button>`}</div>
-        <div class="row2 stack"><div><label class="f">Full legal name</label><input data-pk="legal_name" value="${esc(p.legal_name)}" ${p.signed_at ? 'readonly' : ''}></div><div><label class="f">Goes by <span class="opt">(optional)</span></label><input data-pk="pref_name" value="${esc(p.pref_name)}"></div></div>
+        <div class="row2 stack"><div><label class="f">Full legal name</label><input type="text" data-pk="legal_name" value="${esc(p.legal_name)}" ${p.signed_at ? 'readonly' : ''}></div><div><label class="f">Goes by <span class="opt">(optional)</span></label><input type="text" data-pk="pref_name" value="${esc(p.pref_name)}"></div></div>
         <div class="row2 stack"><div><label class="f">Email</label><input type="email" data-pk="email" value="${esc(p.email)}" ${p.user_id || p.signed_at ? 'readonly' : ''}></div><div><label class="f">Mobile</label><input type="tel" data-pk="phone" value="${esc(p.phone)}"></div></div></div>`).join('');
       $$('#tPeople [data-pk]').forEach(inp => inp.addEventListener('input', () => { T.people[+inp.closest('[data-i]').dataset.i][inp.dataset.pk] = inp.value; }));
       $$('#tPeople [data-rm]').forEach(b => b.addEventListener('click', () => { const p = T.people[+b.dataset.rm]; if (p.id) T.del.push(p.id); T.people.splice(+b.dataset.rm, 1); if (!T.people.length) T.people.push({ legal_name: '', pref_name: '', email: '', phone: '' }); draw(); }));
@@ -44109,7 +44109,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
       <p class="small" style="margin:6px 0 0">Checked every morning. Past ${esc(String(w.alert_pct))}% of either, it goes on Needs you. ${esc(w.note || '')}</p></div>`;
   }
   /* ───────── 062 SL2: the Sales library update run (Tim's storyboard, 10 December 2026) ─────────
-     Every Saturday at 7pm, and whenever Tim asks, Claude reads the newest Dunedin sales from REINZ in Tim's own Chrome (a skill outside
+     Every Friday evening, and whenever Tim asks, Claude reads the newest Dunedin sales from REINZ in Tim's own Chrome (a skill outside
      this code: the portal cannot reach REINZ) and files them through agent_sales_import, re-reading this month and the three before it (129).
      The portal keeps the record of each run (sales_runs): the button, the last-update line, the closed-off months and three Needs you
      rules. The button works only on a computer (Tim, 8 December 2026: "It should only work on a desktop asking me to open a claude
@@ -44140,7 +44140,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     const comp = slrComputer(), last = R && R.last, open = R && R.open, closed = (R && R.closed) || [];
     const running = open && open.status === 'running', asked = open && open.status === 'requested';
     const lastLine = last ? `Last update ${slrWhen(last.finished_at)}. ${slrCounts(last)}${last.closed_month ? ' ' + slrMonthName(String(last.closed_month).slice(0, 7)) + ' closed off.' : ''}` : 'No update has run yet.';
-    const btn = `<button class="btn ${comp && !open ? 'primary' : 'ghost'}" type="button" id="slRunAsk"${!comp || running || asked ? ' disabled' : ''}${!comp ? ' aria-describedby="slRunPhone"' : ''}>Request an update</button>${qm('Reads the newest Dunedin sales from REINZ into your Sales library. It re-reads this month and the three before it. It also runs by itself every Saturday at 7pm. Your corrections, notes and removed sales are never touched.')}`;
+    const btn = `<button class="btn ${comp && !open ? 'primary' : 'ghost'}" type="button" id="slRunAsk"${!comp || running || asked ? ' disabled' : ''}${!comp ? ' aria-describedby="slRunPhone"' : ''}>Request an update</button>${qm('Reads the newest Dunedin sales from REINZ into your Sales library. It re-reads this month and the three before it. It also runs by itself every Friday evening. Your corrections, notes and removed sales are never touched.')}`;
     const panel = running ? `<p class="small sl-run-state" id="slRunState">An update has been running since ${esc(slrWhen(open.started_at, true))}.</p>`
       : asked ? (comp ? `<div class="sl-run-panel" id="slRunPanel"><p class="small" style="margin:0">Asked for at ${esc(slrWhen(open.requested_at, true))}. Open Claude on this computer, with Chrome open and REINZ signed in, and paste this line:</p>
           <div class="sl-run-copy"><code id="slRunLine" translate="no">${esc(SLR_LINE)}</code><button class="btn ghost" type="button" id="slRunCopy">Copy</button></div>

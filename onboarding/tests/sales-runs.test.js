@@ -72,7 +72,7 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
   // the question mark's balloon (the shell's own)
   await p.click('#slRun .qm'); await wait(p, 300);
   out.tip = await p.evaluate(() => (document.querySelector('.qm-tip') || {}).textContent || '');
-  expect(out.tip === 'Reads the newest Dunedin sales from REINZ into your Sales library. It re-reads this month and the three before it. It also runs by itself every Saturday at 7pm. Your corrections, notes and removed sales are never touched.', 'the balloon: ' + out.tip);
+  expect(out.tip === 'Reads the newest Dunedin sales from REINZ into your Sales library. It re-reads this month and the three before it. It also runs by itself every Friday evening. Your corrections, notes and removed sales are never touched.', 'the balloon: ' + out.tip);
   await p.keyboard.press('Escape'); await p.mouse.click(5, 5); await wait(p, 200);
   // ask: the request is recorded, and the line to paste shows at the button
   await p.click('#slRunAsk'); await wait(p, 900);

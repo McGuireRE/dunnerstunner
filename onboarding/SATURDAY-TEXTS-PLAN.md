@@ -41,6 +41,7 @@ The function goes before the pages on purpose: the new page with the old functio
 Check: `select schedule from cron.job where jobname = 'report-texts-daily'` says `0,30 0-5,20-23 * * *` (`0,30 22,23 * * *` with 130 alone).
 
 ## Undo
+In the 1 January 2027 batch, follow BATCH-1JAN-GO-LIVE.md instead: pages first, then the functions, then these.
 `131_text_time_undo.sql`, then `130_saturday_texts_undo.sql` (before 129's), then the pages and the function.
 
 ## Known
