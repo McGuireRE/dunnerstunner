@@ -17368,11 +17368,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     /* ── his card on a sent appraisal ── */
     async function card(host, rec, sd) {
       const snap = sd.snaps[0], live = () => host.isConnected; if (!snap || !H.okId(rec.property_id) || H.withdrawn(sd, snap)) { host.remove(); return; }
-<<<<<<< HEAD
-      let X, opens, U, bad = null; try { [X, opens, U] = await Promise.all([agreementOf(rec.property_id, true), H.must(sb.from('signup_opens').select('*').eq('chain_id', sd.chain).is('ended_at', null)), usual()]); } catch (e) { bad = e; } if (!live()) return;
-=======
-      let X, opens, U, bad = null; try { [X, opens, U] = await Promise.all([agreementOf(rec.property_id), H.must(sb.from('signup_opens').select('*').eq('chain_id', sd.chain).is('ended_at', null)), usual().then(u => { if (u.bad) throw new Error('Failed to fetch'); return u; })]); } catch (e) { bad = e; } if (!live()) return;   // without his usual figures, what he types here could go on with no minimum and nothing said
->>>>>>> 6b405b23
+      let X, opens, U, bad = null; try { [X, opens, U] = await Promise.all([agreementOf(rec.property_id, true), H.must(sb.from('signup_opens').select('*').eq('chain_id', sd.chain).is('ended_at', null)), usual().then(u => { if (u.bad) throw new Error('Failed to fetch'); return u; })]); } catch (e) { bad = e; } if (!live()) return;   // without his usual figures, what he types here could go on with no minimum and nothing said
       const head = '<h2>The last page: fee and agreement</h2>';
       if (bad) { host.innerHTML = `${head}<p class="small">${H.netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t load. Open the page again.'}</p>`; return; }
       const { ag, people, offer } = X, asks = []; sd.evs.filter(e => e.kind === 'fee_asked').forEach(e => { if (!asks.some(a => a.actor === e.actor)) asks.push(e); }); const offered = (em, at) => sd.evs.find(e => e.kind === 'fee_offered' && (e.detail || {}).to === em && e.at > at);
