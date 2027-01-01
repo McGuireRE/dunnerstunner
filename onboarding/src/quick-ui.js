@@ -280,7 +280,7 @@
       H.main().innerHTML = `<div class="view-pad qk" id="qkPage">${T.page === 'table' ? tableHTML(T) : H.page3()}<div class="err"></div><div id="tKeepSlot"></div></div>`;
       if (T.page === 'table') tableBind(T); else { H.bind3(); signBind(); } H.reveals(); if (!T.people.some(p => p.signed_at)) H.tKeep();
       const saved = async f => { H.collect(); if (await H.save()) f(); };
-      if (T.page === 'table') { H.actions(true, 'Save and close', 'Next'); H.steer(() => saved(() => { H.saved(); H.agentDetail(T.id); }), async () => { H.collect(); const e = H.validate(0) || H.validate(1) || H.filled(T); if (e) return H.err(Q.missing(e)); saved(() => H.show('sign')); }); }
+      if (T.page === 'table') { H.actions(true, 'Save and close', 'Next'); H.steer(() => { H.collect(); const g = H.feeGap(); if (g) return H.err(g); saved(() => { H.saved(); H.agentDetail(T.id); }); }, async () => { H.collect(); const e = H.validate(0) || H.validate(1) || H.filled(T); if (e) return H.err(Q.missing(e)); saved(() => H.show('sign')); }); }
       else if (T.people.some(p => p.signed_at)) { H.actions(true, '', 'Close'); H.steer(null, () => H.agentDetail(T.id)); }
       else { H.actions(true, 'Back', 'Save and close'); H.steer(() => saved(() => H.show('table')), () => saved(() => { H.saved(); H.agentDetail(T.id); })); }
       H.top();
