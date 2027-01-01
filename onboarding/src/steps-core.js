@@ -22,6 +22,11 @@
   const setKeys = (n, tpl) => tpl && TPL_ONLY[n] ? TPL_ONLY[n] : SET[n] || [], wordKeys = n => WORDS[n] || [], secKeys = n => SEC[n] || [];
   // the step a box is on, for words kept from another step (0: only on the one long page, as the browser tabs are)
   const stepOf = f => { const m = [SET, TPL_ONLY, WORDS, SEC].map(x => Object.keys(x).find(n => x[n].includes(f))).find(Boolean); return m ? +m : f === 'clip' ? 1 : 0; };
+  // one short process (138): each thing he can add to a short appraisal has a screen of its own, which is the same boxes and no others. SET, WORDS and SEC as above
+  const X = { fee: [['fee']], tpl: [['suburb', 'suburbLink']], note: [['note'], ['lines', 'pv'], ['heard', 'intro', 'pvideo']], head: [[], [], ['header', 'headerOpt']], price: [['ranges', 'priceWording']], prep: [['prep']], how: [SET[5]], home: [[], ['adTitle', 'adBody'], ['home']],
+    buy: [[], ['buyText', 'buyTags'], ['buyers']], mkt: [SET[6]], rev: [[], [], ['reviews']], up: [['closer', 'priorities']], docs: [['docs']], words: [SET[8], ['notes']], comps: [[]] };
+  const XSTEP = { fee: 1, tpl: 1, price: 4, docs: 7, words: 8, comps: 3 }, XNAME = { fee: 'Your fee for them', tpl: 'Template and suburb', price: 'Price ranges and wording', docs: 'Key documents', words: 'Headings, order and private notes', comps: 'Comparables' };
+  const extraKeys = k => (X[k] || [])[0] || [], extraWords = k => (X[k] || [])[1] || [], extraSec = k => (X[k] || [])[2] || [], extraOf = f => Object.keys(X).find(k => X[k].some(l => l.includes(f))) || (f === 'clip' ? 'head' : '');
   const list = tpl => tpl ? STEPS.filter(s => s.tpl) : STEPS;
   const step = n => STEPS.find(s => s.n === +n) || null;
   const nameOf = (n, tpl) => +n === CHECK ? tpl ? 'Headings and order' : 'Check and send' : tpl ? step(n).tpl : step(n).name;
@@ -48,7 +53,7 @@
   const tick = (rec, n) => ({ a: rec.id, done: [...new Set(ticked(rec).concat(+n))].sort((a, b) => a - b) });
   const PILL = { done: 'Done', needs: 'Needs you', look: 'To look at' };
   const upNext = rec => { const n = next(rec); return n === CHECK ? 'Next: check and send.' : `Next: ${nameOf(n)}.`; };
-  const API = { STEPS, CHECK, LAST, PILL, list, step, nameOf, near, needs, stateOf, doneCount, next, upNext, missing, tick, setKeys, wordKeys, secKeys, stepOf };
+  const API = { STEPS, CHECK, LAST, PILL, list, step, nameOf, near, needs, stateOf, doneCount, next, upNext, missing, tick, setKeys, wordKeys, secKeys, stepOf, X, XSTEP, XNAME, extraKeys, extraWords, extraSec, extraOf };
   root.APST = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

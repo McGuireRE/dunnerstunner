@@ -4,11 +4,13 @@
 //   const STP = window.STEPUI(H)
 //     .hub(id, tpl)      all the steps, how far he is, and the ways on
 //     .step(id, n, tpl)  one step; n = APST.CHECK is Check and send
+//     .extra(id, k)      one thing added to a short appraisal, on its own screen (138; the list of them is quick-ui.js's Add more)
 //     .cardHTML(rec)     the progress card on the home's page        .on(rec)   whether an appraisal is set up this way (not sent, not loaded by hand)
 //     .cutHere(k, id)    "Carry on" where he was cut off, when that is another step's box
 (function () {
   window.STEPUI = function (H) {
-    const S = window.APST, { $, $$, esc, plink } = H, on = r => !!(r && r.setup && r.setup.v) && r.status !== 'sent';
+    const S = window.APST, { $, $$, esc, plink } = H, on = r => !!(r && r.setup && r.setup.v) && r.status !== 'sent' && !window.APPR.isBasic(r.setup);   // (a short one has no steps: quick-ui.js)
+   
     const base = (id, tpl) => `appraisals/${tpl ? 'templates/' : ''}${id}`, path = (id, n, tpl) => n === S.CHECK ? base(id, tpl) + '/check' : `${base(id, tpl)}/step/${n}`, pill = st => `<span class="pill st-pill" data-st="${st}">${S.PILL[st]}</span>`;
     async function load(id, tpl) { if (tpl) return H.tplRec(id); try { const d = await H.must(H.sb.from('appraisal_views').select('*').eq('id', id)); return (Array.isArray(d) ? d[0] : d) || null; } catch (_) { return null; } }
     const locked = (r, tpl) => tpl ? !!r.archived_at : r.status === 'sent', titleOf = (r, tpl) => tpl ? r.name : r.address || r.title || '';
@@ -83,11 +85,35 @@
       if (n === 3) await H.comps(id); else await H.setup(id, tpl);
       if (sec && shell.isConnected) await H.sections(id, tpl);
     }
+    /* one short process (138): one of the things he can add to a short appraisal, or his fee, its template and the rest, on a screen of its own. The boxes, the checks and the saves are
+       the set-up's and Sections' own, as on a step: this only opens the places they are drawn in, and says which of their groups to show (data-x). Done goes back to Add more */
+    async function extra(id, k) {
+      const A = window.APPR, seq = H.seq(), r = await load(id), back = base(id) + '/add'; if (seq !== H.seq()) return; if (!r) return H.missing(); if (!(r.setup && r.setup.v) || locked(r)) return noSteps(r);
+      if (!S.X[k] || !A.isShort(r.setup) || (A.EXTRA_KEYS.includes(k) && !A.hasExtra(r.setup, k))) return H.instead(A.isBasic(r.setup) ? back : base(id) + '/steps');
+      const n = S.XSTEP[k] || A.extraStep(k), set = k === 'comps' || S.extraKeys(k).length > 0, sec = S.extraSec(k).length > 0, name = S.XNAME[k] || A.extraName(k), own = A.EXTRA_KEYS.includes(k);
+      H.header(r.address || 'Appraisal', '', 0); document.body.classList.remove('apv-present');
+      H.main().innerHTML = `<div class="view-pad st st-x" id="stPage" data-n="${n}" data-x="${k}"><div class="st-main"><span class="agent-flag af-plain">Only you see this</span><h1>${esc(name)}</h1>
+        ${sec ? '<div id="stSec"><div class="loading">Loading...</div></div>' : ''}${set ? '<div id="stBody"><div class="loading">Loading...</div></div>' : ''}<div id="stMsg" role="status"></div>${own ? '<div class="toolbar"><button class="btn link" type="button" id="stOff">Take this off</button></div>' : ''}</div></div>`;
+      const shell = $('#stPage'), go = () => H.portalNav(back); H.actions(true, 'Back', 'Done'); H.chrome();
+      const done = async off => {
+        if (!shell.isConnected) return; say(''); const a = H.secNow(), b = H.setNow(), no = (t, e) => say(t || (H.netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.')), 'err');
+        if ((sec && !a) || (set && k !== 'comps' && !b)) return no('This is still loading. Try again in a moment.');
+        if (b && set) { const bad = await b.save(); if (!shell.isConnected) return; if (bad) return no(bad); }
+        if (a && a.dirty()) { const ok = await a.save($('#absSave')); if (!shell.isConnected) return; if (!ok) { const m = $('#bn-absSave'); return no((m && m._msg) || 'Not saved. Try again.'); } if (a.dirty()) return no('What you changed while it saved isn\'t saved yet. Tap Done again.'); }
+        if (off) { const q = await H.extras(id, L => L.filter(x => x !== k)); if (!shell.isConnected) return; if (q.bad) return no(q.bad); }
+        return go();
+      };
+      H.steer(go, () => done()); if (own) $('#stOff').addEventListener('click', () => done(true)); H.top();
+      if (k === 'comps') await H.comps(id); else if (set) await H.setup(id);
+      if (sec && shell.isConnected) await H.sections(id);
+    }
     // "You were part way through this", where the box is another step's: its Carry on goes there
     function cutHere(kind, id, tpl) {
-      const f = H.keep().cutAt(kind, id), n = f ? S.stepOf(f) : 0, shell = $('#stPage'), b = shell && $(`[data-kpcut="${CSS.escape(kind + ':' + id)}"] [data-kpgo]`, shell); if (!b || !n || n === +shell.dataset.n) return;
+      const f = H.keep().cutAt(kind, id), n = f ? S.stepOf(f) : 0, shell = $('#stPage'), b = shell && $(`[data-kpcut="${CSS.escape(kind + ':' + id)}"] [data-kpgo]`, shell);
+      if (b && shell.dataset.x) { const k = f ? S.extraOf(f) : '', x = shell.dataset.x; if (f && k !== x) b.outerHTML = plink(`${base(id)}/${k ? 'add/' + k : 'basic'}`, k ? 'Carry on with it' : 'Carry on with the appraisal', 'btn ghost'); return; }
+      if (!b || !n || n === +shell.dataset.n) return;
       b.outerHTML = plink(path(id, n, tpl), `Carry on in ${n === S.CHECK ? 'Check and send' : 'step ' + n}`, 'btn ghost');
     }
-    return { hub, step, cardHTML, on, cutHere };
+    return { hub, step, extra, cardHTML, on, cutHere };
   };
 })();

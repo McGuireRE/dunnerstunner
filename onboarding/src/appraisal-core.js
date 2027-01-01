@@ -742,7 +742,9 @@
     o.home = Object.assign({}, s.home, { on: on.includes('home') }); o.reviews = Object.assign({}, s.reviews, { on: on.includes('rev') }); return o;
   }
   // the other way: the mockup listing or the reviews switched on or off on their own screen
-  const extrasFrom = s => isShort(s) ? extrasOf(s).filter(k => k !== 'home' && k !== 'rev').concat((s.home || {}).on ? 'home' : [], (s.reviews || {}).on ? 'rev' : []) : undefined;
+  const extrasFrom = s => { const L = extrasOf(s).filter(k => k !== 'home' && k !== 'rev').concat((s.home || {}).on ? 'home' : [], (s.reviews || {}).on ? 'rev' : [], s.header === 'claude' ? 'head' : []); return EXTRA_KEYS.filter(k => L.includes(k)); };
+  // which pages a short one has past the first, so the questions, the email and his own page say only what is there
+  const shortPages = s => ({ two: ['how', 'home', 'buy', 'mkt', 'rev'].some(k => hasExtra(s, k) && !extraEmpty(s, k)), three: hasExtra(s, 'up'), all: !isBasic(s) || ['how', 'mkt', 'up'].every(k => hasExtra(s, k)) });
   // the set-up as far as their page goes: what belongs to an extra that isn't added is left out of it, never lost
   function shortSetup(s) {
     const h = k => hasExtra(s, k), o = Object.assign({}, s, { home: Object.assign({}, s.home, { on: h('home') }), reviews: { on: h('rev') } });
@@ -865,7 +867,7 @@
     a.home = Object.assign({}, a.home || {}, { on: !!(t.home && t.home.on) });
     a.reviews = Object.assign({}, a.reviews || {}, { on: !!(t.reviews && t.reviews.on) });
     a.v = 1; if (tpl && tpl.id) a.template = { id: String(tpl.id), name: String(tpl.name || '') };
-    return a;
+    return isShort(a) ? putExtras(a, extrasOf(a)) : a;   // a short one keeps what he has added, and nothing the template would switch on
   }
   // what a switch replaces and what stays, in plain words, for the confirm box
   function switchSummary(setup, tpl, from) {
@@ -2008,7 +2010,7 @@
     METHODS, WAYS, WAYS_HEADING, OPEN, wayOf, wayFigure, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_BLURB_10, CLOSER_BLURB_17, FEE_BUTTON, FEE_BUTTON_19, CLOSER_BUTTON_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt, contactProblem, planPreview: c => planBuyers(Object.assign({ stage: STAGES.buyers, people: [] }, c)),
-    DEFAULT_NOTE, BASIC_NOTE, INSPECTED, isBasic, isShort, EXTRAS, EXTRA_KEYS, extraName, extraStep, extrasOf, hasExtra, extraNeeds, extraEmpty, usualExtras, putExtras, extrasFrom, shortSetup, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
+    DEFAULT_NOTE, BASIC_NOTE, INSPECTED, isBasic, isShort, EXTRAS, EXTRA_KEYS, extraName, extraStep, extrasOf, hasExtra, extraNeeds, extraEmpty, usualExtras, putExtras, extrasFrom, shortPages, shortSetup, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,
     shownComps, compsInOrder, isShown, phaseB, checkSections, adRefusals, adCta, sendAdProblem, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
 })();
