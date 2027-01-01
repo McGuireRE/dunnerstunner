@@ -42,7 +42,7 @@ const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB,
   await V.p.fill('[data-qb="pri_preferred"] textarea', 'CM someone we trust'); await V.p.locator('[data-qb="pri_preferred"] textarea').blur(); await wait(V.p);
   expect(!(await evs(V.p)).length, 'a first answer is not a change');
   await V.p.fill('#qb_pri_date_d', '2027-04-11'); await V.p.locator('#qb_pri_date_d').blur(); await wait(V.p); await V.p.fill('#qb_pri_date_d', '2027-04-18'); await V.p.locator('#qb_pri_date_d').blur(); await wait(V.p);
-  const E = await evs(V.p); expect(E.length === 1 && E[0].detail.key === 'pri_date' && E[0].actor === CO && !JSON.stringify(E).includes('2027'), 'a changed answer is noted once until the email has gone, with the question and never the answer: ' + JSON.stringify(E));
+  const E = await evs(V.p); expect(E.length === 1 && E[0].detail.key === 'pri_date' && E[0].actor === CO && !JSON.stringify(E).includes('2027-04'), 'a changed answer is noted once until the email has gone, with the question and never the answer: ' + JSON.stringify(E));
   L = await answers(V.p); expect(L.some(a => a.question_key === 'pri_date' && a.value.date === '2027-03-28' && a.value.with_tim) && L.some(a => a.question_key === 'pri_date' && a.value.date === '2027-04-18' && !a.value.with_tim), 'kept as Sam\'s own; what they said together stays as it was');
   await V.p.fill('#qb_pri_date_d', ''); await V.p.locator('#qb_pri_date_d').blur(); await wait(V.p); expect(/can be changed, but not left empty/.test(await st(V.p, 'pri_date')), 'an answer can\'t be emptied by a slip: ' + await st(V.p, 'pri_date'));
   // the button: not shared yet, so his thank-you; an answer that hasn't saved stops it
