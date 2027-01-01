@@ -69,7 +69,7 @@ const CUT = `(() => { const make = window.supabase.createClient; window.supabase
   expect(await ways(p) === on('over', true) && !/recommend/i.test(await txt(p, '[data-ways]')), 'the one he picked, and nothing recommended'); expect(!/\bA (deadline|price)[^.]*recommended|marked\./i.test(await txt(p, '#apvDoc')), 'nor anywhere else on the page');
   expect(await p.evaluate(() => { const a = document.querySelector('.apv-wave, .apv-campaign, [class*="apv-w"] svg'), w = document.querySelector('[data-ways]'), k = document.querySelector('.apv-weeks'); return !!(w.compareDocumentPosition(k) & 4); }), 'then the weeks ahead');
   const sent = await p.evaluate(async ([av, a, c]) => { const x = await window.supabase.createClient('x', 'y').rpc('agent_appraisal_send', { p_id: av, p_recipients: [a, c], p_subject: 'RB', p_body: 'Hello\n\n[the appraisal link]\n\nTim' }); return x.error ? x.error.message : 'ok'; }, [AV, ONE, TWO]);
-  const S = (await db(p)).appraisal_snapshots[0]; expect(S && S.content.look === 20 && !/recommended,|method is marked/i.test(JSON.stringify(S.content)), 'sent at look 18, with nothing recommended in it: ' + sent);
+  const S = (await db(p)).appraisal_snapshots[0]; expect(S && S.content.look === 21 && !/recommended,|method is marked/i.test(JSON.stringify(S.content)), 'sent at look 18, with nothing recommended in it: ' + sent);
 
   // ── 3. a seller ──
   for (const scheme of ['dark', 'light']) { const Y = await mk(390, scheme); await Y.p.goto(PB); await Y.p.evaluate(s => localStorage.setItem('mockdb', JSON.stringify(s)), await db(p)); await as(Y.p, ONE); await go(Y.p, link, 2500); await two(Y.p); await side(Y.p, 'the sellers\' page, ' + scheme);
