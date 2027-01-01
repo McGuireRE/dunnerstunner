@@ -19,7 +19,8 @@ three before it (Tim, 1 January 2027: "Look back 3 months"), because REINZ keeps
 - Nothing is removed by a run. A held sale is changed only where REINZ has changed it (steps 4a and 5a, migration 095) or where it was
   blank (step 6a). Tim's corrections, notes and removed sales are never touched (the importer sees to it).
 - Steps 4a, 5a, 6a and 6b need migration 095, and the importer without it files a dry run for real. So they wait on step 1's READY CHECK:
-  unless it answered `ready095: true` in this run, leave all four out and say nothing of them.
+  unless it answered `ready095: true` in this run, leave all four out and say nothing of them (but step 4a's HELD LIST and MATCH
+  send nothing to the library, and are always run: they keep second records out of the new sales).
 - Farm sales are kept and filed like any other sale (Tim, 10 December 2026, 9:23pm: "Keep farms in"). Nothing is left out by rule,
   so every month's `left_out` is 0. (Until then farms were left out: 36 from the 2 December load and 4 on 10 December, which is
   why the first two run records say "farm sales left out".)
@@ -60,7 +61,7 @@ window.__ready095 = !r0.error && r0.data?.dry_run === true; JSON.stringify({ rea
 ```
 
 ## 2. REINZ: the search
-New tab: https://statistics.reinz.co.nz/ (the plain address, nothing after the slash). Click "Log In": it signs in from the saved
+New tab: https://statistics.reinz.co.nz/ (the plain address, nothing after the slash). Click "Log In" (it reads "Start" when he is signed in already): it signs in from the saved
 session with no password. It lands on a welcome page ("WELCOME, TIM"): click "Go To Search" once it has finished loading.
 NEVER open an address under /main (such as /main/search) in a fresh tab: it hangs on "Checking User.." for good and can land on an
 "Authentication Error" page. That hang is not a sign-out and not an account problem (Tim, 11 December 2026: "you need to remove
@@ -71,10 +72,10 @@ with his details filled in, and never type a password). In Search: click the loc
 `Dunedin City`, click "Add" beside "Dunedin City (TA)", click the "Table" tab, click the date button (it reads like "Dec '25 - Dec '26").
 Run REINZ HELPERS once. Then read ONE MONTH AT A TIME, every month from the run's from_month to its to_month, oldest first (one search holds
 at most 500 rows, and four months are more than that; oldest first leaves the page on the newest month, where most new sales are). For each
-month: set the range to that month alone, both ends the same: both year boxes by script, then the to-month and the from-month by clicking
-their buttons (left block is from, right block is to), then SEARCH AND READ with MONTH set to it. `ok` must be true: the label reads like
+month: set the range to that month alone with `JSON.stringify(await __setMonth('2026-11'))` (its `label` must read that month at both ends), then SEARCH AND READ with MONTH set to it. `ok` must be true: the label reads like
 "Nov '26 - Nov '26", every page of the table opened, every row the page counts was read, and all of them are in that month. If it is false
-nothing was kept for that month: take a screenshot (never while a property panel is open: see step 5, BACK TO THE TABLE), click the months by sight, and run SEARCH AND READ again. A month only just begun may have no sales yet: when the page says
+nothing was kept for that month: take a screenshot (never while a property panel is open: see step 5, BACK TO THE TABLE), set the month by sight (left block is from, right block is to: from first, because REINZ
+closes the picker and searches as soon as the to-month is clicked, and ignores a range that ends before it starts), and run SEARCH AND READ again. A month only just begun may have no sales yet: when the page says
 so in words, run `__byMonth['2027-01'] = []` (that month) and go on. A month that won't read after three tries: fail the run with that reason
 (step 1), because without it a held sale looks new or gone. When every month is read, `read` lists them all.
 If the browser gives up on the call before it answers (it does after about 45 seconds), the script is still going: don't run it again. Wait
@@ -92,10 +93,27 @@ window.__iso = s => { const mon = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', 
 window.__monthLabel = m => { const one = new Date(m + '-15T12:00:00').toLocaleDateString('en-US', { month: 'short' }) + " '" + m.slice(2, 4); return one + ' - ' + one; };
 window.__byMonth = {}; window.__rows = [];   // the rows read so far, by month: SEARCH AND READ adds to them
 window.__setYears = async (fromY, toY) => { const s = __yearSels(); [[s[0], fromY], [s[1], toY]].forEach(([e, y]) => { e.value = [...e.options].find(o => o.text === String(y)).value; e.dispatchEvent(new Event('change', { bubbles: true })); }); await __sleep(600); return s.map(e => e.options[e.selectedIndex].text).join(','); };
+window.__idle = async () => { await __sleep(1000); for (let k = 0; k < 60 && /Applying filters/.test(document.body.innerText); k++) await __sleep(500); await __sleep(700); };
+window.__openDate = async () => { for (let k = 0; k < 3 && !__yearSels().length; k++) { const d = __dateBtn(); if (d) (d.querySelector('button') || d).click(); await __sleep(1200); } return __yearSels().length; };
+window.__setMonth = async m => { const y = +m.slice(0, 4), name = __monthLabel(m).slice(0, 3), on = () => (__dateBtn()?.innerText || '').trim(), steps = [];   // from, then to: REINZ takes the range, closes the picker and searches on the to-month
+  for (let t = 0; t < 3 && on() !== __monthLabel(m); t++) for (const side of [0, 1]) { if (on() === __monthLabel(m)) break; if (!await __openDate()) { steps.push('no picker'); continue; } await __setYears(y, y); await __openDate(); const b = __monthBtns(name); if (b.length !== 2) { steps.push('buttons ' + b.length); continue; } b[side].click(); await __idle(); steps.push(on()); }
+  return { label: on(), ok: on() === __monthLabel(m), steps }; };
+// a home from its address: its numbers, any letter with them, its street ("St" and "Street" are one), and which end of the street when it says
+window.__street = s => { const q = (s || '').split(',').map(t => t.trim()); return /^(lot|unit|flat|apartment|apt|shop)\s*\S+$/i.test(q[0]) && q[1] ? q[0] + ' ' + q[1] : q[0]; };
+window.__home = s => { const full = { st: 'street', rd: 'road', ave: 'avenue', av: 'avenue', cres: 'crescent', cr: 'crescent', pl: 'place', tce: 'terrace', dr: 'drive', cl: 'close', ln: 'lane', ct: 'court', hwy: 'highway', pde: 'parade', gr: 'grove', sq: 'square' }, kinds = new Set([...Object.values(full), ...Object.keys(full)]);
+  const a = __street(s).toLowerCase().replace(/^(?:unit|flat|apartment|apt|shop)\s*([a-z])\s+(?=\d)|^([a-z])\/(?=\d)/, (_, x, y) => '0' + (x || y) + ' '), lot = /^lot\b/.test(a), m = a.replace(/^(?:unit|flat|lot|apartment|apt|shop)\s*/, '').match(/^(\d[\d\sa-z\/&-]*?)\s+([a-z'’]{2}.*)$/), num = m ? m[1] : '';
+  const w = (m ? m[2] : a).replace(/^saint\b/, 'st').split(/[^a-z0-9]+/).filter(Boolean); let end = ''; if (w.length > 2 && /^(north|south|east|west)$/.test(w[w.length - 1]) && kinds.has(w[w.length - 2])) end = w.pop(); if (w.length > 1) w[w.length - 1] = full[w[w.length - 1]] || w[w.length - 1];
+  const n = num.match(/\d+/g) || []; return { n: n.join('/'), base: n[n.length - 1] || '', unit: n.slice(0, -1).join('/'), l: [...new Set(num.match(/[a-z]/g) || [])], st: w.join(''), end, lot }; };
+window.__sameHome = (a, b) => a.st === b.st && a.n === b.n && a.lot === b.lot && (!a.end || !b.end || a.end === b.end) && (a.l.length ? a.l.some(x => b.l.includes(x)) : !b.l.length);
+window.__subKey = s => (s || '').split(',')[0].trim().replace(/^(st\.?|saint)\s+/i, 'saint ').toLowerCase().replace(/[^a-z0-9]/g, '');
+// REINZ leaves the suburb blank on some council records. The town in the address settles it when that is a suburb known here; with none but Dunedin, the street's other sales do, when they are all
+// in one suburb and one is at the same number, or three or more are and the number is among theirs. A town not known here, or one the number disagrees with, is left blank: it isn't filed. Worked out afresh each time, as the library's list grows
+window.__place = () => { __rows.forEach(r => { if (r.placed) { r.Suburb = ''; r.placed = false; } }); const src = [...(window.__lib || []).map(l => ({ h: __home(l.a), s: l.s })), ...__rows.filter(r => r.Suburb).map(r => ({ h: __home(r.Address), s: r.Suburb.split(',')[0].trim() }))].filter(x => x.s), one = l => new Set(l.map(x => __subKey(x.s))).size === 1 ? l[0].s : '';
+  for (const r of __rows.filter(r => !r.Suburb)) { const h = __home(r.Address), q = r.Address.split(',').map(t => t.trim()), rest = q.slice(__street(r.Address) === q[0] ? 1 : 2), town = rest.map(t => t.replace(/\b(rd|rural delivery)\s*\d+\b|\d+/gi, '').trim()).filter(t => t && !/^(dunedin|new zealand|nz|otago)$/i.test(t))[0] || '';
+    const st = src.filter(x => h.st && x.h.st === h.st), at = one(st.filter(x => h.base && x.h.base === h.base)), known = town && src.find(x => __subKey(x.s) === __subKey(town))?.s, all = one(st), by = st.map(x => +x.h.base).filter(Boolean), amid = !!h.base && st.length > 2 && +h.base >= Math.min(...by) - 20 && +h.base <= Math.max(...by) + 20, s = town ? (known && (!at || __subKey(at) === __subKey(known)) ? known : '') : at || amid ? all : ''; if (s) { r.Suburb = s; r.placed = true; } }
+  return __rows.filter(r => r.placed).map(r => r.Address.split(',')[0] + ' > ' + r.Suburb); };
 'ok'
 ```
-Then, for November 2026 as the example: `await __setYears(2026, 2026)`, `__monthBtns('Nov')[1].click()`,
-`__monthBtns('Nov')[0].click()` (or click them by sight).
 
 SEARCH AND READ (once for each month; set MONTH first)
 ```js
@@ -177,24 +195,26 @@ if (!err && window.opener) window.opener.postMessage({ kind: 'keys', rows: keys 
 ```
 
 ## 4. Compare, in the REINZ tab
-COMPARE matches each REINZ row to a library sale by date, address and suburb, then by date and price. Expect `libUnused` empty (every
+COMPARE first fills in any suburb REINZ left blank (`placed`: how many; MATCH names them), then
+matches each REINZ row to a library sale by date, address and suburb, then by date, price and house number. Expect `libUnused` empty (every
 library sale has a REINZ row; anything left is a sale REINZ has removed or re-dated: step 4a finds the re-dated ones, the rest are
-reported and nothing is changed). `todo` holds the new sales; `months` goes to the finish call; `priceDiff` lists held sales whose
+reported and nothing is changed). `todo` holds the new sales, before MATCH; `months` goes to the finish call; `priceDiff` lists held sales whose
 REINZ price now differs (step 4a takes them in).
 
 COMPARE
 ```js
 const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), sub = s => norm((s || '').split(',')[0].trim().replace(/^(st\.?|saint)\s+/i, 'saint ')), price = r => +r['Sale Price'].replace(/[^0-9]/g, ''), FARM = { test: () => false };   // nothing is left out by rule: farm sales are kept (Tim, 10 Dec 2026). To leave a kind out again, put a pattern on Sale Category here
-const lib = (window.__lib || []).map(k => ({ ...k, used: false })); window.__missing = []; window.__priceDiff = []; let m1 = 0, m2 = 0;
-for (const r of __rows) { const d = __iso(r['Sale Date']), p = price(r), a = norm(r.Address.split(',')[0]);
-  let hit = lib.find(l => !l.used && l.d === d && norm(l.a) === a && sub(l.s) === sub(r.Suburb)); if (hit) { m1++; if (hit.p !== p) __priceDiff.push(r.Address.split(',')[0] + ' ' + hit.p + ' > ' + p); } else { hit = lib.find(l => !l.used && l.d === d && l.p === p); if (hit) m2++; }
-  if (hit) hit.used = true; else __missing.push(r); }
+const placed = __place(), lib = (window.__lib || []).map(k => ({ ...k, used: false })); window.__priceDiff = []; let m1 = 0, m2 = 0; const hits = new Map();
+for (const r of __rows) { const d = __iso(r['Sale Date']), p = price(r), a = norm(r.Address.split(',')[0]), hit = lib.find(l => !l.used && l.d === d && norm(l.a) === a && sub(l.s) === sub(r.Suburb));
+  if (hit) { m1++; hit.used = true; hits.set(r, hit); if (hit.p !== p) __priceDiff.push(r.Address.split(',')[0] + ' ' + hit.p + ' > ' + p); } }
+for (const r of __rows) { if (hits.has(r)) continue; const hit = lib.find(l => !l.used && l.d === __iso(r['Sale Date']) && l.p === price(r) && __home(l.a).n === __home(r.Address).n); if (hit) { m2++; hit.used = true; hits.set(r, hit); } }   // every address first, so one sale never takes another's place
+window.__missing = __rows.filter(r => !hits.has(r));
 window.__farms = __missing.filter(r => FARM.test(r['Sale Category'])); window.__todo = __missing.filter(r => !FARM.test(r['Sale Category']) && r.Suburb && price(r));
 const per = {}; for (const r of __rows) { const k = __iso(r['Sale Date']).slice(0, 7); per[k] = per[k] || { month: k, reinz_total: 0, left_out: 0, left_out_why: '' }; per[k].reinz_total++; if (FARM.test(r['Sale Category'])) per[k].left_out++; }
 for (const k of Object.keys(__byMonth)) per[k] = per[k] || { month: k, reinz_total: 0, left_out: 0, left_out_why: '' };   // a month read, with no sales yet
 window.__months = Object.values(per).sort((a, b) => a.month < b.month ? -1 : 1);
 const heldMonths = [...new Set(lib.map(l => l.d.slice(0, 7)))].sort(); window.__libUnused = lib.filter(l => !l.used).map(l => l.d + ' ' + l.a);
-JSON.stringify({ notRead: heldMonths.filter(m => !__byMonth[m]), readEmpty: heldMonths.filter(m => __byMonth[m] && !__byMonth[m].length), lib: lib.length, byAddr: m1, byPrice: m2, libUnused: __libUnused.slice(0, 6), libUnusedAll: __libUnused.length, farms: __farms.length, todo: __todo.length, priceDiff: __priceDiff.slice(0, 6), months: __months })
+JSON.stringify({ notRead: heldMonths.filter(m => !__byMonth[m]), readEmpty: heldMonths.filter(m => __byMonth[m] && !__byMonth[m].length), lib: lib.length, byAddr: m1, byPrice: m2, libUnused: __libUnused.slice(0, 6), libUnusedAll: __libUnused.length, farms: __farms.length, placed: placed.length, todo: __todo.length, priceDiff: __priceDiff.slice(0, 6), months: __months })
 ```
 If `lib` is 0 the list never arrived: run PORTAL LINK again. Do not go on without it (every sale would look new). `notRead` must be empty: a
 month in it is held here but was never read on REINZ, so go back to step 2 for it, then run COMPARE again. A month in `readEmpty` was read and
@@ -203,8 +223,8 @@ begun, go on, and name the held sales in the message (one Tim added himself can 
 the run with that reason (step 1). `months` must hold every month of the run. `libUnused` shows the first six; `__libUnused` keeps them all for the message.
 
 ## 4a. Held sales: which is which, and a dry run
-Only when READY CHECK said `ready095: true` in this run (run it again in the portal helper tab if in doubt). Without it the dry run
-below would be filed for real: go straight to step 5.
+HELD LIST and MATCH are run every time. HELD DRY RUN is only for when READY CHECK said `ready095: true` in this run (run it again in the
+portal helper tab if in doubt): without it the dry run would be filed for real, so go to step 5 after MATCH.
 
 Do this before step 5: a sale REINZ has re-dated looks new until it is matched here. In the portal helper tab (the one PORTAL LINK runs
 in) run HELD LIST, giving it the run's months: it sends the library's sales again with their ids, from 90 days before the first month.
@@ -216,6 +236,13 @@ address passes need the same suburb as well (St and Saint are one), so the same 
 pair is made only when there is exactly one it could be. `todo` is then the new sales, without the re-dated ones. `unsure` is a row
 that shares two of a held sale's date, price and street address (within 90 days when the date is the one that differs) and still isn't
 surely it, such as a suburb now written another way: it is neither filed nor changed; say it in the message.
+
+`unsure` also holds REINZ's second records (seen on 1 January 2027: the council's record beside the agent's, often with another date, price or way of writing the address): a row for a home that is already held, or
+already in `todo`, within 90 days; or the council's row for the same street, day and price. When in doubt a sale is not filed and is named, never filed twice: a real one among them waits for Tim's word. A council's row
+never moves a held sale's date. `twoFigures` is a held sale whose price REINZ now shows both ways (the figure held, and another on the same home), or that only the council's row still matches while the agent's has moved: step 5a leaves it alone, and the message names it (when the two prices are the same, it is the date that moved: say that)
+(Tim chose that for the first one, 1 January 2027). `noSuburb` and `noPrice` are rows that can't be filed for want of one. None of these are in the library, so their month won't agree, and the message says why.
+Every row read is matched, new, or in one of those lists. The lists are cut to three here (REINZ's row, then the sale it is like; in `moved`, REINZ's date, then the one held); `__unsure`, `__noSuburb`, `__noPrice` and `__placed` hold them all.
+Read `JSON.stringify(__placed)` before FILE (a part at a time if it is long): a suburb that looks wrong is taken out of `__todo` and named instead.
 
 HELD DRY RUN sends the held sales with `dry_run`, 100 at a time: nothing is kept. It answers with each sale REINZ has changed (`changes`: field, from,
 to) and anything refused with its reason. `corrected` true means Tim's own correction stands over that figure, so what he sees stays.
@@ -231,16 +258,25 @@ if (!err && window.opener) window.opener.postMessage({ kind: 'keys', rows }, M);
 ```
 MATCH
 ```js
-const street = s => { const q = s.split(',').map(t => t.trim()); return /^(lot|unit|flat)\s*\S+$/i.test(q[0]) && q[1] ? q[0] + ' ' + q[1] : q[0]; };   // as FILE writes it
+const street = __street;   // as FILE writes it (MATCH needs REINZ HELPERS in the page)
 const nrm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), sub = s => nrm((s || '').split(',')[0].trim().replace(/^(st\.?|saint)\s+/i, 'saint ')), hn = s => ((s || '').match(/\d+/g) || []).join('/'), pr = r => +r['Sale Price'].replace(/[^0-9]/g, ''), gap = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
 const held = (window.__lib || []).map(k => ({ ...k, used: false })), all = __rows.map(r => ({ r, d: __iso(r['Sale Date']), p: pr(r), a: street(r.Address), s: r.Suburb, hit: null, how: '' }));
-const pass = (how, f) => all.filter(x => !x.hit).forEach(x => { const c = held.filter(l => !l.used && f(l, x)); if (c.length === 1) { c[0].used = true; x.hit = c[0]; x.how = how; } });
-pass('address', (l, x) => l.d === x.d && nrm(l.a) === nrm(x.a) && sub(l.s) === sub(x.s));
-pass('price', (l, x) => l.d === x.d && l.p === x.p && hn(l.a) === hn(x.a));
-pass('moved', (l, x) => l.p === x.p && nrm(l.a) === nrm(x.a) && sub(l.s) === sub(x.s) && gap(l.d, x.d) <= 90);
-window.__unsure = all.filter(x => !x.hit && held.some(l => !l.used && ((l.d === x.d && (l.p === x.p || nrm(l.a) === nrm(x.a))) || (l.p === x.p && nrm(l.a) === nrm(x.a) && gap(l.d, x.d) <= 90)))); const keyOf = r => r.Address + '|' + r['Sale Date'] + '|' + r['Sale Price'], keep = new Set([...all.filter(x => x.hit), ...__unsure].map(x => keyOf(x.r)));
-window.__heldRows = all.filter(x => x.hit); window.__todo = __todo.filter(r => !keep.has(keyOf(r)));
-JSON.stringify({ lib: held.length, withIds: held.every(l => l.id), byAddress: all.filter(x => x.how === 'address').length, byPrice: all.filter(x => x.how === 'price').length, moved: all.filter(x => x.how === 'moved').map(x => x.a + ' ' + x.hit.d + ' > ' + x.d), unsure: __unsure.map(x => x.a + ' ' + x.d), todo: __todo.length })
+const council = x => x.r.Organisation === 'Council Provided Sale', order = [...all].sort((a, b) => council(a) - council(b));   // the agents' rows first, here and below: the council's is never taken before the agent's own
+const pass = (how, f) => order.filter(x => !x.hit).forEach(x => { const c = held.filter(l => !l.used && f(l, x)); if (c.length === 1) { c[0].used = true; x.hit = c[0]; x.how = how; } });
+const sameAddr = (l, x) => l.d === x.d && sub(l.s) === sub(x.s) && (nrm(l.a) === nrm(x.a) || nrm(l.a) === nrm(x.r.Address.split(',')[0])); pass('address', sameAddr);
+window.__placed = __place(); all.forEach(x => { x.s = x.r.Suburb; x.h = __home(x.r.Address); }); held.forEach(l => { l.h = __home(l.a); });
+pass('address', sameAddr);   // again, for the suburbs just filled in
+pass('price', (l, x) => l.d === x.d && l.p === x.p && hn(l.a) === hn(x.a) && l.h.st.slice(0, 4) === x.h.st.slice(0, 4));
+const moved = (l, x) => !council(x) && l.p === x.p && nrm(l.a) === nrm(x.a) && sub(l.s) === sub(x.s) && gap(l.d, x.d) <= 90; pass('moved', (l, x) => moved(l, x) && all.filter(y => !y.hit && moved(l, y)).length === 1);
+// could row x be the sale l (one held, or a new one already taken)? Then it is not filed
+const alike = (l, x) => { const home = __sameHome(l.h, x.h), near = gap(l.d, x.d) <= 90, sd = l.d === x.d, sp = l.p === x.p, next = l.h.base === x.h.base && ((l.h.unit && x.h.unit && l.h.unit !== x.h.unit) || (l.h.l.length && x.h.l.length && !l.h.l.some(q => x.h.l.includes(q))));
+  const nums = h => h.n.split('/').filter(Boolean), share = nums(l.h).some(q => nums(x.h).includes(q));
+  return (home && near && (sub(l.s) === sub(x.s) || sp || sd)) || (near && sp && !next && ((l.h.st === x.h.st && share) || (sub(l.s) === sub(x.s) && l.h.n && l.h.n === x.h.n))) || (sd && sp && !next && ((l.h.n && l.h.n === x.h.n) || (l.h.st === x.h.st && (council(x) || l.r && council(l))))) || (!l.r && !l.used && sd && sp); };
+window.__unsure = []; window.__noPrice = []; window.__noSuburb = []; const fresh = [];
+for (const x of order.filter(x => !x.hit && !(window.__farms || []).includes(x.r))) { x.of = held.find(l => alike(l, x)) || fresh.find(y => alike(y, x)); (x.of ? __unsure : !x.p ? __noPrice : !x.s ? __noSuburb : fresh).push(x); }
+window.__twoFigures = all.filter(x => x.hit && __unsure.some(y => alike(x.hit, y) && ((x.p !== x.hit.p && y.p === x.hit.p) || (council(x) && !council(y)))));
+window.__heldRows = all.filter(x => x.hit && !__twoFigures.includes(x)); window.__todo = fresh.map(x => x.r); const few = l => l.slice(0, 3).map(x => x.a + ' ' + x.d.slice(5) + (x.of ? ' ~ ' + x.of.a + ' ' + x.of.d.slice(5) : ''));
+JSON.stringify({ lib: held.length, withIds: held.every(l => l.id), todo: __todo.length, byAddress: all.filter(x => x.how === 'address').length, byPrice: all.filter(x => x.how === 'price').length, moved: few(all.filter(x => x.how === 'moved').map(x => ({ ...x, of: x.hit }))), unsure: __unsure.length, noSuburb: __noSuburb.length, noPrice: __noPrice.length, placed: __placed.length, twoFigures: __twoFigures.map(x => x.a + ' ' + x.hit.p + ' > ' + x.p), names: { unsure: few(__unsure), noSuburb: few(__noSuburb), noPrice: few(__noPrice), placed: __placed.slice(0, 3) } })
 ```
 `withIds` must be true (if not, HELD LIST hasn't arrived: run it again) and `lib` must not be 0.
 
@@ -297,7 +333,7 @@ ADVERT READER (not confirmed yet: it reads nothing)
 window.__advert = () => ''; 'ok'
 ```
 
-BACK TO THE TABLE (before every change of month here, in step 6a and in the adverts job): click the "Table" tab, then run this. `noPanel` must be `true` before
+BACK TO THE TABLE (before every change of month here, in step 6a and in the adverts job): click the "Table" tab for real (find its ref again each time; a script's click doesn't close the panel), then run this. `noPanel` must be `true` before
 the range is touched or a screenshot is taken, because an open panel shows owners' names. `table` must be `true` too, unless the month on
 screen has no sales (then there may be no table to show). If `noPanel` stays false, find the panel's close button
 with the find tool, not a screenshot; if it won't close, stop opening months, say so, and go on with what is read.
@@ -348,7 +384,7 @@ __walk(); 'started'
 FILE (after the photos have all been tried: `Object.values(__ph).every(r => r.tried >= r.u.length)`)
 ```js
 __pipe.on = false; const sp = s => (s || '').replace(/\s+/g, ' ').trim(), num = s => { const v = parseFloat((s || '').replace(/[,$]/g, '')); return isNaN(v) ? null : v; }, area = s => { const v = num(s); return v == null ? null : /ha/i.test(s) ? Math.round(v * 100000) / 10 : v; };
-const entry = r => { const w = r.row, parts = w.Address.split(',').map(sp); let addr = parts[0]; if (/^(lot|unit|flat)\s*\S+$/i.test(addr) && parts[1]) addr += ' ' + parts[1];
+const entry = r => { const w = r.row, addr = sp(__street(w.Address));
   const d = { address: addr, suburb: sp(w.Suburb.split(',')[0]), sold_on: __iso(w['Sale Date']), price: Math.round(num(w['Sale Price'])), property_type: sp(w['Sale Category']) };
   const m = w.Organisation === 'Council Provided Sale' ? 'Council record (no agent)' : ({ P: 'Private treaty', A: 'Auction', T: 'Tender' }[sp(w['Sale Method'])[0]] || sp(w['Sale Method']) || null); if (m) d.method = m;
   const b = num(w.Bedrooms); if (b > 0 && b < 30) d.bedrooms = Math.round(b); const ba = num(r.baths); if (r.panelOk && ba > 0 && ba <= 20) d.bathrooms = ba;
@@ -404,7 +440,7 @@ JSON.stringify({ err: r.error?.message || null, sales: r.data?.sales.length, mon
 GAPS (once for each month read; set MONTH first)
 ```js
 const MONTH = '2026-12', nrm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), hn = s => ((s || '').match(/\d+/g) || []).join('/'), seen = new Set();
-const street = s => { const q = s.split(',').map(t => t.trim()); return /^(lot|unit|flat)\s*\S+$/i.test(q[0]) && q[1] ? q[0] + ' ' + q[1] : q[0]; }; window.__gapState = { month: MONTH, done: 0, err: [], finished: false };
+const street = __street; window.__gapState = { month: MONTH, done: 0, err: [], finished: false };
 (async () => { const mine = __gaps.filter(g => g.sold_on.slice(0, 7) === MONTH && !g.r), total = __count()[0] || 0, pages = Math.ceil(total / 100); let read = true, cards = 0, out = 0;
   const one = new Date(MONTH + '-15T12:00:00').toLocaleDateString('en-US', { month: 'short' }) + " '" + MONTH.slice(2, 4), lab = (__dateBtn()?.innerText || '').trim();
   if (lab !== one + ' - ' + one) { __gapState.err.push('the search is on ' + (lab || 'no month') + ', not ' + MONTH); __gapState.finished = true; return; }
@@ -434,13 +470,13 @@ names filed for the first time by this run. Say them in the message. Change noth
 ## 7. The Dunedin market figures (after the sales, every run)
 The month's median, sales and days to sell for the appraisals' market report. The run is already finished (step 6), so nothing here can
 fail it: on any trouble, stop this step, say so in the message, and go on to step 8. The steps up to the table were done by hand on
-16 December 2026. The scripts below have not been run yet: watch the first one.
+16 December 2026. The scripts were first run on 1 January 2027.
 Read only what is on the screen: no export, and nothing fetched behind the page. The middle half and the price bands are NOT read here (they
 come from the Sales library), so they are left out of the pack.
 1. New tab: https://statistics.reinz.co.nz/ (the plain address, as in step 2). "Log In", then "Go To Market Intelligence", then "Market Insights
    Report". Choose "Dunedin City (TA)", monthly, then "Search", and wait for the table of months. Signed out: say so, skip to step 8.
 2. MARKET TABLE brings back the table's headings and first two rows. By sight, find which columns hold the month, the median price, the number of sales and the
-   days to sell, and that it says Dunedin City (TA) and monthly. If the headings are not plainly these, stop.
+   days to sell (on 1 January 2027: Period, Median Sale Price, No of Sales, Median Days to Sell), and that it says Dunedin City (TA) and monthly. If the headings are not plainly these, stop.
 3. Set COLS to those four headings, exactly as the page writes them, and run MARKET READ: the latest 13 months. Check two of them against the screen.
 4. In the first portal tab, put that answer in `__page` and run MARKET COMPARE. It changes nothing.
    - The months more than three months older than the page's newest should equal the stored ones. If `different` is not empty, another series is being read (seasonally
@@ -451,7 +487,7 @@ come from the Sales library), so they are left out of the pack.
 
 MARKET TABLE (REINZ tab)
 ```js
-window.__tbl = [...document.querySelectorAll('table')].filter(t => t.offsetParent && t.querySelectorAll('tbody tr').length > 5).map(t => ({ h: [...t.querySelectorAll('thead th')].map(x => x.innerText.replace(/\s+/g, ' ').trim()), r: [...t.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td,th')].map(x => x.innerText.replace(/\s+/g, ' ').trim())) }));
+window.__tbl = [...document.querySelectorAll('table')].filter(t => t.offsetParent && t.querySelectorAll('tbody tr').length > 5).map(t => ({ h: [...t.querySelectorAll('thead th')].map(x => x.innerText.replace(/\s+/g, ' ').trim()), r: [...t.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td,th')].map(x => x.innerText.replace(/\s+/g, ' ').trim())) })); __tbl.forEach(t => { if (!t.h.length) t.h = t.r.shift(); });   // REINZ keeps the headings in the table's first row
 JSON.stringify(__tbl.map(t => ({ h: t.h, rows: t.r.length, first: t.r.slice(0, 2) }))).slice(0, 900)
 ```
 MARKET READ (REINZ tab; T is which of the tables, COLS the four headings as confirmed by sight)
@@ -488,7 +524,9 @@ Then, from the steps with a letter, a line each and only when there is something
   price $600,000, was $590,000"). Where `corrected` is true add "your own figure still stands". Then anything refused or unsure, with why.
 - New suburb names, and names that look alike (6b): "New suburb name: ... Is it right?"
 - Bathrooms and photos (6a): "Bathrooms for 140 more homes and photos for 25; about 2,300 still to do."
-With nothing new and nothing changed, one line is enough.
+- Sales on REINZ that weren't filed (4a): `__unsure` ("12 look like second records of sales you already hold"), `__noSuburb`, `__noPrice` and `twoFigures`, each with how many and up to 10 of the newest, and that they are why
+  a month doesn't agree. Then the suburbs filled in (`__placed`) for the sales filed.
+With nothing new, nothing changed and nothing left unfiled, one line is enough.
 Always one more line on the market figures: "Dunedin market figures now reach November 2026." (or "still reach", when no newer month is out), or, if step 7
 stopped, why, in plain words, and which month they reach now. While they are more than about six weeks behind, Home says so in Needs you.
 
@@ -527,17 +565,16 @@ gave), one held twice, or one whose listing number is on a different sale here: 
 the Saturday run's business, not this one's. Then tell Tim in one line: how many sales now carry their advert, and how many could not be matched.
 
 ## Not done yet (known gaps, recorded in the central plan)
-- Steps 4a, 5a, 6a and 6b are written against migration 095 and have not been run against REINZ yet: watch the first one, and read the
-  dry run with Tim before the first real 5a.
+- Steps 4a, 5a, 6a and 6b were first run on REINZ on 1 January 2027, and Tim read the first dry run: three changes kept, one left (`twoFigures`).
+- Some older listings' photos are gone from realestate.co.nz (404), so those homes are asked for again each run.
 - A sale REINZ removes altogether is reported (`libUnused`) and stays in the library until Tim removes it.
 - REINZ's address or suburb for a held sale is never taken in (the importer says when it differs): Tim corrects either on the sale's page.
-- A sale REINZ moves by more than 90 days, or moves and re-prices at once, is not matched: it is filed as a new sale, and the month's count or
-  `libUnused` shows it.
+- A sale REINZ moves by more than 90 days is not matched: it is filed as a new sale, and the month's count or `libUnused` shows it. One it moves and re-prices at once, within 90 days, waits in `unsure`.
 - When no update has finished for over three months, the next one reads from the month the last finished one reached; only the month three
   back is ever closed off.
-- Reading one month at a time, and going back to a month to open its new sales (steps 2 and 5, 129), were tried on a pretend page only, not on
-  REINZ yet: watch the first one.
+- Reading one month at a time, and going back to a month with a panel open, worked on REINZ on 1 January 2027 (the range by the page's own picker, see `__setMonth`). Opening new sales month by month
+  (NEW MONTHS, NEXT MONTH) has still only been tried on a pretend page: that run had none to file.
 - A late sale is filed whatever its sale date. The sale texts leave out one that was already more than five weeks (35 days) old the day it was
   filed (Tim, 1 January 2027; 129); it is still in the library and the reports. Nothing to do for that in a run.
 - Where the advert sits in REINZ's panel has not been seen, so no run reads one yet ("Where the advert sits", step 5).
-- Step 7's scripts have been written from the hand steps but not yet run on REINZ's page: the first run is watched.
+- Step 7's scripts read and compared REINZ's page on 1 January 2027 (nothing had changed, so MARKET FILE wasn't needed).
