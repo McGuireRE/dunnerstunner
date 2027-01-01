@@ -131,7 +131,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   out.basis = await p.evaluate(() => Array.from(document.querySelectorAll('input[name="apsBasis"]')).map(i => [i.value, i.checked, i.disabled, i.closest('label').textContent]));
   expect(JSON.stringify(out.basis.map(x => x.slice(0, 3))) === JSON.stringify([['comparables', true, false], ['nocomps', false, true], ['yield', false, true]]) && out.basis.slice(1).every(x => /Coming later/.test(x[3])), 'pricing basis: comparables, then two coming later: ' + JSON.stringify(out.basis));
   expect(await p.$eval('input[name="apsHeader"][value="claude"]', e => e.checked), 'header: Leave it to Claude by default');
-  out.plans = await p.$$eval('#apsPlan .pk-packs [data-pkg]', l => l.map(i => i.dataset.pkg)); expect(out.plans.join() === 'digital,premium,elite' && await p.$eval('#apsPlan [data-tick="photosign"]', x => !!x.offsetParent && !x.checked), 'the list is open, with a button for each package in the catalogue: ' + out.plans);
+  out.plans = await p.$$eval('#apsPlan .pk-packs [data-pkg]', l => l.map(i => i.dataset.pkg)); expect(out.plans.join() === ',digital,premium,elite' && await p.$eval('#apsPlan [data-tick="photosign"]', x => !!x.offsetParent && !x.checked), 'the list is open, with Build your own and a button for each package in the catalogue: ' + out.plans);
   expect(!(await side(p)), 'set-up: no sideways scroll at 390 light'); await shot(p, 'setup_390_light');
   // the campaign length is asked every time: nothing chosen yet, so saving says so
   await p.fill('#apsLo0', '520000'); await p.fill('#apsHi0', '575000'); await pick(p, 'apsPlan', 'premium');
@@ -181,7 +181,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(s.mark === '' && !s.method, 'the chart holds for any way of selling, with no marker and no sentence (120): ' + s.mark + ' / ' + s.method);
   expect(s.steps.length === 3 && !/offers are due|tender|auction/i.test(s.steps.join()), 'the weeks ahead hold for any way of selling: ' + s.steps);
   expect(!s.mcs.length && s.ways.join() === 'deadline*,auction,tender,eoi,over,from,ask,negotiation', 'the eight ways to sell, his pick already picked: ' + s.ways);
-  expect(s.plans.filter(x => x[1]).map(x => x[0]).join() === 'elite' && s.plans.map(x => x[0]).sort().join() === 'digital,elite,premium' && s.ticked >= 5, 'the package Tim picked is ticked when it opens, with the others a tap away: ' + JSON.stringify([s.plans, s.ticked]));
+  expect(!s.plans.some(x => x[1]) && s.plans.map(x => x[0]).join() === 'elite,digital,premium' && s.ticked === 0, 'opens on Build your own, with the package Tim picked first beside it: ' + JSON.stringify([s.plans, s.ticked]));
   expect(s.panel.includes('head and shoulders above the rest') && s.panel.includes('He lives in Dalmore and knows the buyers who look here'), 'Liberton: the head-and-shoulders line and the Dalmore line: ' + s.panel);
   out.editText = await docText(p);
   expect(!banned(out.editText), 'no "as is", fee or commission on the page');
@@ -205,7 +205,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(s.bars.length === 6 && s.bars[4] === 'Week 5' && s.pcts.reduce((a, x) => a + x, 0) === 80 && s.pcts[0] >= s.pcts[4] && s.mark === '', 'five weeks with expressions of interest: ' + JSON.stringify(out.weeks));
   [n, s] = await viaSetup({ camp: 'standard', method: 'negotiation', plan: 'custom' }); out.nego = [s.mark, s.on, s.steps, s.sub, s.plans[0]];
   expect(s.mark === '' && s.on === 0 && /About 80% of interested buyers visit in the first 4 weeks/.test(s.sub), 'negotiation: the same chart and weeks: ' + JSON.stringify(out.nego));
-  expect(!s.plans.some(x => x[1]) && s.ticked === 2, 'a list of his own, with no package: ticked as he ticked it: ' + s.ticked);
+  expect(!s.plans.some(x => x[1]) && s.ticked === 1, 'a list of his own, with no package: ticked as he ticked it: ' + s.ticked);
   // one week by negotiation reads "the first week", never "the first 1 weeks"
   [n, s] = await viaSetup({ camp: 'weeks', weeks: 1, method: 'negotiation' }); out.oneWeek = s.sub;
   expect(/visit in the first week\b/.test(s.sub) && !/first 1 weeks/.test(await docText(p)), 'one week: plain wording: ' + s.sub);
