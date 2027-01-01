@@ -66,7 +66,7 @@
       function secs() {
         const L = boxed() ? [`<section class="pk-lim"><ul class="apl-rows">${limRow(ITEMS.lim)}</ul></section>`] : [];
         if (inPack()) L.push(...packSecs()); else L.push(...CATALOGUE.slice(1).map(s => { const g = s.items.filter(i => i.group && (i.group !== 'trademe' || E.bands)), rest = s.items.filter(i => !g.includes(i) && (i.group !== 'trademe' || i.id === band())), b = (g.length ? one(g) : '') + rest.map(row).join('');
-          return b ? `<section>${head(SECS[s.sec] || s.sec, s.items.filter(i => on(i.id)).length)}<ul class="apl-rows">${b}</ul></section>` : ''; }));
+          return b ? `<section>${head(SECS[s.sec] || s.sec, s.items.filter(i => on(i.id) && !(boxed() && i.id === 'lim')).length)}<ul class="apl-rows">${b}</ul></section>` : ''; }));
         const P = E.plan.prep || [], W = (E.prep || []).map((w, i) => { const t = P.includes(w); return (only || ro) && !t ? '' : `<li class="apl-row${t ? ' on' : ''}" data-prep="${i}"><label class="apl-l"><input type="checkbox" data-nodirty data-work="${i}"${t ? ' checked' : ''}${ro ? ' disabled' : ''}>${words(w, '', quoted(w) ? cash(quoted(w)) : 'Quote')}</label>${t ? quoteBox(w) : ''}</li>`; }).join('');
         if (W) L.push(`<section>${head('Getting the home ready', P.length)}<ul class="apl-rows">${W}</ul></section>`);
         if (E.extras) { const X = E.plan.extras || []; L.push(`<section>${head('Other items', 0)}<p class="small">Any supplier or service, at a price you type.</p>${X.map((x, n) => `<div class="pk-x"><input type="text" placeholder="Item" aria-label="Item" value="${esc(x.name)}" data-xname="${n}"><input type="text" inputmode="decimal" placeholder="$" aria-label="Price" value="${esc(x.price)}" data-xprice="${n}"><button type="button" class="btn link" data-rmx="${n}" aria-label="Remove">✕</button></div>`).join('')}${H.pill('id="cbAddX"', 'Add an item')}</section>`,
@@ -98,7 +98,7 @@
         const P = E.plan, was = P, over = String(P.override || '').trim(), on = PACKAGES[P.base] && !pure(P); if (!P.base && ticked(P.sel)) mine = P; if ((P.base || '') === k && !on && !over) return;
         const rec = k && E.rec && E.rec.base === k ? E.rec : null, to = rec ? A.withLim(rec, A.limOwn(P)) : A.withLim(!k && mine ? Object.assign({}, mine, { band: P.band }) : A.start(k, P.band, fromBook), A.limOwn(P)), prep = P.prep || [];
         const quoted = Object.fromEntries(Object.entries(Object.assign({}, P.quoted, to.quoted)).filter(([x]) => prep.includes(x) || to.sel[x])), next = Object.assign({}, P, { book: to.book, base: to.base, sel: to.sel, band: to.band, prep, quoted }, E.extras ? { override: '' } : {});
-        Object.keys(refused).forEach(x => { if (!prep.includes(x) && !to.sel[x]) delete refused[x]; }); more = false;
+        Object.keys(refused).forEach(x => { if (!prep.includes(x) && !to.sel[x]) delete refused[x]; }); const shut = at('list').querySelector('[data-more]'); if (shut) shut.open = false;   // another package opens as it is, its extras folded
         undo = on || over ? { plan: was, say: on ? 'What you added came off.' : 'The agreed total came off.' } : null; go(next, `[data-pkg="${k}"]`, true);
       }
       function pack(k) {

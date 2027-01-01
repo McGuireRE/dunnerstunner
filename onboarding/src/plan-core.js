@@ -84,7 +84,7 @@
   // what a whole package comes to, as the list adds it up: never more than its items at their own prices
   const packTotal = (key, band, book, own) => price(start(key, band || 'tm_mid', book, own)).total;
   // what the button for a package says: from list 3, its price without the LIM
-  const button = (key, band, book, own) => boxed(book) ? packPrice(key, book) : packTotal(key, band, book, own);
+  const button = (key, band, book, own) => boxed(book == null ? now() : book) ? packPrice(key, book) : packTotal(key, band, book, own);
   // the price list for a recommendation made at an earlier one and not sent yet: that one while it costs less, else today's
   const held = (plan, was) => { const p = Object.assign({}, plan, { book: was }); return bookOf(p) < now() && price(p).total < price(today(p)).total ? bookOf(p) : now(); };
   const name = id => { const i = cat().I[id]; return !i ? id : i.name; };
