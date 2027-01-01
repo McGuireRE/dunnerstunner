@@ -1,7 +1,7 @@
 // Build your own marketing plan, on page two of an appraisal (118, look 16; Tim, 28 December 2026: "completed right there at the appraisal", "they can
 // do it on their own link and I can review it and uh, make corrections after the fact as well"), against the mock database with made-up people only.
-// Covers, at 390 px: (0) the money (plan-core.js); (1) a seller's list on their own link: starts from a plan, the total, the saving kept when adding and
-// gone when something is taken out, work as a quote, the example picture, kept through a reload and with no signal, sent; (2) two owners' lists stay
+// Covers, at 390 px: (0) the money (plan-core.js); (1) a seller's list on their own link: open from the start with the packages as buttons (look 21, 132), the total,
+// the saving kept when adding and never a dearer list for taking something out, work as a quote, the example picture, kept through a reload and with no signal, sent; (2) two owners' lists stay
 // apart; (3) Tim's check: what each changed, where they differ, a quote, "Save and show them", a list that came in meanwhile, a package chosen in Your
 // campaign; (4) what each seller then sees; (5) closed once an agreement is out; (6) presenting it, with nothing sent; (7) the example pictures; (8) an
 // older sent copy keeps its old card. No sideways scroll, light and dark. Screenshots: tests/out/plan_*.
@@ -62,16 +62,18 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
 
   const txt = (p, s) => p.evaluate(x => { const e = document.querySelector(x); return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; }, s);
   const rpc = (p, n, a) => p.evaluate(async ([n, a]) => { const r = await window.supabase.createClient('x', 'y').rpc(n, a); return { data: r.data, error: r.error && r.error.message }; }, [n, a]);
-  const tick = async (p, id, on) => { await p.evaluate(x => { const e = document.querySelector(`#aplList [data-tick="${x}"]`); e.closest('details').open = true; }, id); await p.click(`#aplList .apl-l:has([data-tick="${id}"])`); await wait(p, 120); expect(await p.isChecked(`[data-tick="${id}"]`) === (on !== false), 'ticked ' + id); };
+  // one you can have several of has a minus and a plus in the open list, so "ticked" there is one or more
+  const on = (p, id) => p.evaluate(x => { const t = document.querySelector(`#aplList [data-tick="${x}"]`), q = document.querySelector(`#aplList [data-item="${x}"] .apl-qty span`); return t ? t.checked : !!q && parseInt(q.textContent, 10) > 0; }, id);
+  const tick = async (p, id, yes) => { if (await p.$(`#aplList [data-item="${id}"] .apl-qty`) && !(await p.$(`#aplList [data-tick="${id}"]`))) { const b = `#aplList [data-item="${id}"] [data-step="${yes === false ? -1 : 1}"]`; do { await p.click(b); await wait(p, 80); } while (yes === false && await on(p, id)); expect(await on(p, id) === (yes !== false), 'changed ' + id); return; } await p.evaluate(x => { const e = document.querySelector(`#aplList [data-tick="${x}"]`); const d = e.closest('details'); if (d) d.open = true; }, id); await p.click(`#aplList .apl-l:has([data-tick="${id}"])`); await wait(p, 120); expect(await p.isChecked(`[data-tick="${id}"]`) === (yes !== false), 'ticked ' + id); };
   const page2 = async p => { await p.click('.apv-pagetab[data-apv-page="2"]'); await wait(p, 400); }, next = async p => { await p.evaluate(() => [...document.querySelectorAll('.apv-next button')].find(b => b.offsetParent).click()); await wait(p, 400); };   // the price is a page of its own from look 20 (128)
-  const build = async (p, k) => { await p.click(`[data-plan-build="${k || 'custom'}"]`); await wait(p, 300); };
+  const build = async (p, k) => { if (!(await p.$('#aplPack'))) await p.click(`[data-plan-build="${k || 'custom'}"]`); else if (k) await p.click(`#aplPack [data-pkg="${k}"]`); await wait(p, 300); };   // open already from look 21: a package is a button
 
   // ── 0. the money ──
   const vm = require('vm'), C = {}; C.window = C; vm.createContext(C); vm.runInContext(cat, C); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'plan-core.js'), 'utf8'), C); const A = C.APL, prem = A.start('premium', 'tm_mid');
   { const list = vm.runInContext('PACKAGES', C); ['digital', 'premium', 'elite'].forEach(k => expect(A.price(A.start(k, 'tm_mid')).total === list[k].price, k + ' costs what it says'));
     const up = A.price(A.set(prem, 'x_twilight', 1)), item = vm.runInContext('ITEMS.x_twilight.price', C), was = A.price(prem), out1 = A.price(A.set(prem, 'star2', 0));
     expect(was.saving > 0 && up.total === was.total + item && up.saving === was.saving, 'adding keeps the saving: ' + JSON.stringify(up));
-    expect(out1.saving === 0 && !out1.kept && out1.total === out1.items, 'taking something out ends it: ' + JSON.stringify(out1));
+    expect(out1.total === Math.min(out1.items, was.total) && out1.total <= was.total, 'taking something out never costs more: ' + JSON.stringify(out1));
     expect(!A.set(prem, 'rc_plat', 1).sel.rc_dx, 'Platinum already includes Digital Exposure'); expect(A.set(prem, 'star4', 9).sel.star4 === 4, 'no more than there are');
     const q = A.price(Object.assign(A.set(prem, 'x_twilight', 1), { prep: ['Paint'] })); expect(q.ask === 1, 'work with no price is a quote: ' + JSON.stringify(q)); out.premium = was.total; }
 
@@ -99,27 +101,27 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500);
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await p.click('#apSendBtn'); await wait(p, 2500); const SN = (await db(p)).appraisal_snapshots[0]; out.look = SN && SN.content.look;
-  expect(SN && SN.content.look === 20 && Object.keys(SN.content.examples || {}).join() === 'photosign' && /^appraisals\/.*\/site\//.test(SN.content.examples.photosign), 'sealed at look 17 with its own copy of the example: ' + JSON.stringify(SN && SN.content.examples));
+  expect(SN && SN.content.look === 21 && Object.keys(SN.content.examples || {}).join() === 'photosign' && /^appraisals\/.*\/site\//.test(SN.content.examples.photosign), 'sealed at look 21 with its own copy of the example: ' + JSON.stringify(SN && SN.content.examples));
 
   // ── 1. a seller's own list, on their own link ──
   const Y = await mk(390), y = Y.p; await signIn(y, OWNER, await db(p)); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200);
-  const pages = () => y.evaluate(() => ({ on: [...document.querySelectorAll('.apv-pagetab')].map(b => b.getAttribute('aria-pressed')).join(), price: !!document.querySelector('.apv-opinion').offsetParent, plans: !!document.querySelector('.apv-plans').offsetParent, docs: !!document.querySelector('[data-docs], .apv-docs')?.offsetParent, chips: [...document.querySelectorAll('.apv-chip')].filter(c => c.offsetParent).map(c => c.textContent).join('|') }));
+  const pages = () => y.evaluate(() => ({ on: [...document.querySelectorAll('.apv-pagetab')].map(b => b.getAttribute('aria-pressed')).join(), price: !!document.querySelector('.apv-opinion').offsetParent, plans: [...document.querySelectorAll('[data-plan-box], .apv-packs')].some(x => x.offsetParent && x.getBoundingClientRect().height > 40), docs: !!document.querySelector('[data-docs], .apv-docs')?.offsetParent, chips: [...document.querySelectorAll('.apv-chip')].filter(c => c.offsetParent).map(c => c.textContent).join('|') }));
   let g = await pages(); out.page1 = g; expect(g.on === 'true,false,false,false' && !g.price && !g.plans && !/Campaign/.test(g.chips), 'page one: neither the price nor anything of page two: ' + JSON.stringify(g)); await shot(y, 'seller_page1_390');
   await next(y); g = await pages(); out.pagePrice = g; expect(g.price && !g.plans && !/Campaign/.test(g.chips), 'then the price, on its own: ' + JSON.stringify(g));
   await next(y); g = await pages(); out.page2 = g; expect(g.on === 'false,false,true,false' && !g.price && g.plans, 'page two: ' + JSON.stringify(g)); expect(await y.evaluate(() => { const r = document.querySelector('.apv-pages').getBoundingClientRect(); return r.top >= 0 && r.top < 300; }), 'and starts at its top');
   await y.click('.apv-pagetab[data-apv-page="1"]'); await wait(y, 200); expect((await pages()).on === 'true,false,false,false', 'and back'); await y.emulateMedia({ media: 'print' }); g = await pages(); expect(g.price && g.plans, 'printed: both'); await y.emulateMedia({ media: 'screen' });
   await page2(y); await shot(y, 'seller_page2_390');
-  expect(!(await y.$('[data-plan-build="custom"][href]')), 'nothing sends them to another site'); await build(y);
-  expect(/It starts with everything in the Premium plan\./.test(await txt(y, '#aplBuild')) && (await txt(y, '#aplTot')).startsWith('$6,000 incl. GST'), 'starts from the recommended plan: ' + await txt(y, '#aplTot'));
+  expect(!(await y.$('[data-plan-build]:visible')) && await y.isVisible('#aplPack [data-tick="photosign"]'), 'the list is open, with no button to open it'); await build(y);
+  expect(/Start from a package, then tick what you'd like\./.test(await txt(y, '#aplBuild')) && /Tim recommends Premium/.test(await txt(y, '.pk-un')) && (await y.getAttribute('#aplPack [data-pkg="premium"]', 'aria-pressed')) === 'true' && (await txt(y, '#aplTot')).startsWith('$6,000 incl. GST'), 'starts from the recommended plan: ' + await txt(y, '#aplTot'));
   expect((await y.$$('#aplList .apl-pic')).length === 1, 'the one example there is'); await y.click('#aplList .apl-pic'); await wait(y, 400); out.example = await y.evaluate(() => { const l = document.querySelector('.lbx'); return l ? l.innerText : ''; });
   expect(/an example, not your home/.test(out.example), 'and it says it is an example: ' + out.example); await y.keyboard.press('Escape'); await wait(y, 200);
   await tick(y, 'x_twilight'); expect(/saving of \$299\.25/.test(await txt(y, '#aplTot')), 'adding keeps the saving: ' + await txt(y, '#aplTot'));
-  await y.evaluate(() => { document.querySelector('[data-work="0"]').closest('details').open = true; }); await y.click('.apl-l:has([data-work="0"])'); await wait(y, 100); expect(/plus 1 quote/.test(await txt(y, '#aplTot')), 'work is a quote to come: ' + await txt(y, '#aplTot'));
-  await tick(y, 'star2', false); expect(/taken out, so each item is at its own price/.test(await txt(y, '#aplTot')), 'taking out ends it: ' + await txt(y, '#aplTot'));
+  await y.click('.apl-l:has([data-work="0"])'); await wait(y, 100); expect(/plus 1 quote/.test(await txt(y, '#aplTot')), 'work is a quote to come: ' + await txt(y, '#aplTot'));
+  await tick(y, 'star2', false); expect(/Held at the Premium package's price, plus anything added|Each item at its own price, which comes to less than Premium/.test(await txt(y, '#aplTot')), 'taking out never costs more, and says why: ' + await txt(y, '#aplTot'));
   out.tall = await y.evaluate(() => Math.min(...[...document.querySelectorAll('#aplBuild button, #aplBuild summary, #aplBuild label')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect().height))); expect(out.tall >= 44, 'easy to tap: ' + out.tall);
   expect(!(await side(y)), 'no sideways scroll'); await shotEl(y, '#aplBuild', 'seller_list_390_light');
-  await y.reload(); await wait(y, 2000); await page2(y); expect((await txt(y, '[data-plan-build="custom"]')) === 'Change your list', 'part way through, and back again'); await build(y);
-  expect(await y.isChecked('[data-tick="x_twilight"]') && !(await y.isChecked('[data-tick="star2"]')) && await y.isChecked('[data-work="0"]'), 'their ticks are kept');
+  await y.reload(); await wait(y, 2000); await page2(y); await build(y);
+  expect(await y.isChecked('[data-tick="x_twilight"]') && !(await on(y, 'star2')) && await y.isChecked('[data-work="0"]'), 'their ticks are kept');
   await y.evaluate(() => localStorage.setItem('mockOffline', '1')); await y.click('#aplSend'); await wait(y, 700); expect(/^Not sent: there's no signal\. Your ticks are kept/.test(await txt(y, '#aplNote')), 'no signal: ' + await txt(y, '#aplNote'));
   await y.evaluate(() => localStorage.removeItem('mockOffline')); await y.click('#aplSend'); await wait(y, 1200); await shotEl(y, '#aplMine', 'seller_sent_390');
   let D = await db(y), P = D.appraisal_vendor_plans || []; out.sent = P.map(x => x.plan);
@@ -128,7 +130,7 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
 
   // ── 2. the other owner: their own list, and nothing of the first one's ──
   const Z = await mk(390), z = Z.p; await signIn(z, OTHER, D); await z.goto(OB + '?appraisal=' + AV); await wait(z, 2200); await page2(z);
-  expect(!(await z.$('#aplMine')) && !(await z.$('#aplSettled')), 'nothing of the other owner\'s list shows'); await build(z, 'digital'); expect(/everything in the Digital plan/.test(await txt(z, '#aplBuild')), 'starting from another plan');
+  expect(!(await z.$('#aplMine')) && !(await z.$('#aplSettled')), 'nothing of the other owner\'s list shows'); await build(z, 'digital'); expect((await z.getAttribute('#aplPack [data-pkg="digital"]', 'aria-pressed')) === 'true' && (await txt(z, '#aplTot')).startsWith('$3,000 incl. GST'), 'another package, in one tap: ' + await txt(z, '#aplTot'));
   await z.click('#aplSend'); await wait(z, 1200); D = await db(z); expect(D.appraisal_vendor_plans.filter(x => !x.superseded_at).length === 2, 'two lists, kept apart');
 
   // ── 3. Tim's check ──
@@ -163,7 +165,7 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
   { const work = () => y.evaluate(() => document.querySelector('.apl-l:has([data-work="0"])').closest('li').textContent.replace(/\s+/g, ' '));
     const sent = (await mine(y)).plan.total; for (const again of [false, true]) { if (again) { await y.reload(); await wait(y, 2000); await page2(y); } await build(y); out[again ? 'reopened2' : 'reopened'] = [sent, await txt(y, '#aplTot'), await work()];
       expect(new RegExp('^\\$' + sent.toLocaleString('en-NZ').replace('.', '\\.') + '(\\.\\d+)? incl').test(await txt(y, '#aplTot')) && /\$1,250/.test(await work()), 'his quote is still in it' + (again ? ', on another visit: ' : ': ') + JSON.stringify([sent, await txt(y, '#aplTot'), await work()])); }
-    await y.click('[data-from="premium"]'); await wait(y, 200); await y.evaluate(() => { document.querySelector('[data-work="0"]').closest('details').open = true; }); if (!(await y.isChecked('[data-work="0"]'))) await y.click('.apl-l:has([data-work="0"])'); await wait(y, 150);
+    await y.click('#aplPack [data-pkg="premium"]'); await wait(y, 200); if (!(await y.isChecked('[data-work="0"]'))) await y.click('.apl-l:has([data-work="0"])'); await wait(y, 150);
     expect(/\$1,250/.test(await work()) && (await txt(y, '#aplTot')).startsWith('$7,250 incl. GST'), 'and after starting again from a plan: ' + await txt(y, '#aplTot'));
     await y.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('aplDraft:')).forEach(k => localStorage.removeItem(k))); await y.reload(); await wait(y, 2000); await page2(y); }
   await build(y); await tick(y, 'x_section'); await behind(y, `const o = d.appraisal_vendor_plans.find(x => x.email === '${OWNER}' && !x.superseded_at); o.superseded_at = new Date().toISOString(); d.appraisal_vendor_plans.push(Object.assign({}, o, { id: 'other-device', superseded_at: null, created_at: new Date().toISOString(), plan: { base: 'digital', band: 'tm_mid', sel: { lim: 1, tv: 1 }, total: 999.5, on_request: 1 } }));`);
@@ -195,9 +197,9 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
     expect((await p.inputValue('[data-quote="' + WORK + '"]')) === '1250' && await p.isVisible('#aplCarried') && !/quote/.test(await txt(p, '#aplTot')), 'the quote he gave comes along: ' + await txt(p, '#aplTot'));
     await p.fill('[data-quote="' + WORK + '"]', '450 to 500'); await p.locator('[data-quote="' + WORK + '"]').blur(); await wait(p, 200); expect(/plus 1 quote/.test(await txt(p, '#aplTot')) && (await p.inputValue('[data-quote="' + WORK + '"]')) === '450 to 500' && /One amount, please/.test(await txt(p, '#aplList')), 'a range in his quote box is not a price: ' + await txt(p, '#aplTot'));
     { const q = '[data-quote="' + WORK + '"]', put = async v => { await p.fill(q, v); await p.locator(q).blur(); await wait(p, 150); }, box = () => p.evaluate(s => { const e = document.querySelector(s), l = e.closest('li'); return [e.value, l.querySelector('.apl-q span').textContent, l.querySelector('.apl-p').textContent].join('|'); }, q);
-      expect((await box()) === '450 to 500|One amount, please, such as 450|Quote', 'and its row has no price: ' + await box()); await p.evaluate(() => { const e = document.querySelector('#aplList [data-tick="tv"]'); e.closest('details').open = true; e.click(); }); expect((await box()).startsWith('450 to 500|One'), 'still there after another tick: ' + await box());
+      expect((await box()) === '450 to 500|One amount, please, such as 450|Quote', 'and its row has no price: ' + await box()); await p.evaluate(() => { const e = document.querySelector('#aplList [data-tick="tv"]'); e.click(); }); expect((await box()).startsWith('450 to 500|One'), 'still there after another tick: ' + await box());
       await put('1250'); expect((await box()) === '1250|Quote, incl. GST|$1,250', 'put right: ' + await box()); await put('450 to 500'); await put(''); expect((await box()) === '|Quote, incl. GST|Quote', 'cleared: ' + await box()); await put('2,000,000'); expect(/^2,000,000\|One amount/.test(await box()), 'too much is said beside the box: ' + await box()); await put('1,250');
-      await p.fill(q, '450 to 500'); const other = p.locator('#aplList .apl-sec[open] .apl-l:has(input[data-tick]:not(:disabled))').first(), was = await other.locator('input').isChecked(); await other.click(); await wait(p, 150); expect((await other.locator('input').isChecked()) !== was, 'a tick straight after typing is not lost'); await other.click(); await p.locator(q).focus(); await p.fill(q, '1250'); await p.keyboard.press('Tab'); expect(await p.evaluate(() => document.activeElement !== document.body), 'nor his place, with Tab'); }
+      await p.fill(q, '450 to 500'); const other = p.locator('#aplList .apl-l:has(input[data-tick]:not(:disabled))').first(), was = await other.locator('input').isChecked(); await other.click(); await wait(p, 150); expect((await other.locator('input').isChecked()) !== was, 'a tick straight after typing is not lost'); await other.click(); await p.locator(q).focus(); await p.fill(q, '1250'); await p.keyboard.press('Tab'); expect(await p.evaluate(() => document.activeElement !== document.body), 'nor his place, with Tab'); }
     ['450.', '$1,250.50', '1250', '$ 450'].forEach((x, i) => expect(A.amount(x) === [450, 1250.5, 1250, 450][i], 'an amount: ' + x)); ['450 to 500', '450-500', '450 500', '1,2,3', ''].forEach(x => expect(!A.amount(x), 'not an amount: ' + x));
     await p.click('[data-start]:last-child'); await wait(p, 300); expect(!(await p.isVisible('#aplCarried')), 'and it is said only where one was');
     // that price blanked in Your campaign since: the old one doesn't come back
@@ -207,7 +209,7 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
     { const f = A.fromPackage({ pkg: null, band: 'tm_mid', items: { photosign: 1 }, quoted: {}, extras: [{ name: WORK, price: '450 to 500' }], override: '' }, [WORK]); expect(f === null, 'a range is not a price, and is never dropped without a word: ' + JSON.stringify(f)); }
     // Your campaign keeps a saving this ends: said, with both totals. An amount typed with a comma counts
     await check(fresh(d => { d.appraisal_vendor_plans = []; const i = Object.assign({}, pkg0.items); delete i.star2; delete i.brochures; tlOf(d).campaign_package = { pkg: 'premium', band: 'tm_mid', items: i, quoted: {}, extras: [{ name: WORK, price: '$1,250' }], override: '' }; }));
-    out.moved = await txt(p, '#aplOther'); expect(/It comes to \$[\d,.]+ there, LIM included, and \$[\d,.]+ here, because a plan's saving ends/.test(out.moved || '') && !/quote/.test(await txt(p, '#aplTot')), 'both totals, and why: ' + out.moved);
+    out.moved = await txt(p, '#aplOther'); expect(/It comes to \$[\d,.]+ there, LIM included, and \$[\d,.]+ here\./.test(out.moved || '') && !/quote/.test(await txt(p, '#aplTot')), 'both totals: ' + out.moved);
     { const m = out.moved.match(/\$([\d,.]+) there.*\$([\d,.]+) here/), n = x => +x.replace(/,/g, ''); expect(Math.abs(n(m[2]) - n(m[1]) - 299.25) < 0.01, 'apart by the saving, and nothing else: ' + m[0]); }
     // sent before the plan was part of it: never told they can see it
     await check(fresh(d => { d.appraisal_snapshots.forEach(x => { x.content.look = 15; }); })); await shot(p, 'check_older_390'); const old = await txt(p, '#aplCheck');
@@ -220,11 +222,12 @@ const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Cla
     await y.evaluate(([k, pl]) => localStorage.setItem(k, JSON.stringify({ plan: pl, tag: 'before' })), [dk, M.plan]); await y.reload(); await wait(y, 2200); await page2(y); await build(y); expect(!(await y.$('#aplLate')), 'the list that arrived is not called unsent');
     // asking for back what Tim changed: the very same ticks as their old list, kept until they go
     await signIn(y, OWNER, base); await y.evaluate(([k, pl, t]) => localStorage.setItem(k, JSON.stringify({ plan: pl, tag: t })), [dk, M.plan, M.id + '|' + T[0].id]); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200); await page2(y); await build(y);
-    expect(!(await y.isChecked('[data-tick="star2"]')) && await y.evaluate(k => !!localStorage.getItem(k), dk), 'what Tim added, unticked again: kept on the device until it is sent'); }
+    expect(!(await on(y, 'star2')) && await y.evaluate(k => !!localStorage.getItem(k), dk), 'what Tim added, unticked again: kept on the device until it is sent'); }
 
   // ── 5. the agreement is out: closed ──
   D.agreements.push({ id: 'AG1', property_id: P1, status: 'sent', terms: {}, created_at: new Date().toISOString(), updated_at: now }); await signIn(y, OWNER, D); await y.goto(OB + '?appraisal=' + AV); await wait(y, 2200); await page2(y);
-  expect(/the list is closed\. Call or text Tim on/.test(await txt(y, '#aplClosed')), 'closed, and who to ring: ' + await txt(y, '#aplClosed')); expect(await y.isHidden('[data-plan-build="custom"]') && (await txt(y, '[data-plan-build="premium"]')) === 'See what\'s in it', 'no button promises a change'); await build(y, 'premium'); expect(!(await y.$('#aplSend')) && await y.isDisabled('[data-tick="x_twilight"]'), 'they can look, not change');
+  expect(/the list is closed\. Call or text Tim on/.test(await txt(y, '#aplClosed')), 'closed, and who to ring: ' + await txt(y, '#aplClosed')); expect(!(await y.$('#aplSend')) && !(await y.$('#aplPack')) && await y.isVisible('#aplSettled'), 'what was settled, and nothing to change');
+  { const D3 = JSON.parse(JSON.stringify(D)); D3.appraisal_vendor_plans = []; await signIn(z, OWNER, D3); await z.goto(OB + '?appraisal=' + AV); await wait(z, 2200); await page2(z); expect(!(await z.$('#aplSend')) && !(await z.$('#aplList input:not([disabled])')) && !!(await z.$('#aplList [data-tick]')), 'with no list of their own they can look, not change'); }
   const no = await rpc(y, 'vendor_appraisal_plan_save', { p_snapshot: SN.id, p_plan: { sel: { lim: 1 }, total: 1 } }); expect(/can't be changed here/.test(no.error || ''), 'the database refuses too: ' + no.error);
   await signIn(p, TIM, D); await p.goto(PB + 'appraisals/' + AV + '/plan'); await wait(p, 1500); expect(/the plan is closed/.test(await txt(p, '#aplCheck')) && !(await p.$('#aplSave')), 'closed for Tim here too');
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1800); expect(!(await p.$('#aplSend')), 'his copy of what they were sent has nothing to send');

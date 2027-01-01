@@ -181,7 +181,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(s.mark === '' && !s.method, 'the chart holds for any way of selling, with no marker and no sentence (120): ' + s.mark + ' / ' + s.method);
   expect(s.steps.length === 3 && !/offers are due|tender|auction/i.test(s.steps.join()), 'the weeks ahead hold for any way of selling: ' + s.steps);
   expect(!s.mcs.length && s.ways.join() === 'deadline*,auction,tender,eoi,over,from,ask,negotiation', 'the eight ways to sell, his pick already picked: ' + s.ways);
-  expect(s.plans.filter(x => x[1]).map(x => x[0]).join() === 'elite' && s.plans.map(x => x[0]).sort().join() === 'digital,elite,premium' && s.ticked > 8, 'the package Tim picked is ticked when it opens, with the others a tap away: ' + JSON.stringify(s.plans));
+  expect(s.plans.filter(x => x[1]).map(x => x[0]).join() === 'elite' && s.plans.map(x => x[0]).sort().join() === 'digital,elite,premium' && s.ticked >= 5, 'the package Tim picked is ticked when it opens, with the others a tap away: ' + JSON.stringify([s.plans, s.ticked]));
   expect(s.panel.includes('head and shoulders above the rest') && s.panel.includes('He lives in Dalmore and knows the buyers who look here'), 'Liberton: the head-and-shoulders line and the Dalmore line: ' + s.panel);
   out.editText = await docText(p);
   expect(!banned(out.editText), 'no "as is", fee or commission on the page');
@@ -189,9 +189,9 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(!(await p.evaluate(() => document.querySelector('#apvDoc').innerText.includes('Weak point'))), 'private notes are not in the appraisal itself');
   expect(!!(await p.$('#apvTools a[data-plink="appraisals/' + fromProp.id + '/steps"]')) && !(await p.$('#apvEdit')), 'Tim\'s tools: change the set-up, no hand-loaded editor');
   expect(!(await side(p)), 'appraisal: no sideways scroll at 390 light'); await shot(p, 'written_390_light');
-  // the plans swipe inside their own strip; the page never scrolls sideways
-  out.strip = await p.evaluate(() => { const s = document.querySelector('[data-plan-box] .pk'); return { scrolls: s.scrollWidth > s.clientWidth, inside: s.getBoundingClientRect().right <= innerWidth + 0.5 }; });
-  expect(out.strip.scrolls && out.strip.inside, 'plans: a swipeable strip within the page: ' + JSON.stringify(out.strip));
+  // the open list fits the page: nothing swipes, and the page never scrolls sideways
+  out.strip = await p.evaluate(() => { const s = document.querySelector('[data-plan-box] .pk'); return { scrolls: s.scrollWidth > s.clientWidth + 18, inside: s.getBoundingClientRect().right <= innerWidth + 0.5 }; });
+  expect(!out.strip.scrolls && out.strip.inside, 'the list fits the page: ' + JSON.stringify(out.strip));
 
   // ── 4. Each campaign length changes the wave; each method changes the marker and the steps ──
   const viaSetup = async o => { await p.goto(PB + 'appraisals/' + fromProp.id + '/setup'); await wait(p, 700); const n = await fillGood(p, o); await p.goto(PB + 'appraisals/' + fromProp.id); await wait(p, 700); return [n, await docInfo(p)]; };
@@ -230,7 +230,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
 
   // ── 6. Present and print (098: the question boxes are the only controls, and Finish in the top bar is the way out) ──
   await p.goto(PB + 'appraisals/' + fromProp.id + '/present'); await wait(p, 900);
-  out.present = await p.evaluate(() => ({ controls: [...document.querySelectorAll('#main input, #main select, #main textarea, #main button:not([data-apv-nav]):not([data-theme-toggle])')].filter(x => !x.closest('.qa-box, [data-ways]') ).length, navs: document.querySelectorAll('#main button[data-apv-nav]').length, flag: !!document.querySelector('#main .agent-flag'), tools: !!document.querySelector('#apvTools'),
+  out.present = await p.evaluate(() => ({ controls: [...document.querySelectorAll('#main input, #main select, #main textarea, #main button:not([data-apv-nav]):not([data-theme-toggle])')].filter(x => !x.closest('.qa-box, [data-ways], [data-plan-box]') ).length, navs: document.querySelectorAll('#main button[data-apv-nav]').length, flag: !!document.querySelector('#main .agent-flag'), tools: !!document.querySelector('#apvTools'),
     notes: document.querySelector('#main').innerText.includes('Weak point'), nav: (() => { const n = document.getElementById('pNav'); return !!n && getComputedStyle(n).display !== 'none' && !n.hidden; })(), body: parseFloat(getComputedStyle(document.querySelector('.apv-doc')).fontSize), exit: document.querySelectorAll('.apv-top-row .apv-fin').length === 1 && !document.querySelector('.apv-exit, #apReadGo, #apTimRead') }));
   expect(out.present.controls === 0 && !out.present.flag && !out.present.tools && !out.present.notes && !out.present.nav && out.present.body >= 19 && out.present.exit, 'presentation: no editing, no private notes, no menu, large type: ' + JSON.stringify(out.present));
   expect(out.present.navs >= 3, 'presentation: the only buttons are the sample\'s plan arrows and dots (they move the strip, nothing is saved): ' + out.present.navs);

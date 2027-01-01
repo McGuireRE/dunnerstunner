@@ -112,7 +112,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
       filters: Array.from(d.querySelectorAll('[data-apv-f]')).map(x => x.textContent), tiles: d.querySelectorAll('.mk-tile').length, charts: Array.from(d.querySelectorAll('[data-chart]')).map(x => x.dataset.chart),
       opinion: (d.querySelector('.apv-opin-card .apv-opin-fig') || {}).textContent || '', opinKick: (d.querySelector('.apv-opin-card .apv-kick') || {}).textContent || '',
       brack: (d.querySelector('.apv-wbrack') || {}).textContent || '', steps: d.querySelectorAll('.apv-weeks li').length, methods: d.querySelectorAll('.apv-mcard details.apv-mc').length, ways: d.querySelectorAll('[data-ways] input[type=radio]').length,
-      plans: Array.from(d.querySelectorAll('.apv-plan')).map(x => [x.dataset.plan, x.classList.contains('apv-rec')]), pdots: d.querySelectorAll('.apv-pdot').length, planPrice: (() => { const e = d.querySelector('.apv-plan-price'); const t = e && (e.querySelector('span') || e); return t ? parseFloat(getComputedStyle(t).fontSize) : 0; })(), panel: !!d.querySelector('.apv-panel .apv-panel-h'),
+      plans: Array.from(d.querySelectorAll('[data-plan-box] .pk-packs [data-pkg]')).map(x => [x.dataset.pkg, x.getAttribute('aria-pressed') === 'true']), planTicks: d.querySelectorAll('[data-plan-box] [data-tick]:checked').length, planSwipes: d.querySelectorAll('.apv-pdot, .apv-plans').length, planPrice: (() => { const e = d.querySelector('[data-plan-box] #aplTot .apl-n'); const t = e && (e.querySelector('span') || e); return t ? parseFloat(getComputedStyle(t).fontSize) : 0; })(), panel: !!d.querySelector('.apv-panel .apv-panel-h'),
       close: (d.querySelector('.apv-close h2, .apv-cp h2') || {}).textContent || '', reviews: d.querySelectorAll('.apv-rev').length, buyers: d.querySelectorAll('.apv-buyers .apv-tag').length,
       homeImgs: Array.from(d.querySelectorAll('.apv-home .apv-car img')).map(i => ({ blob: /^blob:/.test(i.src), ok: i.complete && i.naturalWidth > 100, w: Math.round(i.getBoundingClientRect().width) })),
       swipe: ((d.querySelector('.apv-evidence p.no-print .apv-narrow') || {}).parentElement || {}).innerText || '',   /* look 11 (065): the swipe line is a note above the two groups */ planNote: (d.querySelector('.apv-plans-h + .apv-note') || {}).innerText || '',
@@ -149,11 +149,11 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   expect(s.tiles === 4 && s.charts.join() === 'median,days_to_sell,sales,bands', 'the market tiles and charts: ' + JSON.stringify([s.tiles, s.charts]));
   expect(s.opinion === '$555,000 to $595,000' && /^In today's market, buyers are expected to pay between$/.test(s.opinKick), 'the opinion of price card: ' + JSON.stringify([s.opinion, s.opinKick]));
   expect(s.brack === '80% of buyers' && s.steps === 3 && s.methods === 0 && s.ways === 8, 'the buyer wave with its bracket, the steps and the ways to sell: ' + JSON.stringify([s.brack, s.steps, s.methods, s.ways]));
-  expect(s.plans.length >= 3 && s.plans[0][0] === 'premium' && s.plans[0][1] && s.pdots === s.plans.length && s.panel && s.close === 'When you\'re ready, so is Tim', 'the plans (recommended first, a dot each), the panel and the closing line: ' + JSON.stringify([s.plans, s.pdots, s.close]));
-  expect(s.planPrice >= 30, 'each plan\'s price in large display type, as in the sample: ' + s.planPrice);
+  expect(s.plans.length >= 3 && s.plans.filter(x => x[1]).map(x => x[0]).join() === 'premium' && s.planTicks >= 5 && !s.planSwipes && s.panel && s.close === 'When you\'re ready, so is Tim', 'the list, open, with a button for each package and the recommended one ticked, the panel and the closing line: ' + JSON.stringify([s.plans, s.planTicks, s.close]));
+  expect(s.planPrice >= 20, 'the total in large type: ' + s.planPrice);
   expect(s.reviews === 3 && s.buyers === 3, 'reviews and the ideal buyers drawn: ' + JSON.stringify([s.reviews, s.buyers]));
   expect(s.homeImgs.length === 3 && s.homeImgs.every(x => x.blob) && s.homeImgs[0].ok && s.homeImgs[0].w > 200, 'phone: the mockup\'s own photos have loaded, with real size: ' + JSON.stringify(s.homeImgs));
-  expect(/^Swipe through each home's photos/.test(s.swipe) && /^Swipe to compare the plans/.test(s.planNote), 'phone: the sample\'s swipe wording: ' + JSON.stringify([s.swipe, s.planNote]));
+  expect(/^Swipe through each home's photos/.test(s.swipe) && !s.planNote, 'phone: the sample\'s swipe wording: ' + JSON.stringify([s.swipe, s.planNote]));
   // Tim, 30 November 2026 (superseding the 28th): the range is shaded on the price evidence, labelled "The range", and still shows in
   // the opinion as the cherries
   expect(s.rangeLab.join() === 'The range,The range' && s.pyr === 'Appraisal range $555,000 to $595,000. The cherry on top, set by competition between buyers, is within the range.', 'the range over the price evidence (both drawings), and in the opinion, as the cherries: ' + JSON.stringify([s.rangeLab, s.pyr]));
@@ -175,12 +175,9 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   await p.evaluate(() => document.querySelector('.mk-dot[data-n="3"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await wait(p, 900);
   out.dot = await p.evaluate(() => { const c = document.querySelector('.apv-comp[data-n="3"]'), r = c.getBoundingClientRect(); return { shown: !c.hidden, inView: r.top < innerHeight && r.bottom > 0, all: document.querySelectorAll('.apv-comp:not([hidden])').length }; });
   expect(out.dot.shown && out.dot.inView && out.dot.all === 6, 'a price dot opens its home (the list shows everything again): ' + JSON.stringify(out.dot));
-  await p.evaluate(() => document.querySelector('.apv-plans').scrollIntoView()); await p.click('.apv-pbtn[data-apv-plan="1"]'); await wait(p, 900);
-  out.plan = await p.evaluate(() => ({ left: document.querySelector('.apv-plans').scrollLeft, on: Array.from(document.querySelectorAll('.apv-pdot')).findIndex(d => d.classList.contains('on')), cur: Array.from(document.querySelectorAll('.apv-pdot')).map(d => d.getAttribute('aria-current')).join() }));
-  expect(out.plan.cur === ',true,,', 'the plan in view is marked aria-current on its dot: ' + out.plan.cur);
-  await p.click('.apv-pdot[data-apv-plan-i="0"]'); await wait(p, 900);
-  out.plan0 = await p.evaluate(() => ({ left: document.querySelector('.apv-plans').scrollLeft, on: Array.from(document.querySelectorAll('.apv-pdot')).findIndex(d => d.classList.contains('on')) }));
-  expect(out.plan.left > 100 && out.plan.on === 1 && out.plan0.left < 5 && out.plan0.on === 0, 'the plan arrows and dots move the strip, the dot follows: ' + JSON.stringify([out.plan, out.plan0]));
+  // from look 21 (132) the packages are buttons over one open list: nothing swipes, and a tap ticks that package's items
+  await p.click('#aplPack [data-pkg="digital"]'); await wait(p, 300); out.plan = await p.evaluate(() => [...document.querySelectorAll('.pk-packs [data-pkg]')].map(b => b.dataset.pkg + b.getAttribute('aria-pressed')).sort().join());
+  expect(out.plan === 'digitaltrue,elitefalse,premiumfalse', 'a package is one tap, and says which is on: ' + out.plan); await p.click('#aplPack [data-pkg="premium"]'); await wait(p, 200);
   // the carousel's arrows sit over the photo, with the count in its corner
   out.car = await p.evaluate(() => { const c = document.querySelector('.apv-comp .apv-car'), r = c.getBoundingClientRect(), bt = c.querySelector('.apv-car-btn.next').getBoundingClientRect(), at = c.querySelector('.apv-car-at').getBoundingClientRect();
     return { over: bt.top > r.top && bt.bottom < r.bottom && bt.right <= r.right, count: at.bottom <= r.bottom && at.right <= r.right, text: c.querySelector('.apv-car-at').textContent }; });
@@ -240,7 +237,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
     out['wide_' + scheme] = w;
     const iw = await info(p); out['wideInfo_' + scheme] = { homeImgs: iw.homeImgs, swipe: iw.swipe, jump: iw.jump };
     expect(iw.homeImgs.length === 3 && iw.homeImgs.every(x => x.blob) && iw.homeImgs[0].ok && iw.homeImgs[0].w > 300, 'wide ' + scheme + ': the mockup\'s own photos have loaded, with real size: ' + JSON.stringify(iw.homeImgs));
-    expect(/^Use the arrows to see each home's photos/.test(iw.swipe) && /^Use the arrows to compare the plans/.test(iw.planNote), 'wide: "Use the arrows", not "Swipe": ' + JSON.stringify([iw.swipe, iw.planNote]));
+    expect(/^Use the arrows to see each home's photos/.test(iw.swipe) && !iw.planNote, 'wide: "Use the arrows", not "Swipe": ' + JSON.stringify([iw.swipe, iw.planNote]));
     expect(iw.jump.wrap === 'wrap' && iw.jump.allIn, 'wide: the chips wrap, every one on the screen and reachable with a mouse: ' + JSON.stringify(iw.jump));
     expect(w.dots === 'mk-v w' && w.side && w.facts === 4 && w.tiles === 4 && w.heroL <= 0 && w.heroW >= w.vw - 20, 'wide ' + scheme + ': photos beside the figures, four across, the header the full width: ' + JSON.stringify(w));
     expect(!(await side(p)), 'wide ' + scheme + ': no sideways scroll'); await shot(p, '1280_' + scheme);
@@ -253,7 +250,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
       out.print = await p.evaluate(() => { const vis = e => !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0;
         return { logo: vis(document.querySelector('.apv-logo img.logo-light')), chips: vis(document.querySelector('.apv-jump')), filters: vis(document.querySelector('.apv-filters')), pnav: vis(document.querySelector('.apv-pnav')), carBtn: Array.from(document.querySelectorAll('.apv-car-btn')).some(vis),
           by: vis(document.querySelector('.apv-by')), swipe: vis((document.querySelector('.apv-evidence p.no-print .apv-narrow') || {}).parentElement), hero: (() => { const r = document.querySelector('.apv-hero').getBoundingClientRect(); return { l: Math.round(r.left), w: Math.round(r.width), vw: innerWidth }; })(),
-          photos: Array.from(document.querySelectorAll('.apv-comp')).map(c => Array.from(c.querySelectorAll('.apv-car img')).filter(vis).length), plans: Array.from(document.querySelectorAll('.apv-plan')).filter(vis).length, open: Array.from(document.querySelectorAll('details.apv-mc')).every(d => d.open), portalBar: vis(document.querySelector('header.top')) }; });
+          photos: Array.from(document.querySelectorAll('.apv-comp')).map(c => Array.from(c.querySelectorAll('.apv-car img')).filter(vis).length), plans: Array.from(document.querySelectorAll('.apv-packs .apv-card, .apv-packs .apv-plan')).filter(vis).length, open: Array.from(document.querySelectorAll('details.apv-mc')).every(d => d.open), portalBar: vis(document.querySelector('header.top')) }; });
       expect(out.print.by && !out.print.swipe && out.print.hero.l <= 0 && out.print.hero.w >= out.print.hero.vw - 2, 'print: "Prepared for" shown, no swipe wording, the header to the paper\'s edge: ' + JSON.stringify([out.print.by, out.print.swipe, out.print.hero]));
       expect(out.print.logo && !out.print.chips && !out.print.filters && !out.print.pnav && !out.print.carBtn && !out.print.portalBar && out.print.photos.every(n => n <= 1) && out.print.photos.filter(n => n === 1).length === 5 && out.print.plans >= 3 && out.print.open,
         'print: the logo, no chips or buttons, one photo per home, every plan and method: ' + JSON.stringify(out.print));

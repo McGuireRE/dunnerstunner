@@ -262,7 +262,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   await p.fill('#apsMethodText', 'RB-MINE an auction on the third Saturday, my own words.');
   await p.fill('#apsNote', 'RB-OWN letter for this family.\n\nAny questions, {{reach}}.');
   await p.fill('#apsPrepWhat0', 'RB-OWN fix the side gate');
-  const plan0 = await p.evaluate(() => (document.querySelector('input[name="apsPlan"]:checked') || {}).value);
+  const plan0 = await p.evaluate(() => (document.querySelector('#apsPlan [data-pkg][aria-pressed="true"]') || { dataset: {} }).dataset.pkg);
   await click(p, '#apsSave'); await wait(p, 1200);
   // switch to Rest of Dunedin: the template's wording, order and plans offered; Tim's method, sentence, plan, recommendation and letter stay
   dialogs.length = 0;
