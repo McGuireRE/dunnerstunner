@@ -37,7 +37,7 @@
       H.top();
     }
     // what he can see beside a step's boxes, so he needn't go looking: read once the step is up, and never in its way
-    const extra = { 1: '<div id="stFacts"></div>', 3: () => `<details class="pfold" id="stTabs"><summary><span class="pfold-t">Browser tabs to open</span><small class="pfold-f">REINZ first</small></summary><div class="pfold-b"><ul class="small">${H.tabs().map(t => `<li><strong>${esc(t[1])}</strong>. ${esc(t[2])}</li>`).join('')}</ul></div></details>`, 4: '<div id="stSold"></div>',
+    const beside = { 1: '<div id="stFacts"></div>', 3: () => `<details class="pfold" id="stTabs"><summary><span class="pfold-t">Browser tabs to open</span><small class="pfold-f">REINZ first</small></summary><div class="pfold-b"><ul class="small">${H.tabs().map(t => `<li><strong>${esc(t[1])}</strong>. ${esc(t[2])}</li>`).join('')}</ul></div></details>`, 4: '<div id="stSold"></div>',
       5: r => H.okId(r.property_id) ? `<p class="small" id="stCal">Their dates week by week, and what happens in each, are on ${plink(`properties/${r.property_id}/campaign`, 'Your campaign', 'btn link')}.</p>` : '' };
     async function fill(r, n, shell) {
       const pid = r.property_id, put = (q, h) => { const e = $(q); if (e && shell.isConnected) e.innerHTML = h; }, money = v => window.APPR.dollars(v);
@@ -60,7 +60,7 @@
         const q = await H.sb.rpc('agent_appraisal_keep', { p_id: id, p_seen: r.updated_at, p_setup: Object.assign({}, r.setup, { steps: t }), p_fields: null, p_sections: null, p_title: null, p_prepared_for: null, p_private_notes: null }); if (q.error || !q.data) return { error: q.error || {} }; if (!q.data.moved) return {}; } return { error: { message: 'It is being changed on your other device. Try again.' } }; }
     async function step(id, n, tpl) {
       const seq = H.seq(), r = await load(id, tpl); if (seq !== H.seq()) return; if (!r) return H.missing(); if (!(r.setup && r.setup.v) || locked(r, tpl)) return noSteps(r, tpl);
-      const chk = n === S.CHECK, s = S.step(n), sec = S.secKeys(n).length > 0 && !(tpl && n === 2), more = extra[n], x = tpl || !more ? '' : typeof more === 'function' ? more(r) : more, nx = S.near(n, 1, tpl), bk = S.near(n, -1, tpl), body = '<div id="stBody"><div class="loading">Loading...</div></div>', secs = sec ? '<div id="stSec"><div class="loading">Loading...</div></div>' : '';
+      const chk = n === S.CHECK, s = S.step(n), sec = S.secKeys(n).length > 0 && !(tpl && n === 2), more = beside[n], x = tpl || !more ? '' : typeof more === 'function' ? more(r) : more, nx = S.near(n, 1, tpl), bk = S.near(n, -1, tpl), body = '<div id="stBody"><div class="loading">Loading...</div></div>', secs = sec ? '<div id="stSec"><div class="loading">Loading...</div></div>' : '';
       H.header(chk || tpl ? S.nameOf(n, tpl) : `Step ${n} of ${S.LAST}`, '', chk ? 100 : Math.round(n / (S.LAST + 1) * 100)); document.body.classList.remove('apv-present');
       H.main().innerHTML = `<div class="view-pad st" id="stPage" data-n="${n}"><nav class="st-side" aria-label="The steps"><ol class="st-list">${listHTML(r, tpl, n)}</ol></nav><div class="st-main"><span class="agent-flag af-plain">Only you see this</span><p class="small st-at">${tpl ? 'Template: ' : ''}<span translate="no">${esc(titleOf(r, tpl))}</span></p><h1>${esc(S.nameOf(n, tpl))}</h1>
         ${chk ? tpl ? '' : checkHTML(r) : tpl ? '' : `<p class="lede">${esc(s.what)}</p>`}${n === 1 ? '' : x}

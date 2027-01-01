@@ -13368,7 +13368,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('leads/met(?:/(door|event|one))?', 'met', m => viewMet(m || '')),   // 101: out and about (before leads/:id too)
     R('leads/:id', 'lead', l => viewLead(l)),
     R('processes/appraisal', 'viewPrelistingAgent', () => RAW.viewPrelistingAgent(null)),
-    R('processes/list', 'quickList', () => QKU.list()),   // the quick listing: List a home
+    R('processes/list', 'quickList', () => QKU.list()),   // the old List a home: the same page as appraisals/new
     R('agreements', 'agreements', () => QKU.agreements()),   // Documents: every agency agreement
     // 123: Doc signer: the list, Start, the offer form, a home's own page there, and Home and sellers of an offer already filled in
     R('doc-signer', 'docSigner', () => DOCS.list()), R('doc-signer/new', 'docSigner', () => DOCS.start()), R('doc-signer/:id/offer', 'viewOfferNew', p => RAW.viewOfferNew(p, true)), R('doc-signer/:id', 'docSigner', p => DOCS.home(p)), R('doc-signer/:id/:id', 'docSigner', (p, o) => DOCS.facts(p, o)),
@@ -13406,7 +13406,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/:id/steps', 'appraisal', a => apvGate(a, () => QKU.basic(a, () => STP.hub(a)))),
     R('appraisals/:id/step/([1-7])', 'appraisal', (a, n) => apvGate(a, () => QKU.basic(a, () => STP.step(a, +n)))),
     R('appraisals/:id/check', 'appraisal', a => apvGate(a, () => QKU.basic(a, () => STP.step(a, APST.CHECK)))),
-    R('appraisals/:id/basic', 'appraisal', a => apvGate(a, () => QKU.basic(a, () => { setAddr('appraisals/' + a, 'replace'); return viewAppraisalView(a, false); }))),
+    R('appraisals/:id/basic', 'appraisal', a => apvGate(a, () => QKU.basic(a, () => { setAddr('appraisals/' + a, 'replace'); return viewAppraisalView(a, false); }, true))),
     // 138: what he can add to a short appraisal, each on its own screen, and the way from an appraisal to its home's agreement
     R('appraisals/:id/add', 'appraisal', a => apvGate(a, () => QKU.more(a))),
     R('appraisals/:id/add/ask', 'appraisal', a => apvGate(a, () => AKU.set(a, `appraisals/${a}/add`))),
