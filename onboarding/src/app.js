@@ -387,6 +387,7 @@
   const aboveType = cfg => cfg.aboveType || 'pct';
   // 119: worked out in one place, with a second rate and a minimum where there is one (fee-core.js)
   const commission = (cfg, p) => window.FEE.at(cfg, p), commText = cfg => window.FEE.full(cfg);   // with the minimum, which is its own term, never dropped
+  const limTheirs = cfg => !!cfg && cfg.limOn === false && cfg.limOwn === true;   // the sellers said they supply it: said in words only then
   const limAmt = (cfg = CFG) => cfg.limOn === false ? 0 : (cfg.lim === undefined || cfg.lim === '' ? 425 : num(cfg.lim));
   const adminAmt = (cfg = CFG) => cfg.adminOn === false ? 0 : (cfg.admin === undefined || cfg.admin === '' ? 575 : num(cfg.admin));
   function pkgOf(cfg) { const [name, amt] = String(cfg.pkg || 'Later|0').split('|'); return { name, amt: name === 'Custom' ? num(cfg.custom) : +amt, label: name === 'Campaign' ? ((cfg.campaign && cfg.campaign.snapshot && cfg.campaign.snapshot.title) || 'Marketing campaign') : name === 'Custom' ? 'Custom campaign' : name + ' package' }; }
@@ -395,37 +396,44 @@
   const HAS_CAT = typeof CATALOGUE !== 'undefined';
   const LIM_IN_PACKAGE = 425;
   function bandFor(price) { const p = num(price); return !p ? 'tm_mid' : p <= 400000 ? 'tm_lo' : p <= 1000000 ? 'tm_mid' : 'tm_hi'; }
-  function pkgItems(key, band) { const out = {}; Object.entries(PACKAGES[key].items).forEach(([k, q]) => { if (k === 'lim') return; out[k === 'TM' ? band : k] = q; }); return out; }
+  function pkgItems(key, band, book) { const out = APL.planItems(key, band, book || 1); delete out.lim; return out; }   // what it held in that price list; none: before 1 January 2027
   function sameItems(a, b) { const no = ['lim', 'lim_own'], ka = Object.keys(a).filter(k => !no.includes(k)).sort(), kb = Object.keys(b).filter(k => !no.includes(k)).sort(); return ka.length === kb.length && ka.every((k, i) => k === kb[i] && a[k] === b[k]); }
   function rcTierOf(items) { return Object.keys(items).find(k => ITEMS[k] && ITEMS[k].group === 'rc'); }
   function itemPrice(i, items, camp) { if (i.id === 'rc_dx') return DX_PRICE[rcTierOf(items)] || 0; if (i.poa) return num((camp.quoted || {})[i.id]); return APL.unit(i.id, items, APL.bookOf(camp)); }   // at the price list it was chosen from (catalogue.js)
   function computeCampaign(camp) {
     if (!HAS_CAT || !camp) return { lines: [], included: [], itemsTotal: 0, total: 0, title: 'Custom campaign', pkgMatch: false };
     const items = camp.items || {};
-    const order = Object.keys(ITEMS);
-    const lines = Object.entries(items).filter(([id]) => ITEMS[id] && id !== 'lim').sort((x, y) => order.indexOf(x[0]) - order.indexOf(y[0])).map(([id, q]) => {
+    const order = Object.keys(ITEMS), boxed = !!camp.book && APL.boxed(camp);
+    let lines = Object.entries(items).filter(([id]) => ITEMS[id] && id !== 'lim').sort((x, y) => order.indexOf(x[0]) - order.indexOf(y[0])).map(([id, q]) => {
       const i = ITEMS[id], unit = itemPrice(i, items, camp);
       const name = i.group === 'trademe' ? 'Trade Me Platinum listing' : i.name;
       const detail = i.group === 'trademe' ? i.desc : (i.desc || '');
       return { id, name: name + (i.qty ? ` × ${q}` : ''), detail, sup: i.sup || '', amount: Math.round(unit * q * 100) / 100, poa: !!i.poa && !num((camp.quoted || {})[id]) };
     });
+    // from price list 3 a package is one line at one price, naming what it gets them, and only what is added on top has a price of its own (Tim, 2 January 2027)
+    const holds = boxed && PACKAGES[camp.pkg] && APL.whole({ base: camp.pkg, band: camp.band || 'tm_mid', book: camp.book, sel: items }) ? pkgItems(camp.pkg, Object.keys(items).find(k => /^tm_/.test(k)) || camp.band || 'tm_mid', camp.book) : null;
+    if (holds) { const w = id => lines.find(l => l.id === id).name.replace(/ × \d+$/, '') + (holds[id] > 1 ? ` × ${holds[id]}` : ''), names = lines.filter(l => holds[l.id]).map(l => w(l.id)), on = APL.extra({ base: camp.pkg, band: camp.band, book: camp.book, sel: items });
+      lines = [{ id: 'pack', name: PACKAGES[camp.pkg].name + ' package', detail: names.join(', '), holds: names, sup: '', amount: APL.packPrice(camp.pkg, camp.book), poa: false }]
+        .concat(lines.filter(l => on[l.id]).map(l => Object.assign(l, { name: l.name.replace(/ × \d+$/, '') + (ITEMS[l.id].qty ? ` × ${on[l.id]}` : ''), amount: Math.round(itemPrice(ITEMS[l.id], items, camp) * on[l.id] * 100) / 100 }))); }
+    // a list of their own stops at the price of a package that holds all of it. It is then one line too, as the prices of its parts would come to more
+    let cap = null; if (boxed && !holds) { const p = APL.price(APL.withLim({ base: null, band: camp.band || 'tm_mid', book: camp.book, sel: items }, true)); if (p.cap) { cap = p.cap; const own = lines.filter(l => !ITEMS[l.id].poa), names = own.map(l => l.name); lines = [{ id: 'pack', name: 'Your own list', detail: names.join(', '), holds: names, sup: '', amount: p.total, poa: false }].concat(lines.filter(l => !own.includes(l))); } }
     (camp.extras || []).filter(x => x.name).forEach(x => lines.push({ id: 'x', name: x.name, detail: '', sup: x.sup || '', amount: num(x.price), poa: !String(x.price == null ? '' : x.price).trim() }));   // 118: no price yet is a quote to come, never $0.00
     const itemsTotal = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
-    const pkgMatch = !!(camp.pkg && PACKAGES[camp.pkg] && !(camp.extras || []).some(x => x.name) && sameItems(items, pkgItems(camp.pkg, camp.band || 'tm_mid')));
+    const pkgMatch = !!(camp.pkg && PACKAGES[camp.pkg] && !(camp.extras || []).some(x => x.name) && sameItems(items, pkgItems(camp.pkg, boxed && Object.keys(items).find(k => /^tm_/.test(k)) || camp.band || 'tm_mid', camp.book)));
     let saving = 0;
-    if (camp.pkg && PACKAGES[camp.pkg]) {
+    if (boxed) { /* nothing to show: a package is one line, and so is a list that stops at a package's price */ } else if (camp.pkg && PACKAGES[camp.pkg]) {
       // 132: one rule on every screen (plan-core.js). A campaign with no price list's number was chosen before 1 January 2027: added up as it was then
       if (camp.book) saving = APL.price(APL.withLim({ base: camp.pkg, band: camp.band || 'tm_mid', book: camp.book, sel: items }, false)).saving;   // the same whoever supplies the LIM, which is never in this line
       else {
-        const base = pkgItems(camp.pkg, camp.band || 'tm_mid');
+        const base = pkgItems(camp.pkg, camp.band || 'tm_mid', 1);
         const full = Object.entries(base).reduce((s, [id, q]) => s + (ITEMS[id] ? itemPrice(ITEMS[id], base, camp) * q : 0), 0);
         saving = Math.max(0, Math.round((full - (APL.packPrice(camp.pkg, 1) - LIM_IN_PACKAGE)) * 100) / 100);
       }
     }
     const total = num(camp.override) || Math.max(0, Math.round((itemsTotal - saving) * 100) / 100);
     const included = CATALOGUE[0].items.map(i => i.name);
-    const title = pkgMatch ? PACKAGES[camp.pkg].name + ' package' : (camp.pkg && PACKAGES[camp.pkg] ? PACKAGES[camp.pkg].name + ' package, tailored' : 'Custom campaign');
-    return { lines, included, itemsTotal, saving, total, title, pkgMatch, overridden: !!num(camp.override) };
+    const title = pkgMatch ? PACKAGES[camp.pkg].name + ' package' : (camp.pkg && PACKAGES[camp.pkg] && (!boxed || holds) ? PACKAGES[camp.pkg].name + (boxed ? ' package, with extras' : ' package, tailored') : 'Custom campaign');
+    return { lines, included, itemsTotal, saving, total, title, pkgMatch, overridden: !!num(camp.override), ...(boxed ? { boxed: true } : {}), ...(cap ? { cap } : {}) };
   }
 
   /* ───────── campaign schedule ───────── */
@@ -462,15 +470,17 @@
   }
   function campaignHTML(cc, cfg) {   // cfg: the agreement it is on, whose LIM may be the sellers' own
     if (!cc.lines.length) return '';
-    return `<table class="sum">${cc.lines.map(l => `<tr><td style="white-space:normal">${esc(l.name)}${l.detail ? `<br><span class="small">${esc(l.detail)}</span>` : ''}</td><td class="money">${l.poa ? 'On request' : money(l.amount, 2)}</td></tr>`).join('')}
+    return `<table class="sum">${cc.lines.map(l => `<tr><td style="white-space:normal">${esc(l.name)}${l.holds ? `<ul class="camp-holds">${l.holds.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : l.detail ? `<br><span class="small">${esc(l.detail)}</span>` : ''}</td><td class="money">${l.poa ? 'On request' : money(l.amount, 2)}</td></tr>`).join('')}
       ${cc.saving > 0 && !cc.overridden ? `<tr><td>Package saving</td><td class="money">−${money(cc.saving, 2)}</td></tr>` : ''}
-      ${cc.overridden ? `<tr><td class="small">Items at full price</td><td class="money small">${money(cc.itemsTotal, 2)}</td></tr>` : ''}
+      ${cc.overridden ? `<tr><td class="small">${cc.boxed ? 'Usual price' : 'Items at full price'}</td><td class="money small">${money(cc.itemsTotal, 2)}</td></tr>` : ''}
       <tr class="total"><td>${cc.overridden ? 'Agreed campaign total' : cc.pkgMatch ? esc(cc.title) + ' price' : 'Campaign total'}, incl GST</td><td class="money">${money(cc.total, 2)}</td></tr></table>
-      <p class="small" style="margin:10px 0 0">Always included at no charge: ${esc(cc.included.join(', '))}.${cc.pkgMatch ? ` Package price shown without the $${LIM_IN_PACKAGE} LIM${cfg && cfg.limOn === false ? '' : ', which is listed separately'}.` : ''}</p>`;
+      <p class="small" style="margin:10px 0 0">Always included at no charge: ${esc(cc.included.join(', '))}.${cc.pkgMatch && !cc.boxed ? ` Package price shown without the $${LIM_IN_PACKAGE} LIM${limTheirs(cfg) ? '' : ', which is listed separately'}.` : ''}</p>`;
   }
 
   /* ───────── Tim's campaign builder + schedule editor (inside setup) ───────── */
   function setBand(camp, band) {
+    // from price list 3 what a package holds can depend on the band (catalogue.js), so it is put together again, with what was added to it
+    if (camp.book && APL.boxed(camp) && PACKAGES[camp.pkg]) { const p = { base: camp.pkg, band: camp.band, book: camp.book, sel: camp.items || {} }, own = APL.limOwn(p), to = APL.recommended(camp.pkg, band, APL.ticksOf(p), camp.book).sel; delete to.lim; delete to.lim_own; camp.items = own ? Object.assign(to, { lim_own: 1 }) : to; camp.band = band; return; }
     camp.band = band;
     const cur = Object.keys(camp.items || {}).find(k => ITEMS[k] && ITEMS[k].group === 'trademe');
     if (cur && cur !== band) { delete camp.items[cur]; camp.items[band] = 1; }
@@ -509,7 +519,7 @@
   function campaignFromPending(p) {
     const items = {}; Object.entries(p.sel || {}).forEach(([k, q]) => { if (k !== 'lim' && ITEMS[k] || k === 'lim_own') items[k] = q; });
     const band = p.band || Object.keys(items).find(k => (ITEMS[k] || {}).group === 'trademe') || 'tm_mid';
-    const pkg = Object.keys(PACKAGES).find(k => sameItems(items, pkgItems(k, band))) || null;
+    const pkg = p.book && APL.boxed(p) ? null : Object.keys(PACKAGES).find(k => sameItems(items, pkgItems(k, band, p.book))) || null;   // from list 3, a list of their own stays one
     // the packages page says which package it was built from and at which prices; one handed over by the page before this doesn't, and was at the old ones
     return Object.assign({ pkg: PACKAGES[p.pkg] ? p.pkg : pkg, band, items, extras: [], quoted: {}, override: '' }, p.book ? { book: APL.bookOf(p) } : {});
   }
@@ -1361,7 +1371,7 @@
       if (!othersSigned()) collect();   // only to be read now: looking at it changes nothing
       const later = mktLater(), pk = pkgOf(CFG), amt = later ? 0 : pk.amt;
       const L = limAmt(), AD = adminAmt();
-      $('#mktTable').innerHTML = `<table class="sum">${L ? `<tr><td>LIM report <span class="small">(ordered by Tim)</span></td><td class="money">${money(L, 2)}</td></tr>` : CFG.limOn === false ? '<tr><td>LIM report</td><td class="money">You supply it</td></tr>' : ''}
+      $('#mktTable').innerHTML = `<table class="sum">${L ? `<tr><td>LIM report <span class="small">(ordered by Tim)</span></td><td class="money">${money(L, 2)}</td></tr>` : limTheirs(CFG) ? '<tr><td>LIM report</td><td class="money">You supply it</td></tr>' : ''}
         ${AD ? `<tr><td>Administration fee <span class="small">(identity checks and onboarding)</span></td><td class="money">${money(AD, 2)}</td></tr>` : ''}
         <tr><td>${later ? 'Marketing' : esc(pk.label)}</td><td class="money">${later ? 'To be agreed' : money(amt, 2)}</td></tr>
         <tr class="total"><td>${later ? 'Due now, including GST' : 'Total, including GST'}</td><td class="money">${money(L + AD + amt, 2)}</td></tr></table>
@@ -1616,7 +1626,7 @@ function lawyerForm(id, title, blurb) {
     <ol class="steps-list">
       ${[CFG.appr === 'pending' ? ['Tim prepares your written appraisal. Your agreement takes effect when you receive it', 'This week'] : null,
         ['List Now sends your invoice, and you choose how to settle it', 'Soon'],
-        [CFG.limOn === false ? 'Tim countersigns, and you send him your LIM report' : 'Tim countersigns and orders your LIM', 'Once everyone has signed'],
+        [limTheirs(CFG) ? 'Tim countersigns, and you send him your LIM report' : 'Tim countersigns and orders your LIM', 'Once everyone has signed'],
         mktLater() ? ['Tim sends a marketing proposal for you to approve', 'This week'] : null,
         ['We book your photographer and agree a shoot date', CFG.appr === 'pending' ? 'After your appraisal' : 'This week'],
         ['You review the listing before it goes live', 'Before launch']].filter(Boolean).map((s, i) => `<li><span class="n">${i + 1}</span><span>${s[0]}</span><span class="t">${s[1]}</span></li>`).join('')}
@@ -4776,9 +4786,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     body.innerHTML = `<section class="card"><h2>Marketing package</h2><p class="small" id="cpPkgState" role="status"></p><div id="cpPkg"></div></section>${C.o.present ? '' : '<div id="cpHeld"></div>'}
       ${C.o.present ? '' : `<p class="small" id="cpPkgNote">${sent ? 'An agreement has already been sent or signed. It doesn\'t change with this.' : 'A new agreement for this home starts from this package, and you can still change it there.'}<span id="cpPkgLim"${APL.limOwn({ sel: K.pkg.items }) ? ' hidden' : ''}> The agreement lists the $${LIM_IN_PACKAGE} LIM on its own line.</span></p>${!sent && C.ap && C.ap.status === 'sent' ? `<p class="small" id="cpPkgShown">A change here doesn't reach the sellers' appraisal by itself. ${plink(`appraisals/${C.ap.id}/plan`, 'See what they\'ve been shown', 'btn link')}</p>` : ''}`}`;
     // 118: nothing chosen yet, and the appraisal recommends a plan: one tap starts from it
-    const recS = APPR.planPick((C.ap || {}).setup), recP = !C.o.present && !K.was && !K.wait && (PACKAGES[recS.plan] || recS.sel) ? APL.recommended(recS.plan, K.pkg.band, recS.sel, APPR.planBook(C.ap)) : null;   // at the prices that appraisal has them at
+    const recB = APPR.planBook(C.ap), recS = APPR.planFor((C.ap || {}).setup, recB), recP = !C.o.present && (!K.was || APL.onlyLim(K.was)) && !K.wait && (PACKAGES[recS.plan] || recS.sel) ? APL.recommended(recS.plan, K.pkg.band, recS.sel, recB) : null;   // at the prices that appraisal has them at
     if (recP) { body.querySelector('#cpPkg').insertAdjacentHTML('beforebegin', `<div class="toolbar" id="cpRec"><button class="btn ghost" type="button">Start with ${recP.base ? esc(APL.title(recP)) + ', as' : 'what'} the appraisal recommends</button></div>`);
-      body.querySelector('#cpRec button').addEventListener('click', () => { body.querySelector('#cpRec').remove(); K.take(APL.toPackage(recP)); cpSave(K); }); }
+      body.querySelector('#cpRec button').addEventListener('click', () => { body.querySelector('#cpRec').remove(); K.take(APL.toPackage(APL.withLim(recP, APL.limOwn({ sel: K.pkg.items }) || APL.limOwn(recP)))); cpSave(K); }); }
     const limNote = () => { const e = body.querySelector('#cpPkgLim'); if (e) e.hidden = APL.limOwn({ sel: K.pkg.items }); };
     const ed = () => { campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => { limNote(); cpSave(K); }, C.o.present); limNote(); }; K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
   }
@@ -4815,7 +4825,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   /* Programme: one list by week, drawn from the one answer a seller's own page reads (campaign_seller_view), so nothing hidden, no note and no
      price can be in it. say(title, stage, id): what a line carries beside it (their comment button), or nothing */
   // the answer names a Trade Me line only as "tm", so it can't say what the home is thought to be worth; any band's line has the same name
-  const cpPack = p => { if (!p || !HAS_CAT) return null; const items = Object.fromEntries(Object.entries(p.items || {}).map(([k, q]) => [k === 'tm' ? 'tm_mid' : k, q])), cc = computeCampaign({ pkg: p.pkg, band: 'tm_mid', items, extras: (p.extras || []).map(x => ({ name: x.name, price: '' })), quoted: {}, override: '' }); return cc.lines.length ? { title: cc.title, names: cc.lines.map(l => l.name) } : null; };
+  // nor does it say which price list: a package that isn't as it was before list 3 is named from today's
+  const cpPack = p => { if (!p || !HAS_CAT) return null; const at = (band, book) => Object.assign({ pkg: p.pkg, band, items: Object.fromEntries(Object.entries(p.items || {}).map(([k, q]) => [k === 'tm' ? band : k, q])), extras: (p.extras || []).map(x => ({ name: x.name, price: '' })), quoted: {}, override: '' }, book ? { book } : {});
+    const cc = computeCampaign(at('tm_mid')); if (!cc.lines.length) return null; const now = cc.pkgMatch || !PACKAGES[p.pkg] ? null : ['tm_mid', 'tm_hi'].map(b => at(b, APL.now())).filter(c => APL.whole({ base: c.pkg, band: c.band, book: c.book, sel: c.items })).map(computeCampaign).sort((a, b) => b.pkgMatch - a.pkgMatch)[0];
+    return { title: (now || cc).title, names: cc.lines.map(l => l.name) }; };
   function cpProgHTML(v, say) {
     const W = CPN.weeks(v, v.shots), first = (W.weeks.find(w => w.week) || {}).week, pk = cpPack(v.package), m = tlSellerMethods(v, true); let n = 0;
     const shots = L => `<p class="cp-sh">Shot list, from your buyers</p><ul class="cp-shots">${L.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
@@ -5056,13 +5069,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       let kept = null; if (!preset && !id && okId(ag.property_id)) { try { kept = await campOwn(ag.property_id); } catch (_) { } }
       if (preset) CAMP = campaignFromPending(preset);
       else if (carry && carry.camp) CAMP = JSON.parse(JSON.stringify(carry.camp));   // the home has no package of its own (tBind1)
-      else if (kept) { CAMP = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); fromCamp = true; }
-      else CAMP = campStart(c);
+      else if (kept && !APL.onlyLim(kept)) { CAMP = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); fromCamp = true; }
+      else { CAMP = campStart(c); if (kept && APL.limOwn({ sel: kept.items })) CAMP.items.lim_own = 1; }   // only the LIM answered there: the usual package, and their answer
     }
     CAMP ||= { items: {}, extras: [] };
     // who supplies the LIM: an agreement keeps it in its costs on signing (limOn), so their answer moves there. One made without it, a quick listing, takes the one in Your campaign
+    // limOwn: that they said so themselves. An agreement from before, with the LIM simply unticked, says nothing about who supplies it. One a lawyer already has never takes it
     let limPut = false; if (c.limOn === undefined && (ag.status || 'draft') === 'draft' && !ag.sent_at && !people.some(p => p.signed_at)) { let theirs = APL.limOwn({ sel: CAMP.items });
-      if (!theirs && id && okId(ag.property_id)) { try { theirs = APL.limOwn({ sel: (await campOwn(ag.property_id) || {}).items }); } catch (_) { } } if (theirs) { c.limOn = false; limPut = true; } }
+      if (!theirs && id && okId(ag.property_id)) { try { theirs = APL.limOwn({ sel: (await campOwn(ag.property_id) || {}).items }); } catch (_) { } }
+      if (theirs && id) { try { theirs = !((await must(sb.from('lawyer_links').select('id').eq('agreement_id', id))) || []).length; } catch (_) { theirs = false; } } if (theirs) { c.limOn = false; c.limOwn = true; limPut = true; } }
     if (CAMP.items) delete CAMP.items.lim_own;
     if (!c.mktMode) c.mktMode = String(c.pkg || '').startsWith('Later') ? 'later' : 'build';
     const SCH = c.schedule ? JSON.parse(JSON.stringify(c.schedule)) : defaultSchedule(c.start || null); if (limPut) limSteps(SCH, true);
@@ -5088,12 +5103,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (preset && !id && HAS_CAT) T.put = ['campaign', 'brought'].concat(preset.address ? ['address'] : [], preset.vendor && !(had.people || []).length ? ['people'] : []);
       // nobody can change the campaign before the agreement is first saved, so one kept here counts only when it was brought here, and the home's own
       // package has none. Anything else kept is an old copy of what the page works out for itself (which can't be told without the price list)
-      const gone = (T.put || []).concat(!id && HAS_CAT && (T.fromCamp || !(had.brought || campMade(had.campaign))) ? ['campaign', 'brought'] : []).filter(k => k in had);
+      // who supplies the LIM, brought with a campaign, is kept with it and goes with it
+      const LIMK = ['c:limOn', 'c:limOwn']; if (T.limPut && !id && T.put && T.put.includes('campaign')) T.put.push(...LIMK);
+      const gone = (T.put || []).concat(!id && HAS_CAT && (T.fromCamp || !(had.brought || campMade(had.campaign))) ? ['campaign', 'brought'] : []).filter(k => k in had); if (!id && gone.includes('campaign') && had['c:limOwn']) LIMK.forEach(k => { if (k in had && !gone.includes(k)) gone.push(k); });
       gone.forEach(k => { delete had[k]; }); if (gone.length) KEEP.forget('agl', tLocalId(), gone);   // (what is put here in their place is kept as the page is drawn)
       // 135: one of our appraisal links kept here from before the database moved this agreement on to a newer version, or kept on one already out to be signed, is nobody's change
       if (id && window.EVID.link({ apprUrl: had['c:apprUrl'] }) && had['c:apprUrl'] !== ag.config.apprUrl && (ag.status !== 'draft' || tNewer(ag.config.apprUrl, had['c:apprUrl']))) { ['c:apprUrl', 'c:apprOn'].forEach(k => { delete had[k]; }); KEEP.forget('agl', tLocalId(), ['c:apprUrl', 'c:apprOn']); }
       if (id) tBegan(had);
-      tPut(had); if ('c:apprUrl' in had) { if (had['c:apprOn']) days[had['c:apprUrl']] = had['c:apprOn']; dayOf(); } if (!id && had.campaign && !had.brought) T.brought = 'an earlier home';   // kept before whose it was was noted: the address here may be another home's
+      tPut(had); if (!id && T.c.limOn === false && T.c.limOwn) { T.limPut = true; limSteps(T.SCH, true); } if ('c:apprUrl' in had) { if (had['c:apprOn']) days[had['c:apprUrl']] = had['c:apprOn']; dayOf(); } if (!id && had.campaign && !had.brought) T.brought = 'an earlier home';   // kept before whose it was was noted: the address here may be another home's
       // the price for the example sets the Trade Me listing, as it does when it is typed on this page
       if (!id && HAS_CAT && !blankV(T.c.ask)) setBand(T.CAMP, bandFor(T.c.ask)); }
     if (id) { const seq = PORTAL ? NAV_SEQ : 0; await tOffers(); if (PORTAL && seq !== NAV_SEQ) return; }   // a new agreement has nothing on offer: it is drawn at once, with no wait
@@ -5141,7 +5158,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         T.people = done.concat(l.filter(y => !y.id || T.people.some(p => p.id === y.id)).map(y => Object.assign({}, T.people.find(p => p.id === y.id), y))); if (done.length) T.people.sort((a, b) => (a.position || 99) - (b.position || 99));   // the order they are named in stays as the first one signed it
         if (!T.people.length) T.people = [{ legal_name: '', pref_name: '', email: '', phone: '' }]; }
       else { const o = k[0] === 'c' ? T.c : T.an, n = k.slice(2); if (x == null) delete o[n]; else o[n] = x; } }); }
-  function tKeep() {
+  const LIM_KEEP = ['c:limOn', 'c:limOwn', 'schedule'];   // who supplies the LIM, taken from Your campaign: saved with the first change he makes here, never by just opening it
+  function tKeep(send) {
     if (!PORTAL || T.locked) return; const at = {}, L = (a, p) => $$(`[data-${a}]`, main()).forEach(el => { const k = p + el.getAttribute('data-' + a), box = el.matches('[type=radio], [type=checkbox]') ? el.closest('.choices, .chip-row') : el; if (!at[k] && box) at[k] = box; });
     L('c', 'c:'); L('an', 'a:'); L('tmulti', 'a:'); if ($('#campBox')) at.campaign = $('#campBox'); if ($('#schedBox')) at.schedule = $('#schedBox'); if ($('#tBuyers')) at['a:interested'] = $('#tBuyers'); if ($('#tPrior')) at['a:priorAgencies'] = $('#tPrior');
     const pid = T.ag.property_id, name = 'Agreement: ' + (T.ag.address || 'no address yet'), path = T.quick ? QKU.path(T) : T.id && pid ? `properties/${pid}/agreement/${T.id}/edit${T.page ? '/' + (T.page + 1) : ''}` : pid ? `properties/${pid}/agreement/new` : 'processes/agreement', area = '#main .view-pad', top = '#main .ttabs', full = r => Object.assign(Object.fromEntries(Object.keys(r()).map(k => [k, null]))),
@@ -5149,7 +5167,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // carry: this page drawn again by the page itself, with something put in for him (a document's facts, the appraisal's link): that is a change too
     const same = T.page, drawn = T, carry = T.keepPage === same && !T.undone; T.keepPage = same; T.undone = false; const mine = () => T === drawn && T.page === same;
     if (tAuto()) { const read = () => { tCollect(); return agTerms(T.c, T.an, T.CAMP, T.SCH); };
-      KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), db()), slot: '#tKeepSlot', area, top, at, read, carry, put: T.limPut && blankV(T.db.config.limOn) ? ['c:limOn'] : null, saved: (v, ks, srv, data) => { if (T === drawn) { T.db = data.row; tSeen(data.row, ks); } },
+      KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), db()), slot: '#tKeepSlot', area, top, at, read, carry, also: T.limPut ? LIM_KEEP : null, put: send && T.limPut ? LIM_KEEP : null, saved: (v, ks, srv, data) => { if (T === drawn) { T.db = data.row; tSeen(data.row, ks); } },
         draw: () => { if (!mine()) return; const y = scrollY; tCollect(); tPut(KEEP.held('agr', T.id)); T.feeOpen = T.feeOn = null; T.undone = true; tShow(same); scrollTo(0, y); } }); }
     { const read = () => { tCollect(); return tHere(); }, was = T.id ? Object.assign({ address: T.db.address || '', people: agPeople(T.dbPeople) }, tAuto() ? {} : db()) : {};
       const put = T.put; T.put = null;
@@ -5198,8 +5216,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // answers that mean nothing apart go together: his Yes is never put beside their details
   // (the example's price isn't tied to the appraisal's link here: the link moves on by itself as a newer version goes out, and that is no answer to his price)
-  const tGroups = () => AG_PAIRS.map(([s, ...l]) => l.filter(k => k !== 'appr' || l[0] !== 'ask').map(k => s[0] + ':' + k)).concat([window.FEE.KEYS.map(k => 'c:' + k), ['a:prior', 'a:priorAgencies'], ['c:mktMode', 'campaign']]);
-  const TWO_SAYS = { address: 'The address', campaign: 'The marketing campaign', schedule: 'The steps', 'a:prior': 'Other agents', 'a:priorAgencies': 'Previous agencies', 'a:interested': 'Interested buyers', 'a:vQuotes': 'Visits for a quote', 'a:vSales': 'Sales assessments', 'a:vNotify': 'Telling them before each visit', 'a:vNotice': 'Notice for a visit', 'a:vNotes': 'Access notes', 'a:mkt': 'Marketing now or later', legal_name: 'full legal name', pref_name: 'goes by', email: 'email', phone: 'mobile' };
+  const tGroups = () => AG_PAIRS.map(([s, ...l]) => l.filter(k => k !== 'appr' || l[0] !== 'ask').map(k => s[0] + ':' + k)).concat([window.FEE.KEYS.map(k => 'c:' + k), ['a:prior', 'a:priorAgencies'], ['c:mktMode', 'campaign'], ['c:limOn', 'c:limOwn']]);
+  const TWO_SAYS = { address: 'The address', campaign: 'The marketing campaign', 'c:limOn': 'The LIM report', 'c:limOwn': 'The LIM report', schedule: 'The steps', 'a:prior': 'Other agents', 'a:priorAgencies': 'Previous agencies', 'a:interested': 'Interested buyers', 'a:vQuotes': 'Visits for a quote', 'a:vSales': 'Sales assessments', 'a:vNotify': 'Telling them before each visit', 'a:vNotice': 'Notice for a visit', 'a:vNotes': 'Access notes', 'a:mkt': 'Marketing now or later', legal_name: 'full legal name', pref_name: 'goes by', email: 'email', phone: 'mobile' };
   const twoName = k => TWO_SAYS[k] || (window.FEE.KEYS.includes(k.slice(2)) && k[0] === 'c' ? 'The commission' : IMP_LABELS[k.slice(2)] || AG_SAYS[k.slice(2)] || 'An answer in the agreement');
   const twoSay = (k, v) => k === 'c:apprUrl' && window.EVID.link({ apprUrl: v }) ? `Version ${window.EVID.RE.exec(v)[1]} of the appraisal you sent` : typeof v === 'boolean' ? (v ? 'Ticked' : 'Not ticked') : window.KEEPC.blank(v) ? 'Nothing' : v === 'yes' ? 'Yes' : v === 'no' ? 'No' : k === 'campaign' ? (x => `${x.title}, ${money(x.total)}`)(computeCampaign(v)) : k === 'a:interested' ? v.map(b => [b.name, b.phone, b.email, b.exclude ? 'excluded for 10 working days' : 'part of the campaign'].filter(Boolean).join(', ')).join('\n') : Array.isArray(v) && v.every(x => typeof x === 'string') ? v.join(', ') : KEEP_SAY(v) || 'Nothing';
   // his Save on an agreement that is there already. g and L: the agreement and its people as they are now. Only what he changed on this page goes on it, and what
@@ -5301,7 +5319,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!T.id && !T.ag.property_id && T.pick) { const blk = addrPickerBlock(T.pick.state()); if (blk) return tErr(blk); }
     // a campaign put together for one home never goes on another's without his yes
     if (!T.id && T.brought && !HAS_CAT) return tErr(NO_CAT);
-    if (!T.id && T.brought && !campFor(T.brought, T.ag.address)) { const yes = confirm(`The campaign here was put together for ${T.brought}. Use it for ${T.ag.address} too? Cancel starts this one from the usual package.`); if (!yes) { T.CAMP = campStart(T.c); if (T.limPut) { T.c.limOn = true; limSteps(T.SCH, false); } } T.brought = yes ? T.ag.address : ANY_HOME; }
+    if (!T.id && T.brought && !campFor(T.brought, T.ag.address)) { const yes = confirm(`The campaign here was put together for ${T.brought}. Use it for ${T.ag.address} too? Cancel starts this one from the usual package.`); if (!yes) { T.CAMP = campStart(T.c); if (T.limPut) { T.c.limOn = true; delete T.c.limOwn; T.limPut = false; limSteps(T.SCH, false); } } T.brought = yes ? T.ag.address : ANY_HOME; }
     const t = T, cp = x => JSON.parse(JSON.stringify(x)), now = () => ({ flat: tFlat(), address: T.ag.address || '', folk: T.people.map(p => ({ p, was: cp(p) })) });
     let row = cp({ address: T.ag.address, config: tConfig(), answers: T.an }), took = null, sent = now(); T.two = []; tTwo(); T.boxes = tRead();
     if (!T.id && T.ag.property_id) row.property_id = T.ag.property_id;
@@ -5785,7 +5803,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         let pf, own; try { pf = await portalPF(id2); own = made ? await campOwn(id2) : null; } catch (_) { if (btn.isConnected) atBtn(btn, 'Not opened: check you have signal, then try again.', 'err'); return; }
         if (T !== me || me.picking !== tok || !btn.isConnected) return;
         tCollect(); const carry = { c: typedOf(T.c, base.c), an: typedOf(T.an, base.an), here: () => T === me && tm.isConnected }, held = (PORTAL && KEEP.peek('agl', was)) || {};
-        Object.keys(held).forEach(k => { const s = { 'c:': 'c', 'a:': 'an' }[k.slice(0, 2)], n = k.slice(2); if (s && !blankV(T[s][n])) carry[s][n] = T[s][n]; });
+        Object.keys(held).forEach(k => { const s = { 'c:': 'c', 'a:': 'an' }[k.slice(0, 2)], n = k.slice(2); if (s && !blankV(T[s][n])) carry[s][n] = T[s][n]; }); if (T.c.limOwn) { delete carry.c.limOn; delete carry.c.limOwn; }   // who supplies the LIM goes with the campaign, below
         // old: what he left on this home's own new agreement before. It is the file's page as he will see it, so it stays wherever the file's value wins
         // lost: not used, as the file has its own. kept: not used, as that older change of his stays, with what stays. more: said on its own
         const ff = agFileForm(pf.p), lost = [], kept = [], stays = [], more = [], unused = new Set(), old = (PORTAL && KEEP.peek('agl', 'new-' + id2)) || {}, same = window.KEEPC.same;
@@ -5953,7 +5971,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // who supplies the LIM is one answer, whether he taps it in the list or in the costs on signing
     const lim = $('[data-c="limOn"]', main()), own = () => !lim.checked, steps = () => scheduleEditor($('#schedBox'), T.SCH, () => T.c.start || null, own);
     const ed = campaignEditor($('#campBox'), T.CAMP, null, false, { own, setOwn: y => { if (y === own()) return; lim.checked = !y; lim.dispatchEvent(new Event('change', { bubbles: true })); } });
-    lim.addEventListener('change', () => { if (ed && APL.limOwn(ed.plan()) !== own()) ed.set(APL.withLim(ed.plan(), own())); limSteps(T.SCH, own()); steps(); });
+    lim.addEventListener('change', () => { T.c.limOwn = own(); if (ed && APL.limOwn(ed.plan()) !== own()) ed.set(APL.withLim(ed.plan(), own())); limSteps(T.SCH, own()); steps(); });
     steps();
     tMdev();
   }
@@ -6140,6 +6158,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // who owns it and the property questions are theirs to answer: with any still to come, they start at the page that asks, and go on from there.
       // Once one of them has signed here nothing more is written on it, and the next one opens at Before you sign (loadVendor)
       if (unsigned.length === T.people.filter(p => (p.legal_name || '').trim()).length) T.an._step = agAsks(T.an, T.ag) || (!guideDone ? 6 : (!acksDone || !legal) ? 7 : 9);
+      if (T.limPut && tAuto() && T.db.config.limOn === undefined) tKeep(true);   // nothing changed here since it opened: their answer about the LIM goes on it before they see it
       { const me = T; if (!(await tSave())) return T === me && tOn() ? undefined : toast('Not sent to their phones: you left the page first. Open the agreement and send it again.', 'err', 6000); }
       if (tHeld(T.ag.status)) { tShow(2); return tErr(T_HELD); }
       if (legal) await tRecordLegal();
@@ -17583,11 +17602,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         closer: readCloser(), ...(S.priorities ? { priorities: JSON.parse(JSON.stringify(S.priorities)) } : {}), ...(tpl ? {} : { startDate: $('#apsStart').value || '' }),
         plansOff: $$('[data-aps-offer]').filter(c => !c.checked).map(c => c.dataset.apsOffer).concat(!tpl && plansOff.has('custom') ? 'custom' : []) }; };
     // 132: what he recommends, ticked on the same open list they see: a package (plan), with its own ticks only once he has changed it (planSel), or no package
-    const pick0 = APPR.planPick(S), book0 = APPR.planBook(rec); let planNow = { plan: pick0.plan, planSel: pick0.plan ? { plan: pick0.plan, book: book0, sel: pick0.sel } : null };
+    const book0 = APPR.planBook(rec), pick0 = APPR.planFor(S, book0); let planNow = { plan: pick0.plan, planSel: pick0.plan ? { plan: pick0.plan, book: book0, sel: pick0.sel } : null };
     if (!tpl && $('#apsPlan')) { const h = $('#apsPlan'), band = APL.bandOf(parts.map(r => ({ low: num(r.low), high: num(r.high) })));
       if (!HAS_CAT) h.innerHTML = '<p class="small">The price list could not be loaded. Refresh the page.</p>';
-      else PKU.list({ host: h, plan: pick0.plan ? APL.recommended(pick0.plan, band, pick0.sel, book0) : APL.start('', band, book0), packs: Object.keys(PK), book: sent ? book0 : APL.now(), hold: !sent, tim: true, clear: true, ro: sent, pics: () => PLU.examplesNow(),
-        changed: p => { const any = Object.keys(p.sel).some(k => k !== 'lim'), plan = p.base || (any ? 'custom' : null); planNow = { plan, planSel: plan ? { plan, book: APL.bookOf(p), sel: p.base && APL.pure(p) && !APL.limOwn(p) ? null : APL.ticksOf(p) } : null }; JDIRTY = true; h.dispatchEvent(new Event('change', { bubbles: true })); } }); }
+      else PKU.list({ host: h, plan: pick0.plan ? APL.recommended(pick0.plan, band, pick0.sel, book0) : APL.start('', band, book0), packs: Object.keys(PK), book: sent ? book0 : APL.now(), tim: true, clear: true, ro: sent, pics: () => PLU.examplesNow(),
+        changed: p => { const any = Object.keys(p.sel).some(k => k !== 'lim' && k !== 'lim_own'), plan = p.base || (any ? 'custom' : null); planNow = { plan, planSel: plan ? { plan, book: APL.bookOf(p), sel: p.base && APL.pure(p) && !APL.limOwn(p) ? null : APL.ticksOf(p) } : null }; JDIRTY = true; h.dispatchEvent(new Event('change', { bubbles: true })); } }); }
     // switching template on an appraisal (one tap): its parts replaced, this appraisal's own kept; written again if it is ready
     $$('input[name="apsTplSw"]').forEach(r => r.addEventListener('change', async () => {
       const t = tpls.find(x => x.id === r.value), msg = $('#apsTplMsg'); if (!t) return;
@@ -17752,9 +17771,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const hm = (rec.setup && rec.setup.home) || {}, noPh = hm.on === true && !(Array.isArray(hm.photos) && hm.photos.length), noAd = hm.on === true && !(hm.ad && hm.ad.ticked === true);
     const wayLink = (to, text) => `<a href="${esc(PORTAL_BASE + `appraisals/${rec.id}/step/6`)}" data-plink="${esc(`appraisals/${rec.id}/step/6`)}" data-abs-go="${to}" class="btn link">${text}</a>`;
     const mockWay = !present && !sent && (noPh || noAd) ? `<p class="small no-print" id="apvWay" style="margin:0 0 8px">${noPh ? 'No photos on the mockup yet. ' + wayLink('absHomeH', 'Choose photos') : ''}${noPh && noAd ? ' ' : ''}${noAd ? 'The advertisement is not ticked for them to see yet. ' + wayLink('absAdHead', 'Finish it') : ''}</p>` : '';
-    // 132: a draft whose package was chosen before the prices changed keeps the price it was chosen at, and says so here (Tim's own page only)
-    const oldBook = !present && !sent && APPR.planBook(rec) < APL.now();
-    const bookWay = oldBook ? `<p class="small no-print" id="apvBook" style="margin:0 0 8px">The marketing here is kept at the prices it was chosen at. ${wayLink('apsPlan', 'See today\'s prices')}</p>` : '';
+    // a draft whose marketing was chosen before the packages and prices changed is at today's, and says so here (Tim's own page only)
+    const moved = present || sent ? null : APPR.planMoved(rec);
+    const bookWay = moved ? `<p class="small no-print" id="apvBook" style="margin:0 0 8px">The marketing here is at today's packages and prices${moved.was === moved.now ? '' : `: ${money(moved.now)} with the LIM. It was ${money(moved.was)}`}. ${wayLink('apsPlan', 'Check it')}</p>` : '';
     ABS_GO = null;
     const tools = present ? '' :`<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${sent ? plink(`appraisals/${rec.id}/setup`, 'The set-up', 'btn ghost') + plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost') + qm('Their home as a mockup listing (photos, key details, the advertisement), what you heard, the ideal buyers and the other parts of the appraisal.') + plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost') : plink(`appraisals/${rec.id}/steps`, 'Change the set-up', 'btn primary')}${okId(rec.property_id) ? '<button class="btn ghost" type="button" data-bdopen>Buyer development</button>' : ''}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
       ${present || sent ? '' : apsKeptHTML(rec)}${mockWay}${bookWay}
@@ -18019,7 +18038,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     { const q = await sb.from('appraisal_views').select('id,setup,fields,sections').eq('id', rec.id), now = (q.data || [])[0], pick = r => JSON.stringify([APPR.planPick(r.setup), APPR.planBook(r)]);
       if (q.error || !now) return { bad: q.error && !netErr(q.error) || !q.error ? 'Not sent: the appraisal didn\'t open. Nothing has changed. Refresh the page, then try again.' : 'Not sent: no signal. Nothing has changed. Try again when you have signal.' };
       if (pick(now) !== pick(rec)) { Object.assign(rec, now); return { again: true, bad: 'Not sent. The marketing you recommend has changed since you opened this. Read the appraisal again, then send.' }; }
-      extras.book = APPR.planBook(now); }
+      extras.book = APPR.planBook(now);
+      // its packages were written at an earlier price list: saved at today's first, as they are drawn here, so what is sealed is what he read
+      const mv = APPR.planSave(now); if (mv) { const u = await sb.rpc('agent_appraisal_save', { p_id: rec.id, p_setup: mv.setup, p_fields: null, p_sections: mv.sections, p_title: null, p_prepared_for: null, p_private_notes: null, p_status: null });
+        if (u.error) return { bad: netErr(u.error) ? 'Not sent: no signal. Nothing has changed. Try again when you have signal.' : 'Not sent: ' + (u.error.message || 'try again.') }; Object.assign(rec, mv); } }
     const { data, error } = await sb.rpc('agent_appraisal_send', { p_id: rec.id, p_recipients: to, p_subject: sub, p_body: body, p_extras: extras });
     if (error || !data) return { bad: netErr(error) ? 'Not sent: no signal. Nothing has changed. Try again when you have signal.' : 'Not sent: ' + ((error && error.message) || 'try again.') };
     JDIRTY = false;
@@ -18212,7 +18234,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
   const apVendorLink = sid => async (bucket, path) => { try { const { data, error } = await sb.functions.invoke('repo-link', { body: { snapshot: sid, bucket, path } }); return !error && data && data.url ? data.url : null; } catch (_) { return null; } };
   const apAgentLink = async (bucket, path) => { try { const u = await sb.storage.from(bucket).createSignedUrl(path, 600); return u && !u.error && u.data ? u.data.signedUrl : null; } catch (_) { return null; } };
   // 118: what the plan builder needs from an appraisal, live or sealed: the plans offered, the price range, and the work in "Before you sell"
-  const apPlanParts = c => { const S = c.sections || [], P = S.find(s => s && s.type === 'plans') || {}; return { plans: P.items || [], book: c.look == null ? APPR.planBook(c) : P.book, start: P.start, look: c.look == null ? undefined : APPR.sealedLook(c), ranges: (c.fields || {}).ranges, prep: S.filter(s => s && s.type === 'prep').flatMap(s => (s.items || []).map(i => String((i && i.what) || '').trim())) }; };
+  const apPlanParts = c => { const S = c.sections || [], P0 = S.find(s => s && s.type === 'plans'), P = (c.look == null ? APPR.plansAt(c, P0) : P0) || {}; return { plans: P.items || [], book: c.look == null ? APPR.planBook(c) : P.book, start: P.start, look: c.look == null ? undefined : APPR.sealedLook(c), ranges: (c.fields || {}).ranges, prep: S.filter(s => s && s.type === 'prep').flatMap(s => (s.items || []).map(i => String((i && i.what) || '').trim())) }; };
   // a sealed copy's own example pictures, each by a link
   const apPlanPics = (c, link) => async () => { const o = {}; await Promise.all(Object.entries((c && c.examples) || {}).map(async ([k, p]) => { const u = await link('appraisal-media', p).catch(() => null); if (u) o[k] = u; })); return o; };
   // the "Build your own" plan on the packages page (packages.dunnerstunner.co.nz/#custom), with the way back to this appraisal

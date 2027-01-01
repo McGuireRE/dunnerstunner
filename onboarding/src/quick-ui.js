@@ -219,7 +219,7 @@
     // what the full pages would put on the agreement by themselves, where nothing has been said yet. Never an answer of theirs: not who owns it, the four questions, the guide, what happened, or legal advice
     function start(T) {
       if (T.locked || (T.ag.status || 'draft') !== 'draft') return; const put = (o, d) => Object.keys(d).forEach(k => { if (o[k] === undefined) o[k] = cp(d[k]); });
-      put(T.an, { chattels: H.chattels, prior: 'none', vQuotes: true, vSales: false, vNotify: true, vNotice: 'Same day is fine' }); put(T.c, { limOn: true, lim: '425', adminOn: true, admin: '575' }); if (!T.c.aboveType && !T.c.flat && !T.c.pct) T.c.aboveType = 'whole';
+      put(T.an, { chattels: H.chattels, prior: 'none', vQuotes: true, vSales: false, vNotify: true, vNotice: 'Same day is fine' }); put(T.c, { lim: '425', adminOn: true, admin: '575' }); if (!T.c.aboveType && !T.c.flat && !T.c.pct) T.c.aboveType = 'whole';
     }
     const row = (k, name, val, sub) => `<div class="qk-row" data-qkrow="${k}"><span><span class="small">${name}</span><strong>${val}</strong>${sub ? `<span class="small">${sub}</span>` : ''}</span><button class="btn link" type="button" data-qkchg="${k}" aria-label="Change: ${esc(name)}">Change</button></div>`;
     const QS = [['work', 'Any building work?', 'Renovations, additions or repairs, especially anything needing a building consent', 'What was done, roughly when, and was it consented?'], ['wt', 'Any leaks?', 'Leaks or weathertightness issues', 'Tell us what you know'], ['meth', 'Any meth?', 'Methamphetamine use, manufacture or contamination', 'Tell us what you know'], ['def', 'Any other defects?', 'Defects, council notices or requirements from anyone', 'Tell us what you know']];
@@ -230,7 +230,7 @@
       return `<h1>At the table</h1><div class="ttabs" hidden></div><div class="wc"><div><div class="card qk-rows">
           ${row('appr', 'Appraisal', c.appr === 'pending' ? 'Not given yet' : c.apprHow ? 'Given another way' : 'Given', c.apprHow ? esc(Q.howName(c.apprHow)) : esc(window.EVID.words(c)))}
           <div class="qk-row" data-qkrow="fee"><span><span class="small">Your fee</span><strong id="qtFee"></strong><span class="small" id="qtEx"></span></span>${miss || T.offered ? '' : '<button class="btn link" type="button" data-qkchg="fee" aria-expanded="false" aria-label="Change: Your fee">Change</button>'}</div><div id="qtFeeBox"${miss || T.offered || T.qFee ? '' : ' hidden'}>${H.feePart()}</div>
-          ${row('costs', 'Costs on signing', lim || adm ? [lim ? `LIM ${cash(lim)}` : '', adm ? `administration fee ${cash(adm)}` : ''].filter(Boolean).join(', ') : 'None', [lim || adm ? 'Including GST' : '', c.limOn === false ? 'They supply the LIM' : ''].filter(Boolean).join('. '))}
+          ${row('costs', 'Costs on signing', lim || adm ? [lim ? `LIM ${cash(lim)}` : '', adm ? `administration fee ${cash(adm)}` : ''].filter(Boolean).join(', ') : 'None', [lim || adm ? 'Including GST' : '', c.limOn === false && c.limOwn === true ? 'They supply the LIM' : ''].filter(Boolean).join('. '))}
           ${row('mkt', 'Marketing', c.mktMode === 'later' ? 'Agree later' : 'Agreed now', '')}
           ${row('prior', 'Another agent', nm(other), '')}
           ${row('how', 'How it came about', c.approach === 'unsolicited' ? 'You approached them, or they only asked for an appraisal' : 'They contacted you about an appraisal and selling', '')}

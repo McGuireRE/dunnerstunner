@@ -56,8 +56,8 @@
       const quoteBox = (k, on) => E.quotes && on ? `<label class="apl-q"><span>${k in refused ? 'One amount, please, such as 450' : 'Quote, incl. GST'}</span><input type="text" inputmode="decimal" data-nodirty data-quote="${esc(k)}" maxlength="10" value="${esc(k in refused ? refused[k] : (E.plan.quoted || {})[k] || '')}"${k in refused ? ' aria-invalid="true"' : ''} placeholder="$"></label>` : '';
       function row(i) {
         const on = inPlan(i.id), dx = i.id === 'rc_dx', can = A.open(E.plan.sel, i.id), fixed = i.fixed || i.required, n = E.plan.sel[i.id] || 0;
-        const price = i.fixed ? 'Included' : i.poa ? ((E.plan.quoted || {})[i.id] ? cash((E.plan.quoted || {})[i.id]) : 'Quote') : dx && !can ? '' : cash(A.unit(i.id, E.plan.sel, A.bookOf(E.plan))) + (i.qty ? ` ${/^[aeiou]/i.test(i.unit[0]) ? 'an' : 'a'} ${i.unit[0]}` : '');
-        const desc = i.required ? i.desc : dx && !can ? (inPlan('rc_plat') ? 'Platinum already includes it' : 'Goes with Bronze, Silver or Gold') : i.group === 'trademe' ? '' : i.desc || '';
+        const price = i.fixed ? 'Included' : i.id === 'lim' && A.limOwn(E.plan) ? cash(0) : i.poa ? ((E.plan.quoted || {})[i.id] ? cash((E.plan.quoted || {})[i.id]) : 'Quote') : dx && !can ? '' : cash(A.unit(i.id, E.plan.sel, A.bookOf(E.plan))) + (i.qty ? ` ${/^[aeiou]/i.test(i.unit[0]) ? 'an' : 'a'} ${i.unit[0]}` : '');
+        const lim = i.id === 'lim' && A.limOwn(E.plan), desc = i.required ? lim ? 'You supply it' : 'Required for every campaign' : dx && !can ? (inPlan('rc_plat') ? 'Platinum already includes it' : 'Goes with Bronze, Silver or Gold') : i.group === 'trademe' ? '' : i.desc || '';
         const words = `<span class="apl-w"><span class="apl-t">${esc(i.name)}</span>${desc ? `<span class="small">${esc(desc)}</span>` : ''}</span><span class="apl-p">${esc(price)}</span>`;
         return `<li class="apl-row${on || i.fixed ? ' on' : ''}" data-item="${esc(i.id)}">${i.fixed ? `<div class="apl-l"><span class="apl-k" aria-hidden="true">✓</span>${words}</div>`
           : `<label class="apl-l"><input type="checkbox" data-nodirty data-tick="${esc(i.id)}"${on ? ' checked' : ''}${ro || fixed || (dx && !can) ? ' disabled' : ''}>${words}</label>`}${picBtn(i.id)}
@@ -97,10 +97,12 @@
       const fresh = !(o.look < 21), bk = () => o.book || 1;
       const band = A.bandOf(o.ranges), prep = Array.from(new Set((o.prep || []).filter(Boolean))), st = o.st = o.st || {}, vendor = o.mode === 'vendor', read = () => o.mode === 'read' || !!st.closed;
       // the prices Tim has quoted count on any list opened here, for whatever of it is ticked: a seller's own list never holds them
-      const priced = p => Object.assign({}, p, { quoted: Object.assign({}, st.settled ? st.settled.quoted : st.quotes) }), full = p => priced(A.clean(p, band)), begin = k => priced(A.start(k, band, bk())), known = p => usable(full(p), prep), newer = () => !!st.mine && (!st.settled || String(st.mine_at) > String(st.settled_at));
+      const priced = p => Object.assign({}, p, { quoted: Object.assign({}, st.settled ? st.settled.quoted : st.quotes) }), full = p => priced(A.clean(p, band)), begin = k => priced(A.start(k, band, bk(), st.own)), known = p => usable(full(p), prep), newer = () => !!st.mine && (!st.settled || String(st.mine_at) > String(st.settled_at));
       const offered = (o.plans || []).filter(p => PACKAGES[p.key]).map(p => p.key), first = ((o.plans || []).find(p => p.rec && PACKAGES[p.key]) || {}).key || (fresh && (o.plans || []).some(p => p.rec) ? '' : offered[0] || 'premium');
       // what he recommends: a package, or one with changes of his own (o.start: its ticks, with Trade Me as TM, whose band is the home's)
       const begun = () => !fresh || !o.start ? begin(first) : priced(A.recommended(first, band, o.start, bk()));
+      // from price list 3 the list opens on Build your own, with nothing ticked unless he recommends a list of his own, and a package is a tap away (Tim, 2 January 2027)
+      const boxed = fresh && A.boxed(bk()), mineToo = (o.plans || []).some(p => p.key === 'custom'), opens = () => { const r = begun(); return !boxed || !first || !mineToo || read() ? r : A.withLim(begin(''), A.limOwn(r)); };
       box.innerHTML = '<div data-apl="says"></div><div data-apl="build" class="no-print"></div>'; const says = box.querySelector('[data-apl="says"]'), build = box.querySelector('[data-apl="build"]');
       function sayDraw(note) {
         // nothing promises a change that can't be made: closed, an earlier version, or someone it is shared with
@@ -115,7 +117,7 @@
       // the list that was sent, still on this device because the answer was lost: it isn't an unsent one. Once Tim has settled a
       // plan since, the same ticks ask for something back, so they stay
       const tidy = () => { const d = store.get(o.key); if (d && newer() && sameList(known(d.plan), known(st.mine))) store.drop(o.key); };
-      const load = () => going = going || Promise.resolve().then(o.load).then(x => { ['mine', 'mine_id', 'mine_at', 'settled', 'settled_id', 'settled_at', 'closed', 'sofar', 'pkg', 'quotes'].forEach(k => { st[k] = x[k]; });   // quotes: the package's own, when it holds something this list can't, so ticks kept here keep their prices
+      const load = () => going = going || Promise.resolve().then(o.load).then(x => { ['mine', 'mine_id', 'mine_at', 'settled', 'settled_id', 'settled_at', 'closed', 'sofar', 'pkg', 'quotes', 'own'].forEach(k => { st[k] = x[k]; });   // own: they supply the LIM, answered before anything else was chosen. quotes: the package's own, when it holds something this list can't, so ticks kept here keep their prices
         ready = true; tidy(); if (box.isConnected && says.isConnected) sayDraw(); }).finally(() => { going = null; });
       async function open(key, quiet) {
         if (!ready) { build.innerHTML = '<section class="apv-card apl" id="aplBuild"><p id="aplWait" role="status" tabindex="-1">Getting your list...</p></section>'; if (!quiet) build.scrollIntoView({ block: 'center' });
@@ -123,14 +125,14 @@
           if (!ready) { build.querySelector('.apl').innerHTML = `<p id="aplWait" role="status">Your list didn\'t open${!bad || H.netErr(bad) ? ': there\'s no signal' : ''}. Anything you ticked on this device is kept.</p><button type="button" class="apl-chip" id="aplRetry">Try again</button>`; build.querySelector('#aplRetry').addEventListener('click', () => open(key, quiet)); if (fresh) o.doc.querySelectorAll('.apv-packs').forEach(x => x.classList.remove('apv-print-only')); return; }
           if (fresh) o.doc.querySelectorAll('.apv-packs').forEach(x => x.classList.add('apv-print-only')); }
         const ro = read(), had = ro ? null : store.get(o.key), mineKept = had && (had.tag || '') === tagOf(st) ? had.plan : null, late = had && !mineKept ? known(had.plan) : null;
-        const from = mineKept || (newer() ? st.mine : st.settled || st.mine), lateLost = late ? gone(full(had.plan), prep) : [], own = from ? known(from) : null, start = own && !(ro && PACKAGES[key]) ? own : PACKAGES[key] ? begin(key) : begun(), lost = own && start === own ? gone(full(from), prep) : [];
+        const from = mineKept || (newer() ? st.mine : st.settled || st.mine), lateLost = late ? gone(full(had.plan), prep) : [], own = from ? known(from) : null, start = own && !(ro && PACKAGES[key]) ? own : boxed && PACKAGES[key] && key === first ? begun() : PACKAGES[key] ? begin(key) : opens(), lost = own && start === own ? gone(full(from), prep) : [];
         const other = own && !ro && PACKAGES[key] && own.base !== key, h = ro ? `What's in ${PACKAGES[start.base] ? PACKAGES[start.base].name : 'it'}` : 'Build your own';
         const foot = `${ro || !o.send ? '' : `<button type="button" class="apv-cp-btn" id="aplSend">${vendor ? 'Send my choice to Tim' : 'Use this plan'}</button>`}<p class="apl-note" id="aplNote" role="status"></p>`;
         const notes = `${late ? '<p class="apv-note" id="aplLate">Different ticks are kept on this device. <button type="button" class="apl-chip" id="aplUse">Use those ticks</button></p>' : ''}${lateLost.length ? '<p class="apv-note" id="aplLateLost" hidden></p>' : ''}${lost.length ? `<p class="apv-note" id="aplLost">${esc(goneText(lost))}</p>` : ''}`;
         // what he settled, or what they sent, is already shown above: nothing more to read, and nothing to change
         if (fresh && ro && own) { build.innerHTML = ''; return; }
         const LEAD = ' Tick what you\'d like. The total changes as you go.';
-        if (fresh) build.innerHTML = `<section class="apv-card apl" id="aplBuild" aria-label="Your marketing" tabindex="-1">${ro ? '' : `<p data-lead>${own ? 'This is your list so far.' : first || offered.length ? 'Start from a package, then tick what you\'d like.' : 'Tick what you\'d like.'}</p>${notes}`}<div id="aplPack"></div></section>`;
+        if (fresh) build.innerHTML = `<section class="apv-card apl" id="aplBuild" aria-label="Your marketing" tabindex="-1">${ro ? '' : `<p data-lead>${own ? 'This is your list so far.' : boxed && offered.length ? mineToo ? 'Build your own, or take a package.' : 'Choose a package. You can add to it.' : first || offered.length ? 'Start from a package, then tick what you\'d like.' : 'Tick what you\'d like.'}</p>${notes}`}<div id="aplPack"></div></section>`;
         else build.innerHTML = `<section class="apv-card apl" id="aplBuild" aria-label="${esc(h)}"><h3 class="apv-h3" tabindex="-1">${esc(h)}</h3>
           ${ro ? '' : `<p data-lead>${own ? 'This is your list so far.' : `It starts with everything in the ${esc(PACKAGES[start.base].name)} plan.`}${LEAD}</p>
           ${notes}
@@ -139,10 +141,10 @@
         const say = (t, k) => { const n = build.querySelector('#aplNote'); if (n) { n.textContent = t; n.dataset.kind = k || ''; } };
         const tot = p => { const x = A.price(p), w = why(p, x); build.querySelector('#aplTot').innerHTML = `${totalHTML(x)}${w ? `<span class="small">${esc(w)}</span>` : ''}`; };
         const rec = begun(), kept = p => { store.put(o.key, p, tagOf(st)); say(''); };
-        if (fresh) ed = PK.list({ host: build.querySelector('#aplPack'), plan: start, prep, pics: o.pics, ro, packs: offered, book: bk(), rec: o.start ? rec : null, line: vendor && first ? `Tim recommends ${A.title(rec)}` : '', foot, changed: kept });
+        if (fresh) ed = PK.list({ host: build.querySelector('#aplPack'), plan: start, prep, pics: o.pics, ro, packs: offered, book: bk(), rec: o.start || (boxed && (o.plans || []).some(p => p.rec && PACKAGES[p.key])) ? rec : null, noOwn: boxed && !mineToo, line: vendor && first && (!boxed || (o.plans || []).some(p => p.rec && PACKAGES[p.key])) ? `Tim recommends ${A.title(rec)}` : '', foot, changed: kept });
         else { ed = editor({ host: build.querySelector('#aplList'), plan: start, prep, pics: o.pics, ro, open: ['s1', 's2'], changed: p => { tot(p); kept(p); } }); tot(start); }
         const lead = t => { build.querySelector('[data-lead]').textContent = t + (fresh ? '' : LEAD); };
-        build.querySelectorAll('[data-from]').forEach(b => b.addEventListener('click', () => { ed.set(begin(b.dataset.from)); lead(`It starts with everything in the ${PACKAGES[b.dataset.from].name} plan.`); }));
+        build.querySelectorAll('[data-from]').forEach(b => b.addEventListener('click', () => { ed.set(A.withLim(begin(b.dataset.from), A.limOwn(ed.plan()))); lead(`It starts with everything in the ${PACKAGES[b.dataset.from].name} plan.`); }));
         const u = build.querySelector('#aplUse'); if (u) u.addEventListener('click', () => { ed.set(late); lead('These are the ticks kept on this device.'); build.querySelector('#aplLate').remove(); const L = build.querySelector('#aplLateLost'), was = build.querySelector('#aplLost'); if (was) was.remove(); if (L) { L.textContent = goneText(lateLost); L.hidden = false; } (build.querySelector('.apv-h3') || build.querySelector('#aplBuild')).focus({ preventScroll: true }); });
         const s = build.querySelector('#aplSend'); if (s) s.addEventListener('click', async () => {
           if (busy) return; busy = true; s.disabled = true; say(vendor ? 'Sending...' : 'Saving...'); const plan = ed.plan(); let r; try { r = await o.send(plan, st); } catch (e) { r = { ok: false, msg: H.netErr(e) ? '' : String((e && e.message) || '') }; } busy = false; if (!s.isConnected) return; s.disabled = false;
@@ -174,13 +176,13 @@
                 // pkg: the package, only when what shows is that package. The newest thing agreed shows: the package, when it has changed since he settled one
         const k = t.campaign_package || null, p = A.fromPackage(k, prep), kept = last && (!k || samePack(k, A.clean(last.plan)));
         if (last && (kept || !p)) return { settled: last.plan, settled_id: last.id, settled_at: last.created_at, closed, pkg: kept ? k : null };
-        return { settled: p && settledForm(p), quotes: k ? A.packageQuotes(k, prep) : {}, settled_id: p ? JSON.stringify(canon(k)) : '', sofar: true, closed, pkg: p ? k : null }; };
+        return { own: A.onlyLim(k) && A.limOwn({ sel: k.items }), settled: p && settledForm(p), quotes: k ? A.packageQuotes(k, prep) : {}, settled_id: p ? JSON.stringify(canon(k)) : '', sofar: true, closed, pkg: p ? k : null }; };
       const send = async (plan, st) => {
         if (!home) return { ok: false, msg: 'This appraisal isn\'t on a home\'s file yet, so there is nowhere to keep the plan. Your ticks are kept on this device.' };
         const ps = await H.must(sb.from('properties').select('id,cycle_at').eq('id', rec.property_id)), cyc = ((ps || [])[0] || {}).cycle_at; if (cyc && String(live() ? live().sent_at : rec.created_at) < String(cyc)) return { ok: false, msg: 'This appraisal was for an earlier sale of this home, so its plan isn\'t used for this one.' };
         const t = await timeline(rec.property_id), was = t.campaign_package || null, snap = live(), last = sd && sd.plans.find(p => p.email === 'from-tim'), np = A.toPackage(plan);
         // a list a seller has sent that he hasn't settled, or a package already there that this page didn't start from: a second tap says yes
-        const waiting = !!sd && sd.plans.some(p => p.email !== 'from-tim' && (!last || p.created_at > last.created_at)), other = was && !eq(was, np) && !eq(was, st.pkg), key = JSON.stringify([waiting, other && canon(was)]);
+        const waiting = !!sd && sd.plans.some(p => p.email !== 'from-tim' && (!last || p.created_at > last.created_at)), other = was && !A.onlyLim(was) && !eq(was, np) && !eq(was, st.pkg), key = JSON.stringify([waiting, other && canon(was)]);
         if ((waiting || other) && sure !== key) { sure = key; return { ok: false, msg: waiting ? 'A list has already been sent to Tim, and he hasn\'t checked it yet. Tap again to use this plan now.' : 'A plan has already been chosen for this home. Tap again to use this one in its place.' }; }
         const moved = 'The campaign\'s package has changed since. Tap again to use this one in its place.';
         if (snap) { const { data, error } = await settle(snap.id, plan, sd.plans.map(p => p.id), was, false); if (error) throw error;
@@ -209,13 +211,13 @@
       const diffs = !differ ? [] : Object.keys(ITEMS).filter(k => !tm(k) && new Set(L.map(x => has(x.plan, k))).size > 1).map(k => [k === 'lim' ? 'LIM report ordered by you' : ITEMS[k].name, L.map(x => has(x.plan, k) ? ITEMS[k].qty ? String(has(x.plan, k)) : 'Yes' : 'No')])
         .concat(prep.filter(w => new Set(L.map(x => x.plan.prep.includes(w))).size > 1).map(w => [w, L.map(x => x.plan.prep.includes(w) ? 'Yes' : 'No')]));
       const rec = (pls.items || []).find(p => p.rec && PACKAGES[p.key]), recKey = rec ? rec.key : 'premium';
-      const moved = was && !(settled && samePack(was, settled)), camp = moved ? A.fromPackage(was, prep) : null, use = p => usable(p, prep);
+      const moved = was && !A.onlyLim(was) && !(settled && samePack(was, settled)), camp = moved ? A.fromPackage(was, prep) : null, use = p => usable(p, prep);
       // the prices he has already quoted come along with a seller's later list, for whatever is still on it
       // Your campaign's, when it has changed since he settled
       const quotes = moved ? A.packageQuotes(was, prep) : (settled && settled.quoted) || {}, withQuotes = p => { const q = Object.assign({}, quotes, p.quoted); Object.keys(q).forEach(k => { if (!p.sel[k] && !(p.prep || []).includes(k)) delete q[k]; }); return Object.assign({}, p, { quoted: q }); }, carried = (p, from) => from && Object.keys(p.quoted || {}).length > 0;
       // a package chosen before 1 January 2027 is added up as it was then in Your campaign, and by today's rule here: say so when that moves the total
       const campWas = camp ? H.campTotal(was) : 0, campNow = camp ? A.price(camp).total : 0, campMoved = camp && Math.abs(campWas - campNow) >= 0.01;
-      const starts = (late ? [{ label: 'What you were part way through', plan: late }] : []).concat(L.map(x => ({ label: `${first(x.who)}'s list`, plan: withQuotes(use(x.plan)), theirs: true })), settled ? [{ label: 'What you settled', plan: use(settled) }] : [], camp ? [{ label: 'What\'s in Your campaign', plan: camp }] : [], [{ label: `The ${PACKAGES[recKey].name} package`, plan: A.start(recKey, band, bk, L.length ? A.limOwn(L[L.length - 1].plan) : A.limOwn(settled || camp)) }]);
+      const starts = (late ? [{ label: 'What you were part way through', plan: late }] : []).concat(L.map(x => ({ label: `${first(x.who)}'s list`, plan: withQuotes(use(x.plan)), theirs: true })), settled ? [{ label: 'What you settled', plan: use(settled) }] : [], camp ? [{ label: 'What\'s in Your campaign', plan: camp }] : [], [{ label: `The ${PACKAGES[recKey].name} package`, plan: A.start(recKey, band, bk, L.length ? A.limOwn(L[L.length - 1].plan) : A.limOwn(settled || camp || { sel: (was || {}).items })) }]);
       const begin = kept || (late ? null : settled && !L.some(x => x.newer) ? use(settled) : L.length ? differ ? null : withQuotes(use(L[L.length - 1].plan)) : camp || starts[starts.length - 1].plan), other = moved;
       H.main().innerHTML = `<div class="view-pad" id="aplCheck">${flag}<h1>The marketing they chose</h1><p class="lede">${nm(c.address || '')}</p>
         ${closed ? '<div class="card note tight"><p style="margin:0">The agreement has gone to be signed, so the plan is closed. Change the marketing on the agreement.</p></div>' : ''}

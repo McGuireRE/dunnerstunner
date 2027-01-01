@@ -91,7 +91,7 @@
       M.last = o.read(); { const at = typeof o.at === 'function' ? o.at() : o.at; Object.keys(at).forEach(f => { const el = typeof at[f] === 'string' ? $(at[f]) : at[f]; if (el) M.els[f] = el; }); }
       const scan = ev => { if (!M.root.isConnected || ON.get(key) !== M) return; const now = o.read(), x = read(key) || r; Object.keys(M.last).forEach(f => { if (!(f in now)) now[f] = null; });   // a part he has taken out altogether
         const L = Object.keys(now).filter(f => !K.same(now[f], M.last[f])); if (o.seen) o.seen(); if (!L.length) return;
-        x.soft = x.soft || {}; Object.keys(now).filter(f => !L.includes(f) && o.bare !== true && K.blank(K.shown(x, f)) && !K.blank(now[f]) && !(o.bare || []).includes(f)).forEach(f => { K.edit(x, f, now[f], Date.now()); x.soft[f] = 1; });
+        x.soft = x.soft || {}; Object.keys(now).filter(f => !L.includes(f) && o.bare !== true && (K.blank(K.shown(x, f)) || (o.also || []).includes(f) && !K.same(K.shown(x, f), now[f])) && !K.blank(now[f]) && !(o.bare || []).includes(f)).forEach(f => { K.edit(x, f, now[f], Date.now()); x.soft[f] = 1; });
         M.last = now; M.typedAt = Date.now(); M.lastBox = L[L.length - 1]; M.typing = ev === 'input' ? M.lastBox : null; delete TOOK[key];
         L.forEach(f => { K.edit(x, f, now[f], M.typedAt); delete x.soft[f]; }); write(x); paint(key); if (!M.typing || typeOf(x, M.typing) === 'words') soon(key, ev === 'input' ? 1500 : 250); };
       // (after the page's own answer to a tap: taking a part away makes the box in it report a change half way through)

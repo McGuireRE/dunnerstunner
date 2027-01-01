@@ -13,7 +13,7 @@ var CATALOGUE = [
     { id: 'portals',  name: 'NZ and international portal listings', sup: 'realestate.co.nz, realestate.com.au, realtor.com, housing.com, thinkofliving.com and more', fixed: true },
   ]},
   { sec: 'Essentials', items: [
-    { id: 'lim',       name: 'LIM report', desc: 'Required for every campaign', sup: 'Dunedin City Council', price: 425, required: true },
+    { id: 'lim',       name: 'LIM report', desc: 'On top of any package, unless you supply your own', sup: 'Dunedin City Council', price: 425, required: true },
     { id: 'photosign', name: 'Custom photo signage', desc: 'Photo-printed 800×1200mm sign', sup: 'Williams Signs', price: 135 },
     { id: 'brochures', name: 'Premium brochures', desc: '100+ printed brochures', sup: 'Speedprint', price: 100 },
     { id: 'flyers',    name: 'Premium flyers delivered', desc: '500+ flyers to the local area', sup: 'Speedprint', price: 300 },
@@ -21,9 +21,9 @@ var CATALOGUE = [
     { id: 'rooms',     name: 'Additional rooms for 3D tour', sup: 'Nudge Marketing', price: 15, qty: true, max: 10, unit: ['room', 'rooms'] },
   ]},
   { sec: 'Trade Me', note: 'Platinum price set by expected sale price', items: [
-    { id: 'tm_lo',  group: 'trademe', name: 'Trade Me Platinum listing', desc: 'Expected sale price up to $400,000', sup: 'Trade Me', price: 799 },
-    { id: 'tm_mid', group: 'trademe', name: 'Trade Me Platinum listing', desc: 'Expected sale price $400,001 to $1,000,000', sup: 'Trade Me', price: 899 },
-    { id: 'tm_hi',  group: 'trademe', name: 'Trade Me Platinum listing', desc: 'Expected sale price over $1,000,000', sup: 'Trade Me', price: 999 },
+    { id: 'tm_lo',  group: 'trademe', name: 'Trade Me Platinum listing', desc: 'Expected sale price up to $400,000', sup: 'Trade Me', price: 899 },
+    { id: 'tm_mid', group: 'trademe', name: 'Trade Me Platinum listing', desc: 'Expected sale price $400,001 to $1,000,000', sup: 'Trade Me', price: 999 },
+    { id: 'tm_hi',  group: 'trademe', name: 'Trade Me Platinum listing', desc: 'Expected sale price over $1,000,000', sup: 'Trade Me', price: 1199 },
     { id: 'audience', name: 'Trade Me Audience Boost', desc: 'Extra exposure for your Trade Me listing', sup: 'Trade Me', price: 199 },
   ]},
   { sec: 'realestate.co.nz upgrades', note: 'Standard listing included. Choose one upgrade', items: [
@@ -70,23 +70,35 @@ var CATALOGUE = [
 var ITEMS = {};
 CATALOGUE.forEach(s => s.items.forEach(i => { i.sec = s.sec; ITEMS[i.id] = i; }));
 
-var BASE = { lim: 1, photosign: 1, TM: 1, audience: 1, brochures: 1, flyers: 1, tour3d: 1 };
+var BASE = { lim: 1, photosign: 1, TM: 1, audience: 1, brochures: 1, tour3d: 1 };
 var DX_PRICE = { rc_bronze: 199, rc_silver: 149, rc_gold: 99 };
 
+/* A package is taken whole, and lists what the seller gets with no price on any part of it (Tim, 2 January 2027: "let's black box each of the packages
+   (no prices on components), and just list what each gets them"). Its price is without the LIM, which goes on top unless they supply their own.
+   over: what differs for a home expected to sell over $1,000,000, whose Trade Me listing costs more. */
 var PACKAGES = {
-  digital: { name: 'Digital', price: 3000, tagline: 'Everything you need to launch your property online, across New Zealand and key international markets.',
+  digital: { name: 'Digital', price: 2500, tagline: 'Everything you need to launch your property online, across New Zealand and key international markets.',
     items: { ...BASE, rc_bronze: 1, m_launch: 1, s2: 1 } },
   premium: { name: 'Premium', price: 6000, tagline: 'Professional photo and video, combined with targeted print and social to maximise reach.',
-    items: { ...BASE, rc_silver: 1, rc_dx: 1, m_pv: 1, s2: 1, star4: 2, star2: 2 } },
-  elite: { name: 'Elite', price: 12000, tagline: 'Full media production, a strong print presence and an extended social campaign.',
-    items: { ...BASE, rc_plat: 1, m_full: 1, s3: 1, star4: 1, star2: 1, starfull: 1, odt8: 1, odt4: 1, odt2: 1 } },
+    items: { ...BASE, flyers: 1, rc_silver: 1, rc_dx: 1, m_pv: 1, s2: 1, star4: 2, star2: 2 }, over: { star4: 3, star2: 1 } },
+  elite: { name: 'Elite', price: 11000, tagline: 'Full media production, a strong print presence and an extended social campaign.',
+    items: { ...BASE, flyers: 1, rc_plat: 1, m_full: 1, s3: 1, star2: 1, starfull: 1, odt8: 1, odt4: 2 } },
 };
 
 /* Which price list a choice was made from. 1: until 1 January 2027. 2: Elite $12,000 and realestate.co.nz Bronze $85 (Tim, 1 January 2027).
-   A choice with no number on it was made from list 1. */
-var BOOK = 2;
-var OLD_BOOKS = { 1: { items: { rc_bronze: 289 }, packages: { elite: 11000 } } };
+   3: Digital $2,500, Premium $6,000 and Elite $11,000, each without the LIM, and Trade Me $899, $999 and $1,199 (Tim, 2 January 2027). Until list 3 a
+   package's price had the LIM in it. A choice with no number on it was made from list 1. holds: what a package held until then, where that changed. */
+var BOOK = 3;
+var OLD_BOOKS = { 1: { items: { rc_bronze: 289 }, packages: { elite: 11000 } },
+  2: { items: { tm_lo: 799, tm_mid: 899, tm_hi: 999 }, packages: { digital: 3000, premium: 6000, elite: 12000 },
+    holds: { digital: { ...BASE, flyers: 1, rc_bronze: 1, m_launch: 1, s2: 1 }, premium: PACKAGES.premium.items, elite: { ...BASE, flyers: 1, rc_plat: 1, m_full: 1, s3: 1, star4: 1, star2: 1, starfull: 1, odt8: 1, odt4: 1, odt2: 1 } } } };
 function bookPrice(kind, key, book) {
   for (var b = book >= 1 ? Math.floor(book) : 1; b < BOOK; b++) { var o = (OLD_BOOKS[b] || {})[kind] || {}; if (o[key] !== undefined) return o[key]; }
   return ((kind === 'packages' ? PACKAGES : ITEMS)[key] || {}).price || 0;
+}
+/* what a package holds in a price list: { item: how many }, its Trade Me listing as TM. band: tm_lo, tm_mid or tm_hi */
+function packHolds(key, book, band) {
+  var P = PACKAGES[key]; if (!P) return {};
+  for (var b = book >= 1 ? Math.floor(book) : 1; b < BOOK; b++) { var o = (OLD_BOOKS[b] || {}).holds || {}; if (o[key]) return o[key]; }
+  return Object.assign({}, P.items, band === 'tm_hi' ? P.over : {});
 }
