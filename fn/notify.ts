@@ -125,7 +125,7 @@ Deno.serve(async (req) => {
         <p>Thank you. Everyone has now signed the Sole and Exclusive Agency Agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}, ${esc(ag.agreement_version)}). Your full signed agreement, including all the terms, schedules and signatures, is attached as a PDF.</p>
         ${frontPageTable(ag, people)}
         <p>You can see your agreement at any time, and send a copy to your lawyer, here: <a href="${APP_URL}">${APP_URL}</a></p>
-        <p style="color:#6E6A65;font-size:13.5px">Your cooling-off period ends ${unsol ? "at the end of " : "5pm, "}${esc(fmtDT(ag.cooling_off_until))}. To cancel before then, sign in at the link above and choose "start here" at the bottom of the page: it counts from when you send it. To change something, or to cancel later, call or text me and we'll talk it through.</p>`),
+        <p style="color:#6E6A65;font-size:13.5px">Your cooling-off period ends ${unsol ? "at the end of " : "5pm, "}${esc(fmtDT(ag.cooling_off_until))}. To cancel before then, sign in at the link above and choose "start here" at the bottom of the page: it counts from when you send it. To change something, or to cancel later, call or text me and we'll talk it through.${ag.config?.appr === "pending" ? " You can also cancel within 2 working days of receiving your written appraisal, at no cost." : ""}</p>`),
       });
       return json(r, r.ok ? 200 : 500);
     }

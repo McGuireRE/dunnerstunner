@@ -1623,7 +1623,7 @@ function lawyerForm(id, title, blurb) {
     ${paperworkHTML()}
     ${sharedHTML()}
     ${varDoneHTML()}
-    ${A.cooling_off_until && ['signed', 'countersigned'].includes(A.status) ? `<p class="small" style="margin-top:28px;color:var(--muted)">${CR && CR.status !== 'processed' ? isNotice(CR) ? `Your notice to cancel is with Tim (sent ${esc(fmtDT(CR.requested_at))}). You'll get written confirmation.` : `A request to cancel this agreement is with Tim (sent ${esc(fmtDT(CR.requested_at))}). He'll call you to talk it through.` : `Your cooling-off period ${new Date() <= new Date(A.cooling_off_until) ? 'ends' : 'ended'} ${unsol ? 'at the end of ' : '5pm, '}${esc(fmtDate(A.cooling_off_until))}. If you need to change or cancel this agreement, <a href="#" id="cancelLink">start here</a>.`}</p>` : ''}`;
+    ${A.cooling_off_until && ['signed', 'countersigned'].includes(A.status) ? `<p class="small" style="margin-top:28px;color:var(--muted)">${CR && CR.status !== 'processed' ? isNotice(CR) ? `A notice to cancel this agreement is with Tim (sent ${esc(fmtDT(CR.requested_at))}). You'll get written confirmation.` : `A request to cancel this agreement is with Tim (sent ${esc(fmtDT(CR.requested_at))}). He'll call you to talk it through.` : `Your cooling-off period ${new Date() <= new Date(A.cooling_off_until) ? 'ends' : 'ended'} ${unsol ? 'at the end of ' : '5pm, '}${esc(fmtDate(A.cooling_off_until))}. If you need to change or cancel this agreement, <a href="#" id="cancelLink">start here</a>.`}</p>` : ''}`;
   };
   let CR = null;
   async function loadCancelReq() { try { const rows = await must(sb.from('cancellation_requests').select('*').eq('agreement_id', A.id).order('requested_at', { ascending: false }).limit(1)); CR = rows[0] || null; } catch (_) { CR = null; } }
@@ -1632,12 +1632,12 @@ function lawyerForm(id, title, blurb) {
     header('Changing or cancelling', '', 100); actions(false);
     main().innerHTML = `<section class="screen active">
       <h1>${now_ ? 'Cancel your agreement' : 'Before you ask to cancel'}</h1>
-      <p class="lede">${now_ ? 'You can cancel for any reason. This sends me your notice, and it counts from when you send it.' : 'Selling a home is a big decision, and so is stopping. Just as I made sure you were properly informed when you signed, I\'ll do the same now. This sends me a request; nothing is cancelled until we\'ve spoken.'}</p>
+      <p class="lede">${now_ ? 'You can cancel for any reason. This sends me your notice, and it counts from when you send it. To change something instead, call or text me.' : 'Selling a home is a big decision, and so is stopping. Just as I made sure you were properly informed when you signed, I\'ll do the same now. This sends me a request; nothing is cancelled until we\'ve spoken.'}</p>
       <div class="card"><h3>What happens</h3><ol class="steps-list">
         <li><span class="n">1</span><span>${now_ ? 'You tell me what\'s changed (optional) and send your notice' : 'You tell me what\'s changed (optional) and send the request'}</span></li>
         <li><span class="n">2</span><span>${now_ ? 'I call you, usually the same day, in case it\'s something I can put right' : 'I call you, usually the same day. If it\'s a misunderstanding we can often put it right; if you still want to stop, I\'ll process it'}</span></li>
         <li><span class="n">3</span><span>You get written confirmation once it's done</span></li></ol></div>
-      <div class="card ${now_ ? 'note' : ''} tight"><p class="small" style="margin:0">${now_ ? COOL.uninvited(CFG) ? `You have until the end of ${esc(fmtDate(A.cooling_off_until))}. You can tell me in person or by phone instead.` : `You have until ${esc(fmtDT(A.cooling_off_until))}.` : 'Your cooling-off period has ended, so the agreement\'s own terms apply: after the review date either of us can end it with 7 days\' written notice, and before then by agreement. We\'ll talk through where things stand.'} <span class="clause">${now_ ? COOL.uninvited(CFG) ? 'Fair Trading Act 1986, section 36M' : 'Real Estate Agents Act 2008, section 130' :'Clause 2 and the Real Estate Agents Act 2008'}</span></p></div>
+      <div class="card ${now_ ? 'note' : ''} tight"><p class="small" style="margin:0">${now_ ? COOL.uninvited(CFG) ? `You have until the end of ${esc(fmtDate(A.cooling_off_until))}. You can tell me in person or by phone instead.` : `You have until ${esc(fmtDT(A.cooling_off_until))}.` : 'Your cooling-off period has ended, so the agreement\'s own terms apply: after the review date either of us can end it with 7 days\' written notice, and before then by agreement. We\'ll talk through where things stand.'} <span class="clause">${now_ ? COOL.uninvited(CFG) ? 'Fair Trading Act 1986, section 36M' : 'Real Estate Agents Act 2008, section 130' :'Clause 2 and the Real Estate Agents Act 2008'}</span></p></div>${!now_ && CFG.appr === 'pending' ? '<p class="small" id="crPend">You can also cancel within 2 working days of receiving your written appraisal, at no cost.</p>' : ''}
       <label class="f" for="crWhy">What's prompted this? <span class="opt">(optional)</span></label>
       <textarea id="crWhy" placeholder="For example: our plans have changed, I'm not sure about the fee, I'd like to wait until the new year"></textarea>
       <label class="f" for="crPhone">Best number to call you on${now_ ? ' <span class="opt">(optional)</span>' : ''}</label><input type="tel" id="crPhone" value="${esc(ME ? ME.phone || '' : '')}">
@@ -1651,6 +1651,7 @@ function lawyerForm(id, title, blurb) {
     onNext = async () => {
       if (!now_ && (!$('#crC1').checked || !$('#crC2').checked)) return err('Please tick both boxes to continue.');
       const why = $('#crWhy').value.trim(), phone = $('#crPhone').value.trim();
+      if (now_ && !cancelNow()) return cancelLate(why, phone);
       if (num(phone) < 1e6 && !(now_ && !phone)) return err('Add a phone number I can reach you on.');
       viewCancelConfirm(why, phone);
     };
@@ -1659,6 +1660,8 @@ function lawyerForm(id, title, blurb) {
   // their cooling-off period isn't up: what they send is a notice, not a request. One working day, in writing, when they asked him to come and talk about selling (Real Estate Agents
   // Act 2008, s 130; Tim, 2 January 2027, 9:28am: "yes", it counts straight away); five when they didn't (Fair Trading Act 1986, s 36M)
   const cancelNow = () => !!A.cooling_off_until && new Date() <= new Date(A.cooling_off_until);
+  // it ended while they were here: the page again as a request, with what they typed, so nothing is sent as what it isn't
+  const cancelLate = (why, phone) => { viewCancelRequest(); $('#crWhy').value = why; if (phone) $('#crPhone').value = phone; err('Your cooling-off period ended while this page was open. You can still ask Tim to cancel it, here.'); };
   const isNotice = r => !!(r.acks || {}).notice && !!r.within_cooling_off;   // one that arrived: the database says whether it was in time
   function viewCancelConfirm(why, phone) {
     const now_ = cancelNow(); header('Changing or cancelling', '', 100);
@@ -1672,12 +1675,12 @@ function lawyerForm(id, title, blurb) {
     onBack = () => viewCancelRequest();
     onNext = async () => {
       if (!$('#crFinal').checked) return err(now_ ? 'Tick the box to send your notice.' : 'Tick the box to send your request.');
-      if (now_ && !cancelNow()) { viewCancelRequest(); $('#crWhy').value = why; if (phone) $('#crPhone').value = phone; return err('Your cooling-off period ended while this page was open. You can still ask Tim to cancel it, here.'); }
+      if (now_ && !cancelNow()) return cancelLate(why, phone);
       await must(sb.rpc('vendor_request_cancellation', { a: A.id, p_reasons: why, p_phone: phone, p_acks: { confirm: true, ...(now_ ? { notice: true } : { request_only: true, not_under_pressure: true }), signed_in_as: SESSION.user.email }, p_user_agent: navigator.userAgent }));
       const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'cancel_request', agreement_id: A.id } }); if (fe) console.warn('cancel email', fe);
-      await loadCancelReq();
-      header(now_ ? 'Notice sent' : 'Request sent', '', 100); actions(true, '', 'Back to your agreement'); onNext = async () => showStep(LAST);
-      main().innerHTML = `<section class="screen active">${now_ ? `<h1>Thanks, your notice is with Tim.</h1><p class="lede">It counts from now. ${phone ? `He'll call you on ${esc(phone)}, usually the same day, and you'll` : 'You\'ll'} get written confirmation.</p>` : `<h1>Thanks, your request is with Tim.</h1><p class="lede">He'll call you on ${esc(phone)}, usually the same day, to talk it through. Nothing changes until then, and you'll get written confirmation of whatever is decided.</p>`}<p class="small">If you'd rather not wait, call or text Tim on <strong>027 562 7207</strong>.</p></section>`;
+      await loadCancelReq(); const notice = CR ? isNotice(CR) : now_;   // the database's clock says whether it was in time, not the phone's
+      header(notice ? 'Notice sent' : 'Request sent', '', 100); actions(true, '', 'Back to your agreement'); onNext = async () => showStep(LAST);
+      main().innerHTML = `<section class="screen active">${notice ? `<h1>Thanks, your notice is with Tim.</h1><p class="lede">It counts from now. ${phone ? `He'll call you on ${esc(phone)}, usually the same day, and you'll` : 'You\'ll'} get written confirmation.</p>` : `<h1>Thanks, your request is with Tim.</h1><p class="lede">${phone ? `He'll call you on ${esc(phone)}` : 'He\'ll call you'}, usually the same day, to talk it through. Nothing changes until then, and you'll get written confirmation of whatever is decided.</p>`}<p class="small">If you'd rather not wait, call or text Tim on <strong>027 562 7207</strong>.</p></section>`;
       top();
     };
     top();
