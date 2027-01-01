@@ -59,7 +59,7 @@
   const ROOFING = ['Corrugated iron', 'Long run', 'Coloursteel', 'Concrete tiles', 'Clay tiles', 'Decramastic', 'Slate', 'Membrane', 'Butynol', 'Shingles'];
   const INSULATION = ['Ceiling', 'Underfloor', 'Walls', 'Partial', 'None seen', 'Unknown'];
   const FLOORING = ['Carpet', 'Native timber', 'Engineered timber', 'Laminate', 'Tiles', 'Vinyl', 'Polished concrete', 'Cork'];
-  const GLAZING = ['Single', 'Double', 'Thermal break', 'Retrofit double', 'Mixed'];
+  const GLAZING = ['Single', 'Double', 'Triple', 'Thermal break', 'Retrofit double', 'Mixed'];
   const LEVELS = ['Single level', 'Two levels', 'Three levels', 'Split level', 'Basement'];
   const EXTRA_SPACES = ['Flat', 'Conservatory or sunroom', 'Guest house', 'Study', 'Gym', 'Workshop', 'Rumpus', 'Sleepout', 'Pool', 'Sauna', 'Carport', 'Cinema',
     'Games room', 'Studio', 'Storage', 'Attic', 'Office', 'Library', 'Media room', 'Basement', 'Cellar', 'Wine cellar'];

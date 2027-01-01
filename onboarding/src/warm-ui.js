@@ -3,6 +3,7 @@
 // page reads, saves, compares and undoes it as it does any other box. Detail shows only once it is needed.
 //   WARMUI.on(ag, an)                   whether this agreement is asked the questions: an agreement already sent or signed when they came in keeps its one box
 //   WARMUI.gap(ag, an)                  the first of them still to answer before anyone signs, or ''
+//   WARMUI.ask(ag)                      on the page: takes them to the first one still to answer, and says so. False when there is none
 //   WARMUI.html(mark, an, { locked })   the questions, with "Anything else?" last          WARMUI.wire(root)   once they are on the page
 //   WARMUI.pump(box, { an, off, add })  Tim only: a heat pump stays with the house but isn't under Heating
 //   WARMUI.offers(list)                 [[where, words, { yes }]]: what the agreement says, offered under a box of another form that is still empty. Nothing goes in until it's tapped
@@ -62,6 +63,12 @@
     el.addEventListener('change', e => { if (e.target.dataset.wf === 'year') e.target.value = W.year(e.target.value); });
     el.addEventListener('click', e => { const b = e.target.closest('[data-wwords]'); if (!b) return; const d = document.createElement('div'); d.innerHTML = q('In your own words', 1) + box(b.dataset.wwords, '', b.dataset.wlabel + ': in your own words'); b.replaceWith(d); $('input', d).focus(); });
   }
+  // the first one still to answer, shown where it is. True when there is one
+  function ask(ag) {
+    if (!must(ag)) return false; const el = $$('[data-wm]').find(x => !W.parse(x.dataset.wm, $(`#wm_${x.dataset.wm}`, x).value)); $$('.wm-miss').forEach(x => x.remove()); if (!el) return false;
+    el.insertAdjacentHTML('beforeend', '<p class="wm-miss" role="alert">Please answer this one.</p>'); el.addEventListener('input', () => $$('.wm-miss', el).forEach(x => x.remove()), { once: true });
+    el.scrollIntoView({ block: 'center' }); const i = $('input[data-wf]', el); if (i) i.focus({ preventScroll: true }); return true;
+  }
   const wire = root => $$('[data-wm]', root || document).forEach(wireOne);
 
   function pump(el, o) {
@@ -76,5 +83,5 @@
       d.innerHTML = `<button class="btn link" type="button"><span>Use what the agreement says</span><span>: </span><span translate="no">${esc(t)}</span></button>`; el.after(d); el.addEventListener('input', () => { d.hidden = !!el.value.trim(); });
       $('button', d).addEventListener('click', () => { if ((o || {}).yes) { const r = $(o.yes); if (r && !r.checked) r.click(); } el.value = t; ['input', 'change'].forEach(n => el.dispatchEvent(new Event(n, { bubbles: true }))); d.hidden = true; }); });
   }
-  window.WARMUI = { on, gap, html, wire, pump, offers };
+  window.WARMUI = { on, gap, ask, html, wire, pump, offers };
 })();

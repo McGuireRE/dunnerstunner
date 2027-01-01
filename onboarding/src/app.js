@@ -1114,7 +1114,7 @@
     return loadVendor(ids[0]);
   }
   // what only the sellers can say, and which of their pages asks it: 1 who owns it, 2 the property questions, 0 all answered
-  const agAsks = an => !an.titleOk ? 1 : ['work', 'wt', 'meth', 'def'].some(k => !an[k] || (an[k] === 'yes' && !String(an[k + 'Detail'] || '').trim())) ? 2 : 0;
+  const agAsks = (an, ag) => !an.titleOk ? 1 : ['work', 'wt', 'meth', 'def'].some(k => !an[k] || (an[k] === 'yes' && !String(an[k + 'Detail'] || '').trim())) || WARMUI.gap(ag, an) ? 2 : 0;
   async function loadVendor(id) {
     A = await must(sb.from('agreements').select('*').eq('id', id).single()); JCTX.pid = A.property_id || null; JVIEW = { ag: id };
     P = await must(sb.from('agreement_people').select('*').eq('agreement_id', id).order('position'));
@@ -1122,7 +1122,7 @@
     CFG = A.config || {}; ANS = Object.assign({}, A.answers || {});
     if (A.status === 'signed' || A.status === 'countersigned' || (ME && ME.signed_at)) { await loadCancelReq(); await loadVars(); await loadForms(); STEP = LAST; const vt = varToSign(); if (vt) return viewVendorVariation(vt); }
     else if (A.status === 'parked') return vendorParked();
-    else { const asks = agAsks(ANS); STEP = othersSigned() ? Math.min(Math.max(+(ANS._step || 0), 7), LAST - 1) : Math.min(+(ANS._step || 0), asks || LAST - 1, LAST - 1); }   // with something only they can say still to come, never past the page that asks it
+    else { const asks = agAsks(ANS, A); STEP = othersSigned() ? Math.min(Math.max(+(ANS._step || 0), 7), LAST - 1) : Math.min(+(ANS._step || 0), asks || LAST - 1, LAST - 1); }   // with something only they can say still to come, never past the page that asks it
     showStep(STEP);
   }
   // somebody has signed: what they signed can't change, so all that is left for the next one is to read what comes before signing, and sign the same
@@ -1246,7 +1246,7 @@
   };
 
   /* 2 property */
-  SCREENS[2] = () => `
+  SCREENS[2] = () => { const warm = WARMUI.on(A, ANS); return `
     <h1>Your property</h1>
     <p class="lede">This becomes the Property Description attached to your agreement. Correct anything that's wrong and add what only you know.</p>
     <p class="clause">Clause 9.2.1, Property Description</p>
@@ -1256,8 +1256,9 @@
       <div class="row2">${f.text('pBed', 'Bedrooms', { type: 'number' })}${f.text('pBath', 'Bathrooms', { type: 'number' })}</div>
       <div class="row2">${f.text('pFloor', 'Floor area (m²)', { type: 'number' })}${f.text('pLand', 'Land area (m²)', { type: 'number' })}</div>
       <div class="row2 stack">${f.text('pBuild', 'Construction')}${f.text('pPark', 'Parking')}</div>
-      ${f.text('pHeat', 'Heating and insulation')}
+      ${warm ? '' : f.text('pHeat', 'Heating and insulation')}
     </div>
+    ${warm ? WARMUI.html('a', ANS, { locked: othersSigned() }) : ''}
     ${f.area('pLove', 'In your own words, what will buyers love?', { optional: true, ph: 'Morning sun in the kitchen, the quiet street, the walk to the park...' })}
     <h2>What stays with the house</h2><p class="small">Chattels included in the sale. Tap to change.</p>
     ${f.chips('chattels', CHATTELS, CHATTELS_DEFAULT)}
@@ -1272,9 +1273,10 @@
     <h2>Hazards for visitors</h2><p class="small">So we can keep everyone safe at viewings and visits. <span class="clause">Clause 16.2</span></p>
     ${f.chips('hazards', HAZ, [])}
     ${f.text('hazOther', 'Anything else visitors should know? <span class="opt">(optional)</span>', { ph: 'For example: step down into the lounge' })}
-    <div class="err"></div>`;
+    <div class="err"></div>`; };
+  BIND[2] = () => WARMUI.wire(main());
   NEXT[2] = async () => {
-    const a = collect();
+    const a = collect(); err(''); if (WARMUI.ask(A)) return false;
     for (const k of ['work', 'wt', 'meth', 'def']) if (!a[k]) return err('Please answer each Yes or No question.');
     for (const k of ['work', 'wt', 'meth', 'def']) if (a[k] === 'yes' && !String(a[k + 'Detail'] || '').trim()) return err('Tell us a little about anything you answered Yes to.');
     await saveAns(a); return true;
@@ -1465,7 +1467,7 @@
       <div class="card"><h3>What happens now</h3><ul style="margin:6px 0 0;padding-left:20px"><li>Nothing is signed and nothing has started.</li><li>Your lawyer has been emailed a read-only link, and Tim has a copy.</li><li>Once you've heard back, come back here and carry on. You'll pick up right where you left off.</li></ul></div>
       <div class="card note"><p class="small" style="margin:0">Your lawyer can read the agreement but can't change your answers. If they suggest changes, let Tim know and he'll update it for you.</p></div></section>`;
     actions(true, '', 'I\'ve heard back from my lawyer');
-    onNext = async () => { showStep(othersSigned() ? 7 : agAsks(ANS) || 7); };
+    onNext = async () => { showStep(othersSigned() ? 7 : agAsks(ANS, A) || 7); };
     top();
   }
 
@@ -1550,7 +1552,7 @@
   NEXT[9] = async () => {
     if (!$('#sig0')) return true;
     if (padDrawn && !(await stillSame())) return false;
-    { const asks = othersSigned() ? 0 : agAsks(ANS); if (asks) { showStep(asks); return err(asks === 1 ? 'Please confirm the ownership details before you sign.' : 'Please answer each Yes or No question before you sign.'); } }
+    { const asks = othersSigned() ? 0 : agAsks(ANS, A); if (asks) { showStep(asks); return asks === 2 && WARMUI.ask(A) ? false : err(asks === 1 ? 'Please confirm the ownership details before you sign.' : 'Please answer each Yes or No question before you sign.'); } }
     if (!padDrawn) return err('Please sign in the box.');
     if ($('#noticeOk') && !$('#noticeOk').checked) return err('Tick the box to sign the cancellation notice as well. If you don\'t want to cancel your previous agency, call Tim before signing.');
     const blob = await new Promise(res => $('#sig0').toBlob(res, 'image/png'));
@@ -5373,6 +5375,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!an.titleOk) return 'Confirm ownership on page 1.';
     for (const k of ['work', 'wt', 'meth', 'def']) if (!an[k]) return 'Answer the property questions on page 1 (work done, leaks, methamphetamine, defects).';
     for (const k of ['work', 'wt', 'meth', 'def']) if (an[k] === 'yes' && !String(an[k + 'Detail'] || '').trim()) return 'Add details for anything answered Yes on page 1.';
+    { const w = WARMUI.gap(t.ag, an); if (w) return `Answer the ${w} question on page 1.`; }   // 133
+    if (WARMUI.on(t.ag, an) && window.WARM.pump(an)) return 'A heat pump stays with the house, but it isn\'t under Heating. Fix that on page 1.';
     return '';
   }
   function tReadyToSign() {
@@ -5588,6 +5592,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   /* page 1 */
   function tPage1() {
+    const warm = WARMUI.on(T.ag, T.an);
     return `<h1>Property and people</h1>
       <p class="lede">Fill in what you know before the appointment. At the table, check it together and complete the rest.</p>
       ${importCardHTML()}
@@ -5620,11 +5625,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="row2">${TF.text('an', 'pBed', 'Bedrooms', { type: 'number' })}${TF.text('an', 'pBath', 'Bathrooms', { type: 'number' })}</div>
         <div class="row2">${TF.text('an', 'pFloor', 'Floor area (m²)', { type: 'number' })}${TF.text('an', 'pLand', 'Land area (m²)', { type: 'number' })}</div>
         <div class="row2 stack">${TF.text('an', 'pBuild', 'Construction')}${TF.text('an', 'pPark', 'Parking')}</div>
-        ${TF.text('an', 'pHeat', 'Heating and insulation')}
+        ${warm ? '' : TF.text('an', 'pHeat', 'Heating and insulation')}
         ${TF.area('an', 'pLove', 'What will buyers love?', { opt: true })}
       </div>
+      ${warm ? WARMUI.html('an', T.an, { locked: T.locked }) : ''}
       <h2>What stays with the house</h2>
-      ${TF.chips('chattels', CHATTELS, CHATTELS_DEFAULT)}
+      ${TF.chips('chattels', CHATTELS, CHATTELS_DEFAULT)}<div id="tPump"></div>
       ${TF.text('an', 'chatOther', 'Anything else staying or going?', { opt: true })}
       <h2>Work done and disclosures</h2><p class="small">The vendor answers to the best of their knowledge. <span class="clause">Clauses 9.2 to 9.5</span></p>
       ${[['work', 'Any renovations, additions or repairs, especially anything needing a building consent?', 'What was done, roughly when, and was it consented?'], ['wt', 'Any leaks or weathertightness issues?', 'Tell us what you know'], ['meth', 'Any methamphetamine use, manufacture or contamination?', 'Tell us what you know'], ['def', 'Any defects, council notices or requirements from anyone?', 'Tell us what you know']].map(([k, q, dl]) => `
@@ -5692,7 +5698,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a campaign someone put together, and not the one every new agreement starts from (which only follows the price)
   const campMade = c => !!c && HAS_CAT && !(c.pkg === 'premium' && computeCampaign(c).pkgMatch && !c.override);
   // what an answer on page 1 is called when it is named back to him
-  const AG_SAYS = { ask: 'Price for the commission example', askBasis: 'What that price is based on', apprUrl: 'Appraisal web address', appr: 'Whether the appraisal has been given', approach: 'How the listing came about', start: 'Commencement date', method: 'Method of sale', methodDate: 'Method of sale\'s date and time', gst: 'GST registration', gstNo: 'GST number', titleOk: 'Ownership confirmed', aml: 'How the sellers are verified', pLove: 'What buyers will love', chattels: 'Chattels', chatOther: 'Other chattels', hazards: 'Hazards', hazOther: 'Other hazards' };
+  const AG_SAYS = { ask: 'Price for the commission example', askBasis: 'What that price is based on', apprUrl: 'Appraisal web address', appr: 'Whether the appraisal has been given', approach: 'How the listing came about', start: 'Commencement date', method: 'Method of sale', methodDate: 'Method of sale\'s date and time', gst: 'GST registration', gstNo: 'GST number', titleOk: 'Ownership confirmed', aml: 'How the sellers are verified', pLove: 'What buyers will love', chattels: 'Chattels', chatOther: 'Other chattels', hazards: 'Hazards', hazOther: 'Other hazards', ...window.WARM.LABEL };
   // an answer with its value, for a message back to him; one of a few set answers is named without it
   const tSays = (k, v) => typedWords(IMP_LABELS[k] || AG_SAYS[k] || 'an answer', /^(yes|no|done|pending|invited|unsolicited|asking|median)$/.test(v) ? '' : k === 'start' ? fmtShort(v) : v).replace(/^gst/, 'GST');
   const tWho = x => { const more = [x.email, x.phone].filter(Boolean).join(', '); return x.legal_name ? x.legal_name + (more ? ` (${more})` : '') : more; };
@@ -5710,7 +5716,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (carry.camp && (old.brought || campMade(old.campaign)) && old.campaign && !same(bare(old.campaign), bare(carry.camp))) out.push('another campaign');
     return out;
   }
+  // 133: the insulation, heating and windows questions, and a heat pump that stays with the house but isn't under Heating
+  function tWarm(off) {
+    WARMUI.wire(main()); if (T.locked || !WARMUI.on(T.ag, T.an)) return;
+    WARMUI.pump($('#tPump'), { an: () => { tCollect(); return T.an; }, off: off || (() => { const x = $('[data-tmulti="chattels"][value="Heat pump"]', main()); if (x && x.checked) x.click(); }) });
+  }
   function tBind1() {
+    tWarm();
     tApprLinkBind();
     tApSugLoad();
     // choosing a file keeps what Tim typed (the form as first drawn is the baseline: only what differs from it is carried) and a pending
@@ -6024,7 +6036,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const guideDone = (T.an.guide || []).length >= GUIDE.length, acksDone = (T.an.acks || []).length >= acksList(T.c).length, legal = ['have', 'waive'].includes(tLawNow()); if (T.ag.status === 'parked' && !legal) return tErr('It is with their lawyer. Record the legal advice choice first, then send it.');
       // who owns it and the property questions are theirs to answer: with any still to come, they start at the page that asks, and go on from there.
       // Once one of them has signed here nothing more is written on it, and the next one opens at Before you sign (loadVendor)
-      if (unsigned.length === T.people.filter(p => (p.legal_name || '').trim()).length) T.an._step = agAsks(T.an) || (!guideDone ? 6 : (!acksDone || !legal) ? 7 : 9);
+      if (unsigned.length === T.people.filter(p => (p.legal_name || '').trim()).length) T.an._step = agAsks(T.an, T.ag) || (!guideDone ? 6 : (!acksDone || !legal) ? 7 : 9);
       { const me = T; if (!(await tSave())) return T === me && tOn() ? undefined : toast('Not sent to their phones: you left the page first. Open the agreement and send it again.', 'err', 6000); }
       if (tHeld(T.ag.status)) { tShow(2); return tErr(T_HELD); }
       if (legal) await tRecordLegal();
@@ -6134,7 +6146,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const scheduleSec = (cfg.schedule && (cfg.schedule.phases || []).length ? `<h2>Campaign schedule</h2>${scheduleHTML(cfg.schedule)}` : '')
       + (BUYD.has8(cfg.mdev) ? `<h2>Marketing development</h2><div class="card">${BUYD.schedule8HTML(cfg.mdev, { esc })}</div>` : '');
     // Screen economy (Tim, 3 December 2026): empty rows stop taking a line each; they are named once, on one line
-    const descRows = [['Construction', [an.pBuild, an.pPark, an.pHeat].map(x => String(x || '').trim()).filter(Boolean).map(esc).join(' · ')],
+    const warm = window.WARM.rows(an), descRows = [['Construction', [an.pBuild, an.pPark, warm ? '' : an.pHeat].map(x => String(x || '').trim()).filter(Boolean).map(esc).join(' · ')],
+      ...(warm || []).map(([h, l]) => [h, l.map(esc).join('<br>')]),
       ['Buyers will love', esc(an.pLove || '')],
       ['Chattels', `${esc((an.chattels || []).join(', '))}${an.chatOther ? ((an.chattels || []).length ? '. ' : '') + esc(an.chatOther) : ''}`],
       ['Work done', an.work === 'yes' ? esc(an.workDetail || '') : an.work === 'no' ? 'None known' : ''],
@@ -8644,7 +8657,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>Property Description and client answers</h2>
       <div class="card"><table class="sum">
         ${row('Property', `${esc(an.pBed || '?')} bed, ${esc(an.pBath || '?')} bath ${esc((an.pType || '').toLowerCase())}, ${esc(an.pFloor || '?')}m² on ${esc(an.pLand || '?')}m², built ${esc(an.pYear || '?')}`)}
-        ${row('Construction', [an.pBuild, an.pPark, an.pHeat].filter(Boolean).map(esc).join(' · '))}
+        ${row('Construction', [an.pBuild, an.pPark, window.WARM.has(an) ? '' : an.pHeat].filter(Boolean).map(esc).join(' · '))}
+        ${(window.WARM.rows(an) || []).map(([h, l]) => row(h, l.map(esc).join('<br>'))).join('')}
         ${row('Chattels', esc((an.chattels || []).join(', ')) + (an.chatOther ? '. ' + esc(an.chatOther) : ''))}
         ${row('Work done', an.work === 'yes' ? esc(an.workDetail) : an.work === 'no' ? 'None known' : 'Not answered yet')}
         ${row('Weathertightness', an.wt === 'yes' ? esc(an.wtDetail) : an.wt === 'no' ? 'No issues known' : 'Not answered yet')}
@@ -14061,7 +14075,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     shortDay: t => shortDay(t), longDay: d => apValidWords(d), nzDay: t => nzDayOf(t), now: () => AP_NOW(), addDays: (d, n) => OF.addDays(d, n), plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), portalNav: p => portalNav(p), pickBlock: st => addrPickerBlock(st), clean: () => { JDIRTY = false; }, keep: () => KEEP,
     sentData: id => apSentData(id, true), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), expired: s => apExpired(s), versionUrl: (c, v) => apVersionUrl(c, v), shareLive: n => apShareLive(n), apsKeep: (id, s) => apsKeepSend(id, s, false), agKeep: (id, s) => agKeepSend(id, s), agentLoad: () => mlAgentLoad(), agentDetail: (...a) => viewAgentDetail(...a), given: evs => appraisalGiven(evs), givenPut: (id, d) => appraisalGivenPut(id, d), viewTable: (...a) => viewTable(...a), propsGone: () => propsGoneQuick(), repTabs: on => repTabs(on),
     // the appointment itself (T): its boxes, its checks, its saving, and its signing page's parts
-    TF, ID_PHOTO, chattels: CHATTELS_DEFAULT, front: () => tFront(), feePart: () => tFeePart(), feeShape: f => tFeeShape(f), collect: () => tCollect(), save: () => tSave(), saved: () => tSaved(), show: p => tShow(p), validate: p => tValidate(p), filled: t => tFilled(t), err: m => tErr(m), reveals: () => tReveals(), tKeep: () => tKeep(), page3: () => tPage3(), bind3: () => tBind3(), counterDraw: (b, o) => counterDraw(b, o),
+    TF, ID_PHOTO, chattels: CHATTELS_DEFAULT, front: () => tFront(), feePart: () => tFeePart(), warm: off => tWarm(off), feeShape: f => tFeeShape(f), collect: () => tCollect(), save: () => tSave(), saved: () => tSaved(), show: p => tShow(p), validate: p => tValidate(p), filled: t => tFilled(t), err: m => tErr(m), reveals: () => tReveals(), tKeep: () => tKeep(), page3: () => tPage3(), bind3: () => tBind3(), counterDraw: (b, o) => counterDraw(b, o),
     steer: (b, n) => { onBack = b; onNext = n; }, at: p => portalAt(p), inPerson: on => { INPERSON_VIEW = on; } });
   // the dunnerstunner reports page (report-links-ui.js; report-links-core.js for the rules): every link to the public report, and its QR codes. It writes nothing itself
   const RLU = window.RLINKSUI({ $, $$, esc, main, top, header, actions, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), fn: SB_URL + '/functions/v1/sales-report', key: SB_KEY, save: (b, n, t) => ngSave(b, n, t), who: (...a) => arWhoPick(...a), begin: (b, id, subs) => arStart(b, 'person', id, 'seller', subs) });
@@ -14110,7 +14124,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a draft agreement: the agreement's own words for the ones he is likeliest to change on two devices
     { const N = { 'c:ask': 'The price for the commission example', 'c:flat': 'The commission', 'c:thr': 'The commission', 'c:pct': 'The commission', 'c:aboveAmt': 'The commission', 'c:aboveType': 'How the commission works', 'c:thr2': 'The commission', 'c:pct2': 'The commission', 'c:min': 'The commission', 'c:start': 'The commencement date', 'c:method': 'The method of sale', 'c:title': 'The title reference', 'c:owners': 'The registered owners', campaign: 'The marketing campaign', brought: 'The campaign is for', schedule: 'The steps', address: 'The address', people: 'Who\'s selling', 'a:pLove': 'What buyers will love' }, 
         // these go when he leaves the box, never half typed: the figures, and what the property's own file takes from the agreement
-        FIG = ['c:ask', 'c:flat', 'c:thr', 'c:pct', 'c:aboveAmt', 'c:thr2', 'c:pct2', 'c:min', 'c:apprUrl', 'c:start', 'c:title', 'c:owners', 'a:pLove', 'a:chatOther'].concat(DESC_FIELDS.map(([k]) => 'a:' + k));
+        FIG = ['c:ask', 'c:flat', 'c:thr', 'c:pct', 'c:aboveAmt', 'c:thr2', 'c:pct2', 'c:min', 'c:apprUrl', 'c:start', 'c:title', 'c:owners', 'a:pLove', 'a:chatOther'].concat(DESC_FIELDS.map(([k]) => 'a:' + k), window.WARM.KEYS.map(k => 'a:' + k));
+      window.WARM.KEYS.forEach(k => { N['a:' + k] = window.WARM.LABEL[k]; });
       const field = f => ({ label: N[f] || 'An answer in the agreement', say: v => typeof v === 'boolean' ? (v ? 'Ticked' : 'Not ticked') : f === 'campaign' && v ? computeCampaign(v).title : KEEP_SAY(v), type: FIG.includes(f) ? 'fig' : 'words', both: /^a:.*(Detail|Other|pLove)$/.test(f) });
       KEEP.kind('agr', { field, send: (id, s) => agKeepSend(id, s) }); KEEP.kind('agl', { local: true, field }); }
     // 123: Home and sellers in Doc signer: id is the home, or the home and the offer. The figures' way: a box goes when he leaves it, never half typed
@@ -16767,7 +16782,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // entity, the description keys and the disclosure keys below, and the people. From a saved Questions before we meet (prelisting_before
   // and _after 001/002, person_link_after 028, qa_from_prelisting 028): the address, the contact's name and email, and (on submit only)
   // the questionnaire's owners and answers.
-  const AG_FILE_KEYS = { c: ['title', 'owners'], an: ['capacity', 'entity', 'pType', 'pYear', 'pBed', 'pBath', 'pFloor', 'pLand', 'pBuild', 'pPark', 'pHeat', 'pLove', 'chattels', 'chatOther', 'work', 'workDetail', 'wt', 'wtDetail', 'meth', 'methDetail', 'def', 'defDetail', 'hazards', 'hazOther'] };
+  const AG_FILE_KEYS = { c: ['title', 'owners'], an: ['capacity', 'entity', 'pType', 'pYear', 'pBed', 'pBath', 'pFloor', 'pLand', 'pBuild', 'pPark', ...window.WARM.KEYS, 'pHeat', 'pLove', 'chattels', 'chatOther', 'work', 'workDetail', 'wt', 'wtDetail', 'meth', 'methDetail', 'def', 'defDetail', 'hazards', 'hazOther'] };
   const blankV = v => v == null || v === false || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
   // the agreement form's page 1 as it opens from a property file (viewTable's fromProp)
   const agFileForm = fp => ({ c: { title: fp.title_ref || '', owners: fp.owners_on_title || '' }, an: Object.assign({}, fp.description || {}, fp.disclosures || {}, fp.ownership || {}) });

@@ -23,7 +23,7 @@
   const find = (list, s) => list.find(x => x.toLowerCase() === String(s || '').trim().toLowerCase()) || '', order = (list, a) => list.filter(x => a.includes(x)).concat(a.filter((x, i) => !list.includes(x) && a.indexOf(x) === i));
   // his or their own words, on one line, without the marks that say where they begin and end
   const tidy = (s, n) => String(s == null ? '' : s).replace(/[“”]/g, '"').replace(/ ?· ?/g, ', ').replace(/\s+/g, ' ').trim().slice(0, n).trim(), name = s => tidy(String(s == null ? '' : s).replace(/[();]/g, ' '), 80), SAYS = '. In their words: “', WORDS = 300;
-  const room = s => tidy(String(s || '').replace(/[();,]/g, ' '), 40);
+  const room = s => tidy(String(s || '').replace(/[();,·]/g, ' '), 40);
   const say = (base, w) => { const t = tidy(w, WORDS); return base && t ? `${base}${SAYS}${t}”` : base; };
   const cut = s => { const t = String(s == null ? '' : s).trim(), i = t.indexOf(SAYS); return i < 0 || !t.endsWith('”') ? [t, ''] : [t.slice(0, i), t.slice(i + SAYS.length, -1)]; };
   const year = y => /^(18|19|20)\d\d$/.test(String(y || '').trim()) ? String(y).trim() : '';
@@ -114,7 +114,7 @@
 
   /* a First visit's taps: rooms [{ base, label, features }], and the two lists. What a tap can't say is left for the owner (fv_warm in migration 133 is the same) */
   const TAP = { 'Heat pump': 'Heat pump', 'Woodburner': 'Wood burner', 'Panel heater': 'Panel heater', 'Underfloor heating': 'Underfloor heating', 'Ventilation': 'Ventilation system' }, BASE = { living: 'Lounge', open_plan: 'Open plan living', lounge: 'Lounge', dining: 'Dining', kitchen: 'Kitchen', hallway: 'Hallway', bedroom: 'Other bedrooms', bathroom: 'Bathroom' };
-  const roomOf = r => /master|main bed/i.test(r.label || '') ? 'Main bedroom' : BASE[r.base] || room(r.label);
+  const roomOf = r => /master|main bed/i.test(r.label || '') ? 'Main bedroom' : BASE[r.base] || find(ROOM, room(r.label)) || room(r.label);
   function fromVisit(list, ins, glz) {
     const o = {}, I = ins || [], G = glz || [], R = list || [], spots = I.filter(x => ['Ceiling', 'Underfloor', 'Walls'].includes(x)), part = I.includes('Partial');
     if (!I.includes('None seen') && !(part && spots.length > 1)) spots.forEach(x => { o[{ Ceiling: 'hCeil', Underfloor: 'hUnder', Walls: 'hWalls' }[x]] = part ? 'Partly' : 'Yes'; });
