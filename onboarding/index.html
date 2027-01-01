@@ -3003,7 +3003,7 @@ button.ps-row:hover { border-color: var(--accent); }
   #ofForm > .of-sec { grid-column: auto; margin: 7px 0; align-self: stretch; } #ofForm > :is(#ofSec_contact, #ofSec_conds, #ofSec_gst) { grid-column: 1 / -1; }
   #drLib > .dr-term { grid-column: auto; margin: 7px 0; align-self: stretch; }
   #ofForm > :is(h1, p), #drLib > p { max-width: 760px; } #ofForm > .toolbar, #drLib > .toolbar { justify-self: start; }
-  .dy-go { max-width: 380px; }
+  .dy-go { max-width: 380px; } .dy-go + .dy-mid { text-align: left; } .dy-two { max-width: 760px; } #dyAcc .btn.primary { max-width: 380px; }
   .wg > .card:only-child { max-width: 760px; grid-column: 1 / -1; width: 100%; }
   .wf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; }
   .ag-top, .ag-two { column-gap: 16px; }
@@ -3016,6 +3016,7 @@ button.ps-row:hover { border-color: var(--accent); }
   .card:has(> .sig-wrap) { max-width: 608px; }
   .sig-wrap { max-width: 608px; }
   .actions-in { justify-content: space-between; } .actions-in .btn.primary { flex: 0 1 380px; margin-left: auto; }
+  .tr-help:not(.in-panel) { width: 100%; box-sizing: border-box; } .tr-note { max-width: 1148px; }
   main:has(> .login-card) { max-width: 640px; }
   main:has(> #apvVendor) { max-width: 920px; }
 }
@@ -22956,6 +22957,7 @@ function lawyerForm(id, title, blurb) {
     ${A.cooling_off_until ? `
     <div class="card okc"><h3>Your copy</h3><p class="small" style="margin:0">Everyone who signed is being emailed a copy. You can also come back here any time to see it.</p></div>
 ` : ''}
+    <div${['signed', 'countersigned', 'ended'].includes(A.status) ? ' class="wc"' : ''}><div>
     <h2>What happens next</h2>
     <ol class="steps-list">
       ${[CFG.appr === 'pending' ? ['Tim prepares your written appraisal. Your agreement takes effect when you receive it', 'This week'] : null,
@@ -22966,7 +22968,7 @@ function lawyerForm(id, title, blurb) {
         ['You review the listing before it goes live', 'Before launch']].filter(Boolean).map((s, i) => `<li><span class="n">${i + 1}</span><span>${s[0]}</span><span class="t">${s[1]}</span></li>`).join('')}
     </ol>
     <div class="toolbar">${pdfBtn(A.status === 'signed' || A.status === 'countersigned' ? 'Download your signed agreement (PDF)' : 'Read the full agreement (PDF)')}</div>
-    ${['signed', 'countersigned', 'ended'].includes(A.status) ? '<h2>Send a copy to your lawyer</h2>' + lawyerForm('fwd', 'Forward the signed agreement', 'Your lawyer gets an email with a read-only link to the signed agreement. Tim gets a copy. You can do this as often as you like.') : ''}
+    </div>${['signed', 'countersigned', 'ended'].includes(A.status) ? '<div><h2>Send a copy to your lawyer</h2>' + lawyerForm('fwd', 'Forward the signed agreement', 'Your lawyer gets an email with a read-only link to the signed agreement. Tim gets a copy. You can do this as often as you like.') + '</div>' : ''}</div>
     ${paperworkHTML()}
     ${sharedHTML()}
     ${varDoneHTML()}

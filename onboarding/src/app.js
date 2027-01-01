@@ -1634,6 +1634,7 @@ function lawyerForm(id, title, blurb) {
     ${A.cooling_off_until ? `
     <div class="card okc"><h3>Your copy</h3><p class="small" style="margin:0">Everyone who signed is being emailed a copy. You can also come back here any time to see it.</p></div>
 ` : ''}
+    <div${['signed', 'countersigned', 'ended'].includes(A.status) ? ' class="wc"' : ''}><div>
     <h2>What happens next</h2>
     <ol class="steps-list">
       ${[CFG.appr === 'pending' ? ['Tim prepares your written appraisal. Your agreement takes effect when you receive it', 'This week'] : null,
@@ -1644,7 +1645,7 @@ function lawyerForm(id, title, blurb) {
         ['You review the listing before it goes live', 'Before launch']].filter(Boolean).map((s, i) => `<li><span class="n">${i + 1}</span><span>${s[0]}</span><span class="t">${s[1]}</span></li>`).join('')}
     </ol>
     <div class="toolbar">${pdfBtn(A.status === 'signed' || A.status === 'countersigned' ? 'Download your signed agreement (PDF)' : 'Read the full agreement (PDF)')}</div>
-    ${['signed', 'countersigned', 'ended'].includes(A.status) ? '<h2>Send a copy to your lawyer</h2>' + lawyerForm('fwd', 'Forward the signed agreement', 'Your lawyer gets an email with a read-only link to the signed agreement. Tim gets a copy. You can do this as often as you like.') : ''}
+    </div>${['signed', 'countersigned', 'ended'].includes(A.status) ? '<div><h2>Send a copy to your lawyer</h2>' + lawyerForm('fwd', 'Forward the signed agreement', 'Your lawyer gets an email with a read-only link to the signed agreement. Tim gets a copy. You can do this as often as you like.') + '</div>' : ''}</div>
     ${paperworkHTML()}
     ${sharedHTML()}
     ${varDoneHTML()}
