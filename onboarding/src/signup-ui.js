@@ -6,7 +6,7 @@
 //     .onIt(pid)         Promise of { id, fee } for the home's agreement, when a fee or { offers } is on it already, or null
 //     .startFee(pid)     Promise of what a new agreement's fee starts as: { fee } the home's own from its newest appraisal, or his usual one; { ask, rec } where
 //                        that appraisal offers more than one, or its fee isn't finished; {} when he has kept none. It throws when it can't be read
-//     .filled(fee, ranges, U)   the same fee, with any figure worked out from the range put in once there is a range
+//     .filled(fee, ranges, U)   the same fee, with any figure worked out from the range put in once there is a range; .unfilled is the way back
 //     .settings()        "Your usual fee and the summaries": his private usual figures, and the short summary of each part of the terms, for him to tick
 //     .usual()           Promise of his private figures: { usual: { aboveType, pct, min }, kicker: { low, high, from } }, both {} when there are none, or they can't be read
 //     .card(host, rec, sd)   his card on a sent appraisal: who asked, the fee, and opening the page for one owner at a distance
@@ -36,6 +36,9 @@
     const worked = (R, U, K) => ({ none: R && n$((U || {}).pct) ? comma((R.lo + R.hi) / 2 * n$(U.pct) / 100) : '', split: R && n$((K || {}).from) ? comma(Math.round(R.lo * n$(K.from) / 100 / 1000) * 1000) : '' });
     const filled = (fee, ranges, X) => { if (!fee) return null; const W = worked(S.span(ranges), (X || {}).usual, (X || {}).kicker);
       return F.join(F.list(fee).map(f => F.type(f) === 'none' && !f.flat && W.none ? F.pick(Object.assign({}, f, { flat: W.none })) : F.type(f) === 'split' && !f.thr && W.split ? F.pick(Object.assign({}, f, { thr: W.split })) : f)); };
+    // and the way back, for what is kept with the appraisal: a figure that is only what the range comes to isn't kept, so it follows the range if that changes
+    const unfilled = (fee, ranges, X) => { if (!fee) return null; const W = worked(S.span(ranges), (X || {}).usual, (X || {}).kicker), drop = (f, k, v) => { const g = F.pick(f); if (v && n$(g[k]) === n$(v)) delete g[k]; return g; };
+      return F.join(F.list(fee).map(f => F.type(f) === 'none' ? drop(f, 'flat', W.none) : F.type(f) === 'split' ? drop(f, 'thr', W.split) : F.pick(f))); };
     function feeBox(host, o) {
       const own = !!o.usual, U = o.usual || {}, K = o.kicker || {}, R = S.span(o.ranges), clean = g => Object.fromEntries(Object.entries(g).filter(([, v]) => v !== ''));
       const W = worked(R, U, K), fixed = () => W.none, cut = () => W.split;
@@ -54,7 +57,7 @@
         L.forEach(g => { const t = g.aboveType, at = host.querySelector(`[data-fee-out="${t}"]`), miss = F.missing(g), ov = host.querySelector('[data-fee-over]'); if (t === 'split' && ov) ov.textContent = n$(g.thr) ? `over ${cash(n$(g.thr))}` : 'over that amount';
           const later = own && !R && ((t === 'none' && !g.flat && n$(U.pct)) || (t === 'split' && !g.thr && n$(K.from) && g.pct && g.pct2));   // chosen before the range is in
           if (miss) { at.innerHTML = `<p class="small">${later ? 'Filled in once your range is in, in step 4.' : has(g) ? `Still to fill in: ${esc(miss)}.` : own ? 'Fill this in to see what it comes to at a few sale prices.' : ''}</p>`; return; }
-          const made = own && t === 'none' && fixed() ? n$(g.flat) === n$(fixed()) ? `Filled in for you: ${n$(U.pct)}% of ${cash((R.lo + R.hi) / 2)}, the middle of your range.` : `${n$(U.pct)}% of the middle of your range would be $${fixed()}.` : own && t === 'split' && !besideOf(L) && top && n$(U.pct) ? `At your usual ${n$(U.pct)}%, the fee at ${cash(top)} would be ${cash(F.at({ aboveType: 'whole', pct: U.pct, min: g.min }, top))}.` : '';
+          const made = own && t === 'none' && fixed() ? n$(g.flat) === n$(fixed()) ? `Filled in for you: ${n$(U.pct)}% of ${cash((R.lo + R.hi) / 2)}, the middle of your range.` : `${n$(U.pct)}% of the middle of your range would be $${fixed()}.` : own && t === 'split' ? [cut() && n$(g.thr) !== n$(cut()) ? `${n$(K.from)}% of your range's bottom would be $${cut()}.` : '', !besideOf(L) && top && n$(U.pct) ? `At your usual ${n$(U.pct)}%, the fee at ${cash(top)} would be ${cash(F.at({ aboveType: 'whole', pct: U.pct, min: g.min }, top))}.` : ''].filter(Boolean).join(' ') : '';
           at.innerHTML = (t === 'split' ? window.FEEG.html(g, R, own, besideOf(L)) : rowsOf(g, o.ranges)) + (!own && F.least(g) ? `<p class="small">${esc(F.least(g))}.</p>` : '') + (made ? `<p class="small" data-fee-made>${esc(made)}</p>` : '') + (own ? `<p class="small">The agreement ${L.length > 1 ? 'would say, if they choose it' : 'says'}: ${esc(F.words(g))}.</p>` : ''); window.FEEG.wire(at); });
         const lt = host.querySelector('[data-fee-term]'); if (lt) lt.textContent = m ? `Its own term in the agreement: ${F.least({ min: least })}.` : ''; };
       const boxes = t => `${t === 'whole' ? box(t, 'pct', 'Percentage of the sale price', '%') : t === 'none' ? box(t, 'flat', 'One set amount') : t === 'split' ? `<div class="sg-k">${box(t, 'pct', 'First, percentage', '%')}${box(t, 'thr', 'Up to')}</div><div class="sg-k">${box(t, 'pct2', 'Then, percentage', '%')}<strong data-fee-over></strong></div>` : `<div class="row2">${box(t, 'flat', 'Fee')}${box(t, 'thr', 'For a price up to')}</div>${t === 'amount' ? box(t, 'aboveAmt', 'Then, above that price, a further') : box(t, 'pct', 'Then, percentage of the part above that', '%')}${two(t) ? `<div class="row2">${box(t, 'thr2', 'Up to')}${box(t, 'pct2', 'Then, percentage above that', '%')}</div>` : ''}`}
@@ -294,12 +297,14 @@
     // what the agreement still needs, his fee aside: that is filled in on these pages
     const gapOf = (ag, people) => H.ready(F.missing(ag.config) ? Object.assign({}, ag, { config: Object.assign({}, ag.config, { flat: '1', aboveType: 'none' }) }) : ag, people);
     const setFee = (rec, X) => { const f = filled((rec.setup || {}).fee, (rec.fields || {}).ranges, X); return f && has(f) ? f : null; };
-    // what a new agreement's own form starts with (Tim, 1:40pm, 1 January 2027). The home's newest appraisal decides: the fee set on it, or his usual one
+    // what a new agreement's own form starts with (Tim, 1:40pm, 1 January 2027). The home's newest appraisal decides: the fee set on it, or his usual one. Only one
+    // made for the owners there now, and never one he has removed or put away. Anything here that can't be read stops it: a fee is never a guess
     async function startFee(pid) {
-      const [U, L] = await Promise.all([usualRead(), H.okId(pid) ? H.must(sb.from('appraisal_views').select('id,status,setup,fields,updated_at').eq('property_id', pid).order('updated_at', { ascending: false })) : []]);
-      const rec = (L || [])[0], own = rec && (rec.setup || {}).fee, f = own ? filled(own, (rec.fields || {}).ranges, U) : null;
+      const at = H.okId(pid), [U, L, P, off] = await Promise.all([usualRead(), at ? H.must(sb.from('appraisal_views').select('id,status,setup,fields,created_at,updated_at').eq('property_id', pid).order('updated_at', { ascending: false })) : [],
+        at ? H.must(sb.from('properties').select('id,cycle_at').eq('id', pid)) : [], at ? H.must(sb.from('record_shelf').select('record_id,state').eq('kind', 'appraisal')) : []]), cyc = ((P || [])[0] || {}).cycle_at, gone = new Set((off || []).filter(x => ['removed', 'archived'].includes(x.state)).map(x => x.record_id));
+      const rec = (L || []).find(r => r.status !== 'archived' && !gone.has(r.id) && (!cyc || String(r.created_at) >= String(cyc))), own = rec && (rec.setup || {}).fee, f = own ? filled(own, (rec.fields || {}).ranges, U) : null;
       if (f && (f.offers || F.missing(f)) && Object.keys(F.pick(f)).length) return { ask: f.offers ? 'choice' : 'unfinished', rec };
-      const u = f && has(f) ? f : U.usual; return F.missing(u) ? {} : { fee: F.pick(u) };
+      const u = f && has(f) ? f : U.usual; return F.missing(u) ? {} : { fee: F.pick(u), from: u === f ? 'appraisal' : 'usual' };
     }
     const agLink = (rec, ag, text, cls) => H.plink(ag ? `properties/${rec.property_id}/agreement/${ag.id}/edit` : `properties/${rec.property_id}/agreement/new`, text, cls || 'btn ghost');
     const same = (a, b) => { const x = f => JSON.stringify(F.list(f).map(g => Object.entries(g).filter(([k, v]) => !(k === 'aboveType' && v === 'pct'))).sort((p, q) => JSON.stringify(p) < JSON.stringify(q) ? -1 : 1)); return x(a) === x(b); };
@@ -384,6 +389,6 @@
       return { open: () => { H.openPage(doc, 3, true); if (!drawn) { drawn = true; load(); } } };
     }
 
-    return { feeBox, filled, startFee, onIt, settings, usual, card, present, vendor, ask, usualNow: () => USUAL };
+    return { feeBox, filled, unfilled, startFee, onIt, settings, usual, card, present, vendor, ask, usualNow: () => USUAL };
   };
 })();
