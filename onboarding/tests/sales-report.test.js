@@ -38,7 +38,7 @@ const look = { header: { video: SB + '/storage/v1/object/sign/header-library/cli
   review: { reviewer: 'Rb T.', rating: 5, on: day(30), body: 'Rb was a pleasure to deal with. Invented words for a test.' },
   contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', photo_path: 'profile/rb.jpg', about: { heading: 'About Rb', body: 'Rb has sold homes in Rbvale for years.\n\nA second paragraph.', image_path: null } } };
 // (071) the texts card: its words as the database gives them; tx is the request's state as the door answers it
-const ASK_T = { heading: 'Know what\'s sold near you', line: 'A short text when a sale is published in the suburbs you choose, with a link to see the home and its price.', note: 'Sales are published after the agent records them, so a text can come days or weeks after the sold sign.', button: 'Text me about sales near me',
+const ASK_T = { heading: 'Know what\'s sold near you', line: 'One text a week, on Saturday at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.', note: 'No new sales, no text. Sales are published after the agent records them, so a text can come days or weeks after the sold sign.', button: 'Text me about sales near me',
   words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
 let tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }, txReply = null, landSub = 'Rbvale', rowsNow = null;   // rowsNow (077): other sales for one check
 const txOut = () => Object.assign({ ask: ASK_T }, tx);

@@ -2917,3 +2917,10 @@ filed in time but texted a few days later still goes. It stops if any of the thr
 (puts all three back, and closes those months again as the old rule had).
 Tests: tests/sales-look-back-rollback.js/.sql (the practice run reads sales-look-back-practice.sql, built from it), sales-look-back.test.js
 (the run's scripts on a pretend REINZ page), sales-runs.test.js.
+
+## 130: the sale texts go once a week, Saturday 11am NZ time (built 1 January 2027, NOT applied; needs 129)
+
+No table or column. New `report_texts_weekly(at)`: is it the week's hour? The one place that says so. `report_texts_run` sends sale texts only then, one a number in six days (it was one in 20 hours), with the suburbs of every sign-up that
+number has; the rest of the run (first texts held back, unconfirmed requests) is as it was, daily. `report_text_sales`: every home while they all fit in 306 characters, otherwise a count for each chosen suburb. `report_text_confirm` and
+`report_texts_ask`: the words say Saturday. The job `report-texts-daily` is called at 22:00, 22:30, 23:00 and 23:30 UTC and goes on only at 11:00 here (and 11:30 on a Saturday).
+Undo: `130_saturday_texts_undo.sql`. Practice run: `tests/saturday-texts-practice.sql`. Notes: `SATURDAY-TEXTS-PLAN.md`.

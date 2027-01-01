@@ -28,7 +28,7 @@ const NAMES = ['Rbvale', 'Saint Rbclair', 'Rbhill', 'Rbdale'].concat(Array.from(
 const counts = Object.fromEntries(NAMES.map((n, i) => [n, 3 + i])), groups = [{ name: 'Rbhill suburbs', suburbs: ['Rbdale', 'Rbhill'] }];
 const rows = NAMES.flatMap((n, k) => [0, 1, 2].map(i => [`00000000-0000-4000-8000-${String(k * 3 + i + 1).padStart(12, '0')}`, `${i + 1} Rb${k} Street`, n, day(5 + i * 20), 500000 + k * 9000 + i * 20000, 3, 110, 500, 20, 0]));
 const look = { header: null, review: null, contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', about: { heading: 'About Rb', body: 'Rb has sold homes for years.' } } };
-const ASK = { heading: 'Know what\'s sold near you', line: 'A short text when a sale is published in the suburbs you choose, with a link to see the home and its price.', note: 'Sales are published after the agent records them, so a text can come days or weeks after the sold sign.', button: 'Text me about sales near me',
+const ASK = { heading: 'Know what\'s sold near you', line: 'One text a week, on Saturday at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.', note: 'No new sales, no text. Sales are published after the agent records them, so a text can come days or weeks after the sold sign.', button: 'Text me about sales near me',
   words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
 // what a text's link gives (the fake door keeps the database's wall: nothing but this to someone with no proven email)
 const ETOK = 'E'.repeat(43), OTHER = 'O'.repeat(43), CODES = { several: 'Rb_code-0001', one: 'Rb_code-0002', first: 'Rb_code-0003', gone: 'Rb_code-0004', call: 'Rb_code-0005', older: 'Rb_code-0006', nophoto: 'Rb_code-0008' };
@@ -88,7 +88,7 @@ const rjs = read('onboarding/src/sales-report.js');
 expect(!/const redraw|tx-list|txFind"/.test(rjs), 'the report no longer has a picker of its own');
 for (const [n, h] of [['page', pageT], ['forwarding page', pageF]]) {
   expect(!/\u2014|\u2013/.test(h) && !/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(h), n + ': no dashes, no email address');
-  expect(/og:title" content="Know what's sold near you"/.test(h) && /<title>Know what's sold near you · McGuire Real Estate</.test(h) && /og:image:alt" content="Know what's sold near you: /.test(h) && (h.match(/content="A short text when a sale is published in the Dunedin suburbs you choose, /g) || []).length === 2 && /og:image" content="https:\/\/portal\.dunnerstunner\.co\.nz\/sale-texts\/share\.jpg"/.test(h) && /og:image:width" content="1200"/.test(h) && /twitter:card" content="summary_large_image"/.test(h)
+  expect(/og:title" content="Know what's sold near you"/.test(h) && /<title>Know what's sold near you · McGuire Real Estate</.test(h) && /og:image:alt" content="Know what's sold near you: /.test(h) && (h.match(/content="One text a week, on Saturday at about 11am, with the new sales published in the Dunedin suburbs you choose /g) || []).length === 2 && /og:image" content="https:\/\/portal\.dunnerstunner\.co\.nz\/sale-texts\/share\.jpg"/.test(h) && /og:image:width" content="1200"/.test(h) && /twitter:card" content="summary_large_image"/.test(h)
     && /rel="canonical" href="https:\/\/portal\.dunnerstunner\.co\.nz\/sale-texts\/"/.test(h), n + ': the share preview, with its picture by its full address');
 }
 // (090, Tim, 25 December 2026: "not promise them the impossible") never again, anywhere public
@@ -560,7 +560,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
 
     // "Your texts are on"
     ({ ctx, p, perr } = await go(CODES.first)); t = (await p.innerText('#own')).replace(/\s+/g, ' ');
-    expect(await view(p) === 'on' && /^Your texts are on, Robin We'll text you when a sale in Rbvale or Saint Rbclair is published\. Each text opens that home, with its price\. Change suburbs Stop texts Would you like to see more\?/.test(t) && !/isn't on our list/.test(t) && !(await p.$('#forget')), 'texts on: ' + t);
+    expect(await view(p) === 'on' && /^Your texts are on, Robin We'll text you on Saturday at about 11am if there are new sales published in Rbvale or Saint Rbclair\. Each text opens one home, with its price\. Change suburbs Stop texts Would you like to see more\?/.test(t) && !/isn't on our list/.test(t) && !(await p.$('#forget')), 'texts on: ' + t);
     await p.click('#txChange'); await p.waitForSelector('#txSave'); expect((await picked(p)).join() === 'Rbvale,Saint Rbclair', 'change suburbs: theirs are chosen');
     await p.click('#txClear'); await p.click('#txSave'); expect(/at least one suburb/.test(await p.textContent('#txErr')) && !of('texts').length, 'change suburbs: at least one');
     await p.check('#txList input[value="Rbsub A"]'); await p.check('#txList input[value="Rbhill suburbs"]'); await p.click('#txSave'); await p.waitForFunction(() => /a sale in Rbsub A or Rbhill suburbs is published\./.test(document.querySelector('#own').textContent));

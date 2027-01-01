@@ -46,7 +46,7 @@
 //   text_open: a code from a text (?s=): the person's own link (the token), the number is checked, and (077) the suburb the text was about.
 //            (078) And the page it opens (view): one home with its price and the text's other homes by address only, or "Your texts are on".
 //   texts_run, texts_replies: (071) only from the database's own cron jobs, with the x-texts-secret header (the secret is made by
-//            the database and read here with report_texts_secret; it is never in a file). texts_run sends the day's sold texts
+//            the database and read here with report_texts_secret; it is never in a file). texts_run sends the week's sale texts (130: Saturday 11am; on other days only first texts held back)
 //            (second review: in batches of up to 100, stopping before the function's time limit; the rest are let go, so the next
 //            run sends them); texts_replies reads replies, page after page: a STOP stops that number at once, and a stop with more
 //            words than the bare one, and any other reply, is emailed to Tim once. (third review) A read that is starved (a full page of
@@ -278,7 +278,7 @@ export function textsCapEmail(limit?: unknown): { subject: string; html: string 
   return {
     subject: "Sales report: the day's texts limit was reached",
     html: box(`<p>The Dunedin Sales Report has sent ${n} texts in the last 24 hours, the most it sends in a day, so no more go out for now.</p>
-<p>New sign-ups for home sale texts are kept, and their first text goes in the morning. Someone asking for texts inside their report sees "Texts are very busy just now. Please try again tomorrow." If some of today's home sale texts were still to go, those people get them tomorrow.</p>
+<p>New sign-ups for home sale texts are kept, and their first text goes in the morning. Someone asking for texts inside their report sees "Texts are very busy just now. Please try again tomorrow." If some of Saturday's home sale texts were still to go, those people get theirs the next Saturday, ahead of everyone else.</p>
 <p>It opens again by itself as the day's texts age. Nothing needs doing. If it keeps happening, ask for the limit to be looked at. This email is sent once a day at most.</p>
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
@@ -311,7 +311,7 @@ export function starvedEmail(): { subject: string; html: string } {
   return {
     subject: "Sales report: replies to texts may be missed",
     html: box(`<p>The Dunedin Sales Report reads the replies to its texts every 15 minutes. Just now it couldn't get to them all: replies to the portal's texts may be buried among the other replies on your MessageNet account (your own web-to-text and LockedOn replies), so a STOP from someone may be missed.</p>
-<p>To be safe, the report sends no new texts until it can read its replies cleanly again. It keeps reading them, and starts texting again by itself once it can.</p>
+<p>To be safe, the report sends no new texts until it can read its replies cleanly again. It keeps reading them, and starts texting again by itself once it can. Sale texts missed on a Saturday go the next Saturday.</p>
 <p>The fix is a MessageNet sub-account just for the portal, with its own API key. Once you have made it in MessageNet, ask for the portal's texting key to be changed to the new one. Nothing else changes.</p>
 <p>This email is sent once a day at most.</p>
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
@@ -325,7 +325,7 @@ export function staleEmail(since: unknown): { subject: string; html: string } {
   return {
     subject: "Sales report: portal texts are paused",
     html: box(`<p>Portal texts are paused because replies to them could not be read since ${when ? esc(when) : "texting was switched on"}.</p>
-<p>The Dunedin Sales Report reads the replies to its texts every 15 minutes, so that a STOP is always seen. Until it can read them again, it sends no new texts. It keeps trying, and starts texting again by itself once it can.</p>
+<p>The Dunedin Sales Report reads the replies to its texts every 15 minutes, so that a STOP is always seen. Until it can read them again, it sends no new texts. It keeps trying, and starts texting again by itself once it can. Sale texts missed on a Saturday go the next Saturday.</p>
 <p>If this keeps happening, ask for the portal's texting (MessageNet) to be looked at.</p>
 <p>This email is sent once a day at most.</p>
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
