@@ -2,9 +2,9 @@
 -- texted is never texted again. 129's own undo only after this one.
 set local lock_timeout = '5s';
 do $x$ begin
-  if md5(pg_get_functiondef('public.report_text_sales(text[],jsonb,text)'::regprocedure)) <> '04f37dc531eb6ca1ca14955be2f38d94'
-     or md5(pg_get_functiondef('public.report_text_confirm(text[],text)'::regprocedure)) <> '7dafc99862f94b345604ca152d841bfe'
-     or md5(pg_get_functiondef('public.report_texts_ask()'::regprocedure)) <> '42c52da85246e22c54b3208c9fc736f0'
+  if md5(pg_get_functiondef('public.report_text_sales(text[],jsonb,text)'::regprocedure)) <> '7e3b24ce6804b218dba5162526a30ade'
+     or md5(pg_get_functiondef('public.report_text_confirm(text[],text)'::regprocedure)) <> 'a608451b516fff5f2b13627020c775f5'
+     or md5(pg_get_functiondef('public.report_texts_ask()'::regprocedure)) <> '4b221984687c59726fe7432488132c52'
      or md5(pg_get_functiondef('public.report_texts_run()'::regprocedure)) <> 'dc5175d80407dbac2d6c1e956d5a409d' then
     raise exception 'One of the sale texts'' functions has changed since this was written. Nothing was undone';
   end if;

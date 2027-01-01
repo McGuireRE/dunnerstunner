@@ -205,7 +205,7 @@ update public.sales_runs set closed_month = null, closed_at = null
 -- during the week"). Until now they went at 10am on any day there were new sales. NEEDS 129.
 --
 -- One text a number a week, with every new sale in all the suburbs it chose, also when it signed up more than once. No new sale, no text.
--- Every home by address and sold date while they all fit; when they don't, how many in each suburb. Never a price.
+-- It is called the Saturday Sales Summary (Tim, 1:18pm the same day). Every home by address and sold date while they all fit; when they don't, how many in each suburb. Never a price.
 -- The hour is NZ time, summer and winter: the job is called at 22:00, 22:30, 23:00 and 23:30 UTC and goes on only when it is 11 here. On a
 -- Saturday it runs at 11:00 and again at 11:30, for a text the first run couldn't send; a number that had one gets no second.
 -- Every other day it still runs once (11am, it was 10am), for what isn't a sale text: a first text the day's limit held back, and the
@@ -239,6 +239,7 @@ CREATE OR REPLACE FUNCTION public.report_text_sales(p_entries text[], p_sales js
 AS $function$
 declare n int := jsonb_array_length(coalesce(p_sales, '[]'::jsonb)); hit text[] := public.report_text_hit(p_entries, p_sales); en text; many boolean;
   tail text; t text; k int; a text; d date; sold text; ads text[] := '{}'; cnt text[]; num int[]; m int; rest int;   -- 130
+  nm constant text := 'Saturday Sales Summary. ';   -- 130: Tim's name for it (1 January 2027, 1:18pm)
   sign text := p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.';   -- 078
 begin
   if n = 0 then raise exception 'No sale to text'; end if;
@@ -253,7 +254,7 @@ begin
     sold := coalesce(', sold ' || to_char(d, 'FMDD FMMonth') || case when extract(year from d) <> extract(year from now() at time zone 'Pacific/Auckland') then to_char(d, ' YYYY') else '' end, '');
     ads := ads || (a || sold);
   end loop;
-  t := case when n = 1 then 'Sale' else n || ' sales' end || ' published in ' || en;
+  t := nm || case when n = 1 then 'Sale' else n || ' sales' end || ' published' || case when n > 1 and cardinality(hit) > 1 then '' else ' in ' || en end;   -- 130: each address says its suburb
   if n <= 8 and length(t || ': ' || array_to_string(ads, '; ') || '.' || tail) <= 306 then return t || ': ' || array_to_string(ads, '; ') || '.' || tail; end if;
   if n = 1 then   -- 090: one home whose date doesn't fit, then not the address either
     return case when length(t || ': ' || a || '.' || tail) <= 306 then t || ': ' || a || '.' else t || '.' end || tail;
@@ -271,11 +272,11 @@ begin
   m := coalesce(cardinality(cnt), 0);
   for k in reverse m .. 1 loop
     rest := n - (select sum(v) from unnest(num[1:k]) v);
-    t := n || ' sales published: ' || case when k = 1 then cnt[1] when rest > 0 then array_to_string(cnt[1:k], ', ') else array_to_string(cnt[1:k - 1], ', ') || ' and ' || cnt[k] end
+    t := nm || n || ' sales published: ' || case when k = 1 then cnt[1] when rest > 0 then array_to_string(cnt[1:k], ', ') else array_to_string(cnt[1:k - 1], ', ') || ' and ' || cnt[k] end
       || case when rest > 0 then ', and ' || rest || ' more in your other suburbs' else '' end || '.';
     if length(t || tail) <= 306 then return t || tail; end if;
   end loop;
-  return n || ' sales published in your suburbs.' || tail;
+  return nm || n || ' sales published in your suburbs.' || tail;
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.report_text_confirm(p_entries text[], p_link text)
@@ -284,7 +285,7 @@ CREATE OR REPLACE FUNCTION public.report_text_confirm(p_entries text[], p_link t
  STABLE
  SET search_path TO 'public'
 AS $function$
-  select 'You''re signed up for home sale texts in ' || public.report_text_names(p_entries) || ', on Saturdays at about 11am. Tap to confirm: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
+  select 'You''re signed up for the Saturday Sales Summary for ' || public.report_text_names(p_entries) || ', at about 11am. Tap to confirm: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
 $function$
 ;
 
@@ -294,7 +295,7 @@ CREATE OR REPLACE FUNCTION public.report_texts_ask()
  IMMUTABLE
  SET search_path TO 'public'
 AS $function$
-  select jsonb_build_object('heading', 'Know what''s sold near you', 'line', 'One text a week, on Saturday at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.',   -- 130
+  select jsonb_build_object('heading', 'Know what''s sold near you', 'line', 'The Saturday Sales Summary: one text a week, at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.',   -- 130
     'note', 'No new sales, no text. Sales are published after the agent records them, so a text can come days or weeks after the sold sign.',   -- 130
     'button', 'Text me about sales near me',   -- 090
     'words', 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.',
@@ -425,7 +426,7 @@ end $mm$;$mig$;
 -- during the week"). Until now they went at 10am on any day there were new sales. NEEDS 129.
 --
 -- One text a number a week, with every new sale in all the suburbs it chose, also when it signed up more than once. No new sale, no text.
--- Every home by address and sold date while they all fit; when they don't, how many in each suburb. Never a price.
+-- It is called the Saturday Sales Summary (Tim, 1:18pm the same day). Every home by address and sold date while they all fit; when they don't, how many in each suburb. Never a price.
 -- The hour is NZ time, summer and winter: the job is called at 22:00, 22:30, 23:00 and 23:30 UTC and goes on only when it is 11 here. On a
 -- Saturday it runs at 11:00 and again at 11:30, for a text the first run couldn't send; a number that had one gets no second.
 -- Every other day it still runs once (11am, it was 10am), for what isn't a sale text: a first text the day's limit held back, and the
@@ -459,6 +460,7 @@ CREATE OR REPLACE FUNCTION public.report_text_sales(p_entries text[], p_sales js
 AS $function$
 declare n int := jsonb_array_length(coalesce(p_sales, '[]'::jsonb)); hit text[] := public.report_text_hit(p_entries, p_sales); en text; many boolean;
   tail text; t text; k int; a text; d date; sold text; ads text[] := '{}'; cnt text[]; num int[]; m int; rest int;   -- 130
+  nm constant text := 'Saturday Sales Summary. ';   -- 130: Tim's name for it (1 January 2027, 1:18pm)
   sign text := p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.';   -- 078
 begin
   if n = 0 then raise exception 'No sale to text'; end if;
@@ -473,7 +475,7 @@ begin
     sold := coalesce(', sold ' || to_char(d, 'FMDD FMMonth') || case when extract(year from d) <> extract(year from now() at time zone 'Pacific/Auckland') then to_char(d, ' YYYY') else '' end, '');
     ads := ads || (a || sold);
   end loop;
-  t := case when n = 1 then 'Sale' else n || ' sales' end || ' published in ' || en;
+  t := nm || case when n = 1 then 'Sale' else n || ' sales' end || ' published' || case when n > 1 and cardinality(hit) > 1 then '' else ' in ' || en end;   -- 130: each address says its suburb
   if n <= 8 and length(t || ': ' || array_to_string(ads, '; ') || '.' || tail) <= 306 then return t || ': ' || array_to_string(ads, '; ') || '.' || tail; end if;
   if n = 1 then   -- 090: one home whose date doesn't fit, then not the address either
     return case when length(t || ': ' || a || '.' || tail) <= 306 then t || ': ' || a || '.' else t || '.' end || tail;
@@ -491,11 +493,11 @@ begin
   m := coalesce(cardinality(cnt), 0);
   for k in reverse m .. 1 loop
     rest := n - (select sum(v) from unnest(num[1:k]) v);
-    t := n || ' sales published: ' || case when k = 1 then cnt[1] when rest > 0 then array_to_string(cnt[1:k], ', ') else array_to_string(cnt[1:k - 1], ', ') || ' and ' || cnt[k] end
+    t := nm || n || ' sales published: ' || case when k = 1 then cnt[1] when rest > 0 then array_to_string(cnt[1:k], ', ') else array_to_string(cnt[1:k - 1], ', ') || ' and ' || cnt[k] end
       || case when rest > 0 then ', and ' || rest || ' more in your other suburbs' else '' end || '.';
     if length(t || tail) <= 306 then return t || tail; end if;
   end loop;
-  return n || ' sales published in your suburbs.' || tail;
+  return nm || n || ' sales published in your suburbs.' || tail;
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.report_text_confirm(p_entries text[], p_link text)
@@ -504,7 +506,7 @@ CREATE OR REPLACE FUNCTION public.report_text_confirm(p_entries text[], p_link t
  STABLE
  SET search_path TO 'public'
 AS $function$
-  select 'You''re signed up for home sale texts in ' || public.report_text_names(p_entries) || ', on Saturdays at about 11am. Tap to confirm: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
+  select 'You''re signed up for the Saturday Sales Summary for ' || public.report_text_names(p_entries) || ', at about 11am. Tap to confirm: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
 $function$
 ;
 
@@ -514,7 +516,7 @@ CREATE OR REPLACE FUNCTION public.report_texts_ask()
  IMMUTABLE
  SET search_path TO 'public'
 AS $function$
-  select jsonb_build_object('heading', 'Know what''s sold near you', 'line', 'One text a week, on Saturday at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.',   -- 130
+  select jsonb_build_object('heading', 'Know what''s sold near you', 'line', 'The Saturday Sales Summary: one text a week, at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.',   -- 130
     'note', 'No new sales, no text. Sales are published after the agent records them, so a text can come days or weeks after the sold sign.',   -- 130
     'button', 'Text me about sales near me',   -- 090
     'words', 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.',
@@ -637,9 +639,9 @@ end $mm$;$mig$; bad := bad || 'IT WENT ON TWICE; '; exception when others then i
 -- texted is never texted again. 129's own undo only after this one.
 set local lock_timeout = '5s';
 do $x$ begin
-  if md5(pg_get_functiondef('public.report_text_sales(text[],jsonb,text)'::regprocedure)) <> '04f37dc531eb6ca1ca14955be2f38d94'
-     or md5(pg_get_functiondef('public.report_text_confirm(text[],text)'::regprocedure)) <> '7dafc99862f94b345604ca152d841bfe'
-     or md5(pg_get_functiondef('public.report_texts_ask()'::regprocedure)) <> '42c52da85246e22c54b3208c9fc736f0'
+  if md5(pg_get_functiondef('public.report_text_sales(text[],jsonb,text)'::regprocedure)) <> '7e3b24ce6804b218dba5162526a30ade'
+     or md5(pg_get_functiondef('public.report_text_confirm(text[],text)'::regprocedure)) <> 'a608451b516fff5f2b13627020c775f5'
+     or md5(pg_get_functiondef('public.report_texts_ask()'::regprocedure)) <> '4b221984687c59726fe7432488132c52'
      or md5(pg_get_functiondef('public.report_texts_run()'::regprocedure)) <> 'dc5175d80407dbac2d6c1e956d5a409d' then
     raise exception 'One of the sale texts'' functions has changed since this was written. Nothing was undone';
   end if;
@@ -810,7 +812,7 @@ drop function public.report_texts_weekly(timestamptz);$und$;
 -- during the week"). Until now they went at 10am on any day there were new sales. NEEDS 129.
 --
 -- One text a number a week, with every new sale in all the suburbs it chose, also when it signed up more than once. No new sale, no text.
--- Every home by address and sold date while they all fit; when they don't, how many in each suburb. Never a price.
+-- It is called the Saturday Sales Summary (Tim, 1:18pm the same day). Every home by address and sold date while they all fit; when they don't, how many in each suburb. Never a price.
 -- The hour is NZ time, summer and winter: the job is called at 22:00, 22:30, 23:00 and 23:30 UTC and goes on only when it is 11 here. On a
 -- Saturday it runs at 11:00 and again at 11:30, for a text the first run couldn't send; a number that had one gets no second.
 -- Every other day it still runs once (11am, it was 10am), for what isn't a sale text: a first text the day's limit held back, and the
@@ -844,6 +846,7 @@ CREATE OR REPLACE FUNCTION public.report_text_sales(p_entries text[], p_sales js
 AS $function$
 declare n int := jsonb_array_length(coalesce(p_sales, '[]'::jsonb)); hit text[] := public.report_text_hit(p_entries, p_sales); en text; many boolean;
   tail text; t text; k int; a text; d date; sold text; ads text[] := '{}'; cnt text[]; num int[]; m int; rest int;   -- 130
+  nm constant text := 'Saturday Sales Summary. ';   -- 130: Tim's name for it (1 January 2027, 1:18pm)
   sign text := p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.';   -- 078
 begin
   if n = 0 then raise exception 'No sale to text'; end if;
@@ -858,7 +861,7 @@ begin
     sold := coalesce(', sold ' || to_char(d, 'FMDD FMMonth') || case when extract(year from d) <> extract(year from now() at time zone 'Pacific/Auckland') then to_char(d, ' YYYY') else '' end, '');
     ads := ads || (a || sold);
   end loop;
-  t := case when n = 1 then 'Sale' else n || ' sales' end || ' published in ' || en;
+  t := nm || case when n = 1 then 'Sale' else n || ' sales' end || ' published' || case when n > 1 and cardinality(hit) > 1 then '' else ' in ' || en end;   -- 130: each address says its suburb
   if n <= 8 and length(t || ': ' || array_to_string(ads, '; ') || '.' || tail) <= 306 then return t || ': ' || array_to_string(ads, '; ') || '.' || tail; end if;
   if n = 1 then   -- 090: one home whose date doesn't fit, then not the address either
     return case when length(t || ': ' || a || '.' || tail) <= 306 then t || ': ' || a || '.' else t || '.' end || tail;
@@ -876,11 +879,11 @@ begin
   m := coalesce(cardinality(cnt), 0);
   for k in reverse m .. 1 loop
     rest := n - (select sum(v) from unnest(num[1:k]) v);
-    t := n || ' sales published: ' || case when k = 1 then cnt[1] when rest > 0 then array_to_string(cnt[1:k], ', ') else array_to_string(cnt[1:k - 1], ', ') || ' and ' || cnt[k] end
+    t := nm || n || ' sales published: ' || case when k = 1 then cnt[1] when rest > 0 then array_to_string(cnt[1:k], ', ') else array_to_string(cnt[1:k - 1], ', ') || ' and ' || cnt[k] end
       || case when rest > 0 then ', and ' || rest || ' more in your other suburbs' else '' end || '.';
     if length(t || tail) <= 306 then return t || tail; end if;
   end loop;
-  return n || ' sales published in your suburbs.' || tail;
+  return nm || n || ' sales published in your suburbs.' || tail;
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.report_text_confirm(p_entries text[], p_link text)
@@ -889,7 +892,7 @@ CREATE OR REPLACE FUNCTION public.report_text_confirm(p_entries text[], p_link t
  STABLE
  SET search_path TO 'public'
 AS $function$
-  select 'You''re signed up for home sale texts in ' || public.report_text_names(p_entries) || ', on Saturdays at about 11am. Tap to confirm: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
+  select 'You''re signed up for the Saturday Sales Summary for ' || public.report_text_names(p_entries) || ', at about 11am. Tap to confirm: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
 $function$
 ;
 
@@ -899,7 +902,7 @@ CREATE OR REPLACE FUNCTION public.report_texts_ask()
  IMMUTABLE
  SET search_path TO 'public'
 AS $function$
-  select jsonb_build_object('heading', 'Know what''s sold near you', 'line', 'One text a week, on Saturday at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.',   -- 130
+  select jsonb_build_object('heading', 'Know what''s sold near you', 'line', 'The Saturday Sales Summary: one text a week, at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.',   -- 130
     'note', 'No new sales, no text. Sales are published after the agent records them, so a text can come days or weeks after the sold sign.',   -- 130
     'button', 'Text me about sales near me',   -- 090
     'words', 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.',
@@ -1045,7 +1048,7 @@ end $mm$;$mig$;
 -- during the week"). Until now they went at 10am on any day there were new sales. NEEDS 129.
 --
 -- One text a number a week, with every new sale in all the suburbs it chose, also when it signed up more than once. No new sale, no text.
--- Every home by address and sold date while they all fit; when they don't, how many in each suburb. Never a price.
+-- It is called the Saturday Sales Summary (Tim, 1:18pm the same day). Every home by address and sold date while they all fit; when they don't, how many in each suburb. Never a price.
 -- The hour is NZ time, summer and winter: the job is called at 22:00, 22:30, 23:00 and 23:30 UTC and goes on only when it is 11 here. On a
 -- Saturday it runs at 11:00 and again at 11:30, for a text the first run couldn't send; a number that had one gets no second.
 -- Every other day it still runs once (11am, it was 10am), for what isn't a sale text: a first text the day's limit held back, and the
@@ -1079,6 +1082,7 @@ CREATE OR REPLACE FUNCTION public.report_text_sales(p_entries text[], p_sales js
 AS $function$
 declare n int := jsonb_array_length(coalesce(p_sales, '[]'::jsonb)); hit text[] := public.report_text_hit(p_entries, p_sales); en text; many boolean;
   tail text; t text; k int; a text; d date; sold text; ads text[] := '{}'; cnt text[]; num int[]; m int; rest int;   -- 130
+  nm constant text := 'Saturday Sales Summary. ';   -- 130: Tim's name for it (1 January 2027, 1:18pm)
   sign text := p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.';   -- 078
 begin
   if n = 0 then raise exception 'No sale to text'; end if;
@@ -1093,7 +1097,7 @@ begin
     sold := coalesce(', sold ' || to_char(d, 'FMDD FMMonth') || case when extract(year from d) <> extract(year from now() at time zone 'Pacific/Auckland') then to_char(d, ' YYYY') else '' end, '');
     ads := ads || (a || sold);
   end loop;
-  t := case when n = 1 then 'Sale' else n || ' sales' end || ' published in ' || en;
+  t := nm || case when n = 1 then 'Sale' else n || ' sales' end || ' published' || case when n > 1 and cardinality(hit) > 1 then '' else ' in ' || en end;   -- 130: each address says its suburb
   if n <= 8 and length(t || ': ' || array_to_string(ads, '; ') || '.' || tail) <= 306 then return t || ': ' || array_to_string(ads, '; ') || '.' || tail; end if;
   if n = 1 then   -- 090: one home whose date doesn't fit, then not the address either
     return case when length(t || ': ' || a || '.' || tail) <= 306 then t || ': ' || a || '.' else t || '.' end || tail;
@@ -1111,11 +1115,11 @@ begin
   m := coalesce(cardinality(cnt), 0);
   for k in reverse m .. 1 loop
     rest := n - (select sum(v) from unnest(num[1:k]) v);
-    t := n || ' sales published: ' || case when k = 1 then cnt[1] when rest > 0 then array_to_string(cnt[1:k], ', ') else array_to_string(cnt[1:k - 1], ', ') || ' and ' || cnt[k] end
+    t := nm || n || ' sales published: ' || case when k = 1 then cnt[1] when rest > 0 then array_to_string(cnt[1:k], ', ') else array_to_string(cnt[1:k - 1], ', ') || ' and ' || cnt[k] end
       || case when rest > 0 then ', and ' || rest || ' more in your other suburbs' else '' end || '.';
     if length(t || tail) <= 306 then return t || tail; end if;
   end loop;
-  return n || ' sales published in your suburbs.' || tail;
+  return nm || n || ' sales published in your suburbs.' || tail;
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.report_text_confirm(p_entries text[], p_link text)
@@ -1124,7 +1128,7 @@ CREATE OR REPLACE FUNCTION public.report_text_confirm(p_entries text[], p_link t
  STABLE
  SET search_path TO 'public'
 AS $function$
-  select 'You''re signed up for home sale texts in ' || public.report_text_names(p_entries) || ', on Saturdays at about 11am. Tap to confirm: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
+  select 'You''re signed up for the Saturday Sales Summary for ' || public.report_text_names(p_entries) || ', at about 11am. Tap to confirm: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
 $function$
 ;
 
@@ -1134,7 +1138,7 @@ CREATE OR REPLACE FUNCTION public.report_texts_ask()
  IMMUTABLE
  SET search_path TO 'public'
 AS $function$
-  select jsonb_build_object('heading', 'Know what''s sold near you', 'line', 'One text a week, on Saturday at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.',   -- 130
+  select jsonb_build_object('heading', 'Know what''s sold near you', 'line', 'The Saturday Sales Summary: one text a week, at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.',   -- 130
     'note', 'No new sales, no text. Sales are published after the agent records them, so a text can come days or weeks after the sold sign.',   -- 130
     'button', 'Text me about sales near me',   -- 090
     'words', 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.',
@@ -1256,12 +1260,12 @@ end $mm$;$mig$;
     dd := ', sold ' || to_char(td - 9, 'FMDD FMMonth') || case when extract(year from td - 9) <> extract(year from td) then to_char(td - 9, ' YYYY') else '' end;
     create temp table t130 (n int, chosen text[], sold jsonb, want text) on commit drop;
     insert into t130 values
-      (1, array['Rcvale'], '[["","12 Sample Street","Rcvale"]]', 'Sale published in Rcvale: 12 Sample Street' || dd || '. See the home and its price: ' || lk),
-      (2, array['Rcvale', 'Rchill'], '[["","12 Sample Street","Rcvale"],["","4 Sample Road","Rchill"]]', '2 sales published in Rcvale and Rchill: 12 Sample Street, Rcvale' || dd || '; 4 Sample Road, Rchill' || dd || '. See the first one and its price: ' || lk),
-      (3, array['Rcvale'], '[["","1 Ash St","Rcvale"],["","2 Ash St","Rcvale"],["","3 Ash St","Rcvale"]]', '3 sales published in Rcvale: 1 Ash St' || dd || '; 2 Ash St' || dd || '; 3 Ash St' || dd || '. See the first one and its price: ' || lk),
-      (4, array['Rcvale'], (select jsonb_agg(jsonb_build_array('', i || ' Sample Street', 'Rcvale')) from generate_series(1, 7) i), '7 sales published in Rcvale. See the latest one and its price: ' || lk),
+      (1, array['Rcvale'], '[["","12 Sample Street","Rcvale"]]', 'Saturday Sales Summary. Sale published in Rcvale: 12 Sample Street' || dd || '. See the home and its price: ' || lk),
+      (2, array['Rcvale', 'Rchill'], '[["","12 Sample Street","Rcvale"],["","4 Sample Road","Rchill"]]', 'Saturday Sales Summary. 2 sales published: 12 Sample Street, Rcvale' || dd || '; 4 Sample Road, Rchill' || dd || '. See the first one and its price: ' || lk),
+      (3, array['Rcvale'], '[["","1 Ash St","Rcvale"],["","2 Ash St","Rcvale"],["","3 Ash St","Rcvale"]]', 'Saturday Sales Summary. 3 sales published in Rcvale: 1 Ash St' || dd || '; 2 Ash St' || dd || '; 3 Ash St' || dd || '. See the first one and its price: ' || lk),
+      (4, array['Rcvale'], (select jsonb_agg(jsonb_build_array('', i || ' Sample Street', 'Rcvale')) from generate_series(1, 7) i), 'Saturday Sales Summary. 7 sales published in Rcvale. See the latest one and its price: ' || lk),
       (5, array['Rcbay', 'Rcvale', 'Rchill', 'Rcnone'], (select jsonb_agg(jsonb_build_array('', i || ' Sample Street', case when i <= 5 then 'Rcvale' when i <= 9 then 'Rchill' else 'Rcbay' end)) from generate_series(1, 12) i),
-        '12 sales published: Rcvale 5, Rchill 4 and Rcbay 3. See the latest one and its price: ' || lk);
+        'Saturday Sales Summary. 12 sales published: Rcvale 5, Rchill 4 and Rcbay 3. See the latest one and its price: ' || lk);
     for r in select * from t130 order by n loop
       select jsonb_agg(e || jsonb_build_array(to_char(td - 9, 'YYYY-MM-DD'), 987654)) into j from jsonb_array_elements(r.sold) e;
       one := public.report_text_sales(r.chosen, j, lk);
@@ -1272,7 +1276,7 @@ end $mm$;$mig$;
     if j is not null then
       x := j->'suburbs'->>0;
       one := public.report_text_sales(array[j->>'name', x], (select jsonb_agg(jsonb_build_array('', i || ' A Very Long Sample Street Name', case when i <= 6 then x else j->'suburbs'->>1 end, to_char(td, 'YYYY-MM-DD'), 1)) from generate_series(1, 8) i), lk);
-      if x <> j->>'name' and one not like '8 sales published: ' || public.report_text_gsm(x) || ' 6 and ' || public.report_text_gsm(j->>'name') || ' 2.%' then bad := bad || 'A GROUP AND ITS SUBURB READ: ' || one || '; '; else n_ok := n_ok + 1; end if;
+      if x <> j->>'name' and one not like 'Saturday Sales Summary. 8 sales published: ' || public.report_text_gsm(x) || ' 6 and ' || public.report_text_gsm(j->>'name') || ' 2.%' then bad := bad || 'A GROUP AND ITS SUBURB READ: ' || one || '; '; else n_ok := n_ok + 1; end if;
     end if;
     -- a great many suburbs with long names, every size of week: never longer than two texts, never a price, and the counts always add up
     names := array(select 'Rc ' || repeat(chr(97 + i % 26), 3 + (i * 7) % 24) || ' Bay ' || i from generate_series(1, 40) i);
@@ -1287,7 +1291,7 @@ end $mm$;$mig$;
     end loop;
     if bad = '' then n_ok := n_ok + 1; end if;
     one := public.report_text_confirm(array['Rcvale', 'Rchill'], lk);
-    if one <> 'You''re signed up for home sale texts in Rcvale and Rchill, on Saturdays at about 11am. Tap to confirm: ' || lk || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.' then bad := bad || 'THE FIRST TEXT READS: ' || one || '; '; else n_ok := n_ok + 1; end if;
+    if one <> 'You''re signed up for the Saturday Sales Summary for Rcvale and Rchill, at about 11am. Tap to confirm: ' || lk || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.' then bad := bad || 'THE FIRST TEXT READS: ' || one || '; '; else n_ok := n_ok + 1; end if;
     if length(public.report_text_confirm(names, lk)) > 306 or length(public.report_text_confirm(array[repeat('a', 60), repeat('b', 60)], lk)) > 306 or length(public.report_text_confirm(array[repeat('a', 45), repeat('b', 45), 'c'], lk)) > 306 then bad := bad || 'THE FIRST TEXT IS TOO LONG; '; else n_ok := n_ok + 1; end if;
     raise exception 'PIECE3';
   exception when others then if sqlerrm <> 'PIECE3' then bad := bad || 'PIECE 3 STOPPED: ' || sqlerrm || '; '; end if;
@@ -1300,7 +1304,7 @@ end $mm$;$mig$;
 -- during the week"). Until now they went at 10am on any day there were new sales. NEEDS 129.
 --
 -- One text a number a week, with every new sale in all the suburbs it chose, also when it signed up more than once. No new sale, no text.
--- Every home by address and sold date while they all fit; when they don't, how many in each suburb. Never a price.
+-- It is called the Saturday Sales Summary (Tim, 1:18pm the same day). Every home by address and sold date while they all fit; when they don't, how many in each suburb. Never a price.
 -- The hour is NZ time, summer and winter: the job is called at 22:00, 22:30, 23:00 and 23:30 UTC and goes on only when it is 11 here. On a
 -- Saturday it runs at 11:00 and again at 11:30, for a text the first run couldn't send; a number that had one gets no second.
 -- Every other day it still runs once (11am, it was 10am), for what isn't a sale text: a first text the day's limit held back, and the
@@ -1334,6 +1338,7 @@ CREATE OR REPLACE FUNCTION public.report_text_sales(p_entries text[], p_sales js
 AS $function$
 declare n int := jsonb_array_length(coalesce(p_sales, '[]'::jsonb)); hit text[] := public.report_text_hit(p_entries, p_sales); en text; many boolean;
   tail text; t text; k int; a text; d date; sold text; ads text[] := '{}'; cnt text[]; num int[]; m int; rest int;   -- 130
+  nm constant text := 'Saturday Sales Summary. ';   -- 130: Tim's name for it (1 January 2027, 1:18pm)
   sign text := p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.';   -- 078
 begin
   if n = 0 then raise exception 'No sale to text'; end if;
@@ -1348,7 +1353,7 @@ begin
     sold := coalesce(', sold ' || to_char(d, 'FMDD FMMonth') || case when extract(year from d) <> extract(year from now() at time zone 'Pacific/Auckland') then to_char(d, ' YYYY') else '' end, '');
     ads := ads || (a || sold);
   end loop;
-  t := case when n = 1 then 'Sale' else n || ' sales' end || ' published in ' || en;
+  t := nm || case when n = 1 then 'Sale' else n || ' sales' end || ' published' || case when n > 1 and cardinality(hit) > 1 then '' else ' in ' || en end;   -- 130: each address says its suburb
   if n <= 8 and length(t || ': ' || array_to_string(ads, '; ') || '.' || tail) <= 306 then return t || ': ' || array_to_string(ads, '; ') || '.' || tail; end if;
   if n = 1 then   -- 090: one home whose date doesn't fit, then not the address either
     return case when length(t || ': ' || a || '.' || tail) <= 306 then t || ': ' || a || '.' else t || '.' end || tail;
@@ -1366,11 +1371,11 @@ begin
   m := coalesce(cardinality(cnt), 0);
   for k in reverse m .. 1 loop
     rest := n - (select sum(v) from unnest(num[1:k]) v);
-    t := n || ' sales published: ' || case when k = 1 then cnt[1] when rest > 0 then array_to_string(cnt[1:k], ', ') else array_to_string(cnt[1:k - 1], ', ') || ' and ' || cnt[k] end
+    t := nm || n || ' sales published: ' || case when k = 1 then cnt[1] when rest > 0 then array_to_string(cnt[1:k], ', ') else array_to_string(cnt[1:k - 1], ', ') || ' and ' || cnt[k] end
       || case when rest > 0 then ', and ' || rest || ' more in your other suburbs' else '' end || '.';
     if length(t || tail) <= 306 then return t || tail; end if;
   end loop;
-  return n || ' sales published in your suburbs.' || tail;
+  return nm || n || ' sales published in your suburbs.' || tail;
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.report_text_confirm(p_entries text[], p_link text)
@@ -1379,7 +1384,7 @@ CREATE OR REPLACE FUNCTION public.report_text_confirm(p_entries text[], p_link t
  STABLE
  SET search_path TO 'public'
 AS $function$
-  select 'You''re signed up for home sale texts in ' || public.report_text_names(p_entries) || ', on Saturdays at about 11am. Tap to confirm: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
+  select 'You''re signed up for the Saturday Sales Summary for ' || public.report_text_names(p_entries) || ', at about 11am. Tap to confirm: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
 $function$
 ;
 
@@ -1389,7 +1394,7 @@ CREATE OR REPLACE FUNCTION public.report_texts_ask()
  IMMUTABLE
  SET search_path TO 'public'
 AS $function$
-  select jsonb_build_object('heading', 'Know what''s sold near you', 'line', 'One text a week, on Saturday at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.',   -- 130
+  select jsonb_build_object('heading', 'Know what''s sold near you', 'line', 'The Saturday Sales Summary: one text a week, at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.',   -- 130
     'note', 'No new sales, no text. Sales are published after the agent records them, so a text can come days or weeks after the sold sign.',   -- 130
     'button', 'Text me about sales near me',   -- 090
     'words', 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.',
@@ -1532,7 +1537,7 @@ end $mm$;$mig$;
     perform set_config('t130.open', 'yes', true);
     j := public.report_texts_run();
     if (select count(*) from jsonb_array_elements(j->'texts')) <> 3 or (select count(distinct e->>'to') from jsonb_array_elements(j->'texts') e) <> 3 then bad := bad || 'TEXTS ON THE SATURDAY: ' || (select coalesce(string_agg(e->>'to', ','), 'none') from jsonb_array_elements(j->'texts') e) || '; '; else n_ok := n_ok + 1; end if;
-    for r in select * from (values ('+642999999391', '1,2,3', '3 sales published'), ('+642999999392', '1,2,4', '3 sales published%Rcvale%Rcbay'), ('+642999999396', '3', 'Sale published in Rchill: 3 Rcweek Street')) v(t, homes, says) loop
+    for r in select * from (values ('+642999999391', '1,2,3', 'Saturday Sales Summary. 3 sales published:'), ('+642999999392', '1,2,4', 'Saturday Sales Summary. 3 sales published:%Rcvale%Rcbay'), ('+642999999396', '3', 'Saturday Sales Summary. Sale published in Rchill: 3 Rcweek Street')) v(t, homes, says) loop
       select string_agg(split_part(m.address, ' ', 1), ',' order by m.address) into x from public.text_log g join public.market_sales m on m.id = any (g.sale_ids) where g.to_norm = r.t and g.purpose = 'report_sold';
       select e->>'body' into y from jsonb_array_elements(j->'texts') e where e->>'to' = r.t;
       if x is distinct from r.homes or y not like r.says || '%' or y ~ '50000|\$' or length(y) > 306 then bad := bad || right(r.t, 1) || ' GOT ' || coalesce(x, 'none') || ': ' || coalesce(y, 'no text') || '; '; else n_ok := n_ok + 1; end if;
@@ -1562,7 +1567,7 @@ end $mm$;$mig$;
     delete from public.report_cache where id = 1;
     j := public.report_texts_run();
     select e->>'body' into y from jsonb_array_elements(j->'texts') e where e->>'to' = '+642999999391';
-    if y is null or y not like '10 sales published: Rcvale 6 and Rchill 4. See the latest one and its price: https://%' then bad := bad || 'THE BUSY WEEK READS: ' || coalesce(y, 'no text') || '; '; else n_ok := n_ok + 1; end if;
+    if y is null or y not like 'Saturday Sales Summary. 10 sales published: Rcvale 6 and Rchill 4. See the latest one and its price: https://%' then bad := bad || 'THE BUSY WEEK READS: ' || coalesce(y, 'no text') || '; '; else n_ok := n_ok + 1; end if;
     select string_agg(split_part(m.address, ' ', 1), ',' order by m.address) into x from public.text_log g join public.market_sales m on m.id = any (g.sale_ids) where g.to_norm = '+642999999392' and g.status = 'queued';
     if x is distinct from '101,102,103,104,105,106' then bad := bad || 'THE NUMBER WITH TWO SIGN-UPS GOT ' || coalesce(x, 'none') || '; '; else n_ok := n_ok + 1; end if;
     select left(m.address, 3) into x from public.text_log g join public.market_sales m on m.id = g.sale_ids[1] where g.to_norm = '+642999999391' and g.status = 'queued';

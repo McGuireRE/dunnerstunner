@@ -448,8 +448,13 @@
   // not sent yet (null: nothing touched); txList: the list is open; txMob: the mobile typed so far, kept after a change or a message.
   let txEdit = false, txAlready = false, txStoppedNow = false, txPick = null, txList = false, txMob = null;
   const txHas = T => (Array.isArray(T.suburbs) && T.suburbs.length ? T.suburbs : T.suburb ? [T.suburb] : []);
+  // (131) the time of the Saturday text: the times come from the door (none from an older one, and then nothing is offered). One tap keeps it
+  const txAt = h => h > 12 ? h - 12 + 'pm' : h + 'am', txHour = T => T.hour || 11;
+  const txTimes = (T, kept) => !T.hours ? '' : `<p class="small" id="txTL" style="margin:14px 0 6px">What time on Saturday suits you?</p><div class="chips" id="txTimes" role="group" aria-labelledby="txTL">${T.hours.map(h => `<button type="button" data-hour="${h}" aria-pressed="${h === txHour(T)}">${txAt(h)}</button>`).join('')}</div><p class="small" role="status" style="margin:0">${kept ? 'Saved.' : ''}</p>`;
+  const txTimed = go => document.querySelectorAll('#txTimes button').forEach(b => b.addEventListener('click', () => go({ hour: b.dataset.hour }, b)));
+  const txFocus = () => { const b = document.querySelector('#txTimes [aria-pressed="true"]'); if (b) b.focus({ preventScroll: true }); };
   const txDone = () => { txEdit = false; txPick = null; txList = false; txMob = null; };
-  function textsCard(msg) {
+  function textsCard(msg, kept) {
     const box = $('txCard'), T = D.texts || {};
     if (!box) return;
     if (D.reader) { box.innerHTML = ''; return; }   // 110: asked once they have a link of their own
@@ -482,7 +487,7 @@
       <p class="fine">${esc(A.words)}</p>`;
     let inner;
     if (st === 'on' && !txEdit) {
-      inner = `<p class="ok" role="status">Texts on for ${esc(andList(txHas(T)))}.</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
+      inner = `<p class="ok" role="status">Texts on for ${esc(andList(txHas(T)))}.</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}${txTimes(T, kept)}
         <div class="row"><button class="btn ghost" type="button" id="txChange">Change suburbs</button><button class="btn ghost" type="button" id="txStop">Stop texts</button></div>`;
     } else if (st === 'on') {
       inner = `${select}<p class="err" id="txErr" role="alert"${msg ? '' : ' hidden'}>${esc(msg || '')}</p>
@@ -505,7 +510,7 @@
       txAlready = !!(j && j.ok === true && j.already_texted === true);
       // (review) a first text that didn't go: only the failure, with the form to try again (never "We've texted you" above it)
       if (!j || j.ok !== true) { if (btn) btn.disabled = false; if (D.texts && D.texts.state === 'waiting') txEdit = true; textsCard(sorry(j)); return; }
-      txDone(); textsCard();
+      txDone(); textsCard('', body.hour); if (body.hour) return txFocus();
       const h = $('txBox'); if (h) h.querySelector('[role="status"]')?.setAttribute('tabindex', '-1');
     };
     // (077) the picker: a tick or a chip changes only what is chosen here; nothing is sent before the button
@@ -527,6 +532,7 @@
     if ($('txCancel')) $('txCancel').addEventListener('click', () => { txDone(); textsCard(); });
     if ($('txAgain')) $('txAgain').addEventListener('click', () => { txEdit = true; textsCard(); $('txMo').focus(); });
     if ($('txStop')) $('txStop').addEventListener('click', () => go({ stop: true }, $('txStop')));
+    txTimed(go);
   }
 
   /* ───────── the optional steps ───────── */
@@ -671,7 +677,8 @@
     if (view === 'home') {
       const h = Y.home, n = (Y.others || []).length, same = Y.others.every(x => x.suburb === h.s), show = n > 7 ? Y.others.slice(0, 6) : Y.others;
       html = `<p class="small" style="margin:0 0 4px">Sold in ${esc(h.s)} on ${soldOn(h.d)}</p>${homeTile(h)}`
-        + (n ? `<div class="card" id="others"><h2 class="h3">${n} more sold${same ? ' in ' + esc(h.s) : ''}</h2><p>${show.map(x => esc(x.address + (same || !x.suburb ? '' : ', ' + x.suburb))).join('<br>')}${n > show.length ? '<br>and ' + (n - show.length) + ' more' : ''}</p><button class="btn wide" type="button" id="seeMore">See these and more</button></div>` : card);
+        + (n ? `<div class="card" id="others"><h2 class="h3">${n} more sold${same ? ' in ' + esc(h.s) : ''}</h2><p>${show.map(x => esc(x.address + (same || !x.suburb ? '' : ', ' + x.suburb))).join('<br>')}${n > show.length ? '<br>and ' + (n - show.length) + ' more' : ''}</p><button class="btn wide" type="button" id="seeMore">See these and more</button></div>` : card)
+        + (T.state === 'on' && T.on === true && T.hours ? '<p class="small"><button class="linkbtn" type="button" id="txTime">Change my text time</button></p>' : '');
       document.title = h.a + ', ' + h.s + ' · McGuire Real Estate';
     } else if (view === 'own' || view === 'away') {
       const mine = view === 'own', at = 'in ' + (esc(sub) || 'Dunedin'), b = (v, t) => `<button class="btn ghost wide" type="button" data-own="${v}">${t}</button>`;
@@ -701,8 +708,8 @@
       } else {
         const paused = on && T.on !== true;
         html = gone + `<h1 tabindex="-1">${paused ? 'Your texts are paused' : on ? 'Your texts are on' : 'Your texts are off'}${name}</h1>
-          <p class="lede">${paused ? `Texts are paused for everyone just now. Yours${has.length ? ' for ' + esc(andList(has)) : ''} start again by themselves.` : on ? `We'll text you on Saturday at about 11am if there are new sales published in ${esc(orList(has))}. Each text opens one home, with its price.`
-            : T.number_stopped ? `Your number asked us to stop texting it. To turn your texts back on, ${X.reach((Y.look || {}).contact || {}) || 'get in touch with ' + tim1()}.` : 'We won\'t text you about sales.'}</p>${o.err ? `<p class="err" role="alert" style="margin:12px 0 0">${esc(o.err)}</p>` : ''}
+          <p class="lede">${paused ? `Texts are paused for everyone just now. Yours${has.length ? ' for ' + esc(andList(has)) : ''} start again by themselves.` : on ? `Your Saturday Sales Summary comes at about ${txAt(txHour(T))} if there are new sales published in ${esc(orList(has))}. Each text opens one home, with its price.`
+            : T.number_stopped ? `Your number asked us to stop texting it. To turn your texts back on, ${X.reach((Y.look || {}).contact || {}) || 'get in touch with ' + tim1()}.` : 'We won\'t text you about sales.'}</p>${o.err ? `<p class="err" role="alert" style="margin:12px 0 0">${esc(o.err)}</p>` : ''}${on && !paused ? txTimes(T, o.kept) : ''}
           <div class="row">${on && !paused ? '<button class="btn ghost" type="button" id="txChange">Change suburbs</button>' : ''}${on ? '<button class="btn ghost" type="button" id="txStop">Stop texts</button>' : ''}${!on && !T.number_stopped && T.on === true && has.length && A.words ? `<button class="btn ghost" type="button" id="txStart">Turn my texts back on</button>` : ''}</div>
           ${!on && !T.number_stopped && T.on === true && has.length && A.words ? `<p class="fine">For ${esc(andList(has))}. ${esc(A.words)}</p>` : ''}${note}${card}`;
       }
@@ -720,8 +727,10 @@
       const j = await call(Object.assign({ action: 'texts', token }, body));
       if (j && j.texts) Y.texts = j.texts;
       if (!j || j.ok !== true) return early('on', { err: sorry(j) });
-      chEdit = false; chPick = null; chList = false; early('on', { focus: true });
+      chEdit = false; chPick = null; chList = false; early('on', { focus: !body.hour, kept: body.hour }); if (body.hour) txFocus();
     };
+    txTimed(texts);
+    if ($('txTime')) $('txTime').addEventListener('click', () => early('on', { focus: true }));
     if ($('txStop')) $('txStop').addEventListener('click', () => texts({ stop: true }, $('txStop')));
     if ($('txStart')) $('txStart').addEventListener('click', () => { const h = txHas(Y.texts); texts({ suburb: h[0], suburbs: h, mobile: '' }, $('txStart')); });
     if ($('txChange')) $('txChange').addEventListener('click', () => { chEdit = true; chList = true; chPick = null; early('on', { focus: true }); });

@@ -136,6 +136,10 @@ const seed = () => ({
         await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.report_texts.find(x => x.id === 'RT1').suburbs = ['Rbvale', 'Rbhill', 'Rbdale']; localStorage.setItem('mockdb', JSON.stringify(d)); });
         await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1000);
         { const fx = await txt(p, '#pfTexts'); expect(/Rbvale, Rbhill, Rbdale, on since /.test(fx), '077 the fold: every suburb they chose: ' + fx); }
+        // 131: when their Saturday text comes, 11am unless they chose
+        expect(/, on since \d+ \w+, Saturdays at 11am/.test(await txt(p, '#pfTexts')), '131 the fold: 11am');
+        await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.report_texts.find(x => x.id === 'RT1').text_hour = 17; localStorage.setItem('mockdb', JSON.stringify(d)); });
+        await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1000); { const fx = await txt(p, '#pfTexts'); expect(/, on since \d+ \w+, Saturdays at 5pm/.test(fx), '131 the fold: the time they chose: ' + fx); }
         await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); delete d.report_texts.find(x => x.id === 'RT1').suburbs; localStorage.setItem('mockdb', JSON.stringify(d)); });
         for (const [chg, want] of [[{ status: 'waiting', checked_at: null }, 'Rbvale, waiting (texted, not tapped yet)'], [{ status: 'unchecked', checked_at: null }, 'Rbvale, unchecked (the text was not tapped within 7 days; nothing more goes)'],
           [{ status: 'stopped', stop_how: 'page', stopped_at: ago(2) }, 'Rbvale, stopped (stopped on their report ' + dayShort(ago(2)) + ')'], [{ kind: 'call', status: 'waiting', suburb: null, consent_at: null, consent_words: null, checked_at: null }, 'No sold texts asked for. waiting (the call text, not tapped yet)']]) {
@@ -232,7 +236,7 @@ const seed = () => ({
           expect(seen3 === want && seen2 !== seen3 && /^Last stopped \d+ \w+, \d+:\d\d[ap]m\.$/.test(seen2) && !(await side(p)), '078: the page says when they last asked to stop: ' + JSON.stringify([seen2, seen3, want])); }
         { const x = await rpc('agent_report_text_start', { p_signup: 'S1', p_stop: mark2 }); expect(mark2 !== mark1 && mark3 !== mark2 && x.error && /stopped again/.test(x.error.message), '078: one more STOP while stopped already is one he had not seen: ' + JSON.stringify([mark1, mark2, mark3, x])); }
         await p.click(RSTXT); await p.click(RSTXT); await p.waitForFunction(() => /Rbvale, on since /.test((document.querySelector('#pfTexts') || {}).innerText || '')); await p.waitForTimeout(2900);
-        expect(lifts(await dbOf()) === n0 + 1 && /Texts are back on\. They get one on Saturday at about 11am if there are new sales in their suburbs\./.test(await body()), '078: the page opened again: on, and they get the next one');
+        expect(lifts(await dbOf()) === n0 + 1 && /Texts are back on\. They get the next Saturday Sales Summary if there are new sales in their suburbs\./.test(await body()), '078: the page opened again: on, and they get the next one');
         // while texting is switched off, or held, no text is promised
         for (const set of [{ texts_on: false }, { texts_on: true, texts_replies_starved_at: new Date().toISOString() }]) {
           await pageStop(set); await p.click(RSTXT); await p.click(RSTXT); await p.waitForFunction(() => /Rbvale, on \(texting is /.test((document.querySelector('#pfTexts') || {}).innerText || '')); await p.waitForTimeout(2900);

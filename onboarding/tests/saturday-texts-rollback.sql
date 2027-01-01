@@ -67,12 +67,12 @@ begin
     dd := ', sold ' || to_char(td - 9, 'FMDD FMMonth') || case when extract(year from td - 9) <> extract(year from td) then to_char(td - 9, ' YYYY') else '' end;
     create temp table t130 (n int, chosen text[], sold jsonb, want text) on commit drop;
     insert into t130 values
-      (1, array['Rcvale'], '[["","12 Sample Street","Rcvale"]]', 'Sale published in Rcvale: 12 Sample Street' || dd || '. See the home and its price: ' || lk),
-      (2, array['Rcvale', 'Rchill'], '[["","12 Sample Street","Rcvale"],["","4 Sample Road","Rchill"]]', '2 sales published in Rcvale and Rchill: 12 Sample Street, Rcvale' || dd || '; 4 Sample Road, Rchill' || dd || '. See the first one and its price: ' || lk),
-      (3, array['Rcvale'], '[["","1 Ash St","Rcvale"],["","2 Ash St","Rcvale"],["","3 Ash St","Rcvale"]]', '3 sales published in Rcvale: 1 Ash St' || dd || '; 2 Ash St' || dd || '; 3 Ash St' || dd || '. See the first one and its price: ' || lk),
-      (4, array['Rcvale'], (select jsonb_agg(jsonb_build_array('', i || ' Sample Street', 'Rcvale')) from generate_series(1, 7) i), '7 sales published in Rcvale. See the latest one and its price: ' || lk),
+      (1, array['Rcvale'], '[["","12 Sample Street","Rcvale"]]', 'Saturday Sales Summary. Sale published in Rcvale: 12 Sample Street' || dd || '. See the home and its price: ' || lk),
+      (2, array['Rcvale', 'Rchill'], '[["","12 Sample Street","Rcvale"],["","4 Sample Road","Rchill"]]', 'Saturday Sales Summary. 2 sales published: 12 Sample Street, Rcvale' || dd || '; 4 Sample Road, Rchill' || dd || '. See the first one and its price: ' || lk),
+      (3, array['Rcvale'], '[["","1 Ash St","Rcvale"],["","2 Ash St","Rcvale"],["","3 Ash St","Rcvale"]]', 'Saturday Sales Summary. 3 sales published in Rcvale: 1 Ash St' || dd || '; 2 Ash St' || dd || '; 3 Ash St' || dd || '. See the first one and its price: ' || lk),
+      (4, array['Rcvale'], (select jsonb_agg(jsonb_build_array('', i || ' Sample Street', 'Rcvale')) from generate_series(1, 7) i), 'Saturday Sales Summary. 7 sales published in Rcvale. See the latest one and its price: ' || lk),
       (5, array['Rcbay', 'Rcvale', 'Rchill', 'Rcnone'], (select jsonb_agg(jsonb_build_array('', i || ' Sample Street', case when i <= 5 then 'Rcvale' when i <= 9 then 'Rchill' else 'Rcbay' end)) from generate_series(1, 12) i),
-        '12 sales published: Rcvale 5, Rchill 4 and Rcbay 3. See the latest one and its price: ' || lk);
+        'Saturday Sales Summary. 12 sales published: Rcvale 5, Rchill 4 and Rcbay 3. See the latest one and its price: ' || lk);
     for r in select * from t130 order by n loop
       select jsonb_agg(e || jsonb_build_array(to_char(td - 9, 'YYYY-MM-DD'), 987654)) into j from jsonb_array_elements(r.sold) e;
       one := public.report_text_sales(r.chosen, j, lk);
@@ -83,7 +83,7 @@ begin
     if j is not null then
       x := j->'suburbs'->>0;
       one := public.report_text_sales(array[j->>'name', x], (select jsonb_agg(jsonb_build_array('', i || ' A Very Long Sample Street Name', case when i <= 6 then x else j->'suburbs'->>1 end, to_char(td, 'YYYY-MM-DD'), 1)) from generate_series(1, 8) i), lk);
-      if x <> j->>'name' and one not like '8 sales published: ' || public.report_text_gsm(x) || ' 6 and ' || public.report_text_gsm(j->>'name') || ' 2.%' then bad := bad || 'A GROUP AND ITS SUBURB READ: ' || one || '; '; else n_ok := n_ok + 1; end if;
+      if x <> j->>'name' and one not like 'Saturday Sales Summary. 8 sales published: ' || public.report_text_gsm(x) || ' 6 and ' || public.report_text_gsm(j->>'name') || ' 2.%' then bad := bad || 'A GROUP AND ITS SUBURB READ: ' || one || '; '; else n_ok := n_ok + 1; end if;
     end if;
     -- a great many suburbs with long names, every size of week: never longer than two texts, never a price, and the counts always add up
     names := array(select 'Rc ' || repeat(chr(97 + i % 26), 3 + (i * 7) % 24) || ' Bay ' || i from generate_series(1, 40) i);
@@ -98,7 +98,7 @@ begin
     end loop;
     if bad = '' then n_ok := n_ok + 1; end if;
     one := public.report_text_confirm(array['Rcvale', 'Rchill'], lk);
-    if one <> 'You''re signed up for home sale texts in Rcvale and Rchill, on Saturdays at about 11am. Tap to confirm: ' || lk || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.' then bad := bad || 'THE FIRST TEXT READS: ' || one || '; '; else n_ok := n_ok + 1; end if;
+    if one <> 'You''re signed up for the Saturday Sales Summary for Rcvale and Rchill, at about 11am. Tap to confirm: ' || lk || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.' then bad := bad || 'THE FIRST TEXT READS: ' || one || '; '; else n_ok := n_ok + 1; end if;
     if length(public.report_text_confirm(names, lk)) > 306 or length(public.report_text_confirm(array[repeat('a', 60), repeat('b', 60)], lk)) > 306 or length(public.report_text_confirm(array[repeat('a', 45), repeat('b', 45), 'c'], lk)) > 306 then bad := bad || 'THE FIRST TEXT IS TOO LONG; '; else n_ok := n_ok + 1; end if;
     raise exception 'PIECE3';
   exception when others then if sqlerrm <> 'PIECE3' then bad := bad || 'PIECE 3 STOPPED: ' || sqlerrm || '; '; end if;
@@ -131,7 +131,7 @@ begin
     perform set_config('t130.open', 'yes', true);
     j := public.report_texts_run();
     if (select count(*) from jsonb_array_elements(j->'texts')) <> 3 or (select count(distinct e->>'to') from jsonb_array_elements(j->'texts') e) <> 3 then bad := bad || 'TEXTS ON THE SATURDAY: ' || (select coalesce(string_agg(e->>'to', ','), 'none') from jsonb_array_elements(j->'texts') e) || '; '; else n_ok := n_ok + 1; end if;
-    for r in select * from (values ('+642999999391', '1,2,3', '3 sales published'), ('+642999999392', '1,2,4', '3 sales published%Rcvale%Rcbay'), ('+642999999396', '3', 'Sale published in Rchill: 3 Rcweek Street')) v(t, homes, says) loop
+    for r in select * from (values ('+642999999391', '1,2,3', 'Saturday Sales Summary. 3 sales published:'), ('+642999999392', '1,2,4', 'Saturday Sales Summary. 3 sales published:%Rcvale%Rcbay'), ('+642999999396', '3', 'Saturday Sales Summary. Sale published in Rchill: 3 Rcweek Street')) v(t, homes, says) loop
       select string_agg(split_part(m.address, ' ', 1), ',' order by m.address) into x from public.text_log g join public.market_sales m on m.id = any (g.sale_ids) where g.to_norm = r.t and g.purpose = 'report_sold';
       select e->>'body' into y from jsonb_array_elements(j->'texts') e where e->>'to' = r.t;
       if x is distinct from r.homes or y not like r.says || '%' or y ~ '50000|\$' or length(y) > 306 then bad := bad || right(r.t, 1) || ' GOT ' || coalesce(x, 'none') || ': ' || coalesce(y, 'no text') || '; '; else n_ok := n_ok + 1; end if;
@@ -161,7 +161,7 @@ begin
     delete from public.report_cache where id = 1;
     j := public.report_texts_run();
     select e->>'body' into y from jsonb_array_elements(j->'texts') e where e->>'to' = '+642999999391';
-    if y is null or y not like '10 sales published: Rcvale 6 and Rchill 4. See the latest one and its price: https://%' then bad := bad || 'THE BUSY WEEK READS: ' || coalesce(y, 'no text') || '; '; else n_ok := n_ok + 1; end if;
+    if y is null or y not like 'Saturday Sales Summary. 10 sales published: Rcvale 6 and Rchill 4. See the latest one and its price: https://%' then bad := bad || 'THE BUSY WEEK READS: ' || coalesce(y, 'no text') || '; '; else n_ok := n_ok + 1; end if;
     select string_agg(split_part(m.address, ' ', 1), ',' order by m.address) into x from public.text_log g join public.market_sales m on m.id = any (g.sale_ids) where g.to_norm = '+642999999392' and g.status = 'queued';
     if x is distinct from '101,102,103,104,105,106' then bad := bad || 'THE NUMBER WITH TWO SIGN-UPS GOT ' || coalesce(x, 'none') || '; '; else n_ok := n_ok + 1; end if;
     select left(m.address, 3) into x from public.text_log g join public.market_sales m on m.id = g.sale_ids[1] where g.to_norm = '+642999999391' and g.status = 'queued';

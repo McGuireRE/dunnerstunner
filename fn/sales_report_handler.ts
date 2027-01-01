@@ -46,7 +46,7 @@
 //   text_open: a code from a text (?s=): the person's own link (the token), the number is checked, and (077) the suburb the text was about.
 //            (078) And the page it opens (view): one home with its price and the text's other homes by address only, or "Your texts are on".
 //   texts_run, texts_replies: (071) only from the database's own cron jobs, with the x-texts-secret header (the secret is made by
-//            the database and read here with report_texts_secret; it is never in a file). texts_run sends the week's sale texts (130: Saturday 11am; on other days only first texts held back)
+//            the database and read here with report_texts_secret; it is never in a file). texts_run sends the week's sale texts (130: Saturday 11am; 131: or the time each reader chose; on other days only first texts held back)
 //            (second review: in batches of up to 100, stopping before the function's time limit; the rest are let go, so the next
 //            run sends them); texts_replies reads replies, page after page: a STOP stops that number at once, and a stop with more
 //            words than the bare one, and any other reply, is emailed to Tim once. (third review) A read that is starved (a full page of
@@ -560,6 +560,7 @@ export function makeHandler(d: Deps) {
   // day. Each email is sent here through the one sender; when it can't go, its day's mark is let go so the next read tells him.
   const readTextReplies = async () => {
     const now = d.now || (() => Date.now()), t0 = now(), budget = d.repliesBudgetMs ?? REPLIES_BUDGET_MS;
+    const times: string[] = [];   // (131) replies that chose a time, each to be answered once the whole list is read
     let read = 0, stops = 0, told = 0, waiting = 0, others = 0, pages = 0, starved = false, clean = false, confirmed = 0, partial = false, fault = false;
     while (pages < REPLY_PAGES) {
       if (now() - t0 >= budget) { partial = true; break; }   // (fourth review) out of time before the next page
@@ -575,6 +576,7 @@ export function makeHandler(d: Deps) {
         if (error || !data || data.ok !== true) { waiting++; continue; }   // not confirmable: it comes again
         if (data.ours === false) { others++; continue; }
         if (data.again === true) { done.push(r.id); continue; }
+        if (data.time === true) { if (typeof data.log_id === "string") times.push(data.log_id); done.push(r.id); continue; }   // (131) 9, 11, 1, 3 or 5: kept
         if (data.stop === true && data.tell_tim !== true) { stops++; done.push(r.id); continue; }
         if (data.stop === true && data.matched === true) stops++;
         if (data.tell_tim === true && typeof data.tim_email === "string" && data.tim_email && typeof data.log_id === "string") {
@@ -596,6 +598,15 @@ export function makeHandler(d: Deps) {
       if (!done.length) { starved = true; break; }   // (fourth review) nothing on a full page could be confirmed: the same page would come again
       if (pages >= REPLY_PAGES) starved = true;   // (third review) ten full pages: more wait behind them
     }
+    // (131) the answers, after every STOP read with them (a number that has stopped gets none), while there is time; without one the time is still kept
+    let timed = 0;
+    for (const id of times) {
+      if (now() - t0 >= budget) break;
+      const { data: q } = await rpc("report_text_time_send", { p_log: id });
+      if (q && q.tell_tim === true) await tellTextsCap(q);
+      const sent = q && typeof q.log_id === "string" ? await sendQueued(q, "report_time") : null;
+      if (sent) { timed++; await tellTexts(); }
+    }
     // (third review) the state kept in the database, and Tim told once a day when starved; (fourth review) or when held as stale
     let held: boolean | null = null, toldStarved = false, toldStale = false;
     const st = await rpc("report_texts_replies_state", { p_state: starved ? "starved" : clean ? "clean" : "unread" });
@@ -609,7 +620,7 @@ export function makeHandler(d: Deps) {
       if (!toldStarved) await rpc("report_texts_replies_state", { p_state: "unsent" });
     }
     if (!starved && !clean && st.data && typeof st.data === "object") toldStale = await tellStale(st.data.stale);
-    return { ok: true, read, stops, told, waiting, others, confirmed, pages, starved, clean, partial, fault, held, told_starved: toldStarved, told_stale: toldStale };
+    return { ok: true, read, stops, told, waiting, others, confirmed, pages, starved, clean, partial, fault, held, told_starved: toldStarved, told_stale: toldStale, ...(times.length ? { times: times.length, timed } : {}) };
   };
   const handle = async (req: Request): Promise<Response> => {
     if (req.method === "OPTIONS") return new Response("ok", { headers: staticCors });
@@ -768,6 +779,7 @@ export function makeHandler(d: Deps) {
     if (action === "texts") {
       const t0 = Date.now(), p: Record<string, string | string[]> = {};
       if (body.stop === true) p.stop = "true";
+      else if (body.hour !== undefined) p.hour = str(body.hour, 4);   // 131: the time of their Saturday text (the database checks it is one we offer); nothing is sent
       else {
         if (!textsReady()) return json({ ok: false, reason: "off" });
         p.suburb = str(body.suburb, 120);

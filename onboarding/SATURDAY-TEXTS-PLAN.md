@@ -1,4 +1,4 @@
-# Sale texts once a week, Saturday 11am (migration 130, needs 129)
+# The Saturday Sales Summary: sale texts once a week (migration 130, needs 129), at a time readers choose (131)
 
 Tim, by voice, 1 January 2027: once a week at the same time, "maybe about 11 a.m." on a Saturday; "just one single text for those that sign up ... summarise everything that's happened during the week".
 
@@ -16,22 +16,32 @@ Tim, by voice, 1 January 2027: once a week at the same time, "maybe about 11 a.m
 - The day's 200 texts stay. Tim is emailed at 160. Anyone left over goes first the next Saturday.
 - Consent words and the STOP words are unchanged.
 
-## Waiting on Tim
-The Sales library update runs Saturday 6:41pm, after the texts. Unless it moves, each text is about the week before. It is a scheduled task of his that needs his Asus on.
+## The name
+"Saturday Sales Summary" (Tim, 1 January 2027, 1:18pm). It starts every sale text, and is in the first text, the sign-up page, the reader's page, the link preview and its picture.
 
-## Later: the reader's own time
-`report_texts_weekly(at)` is the one place that says when. A chosen time becomes a column on `report_texts` and a second argument there, and the job gets more times.
+## Readers choose the time (migration 131, needs 130; Tim "Yes to all three" to the drawing, 1:18pm)
+- Always Saturday: 9am, 11am, 1pm, 3pm or 5pm. 11am for anyone who chooses nothing.
+- By replying to one of the sale texts with the number alone (9, 11, 1, 3 or 5; "5pm" too), or a tap on their page or the texts card of their report.
+- STOP is read first, and any other reply goes to Tim's email, as before. A reply to Tim's own texts never counts. One that comes with neither our id nor our reference is left alone.
+- The answer: "Done. Your Saturday Sales Summary will come at about 5pm ..."; to someone who hasn't tapped their first text yet: "Thanks. ... once you tap the link in our first text to confirm." At most three a number a day, counted in the day's 200.
+- The choice belongs to the number (columns text_hour and text_hour_at on report_texts; the newest counts).
+- Changing to a time already gone by that Saturday: that week's sales come the next Saturday. Never two in a week.
+- Tim sees the time on the person's page.
+
+## The library update
+Moved to Friday 6:41pm NZ time on 1 January 2027 (Tim's yes), so each text has that week's sales.
 
 ## Practice run (needs Tim's "ready")
-`tests/saturday-texts-practice.sql` in one call. It puts 129 on first when it isn't yet, and leaves nothing. Away from 9:45 to 11:45am and each quarter hour, never while a library update runs.
-Local: `tests/data-care-build.sh`, `tests/saturday-texts-build.sh`, then the practice file on st0 and st1.
+`tests/saturday-texts-practice.sql`, then `tests/text-time-practice.sql`, each in its own call. They put 129 (and 130) on first when they aren't yet, and leave nothing. Away from 9:45 to 11:45am and each quarter hour, never while a library update runs.
+Local: `tests/data-care-build.sh`, `tests/saturday-texts-build.sh`, then both practice files on st0 and st1.
 
 ## Go-live (needs Tim's "put it live"), in this order, not on a Saturday morning
-1. 129, if not yet. 2. 130. 3. Main (sales-report, sale-texts, front, and the portal: one line on a person's page). 4. The same pages to McGuireRE/portal, and texts/index.html to dunnerstunner-home. 5. The sales-report function pinned to the commit, JWT off as now (its emails to Tim only).
-Check: `select schedule from cron.job where jobname = 'report-texts-daily'` says `0,30 22,23 * * *`.
+1. 129, if not yet. 2. 130, then 131. 3. Main (sales-report, sale-texts, front, and the portal: a person's page). 4. The same pages to McGuireRE/portal, and texts/index.html to dunnerstunner-home. 5. The sales-report function pinned to the commit, JWT off as now (Tim's emails, the replies and the page's tap).
+Straight after 131 and until the function is deployed, a reply of "5" is kept but not answered: do 5 promptly.
+Check: `select schedule from cron.job where jobname = 'report-texts-daily'` says `0,30 0-5,20-23 * * *` (`0,30 22,23 * * *` with 130 alone).
 
 ## Undo
-`130_saturday_texts_undo.sql` (before 129's), then the pages and the function.
+`131_text_time_undo.sql`, then `130_saturday_texts_undo.sql` (before 129's), then the pages and the function.
 
 ## Known
 - Someone texted under the old daily rule less than six days before the first Saturday gets nothing that Saturday, and all of it the next.

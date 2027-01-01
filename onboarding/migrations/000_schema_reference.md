@@ -2924,3 +2924,9 @@ No table or column. New `report_texts_weekly(at)`: is it the week's hour? The on
 number has; the rest of the run (first texts held back, unconfirmed requests) is as it was, daily. `report_text_sales`: every home while they all fit in 306 characters, otherwise a count for each chosen suburb. `report_text_confirm` and
 `report_texts_ask`: the words say Saturday. The job `report-texts-daily` is called at 22:00, 22:30, 23:00 and 23:30 UTC and goes on only at 11:00 here (and 11:30 on a Saturday).
 Undo: `130_saturday_texts_undo.sql`. Practice run: `tests/saturday-texts-practice.sql`. Notes: `SATURDAY-TEXTS-PLAN.md`.
+
+## 131: readers choose the time of their Saturday Sales Summary (built 1 January 2027, NOT applied; needs 130)
+`report_texts.text_hour` (9, 11, 13, 15 or 17; null: never chosen, so 11) and `text_hour_at`. `report_text_hour(number)` is the newest choice of any sign-up with the number. `report_texts_weekly(at)` is now any
+of the five Saturday hours and `report_texts_weekly(at, hour)` one of them. `report_texts_reply` takes a whole reply of 9, 11, 1, 3 or 5 to one of the sale texts (after the stop rule) and marks its row `TIME: n`;
+the door then calls `report_text_time_send(reply row)` for the answer (purpose `report_time`, which never moves a request's marks). `report_public_texts` takes `{hour}`; the page's state has `hour` and `hours`; the
+lead's texts have `hour`. The job runs `0,30 0-5,20-23 * * *` UTC behind its own condition. Undo: `131_text_time_undo.sql` (the columns stay). Practice run: `tests/text-time-practice.sql`.

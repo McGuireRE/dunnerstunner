@@ -1647,6 +1647,7 @@ function leadRpc(name,a,me){
     // (second review) two kinds a sign-up: the sold request (kind 'sold', the default here) and the call's mobile (kind 'call', under call); the 5 newest texts of both
     texts:(()=>{ const rs=(DB.report_texts||[]).filter(x=>x.signup_id===s.id), t=rs.find(x=>(x.kind||'sold')==='sold')||{}, c=rs.find(x=>x.kind==='call'); if(!t.id&&!c) return null;
       return {suburb:t.suburb||null,suburbs:t.suburbs||(t.suburb?[t.suburb]:null),status:t.status||null,mobile:t.mobile||null,asked_at:t.asked_at||null,checked_at:t.checked_at||null,stopped_at:t.stopped_at||null,stop_how:t.stop_how||null,consent_at:t.consent_at||null,consent_words:t.consent_words||null,
+        hour:t.id&&t.status!=='stopped'?(t.text_hour||11):null,   // 131: when their Saturday text comes
         number_stopped:t.id?textStopped(t.mobile_e164):null,   // 071 (review)
         stop_mark:t.status==='stopped'?textStopMark(t.mobile_e164,t.stopped_at):null,   // 078: the stop shown, for "Turn texts back on"
         last_stop_at:t.status==='stopped'?textLastStop(t.mobile_e164,t.stopped_at):null,   // 078: and when they last asked
