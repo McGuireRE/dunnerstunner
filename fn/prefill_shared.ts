@@ -712,7 +712,9 @@ export const DRAFT_PARTS = ["heard", "ad", "buyers", "compare"];
 // never sent to the model: the client heart, and Tim's own judgement of how they fit (price, motivation, time)
 export const NEVER_SEND = ["client_heart", "tim_price_fit", "tim_motivation_fit", "tim_time_fit"];
 // the key details a mockup may use: the same list as HOME_FACTS in onboarding/src/appraisal-core.js (the tests compare them)
-export const HOME_FACT_KEYS = ["pType", "living_dining", "pBath", "ensuites", "toilets", "pFloor", "pLand", "levels", "pYear", "pBuild", "pHeat", "garaging", "parking_spaces", "pPark", "extra_spaces", "outdoor", "outlook", "title_type"];
+export const HOME_FACT_KEYS = ["pType", "living_dining", "pBath", "ensuites", "toilets", "pFloor", "pLand", "levels", "pYear", "pBuild", "hHeat", "hCeil", "hUnder", "hWalls", "hWin", "pHeat", "garaging", "parking_spaces", "pPark", "extra_spaces", "outdoor", "outlook", "title_type"];
+// 133: an answer about insulation, heating or windows is sent without the owner's own words, and not at all when it says nothing (onboarding/src/warm-core.js writes them)
+export const factWords = (k: string, v: string) => !/^h(Ceil|Under|Walls|Heat|Win)$/.test(k) ? v : ((t) => /^(not sure|none|no fixed heating)$/i.test(t) ? "" : t)(v.replace(/\. In their words: “[^”]*”/g, "").trim());
 const isBuyerKey = (k: string) => /^ib_/.test(k) || k === "ideal_for" || /^story_/.test(k);
 // the room wording from Tim's call on each room: FVC.wording in onboarding/src/fv-core.js, case for case
 const ROOM_ONE: Record<string, string> = { study: "study", office: "office", studio: "studio", sleepout: "sleepout", flexible: "flexible room" };
@@ -784,7 +786,7 @@ export function draftInputs(part: string, raw: DraftRaw, tickedFacts: unknown, c
     const want = (Array.isArray(tickedFacts) ? tickedFacts : []).map(String).filter((k) => HOME_FACT_KEYS.includes(k));
     const fs = want.map((k) => (raw.facts || []).find((f) => f && f.key === k && f.value_id && f.source !== "relab")).filter(Boolean) as DraftRaw["facts"];
     const out: Record<string, string> = {};
-    fs.forEach((f) => { const v = f.display || (Array.isArray(f.value) ? (f.value as unknown[]).join(", ") : String(f.value ?? "")); const c = clean(v, 300); if (c && !/^(unknown|n\/?a|none|-)$/i.test(c)) out[f.key] = c; });
+    fs.forEach((f) => { const v = f.display || (Array.isArray(f.value) ? (f.value as unknown[]).join(", ") : String(f.value ?? "")); const c = clean(factWords(f.key, v), 300); if (c && !/^(unknown|n\/?a|none|-)$/i.test(c)) out[f.key] = c; });
     facts = Object.keys(out);
     const words = roomsWording(raw.rooms || []);
     data.key_details = out; if (words) data.room_wording = words;

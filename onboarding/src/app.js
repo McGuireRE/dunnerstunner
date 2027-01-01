@@ -1885,7 +1885,7 @@ function lawyerForm(id, title, blurb) {
       ${PF.formers.length ? `<details class="card tight"><summary class="small">Earlier owners and people set aside (${PF.formers.length})</summary>${PF.formers.map(x => `<div class="fact"><div class="v" style="font-weight:400">${esc(x.legal_name || x.email)} <span class="small">${esc(x.email || '')}</span></div></div>`).join('')}</details>` : ''}`;
     const propBody = `${locked ? `<table class="sum">
           <tr><td>Title</td><td style="white-space:normal">${esc(p.title_ref || 'Not recorded')}${p.owners_on_title ? '<br><span class="small">' + esc(p.owners_on_title) + '</span>' : ''}</td></tr>
-          ${DESC_FIELDS.filter(([k]) => p.description[k]).map(([k, l]) => `<tr><td>${l}</td><td style="white-space:normal">${esc(p.description[k])}</td></tr>`).join('')}
+          ${DESC_FIELDS.filter(([k]) => p.description[k] && k !== 'pHeat').map(([k, l]) => [l, p.description[k]]).concat(window.WARM.short(p.description)).map(([l, x]) => `<tr><td>${l}</td><td style="white-space:normal">${esc(x)}</td></tr>`).join('')}
           ${['work', 'wt', 'meth', 'def'].filter(k => p.disclosures[k] === 'yes').map(k => `<tr><td>${esc(IMP_LABELS[k])}</td><td style="white-space:normal">${esc(p.disclosures[k + 'Detail'] || 'Yes')}</td></tr>`).join('')}
         </table>`
         : `<label class="f" for="pfAddr" style="margin-top:0">Address</label><input type="text" id="pfAddr" value="${esc(p.address)}">
@@ -6457,9 +6457,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         reno: d.work === 'yes' ? { d: d.workDetail || '' } : d.work === 'no' ? { d: 'None known' } : null,
         era: yr >= 1995 && yr <= 2004 ? { a: 'yes', d: `Built about ${yr}` } : null,
         hazard: haz ? { a: 'yes', d: haz } : null,
-        // insulation is not filled in from the "Heating and insulation" note: that note also covers heating, so the vendors answer it
+        // insulation, glazing and the fire are never filled in: what the agreement says is offered under each, for the vendors to use (133, vfStep)
       },
-      facts: [['Type', d.pType], ['Year built', d.pYear], ['Bedrooms / bathrooms', d.pBed || d.pBath ? `${d.pBed || '?'} / ${d.pBath || '?'}` : ''], ['Floor / land area', d.pFloor || d.pLand ? `${d.pFloor || '?'} m² / ${d.pLand || '?'} m²` : ''], ['Construction', d.pBuild], ['Parking', d.pPark], ['Heating and insulation', d.pHeat],
+      facts: [['Type', d.pType], ['Year built', d.pYear], ['Bedrooms / bathrooms', d.pBed || d.pBath ? `${d.pBed || '?'} / ${d.pBath || '?'}` : ''], ['Floor / land area', d.pFloor || d.pLand ? `${d.pFloor || '?'} m² / ${d.pLand || '?'} m²` : ''], ['Construction', d.pBuild], ['Parking', d.pPark], ...window.WARM.short(d),
         ['Chattels included', (d.chattels || []).join(', ') + (d.chatOther ? '. ' + d.chatOther : '')],
         ['Work done and consents', d.work === 'yes' ? d.workDetail : d.work === 'no' ? 'None known' : ''], ['Weathertightness', d.wt === 'yes' ? d.wtDetail : d.wt === 'no' ? 'No issues known' : ''],
         ['Methamphetamine', d.meth === 'yes' ? d.methDetail : d.meth === 'no' ? 'None known' : ''], ['Defects, notices or requisitions', d.def === 'yes' ? d.defDetail : d.def === 'no' ? 'None known' : ''], ['Hazards for visitors', haz]].filter(x => x[1]),
@@ -6706,6 +6706,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     main().innerHTML = `<section class="screen active" data-signed${i === 3 && !iSigned(fm) ? ' data-signing' : ''}>${h}<div class="err"></div></section>`;
     dvWire({ id: 'vfDv' });
+    if (!locked && (i === 1 || i === 2)) { const w = window.WARM.offers(ANS); WARMUI.offers([['insulation', w.insulation], ['glazing', w.glazing], ['burner', w.burner, { yes: 'input[name="vq_burner"][value="yes"]' }]].filter(x => vfPre(x[0]) !== 'inspection').map(([k, t, o]) => ['#vqd_' + k, t, o])); }
     const fu = () => { const c = $('input[name="vfFile"]:checked'); if ($('#vfChWrap')) $('#vfChWrap').hidden = !(c && c.value === 'changed'); };
     $$('input[name="vfFile"]').forEach(r => r.addEventListener('change', fu));
     const tu = () => { const c = $('input[name="vfTen"]:checked'); if ($('#vfHHWrap')) $('#vfHHWrap').hidden = !(c && c.value !== 'no'); };
@@ -6892,6 +6893,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           const d = $('[data-hsd]', el); if (d) { d.addEventListener('input', () => { el.dataset.t = '1'; if (el.dataset.f2 === '1') { el.dataset.f2 = '0'; sync(); } }); d.addEventListener('change', sync); } });
         hGo(1);
       }
+      { const w = window.WARM.offers(ag.answers); WARMUI.offers(['gtype', 'under', 'heater'].map(k => [`[data-hw="${k}"]`, w[k]]).concat(['c2', 'c3', 'u2', 'u3', 'w1'].map(k => [`[data-hs="${k}"]`, w[k]]))); }   // 133: offered, never filled in
       $('#hSave').addEventListener('click', async () => { read(); await must(sb.from('property_forms').update({ agent_data: ad }).eq('id', fid)); toast('Saved'); });
       $('#hReady').addEventListener('click', async () => {
         read();
@@ -7000,7 +7002,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     power: { no: ['How is it powered instead? e.g. solar, off grid', 1] },
     internet: { text: 'e.g. fibre, wireless broadband, or none' },
     insulation: { text: 'Where it is, e.g. ceiling and underfloor, walls unknown', copy: 'pHeat', link: 'Your heating and insulation note above goes on the agreement. Here, just where the insulation is.' },
-    glazing: { text: 'e.g. double glazed throughout, or single glazed bedrooms' },
+    glazing: { text: 'e.g. double glazed throughout, or single glazed bedrooms', copy: 'hWin' },
     hai: { yes: ['What is registered, e.g. a B&B?'], fu: [{ id: 'ccc', l: 'Code Compliance Certificate', q: 'Does a Code Compliance Certificate exist?', opts: YNU }] },
     burner: { yes: ['What kind of fire, and where? e.g. wood burner in the lounge'], fu: [{ id: 'ccc', l: 'Code Compliance Certificate', q: 'Does it have a Code Compliance Certificate?', opts: YNU },
       { id: 'avail', l: 'Certificate available', q: 'Is that certificate available?', opts: YN2, when: s => s.fu.ccc === 'yes' }] },
@@ -7524,7 +7526,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (dp) more += `<label class="f" for="idd_${k}">${esc(dp[0])} <span class="opt">(${dp[1] ? 'the vendors are asked for this' : 'optional'})</span></label><textarea id="idd_${k}" maxlength="${INSP_MAX}" data-itext="d:${esc(k)}" data-is="det">${esc(s.det || '')}</textarea>`;
     if (sp.kind === 'meth') notes += '<p class="small ihint">Both parts matter: Yes to either makes the answer Yes. No is only noted when both are No.</p>';
     if (sp.kind === 'meth' && s.legacy && !methA(s)) notes += `<p class="small iconf ilegacy">Your earlier note answered this as one question: ${esc(ynuText(s.legacy))}. It stays until you answer both parts above.${['yes', 'no'].includes(INS.facts.meth) ? ` The agreement's page 1 fact says: ${esc(INS.facts.meth === 'yes' ? 'Yes' : INSP_YN.meth[1])}.` : ''}</p>`;
-    if (k === 'burner' && /wood ?burner|wood ?fire|log ?burner|fireplace|\bfire\b|pellet/i.test(String(INS.facts.pHeat || ''))) notes += '<p class="small ilink">You mentioned a fire under heating.</p>';
+    if (k === 'burner' && inspWarm().burner) notes += `<p class="small ilink">The file says: ${esc(inspWarm().burner)}</p>`;
+    else if (k === 'burner' && /wood ?burner|wood ?fire|log ?burner|fireplace|\bfire\b|pellet/i.test(String(INS.facts.pHeat || ''))) notes += '<p class="small ilink">You mentioned a fire under heating.</p>';
     const dk = inspHeld(k);
     if (dk) notes += `<div class="card warnc tight idiff" data-idiff="${esc(k)}"><p class="small" style="margin:0">Your declaration note and the agreement's page 1 fact say different things. Choose which is right. Until you do, the page 1 fact is not changed.</p>
       <div class="fact"><div class="k">Declaration note</div><div class="v" style="font-weight:400">${esc(inorm(INS.decl[k]) ? inspVal(k, INS.decl[k]) : 'Not answered')}</div></div>
@@ -7577,12 +7580,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // never filled in): the defects note for the faults question, the insulation part of the heating note for the insulation one
   const inspCopyFrom = k => { const F = INS.facts;
     if (k === 'faults') return F.def === 'yes' ? String(F.defDetail || '').trim() : F.def === 'no' ? 'None known' : '';
-    if (k === 'insulation') return String(F.pHeat || '').trim();   // the whole note, for Tim to edit
+    if (k === 'insulation') return inspWarm().insulation || String(F.pHeat || '').trim();   // the whole note, for Tim to edit
+    if (k === 'glazing') return inspWarm().glazing || '';
     return ''; };
-  const INSP_COPY_L = { faults: 'Copy from the defects question', insulation: 'Copy my heating and insulation note' };
+  // 133: what the file's own answers about insulation, heating and windows can offer here
+  const inspWarm = () => window.WARM.offers(Object.fromEntries(window.WARM.KEYS.map(k => { const x = profileFact(INS.profile || [], k); return [k, x && typeof x.value === 'string' ? x.value : '']; })));
+  const inspCopyL = k => k === 'faults' ? 'Copy from the defects question' : k === 'glazing' || inspWarm().insulation ? 'Use what the file says' : 'Copy my heating and insulation note';
   function inspCopyPaint() {
     $$('[data-icopybox]').forEach(el => { const k = el.dataset.icopybox, src = inspCopyFrom(k);
-      el.innerHTML = src && !String(inspS(k).det || '').trim() ? `<button class="btn ghost iuse" type="button" data-icopy="${esc(k)}">${esc(INSP_COPY_L[k])}: ${esc(src)}</button>` : ''; });
+      el.innerHTML = src && !String(inspS(k).det || '').trim() ? `<button class="btn ghost iuse" type="button" data-icopy="${esc(k)}">${esc(inspCopyL(k))}: ${esc(src)}</button>` : ''; });
   }
   // the differences to show: a "no hazards" difference only while the hazard answer is still No (after Unknown or Yes it no
   // longer stands, so it is never offered for "Use mine")

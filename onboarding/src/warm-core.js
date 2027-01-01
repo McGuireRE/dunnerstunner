@@ -10,6 +10,7 @@
 //   WARM.missing(answers)       the first question with no answer, in words, or ''         WARM.has(answers)          whether any of the five is there
 //   WARM.rows(answers)          the agreement's own wording: [[heading, [lines]]], or null when none of the five is there, so an older agreement reads as it always did
 //   WARM.short(answers)         the same in a few words, for a file, an appraisal or a recap: [[heading, words]]
+//   WARM.fact(key, words)       one of them in a few words, for a list of a home's facts. '' when it is nothing to show a buyer
 //   WARM.offers(answers)        what the Vendor Declaration and Healthy Homes can be offered: { insulation, glazing, burner, c2, c3, u2, u3, w1, h2, gtype, ceil, under, wall, heater }
 //   WARM.pump(answers)          a heat pump stays with the house, but there is none under Heating
 (function (root) {
@@ -100,6 +101,8 @@
   const shorts = an => { const v = k => parse(k, (an || {})[k]), o = [], i = INS.filter(v).map(k => `${low(PLACE[k])} ${insShort(v(k))}`); if (i.length) o.push(['Insulation', up(i.join('; '))]); if (v('hHeat')) o.push(['Heating', up(v('hHeat').map((x, n) => n ? low(heatShort(x)) : heatShort(x)).join(', '))]); if (v('hWin')) o.push(['Windows', winShort(v('hWin'))]); return o; };
   const short = an => { const o = shorts(an), n = String((an || {}).pHeat || '').trim(); return n ? o.concat([[o.length ? 'Heating and insulation notes' : 'Heating and insulation', n]]) : o; };
 
+  // one of them on its own, as a fact to show a buyer: '' where there is nothing to say
+  const fact = (k, t) => { const v = parse(k, t); if (!v) return ''; if (INS.includes(k)) return ['Yes', 'Partly', SLAB].includes(v.a) ? up(insShort(v)) : ''; if (k === 'hHeat') return v[0].h === NONE ? '' : v.map((x, n) => n ? low(heatShort(x)) : heatShort(x)).join(', '); return v.a === 'Not sure' ? '' : winShort(v); };
   const FIRE = ['Wood burner', 'Multi-fuel burner', 'Pellet fire', 'Open fire'];
   function offers(an) {
     const v = k => parse(k, (an || {})[k]), o = {}, s = Object.fromEntries(shorts(an)), h = v('hHeat'), w = v('hWin'), put = (k, t) => { if (t) o[k] = t; };
@@ -124,6 +127,6 @@
     if (a) o.hWin = formatWin({ a, g: Object.fromEntries(g.map(x => [x, []])), retro: G.includes('Retrofit double'), f: G.includes('Thermal break') ? { 'Thermally broken aluminium': [] } : {} });
     return o;
   }
-  const API = { KEYS, INS, LABEL, PLACE, SLAB, HAVE, KIND, HOW, HEAT, NONE, OTHER, OFF, ROOM, ON, OUT, GLASS, MIX, FRAME, RETRO, WORDS, parse, format, has, missing, rows, short, offers, pump, fromVisit, tidy, year };
+  const API = { KEYS, INS, LABEL, PLACE, SLAB, HAVE, KIND, HOW, HEAT, NONE, OTHER, OFF, ROOM, ON, OUT, GLASS, MIX, FRAME, RETRO, WORDS, parse, format, has, missing, rows, short, fact, offers, pump, fromVisit, tidy, year };
   root.WARM = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
