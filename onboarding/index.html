@@ -12866,9 +12866,9 @@ window.JOURNEY_MEDIA_HINTS = {
   // his usual extras for a home: everything his template says, and nothing it has nothing for. tpl: the template's own set-up, for the two parts it switches on
   const usualExtras = (s, tpl) => EXTRA_KEYS.filter(k => k === 'home' ? !!((tpl || {}).home || {}).on : k === 'rev' ? !!((tpl || {}).reviews || {}).on : ['prep', 'buy'].includes(k) ? !extraEmpty(s, k) : true);
   // the list put into a set-up, with the switches the other screens read kept in step: a header only once one is added (until then 'own', with nothing of his: no default is drawn, here or in
-  // the copy they are sent), and the mockup listing and reviews
+  // the copy they are sent), and the mockup listing and reviews. The first thing added to one from before leaves the header it has where it is
   function putExtras(s, list) {
-    const on = EXTRA_KEYS.filter(k => (list || []).includes(k)), had = extrasOf(s).includes('head'), o = Object.assign({}, s, { extras: on });
+    const first = isBasic(s) && !isShort(s) && (s.header !== 'own' || !!(s.headerOpt || {}).asset), on = EXTRA_KEYS.filter(k => (list || []).includes(k) || (k === 'head' && first)), had = extrasOf(s).includes('head'), o = Object.assign({}, s, { extras: on });
     if (!on.includes('head')) o.header = 'own'; else if (!had) o.header = (s.headerOpt || {}).asset && !(s.headerOpt || {}).clip ? 'own' : 'claude';
     o.home = Object.assign({}, s.home, { on: on.includes('home') }); o.reviews = Object.assign({}, s.reviews, { on: on.includes('rev') }); return o;
   }

@@ -4,7 +4,7 @@
 set local lock_timeout = '5s';
 do $x$ begin
   if exists (select 1 from public.appraisal_views where setup->'basic' = 'true'::jsonb and case when jsonb_typeof(setup->'extras') = 'array' then jsonb_array_length(setup->'extras') > 0 or (asks is not null and asks->>'mode' is distinct from 'none') else false end) then
-    raise exception 'A short appraisal has extras on it, so 138 stays'; end if;
+    raise exception 'A short appraisal has extras or questions on it, so 138 stays'; end if;
 end $x$;
 create or replace function public.ask_for(v public.appraisal_views) returns jsonb language sql stable security definer set search_path = public as $f$
   select case when v.asks is not null then public.ask_set(v.asks) when v.setup->'basic' is not distinct from 'true'::jsonb then public.ask_defaults() || '{"mode":"none"}'::jsonb else public.ask_defaults() end

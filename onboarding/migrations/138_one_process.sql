@@ -154,9 +154,10 @@ begin
 
   -- the home's owners who aren't on it yet. One who is there, by name or by email, is left exactly as the agreement has them. Nobody is ever left off without a word: an owner with no
   -- name yet, and two who share an email or a name, are said, and nothing is made
-  select lower(btrim(o.email)) email into x from public.property_people o where o.property_id = pid and o.role = 'owner' and btrim(o.legal_name) = '' and btrim(o.email) <> ''
-    and not exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and lower(btrim(p.email)) = lower(btrim(o.email))) order by o.position, o.created_at limit 1;
-  if found then raise exception 'Add the full legal name for % on the home''s page first', x.email using detail = 'property ' || pid::text; end if;
+  select coalesce(nullif(lower(btrim(o.email)), ''), nullif(btrim(o.pref_name), ''), btrim(o.phone)) said into x from public.property_people o where o.property_id = pid and o.role = 'owner' and btrim(o.legal_name) = ''
+    and btrim(coalesce(o.email, '') || coalesce(o.pref_name, '') || coalesce(o.phone, '')) <> ''
+    and not exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and btrim(p.legal_name) <> '' and btrim(o.email) <> '' and lower(btrim(p.email)) = lower(btrim(o.email))) order by o.position, o.created_at limit 1;
+  if found then raise exception 'Add the full legal name for % on the home''s page first', x.said using detail = 'property ' || pid::text; end if;
   select coalesce(max(p.position), 0) into pos from public.agreement_people p where p.agreement_id = ag.id;
   for x in select o.legal_name, o.pref_name, lower(btrim(o.email)) email, o.phone from public.property_people o where o.property_id = pid and o.role = 'owner' and btrim(o.legal_name) <> '' order by o.position, o.created_at loop
     m := null; select * into m from public.agreement_people p where p.agreement_id = ag.id and public.norm_name(p.legal_name) = public.norm_name(x.legal_name) order by (p.id = any(taken)), p.position limit 1;
@@ -166,6 +167,8 @@ begin
     if m.id = any(taken) then raise exception '% is on this home''s file twice. Check the owners', btrim(x.legal_name) using detail = 'property ' || pid::text; end if;
     if m.id is null then pos := pos + 1; n := 1;
       insert into public.agreement_people (agreement_id, position, legal_name, pref_name, email, phone) values (ag.id, pos, btrim(x.legal_name), x.pref_name, x.email, x.phone) returning * into m; end if;
+    -- on the agreement by email alone, with no name yet: nobody without one is asked to sign, so it goes on now
+    if btrim(m.legal_name) = '' then n := 1; update public.agreement_people set legal_name = btrim(x.legal_name) where id = m.id; end if;
     taken := taken || m.id;
   end loop;
 
