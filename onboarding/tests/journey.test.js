@@ -302,7 +302,7 @@ const savedStep=async p=>(await db(p)).agreements[0].answers._step;
   expect(await p.textContent('main h1')==='Your property'&&(await savedStep(p))===2,'J1: the agreement stop leaves them where they were; saved step still 2');
   expect(!(await p.$('#sig0')),'J1: Review and sign is not reachable');
   // J1b. a vendor saved at the sign step can go back to the identity check from the map, without moving their saved step
-  await seed(p,world('agreement',{step:9})); await login(p,...JANE);
+  { const w=world('agreement',{step:9}); w.agreements[0].answers.acks=['0','1','2','3','4','5','6','7','8','9','10']; await seed(p,w); } await login(p,...JANE);   // everything ticked: one with a tick to come opens at that page
   expect(await p.textContent('main h1')==='Review and sign','J1b: saved at the sign step');
   await openJ(p); expect(!!(await p.$('#jcv-5 [data-jgo]')),'J1b: the identity link is there for someone who has reached it');
   await p.click('#jcv-5 [data-jgo]'); await p.waitForTimeout(600);
