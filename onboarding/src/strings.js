@@ -619,6 +619,8 @@ window.I18N_STRINGS = {
     "You tell me what's changed (optional) and send your notice",
     "I call you, usually the same day, in case it's something I can put right",
     "You have until the end of {date}. You can tell me in person or by phone instead. <1>Fair Trading Act 1986, section 36M</1>",
+    "You have until {date}. <1>Real Estate Agents Act 2008, section 130</1>",
+    "Your cooling-off period ended while this page was open. You can still ask Tim to cancel it, here.",
     "Best number to call you on <1>(optional)</1>",
     "Send your notice to cancel",
     "Check this is right. When you send it, Tim is told straight away.",

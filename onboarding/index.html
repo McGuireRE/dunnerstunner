@@ -5113,6 +5113,8 @@ window.I18N_STRINGS = {
     "You tell me what's changed (optional) and send your notice",
     "I call you, usually the same day, in case it's something I can put right",
     "You have until the end of {date}. You can tell me in person or by phone instead. <1>Fair Trading Act 1986, section 36M</1>",
+    "You have until {date}. <1>Real Estate Agents Act 2008, section 130</1>",
+    "Your cooling-off period ended while this page was open. You can still ask Tim to cancel it, here.",
     "Best number to call you on <1>(optional)</1>",
     "Send your notice to cancel",
     "Check this is right. When you send it, Tim is told straight away.",
@@ -23647,7 +23649,7 @@ function lawyerForm(id, title, blurb) {
   let CR = null;
   async function loadCancelReq() { try { const rows = await must(sb.from('cancellation_requests').select('*').eq('agreement_id', A.id).order('requested_at', { ascending: false }).limit(1)); CR = rows[0] || null; } catch (_) { CR = null; } }
   function viewCancelRequest() {
-    const inCO = A.cooling_off_until && new Date() <= new Date(A.cooling_off_until), now_ = cancelNow();
+    const now_ = cancelNow();
     header('Changing or cancelling', '', 100); actions(false);
     main().innerHTML = `<section class="screen active">
       <h1>${now_ ? 'Cancel your agreement' : 'Before you ask to cancel'}</h1>
@@ -23656,7 +23658,7 @@ function lawyerForm(id, title, blurb) {
         <li><span class="n">1</span><span>${now_ ? 'You tell me what\'s changed (optional) and send your notice' : 'You tell me what\'s changed (optional) and send the request'}</span></li>
         <li><span class="n">2</span><span>${now_ ? 'I call you, usually the same day, in case it\'s something I can put right' : 'I call you, usually the same day. If it\'s a misunderstanding we can often put it right; if you still want to stop, I\'ll process it'}</span></li>
         <li><span class="n">3</span><span>You get written confirmation once it's done</span></li></ol></div>
-      <div class="card ${inCO ? 'note' : ''} tight"><p class="small" style="margin:0">${now_ ? `You have until the end of ${esc(fmtDate(A.cooling_off_until))}. You can tell me in person or by phone instead.` : inCO ? `You're within your cooling-off period, which ends ${esc(fmtDT(A.cooling_off_until))}. Sending this request now records that you asked in time, whatever we decide after talking.` : 'Your cooling-off period has ended, so the agreement\'s own terms apply: after the review date either of us can end it with 7 days\' written notice, and before then by agreement. We\'ll talk through where things stand.'} <span class="clause">${now_ ? 'Fair Trading Act 1986, section 36M' : 'Clause 2 and the Real Estate Agents Act 2008'}</span></p></div>
+      <div class="card ${now_ ? 'note' : ''} tight"><p class="small" style="margin:0">${now_ ? COOL.uninvited(CFG) ? `You have until the end of ${esc(fmtDate(A.cooling_off_until))}. You can tell me in person or by phone instead.` : `You have until ${esc(fmtDT(A.cooling_off_until))}.` : 'Your cooling-off period has ended, so the agreement\'s own terms apply: after the review date either of us can end it with 7 days\' written notice, and before then by agreement. We\'ll talk through where things stand.'} <span class="clause">${now_ ? COOL.uninvited(CFG) ? 'Fair Trading Act 1986, section 36M' : 'Real Estate Agents Act 2008, section 130' :'Clause 2 and the Real Estate Agents Act 2008'}</span></p></div>
       <label class="f" for="crWhy">What's prompted this? <span class="opt">(optional)</span></label>
       <textarea id="crWhy" placeholder="For example: our plans have changed, I'm not sure about the fee, I'd like to wait until the new year"></textarea>
       <label class="f" for="crPhone">Best number to call you on${now_ ? ' <span class="opt">(optional)</span>' : ''}</label><input type="tel" id="crPhone" value="${esc(ME ? ME.phone || '' : '')}">
@@ -23675,8 +23677,9 @@ function lawyerForm(id, title, blurb) {
     };
     top();
   }
-  // the owners weren't asked to talk about selling first, and their five working days aren't up: what they send is a notice, not a request (Fair Trading Act 1986, s 36M)
-  const cancelNow = () => COOL.uninvited(CFG) && !!A.cooling_off_until && new Date() <= new Date(A.cooling_off_until);
+  // their cooling-off period isn't up: what they send is a notice, not a request. One working day, in writing, when they asked him to come and talk about selling (Real Estate Agents
+  // Act 2008, s 130; Tim, 2 January 2027, 9:28am: "yes", it counts straight away); five when they didn't (Fair Trading Act 1986, s 36M)
+  const cancelNow = () => !!A.cooling_off_until && new Date() <= new Date(A.cooling_off_until);
   const isNotice = r => !!(r.acks || {}).notice && !!r.within_cooling_off;   // one that arrived: the database says whether it was in time
   function viewCancelConfirm(why, phone) {
     const now_ = cancelNow(); header('Changing or cancelling', '', 100);
@@ -23690,7 +23693,7 @@ function lawyerForm(id, title, blurb) {
     onBack = () => viewCancelRequest();
     onNext = async () => {
       if (!$('#crFinal').checked) return err(now_ ? 'Tick the box to send your notice.' : 'Tick the box to send your request.');
-      if (now_ && !cancelNow()) { viewCancelRequest(); $('#crWhy').value = why; if (phone) $('#crPhone').value = phone; return err('Your 5 working days ended while this page was open. You can still ask Tim to cancel it, here.'); }
+      if (now_ && !cancelNow()) { viewCancelRequest(); $('#crWhy').value = why; if (phone) $('#crPhone').value = phone; return err('Your cooling-off period ended while this page was open. You can still ask Tim to cancel it, here.'); }
       await must(sb.rpc('vendor_request_cancellation', { a: A.id, p_reasons: why, p_phone: phone, p_acks: { confirm: true, ...(now_ ? { notice: true } : { request_only: true, not_under_pressure: true }), signed_in_as: SESSION.user.email }, p_user_agent: navigator.userAgent }));
       const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'cancel_request', agreement_id: A.id } }); if (fe) console.warn('cancel email', fe);
       await loadCancelReq();
@@ -25342,7 +25345,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       safe(sb.from('properties').select('id,address,stage,stage_at,updated_at,profile_only,property_people(legal_name,pref_name,position,role),agreements(id,ref,status,created_at),prelistings(id,status)').order('updated_at', { ascending: false })),
       safe(sb.from('agreements').select('id,ref,address,status,updated_at,created_at,property_id,config,signed_at,agreement_people(legal_name,pref_name,signed_at,id_verified_at)').order('updated_at', { ascending: false })),
       safe(sb.from('prelistings').select('id,address,contact_name,contact_email,status,proceeded_at,updated_at,property_id').order('updated_at', { ascending: false })),
-      safe(sb.from('cancellation_requests').select('id,agreement_id,requested_by,status').neq('status', 'processed')),
+      safe(sb.from('cancellation_requests').select('id,agreement_id,requested_by,status,acks,within_cooling_off').neq('status', 'processed')),
       safe(sb.from('prior_agency_notices').select('id,agreement_id,agency,status').eq('status', 'to_send')),
       safe(sb.from('agreement_variations').select('id,agreement_id,number,status,changes').neq('status', 'withdrawn')),
     ]);
@@ -25487,7 +25490,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           go: async () => { if (made) return portalNav(`doc-signer/${pid}/${made.id}`); await viewProperty(pid); pfReveal($('#offNoBlank') || $('#offTile')); } }); });
     }
     insps.forEach(x => { const pr = props.find(p => p.id === x.property_id); needs.push({ what: 'Disclosures check started, not finished', where: (pr && pr.address) || 'Property', sub: 'Started ' + fmtDT(x.started_at), go: () => { INS = null; viewInspection(x.id); }, insp: x.id }); });
-    crs.forEach(r => needs.push({ what: 'Call them about cancelling', where: addr(r.agreement_id), sub: 'Request from ' + r.requested_by, go: () => viewAgentDetail(r.agreement_id), hot: true }));
+    crs.forEach(r => needs.push({ what: 'Call them about cancelling', where: addr(r.agreement_id), sub: (isNotice(r) ? 'Notice from ' : 'Request from ') + r.requested_by, go: () => viewAgentDetail(r.agreement_id), hot: true }));
     pls.forEach(p => { if (p.status === 'submitted') needs.push({ what: 'Write their updated plan', where: p.address, sub: 'Questionnaire answers are in', go: () => viewPrelistingAgent(p.id) }); if (p.status === 'question') needs.push({ what: 'Answer their question', where: p.address, sub: 'About the updated plan', go: () => viewPrelistingAgent(p.id), hot: true }); if (p.status === 'accepted') { const a = rows.find(r => r.id === p.agreement_id); if (!a || a.status === 'draft') needs.push({ what: 'Add your fee and send the agreement', where: p.address, sub: 'They\'ve accepted the plan', go: () => viewPrelistingAgent(p.id) }); } });
     rows.forEach(r => { if (r.status === 'signed') needs.push({ what: 'Countersign', where: r.address, sub: 'Everyone has signed', go: () => viewAgentDetail(r.id) }); });
     // notices to previous agencies not yet sent (only while the agreement is still in force)
@@ -28224,8 +28227,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const endBtn = canEnd ? '<button class="btn ghost" type="button" id="endBtn">End agency</button>' : '';
     const crOpen = creqs.filter(r => r.status !== 'processed').map(r => `<div class="card warnc no-print" data-cr="${r.id}"><h3>${isNotice(r) ? 'Notice' : 'Request'} to cancel from ${esc(r.requested_by)}</h3>
         <p class="small">Sent ${esc(fmtDT(r.requested_at))}, ${r.within_cooling_off ? '<strong>within the cooling-off period</strong>' : 'after the cooling-off period'}. Call them on <strong>${esc(r.phone || 'their usual number')}</strong>.${r.reasons ? `<br>Their reasons: “${esc(r.reasons)}”` : '<br>No reasons given.'}</p>
-        <p class="small">${isNotice(r) ? 'They\'re within their 5 working days, so this counts from when they sent it. Ring them, then cancel it here.' : 'Talk it through first. If it was a misunderstanding and they\'re happy to continue, record that. If they still want to cancel, process it and they\'ll get written confirmation.'}</p>
-        <label class="f">Notes from the conversation</label><textarea data-crnotes="${r.id}" placeholder="Who you spoke to, when, what was agreed"></textarea>
+        <p class="small">${isNotice(r) ? 'They\'re within their cooling-off period, so this counts from when they sent it. Ring them, then cancel it here.' : 'Talk it through first. If it was a misunderstanding and they\'re happy to continue, record that. If they still want to cancel, process it and they\'ll get written confirmation.'}</p>
+        <label class="f">Notes from the conversation${isNotice(r) ? ' <span class="opt">(optional if you cancel it)</span>' : ''}</label><textarea data-crnotes="${r.id}" placeholder="Who you spoke to, when, what was agreed"></textarea>
         <div class="toolbar"><button class="btn primary" type="button" data-crdo="cancelled" data-crid="${r.id}">Cancel the agreement</button><button class="btn ghost" type="button" data-crdo="continuing" data-crid="${r.id}">They're continuing</button></div><div class="err"></div></div>`).join('');
     const crDone = creqs.filter(r => r.status === 'processed').map(r => `<div class="card tight"><div class="small"><strong>${isNotice(r) ? 'Notice to cancel' : 'Cancellation request'}</strong> from ${esc(r.requested_by)}, ${esc(fmtDT(r.requested_at))}${r.within_cooling_off ? ' (within cooling-off)' : ''}: ${r.outcome === 'cancelled' ? 'agreement cancelled' : 'continuing'} ${esc(fmtDT(r.processed_at))}.${r.reasons ? ' Reasons: ' + esc(r.reasons) + '.' : ''}${crNote(r) ? ' Notes: ' + esc(crNote(r)) : ''}</div></div>`).join('');
     const lawFwd = ['signed', 'countersigned', 'ended'].includes(ag.status) ? `<div class="no-print">${lawyerForm('afwd', 'Forward the signed agreement to a lawyer', 'Yours or anyone\'s. They get a read-only link for 90 days, and you get a copy of the email.')}</div>` : '';
@@ -28450,7 +28453,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (cb) cb.addEventListener('click', () => counterDraw($('#counterBox'), { ag, sigs, mailed, done: () => viewAgentDetail(id) }));
     $$('[data-crdo]').forEach(b => b.addEventListener('click', async () => {
       const rid = b.dataset.crid, notes = ($(`[data-crnotes="${rid}"]`) || {}).value || '';
-      if (!notes.trim()) { $(`[data-cr="${rid}"] .err`).textContent = 'Add a note about the conversation first.'; return; }
+      // a notice is theirs by right, so cancelling it never waits for a talk; going on with the agreement does
+      if (!notes.trim() && !(b.dataset.crdo === 'cancelled' && creqs.some(r => r.id === rid && isNotice(r)))) { $(`[data-cr="${rid}"] .err`).textContent = 'Add a note about the conversation first.'; return; }
       b.disabled = true;
       await must(sb.rpc('agent_process_cancellation', { rid, p_outcome: b.dataset.crdo, p_notes: notes.trim() }));
       const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'cancel_processed', agreement_id: id, request_id: rid } }); if (fe) console.warn('cancel email', fe);
