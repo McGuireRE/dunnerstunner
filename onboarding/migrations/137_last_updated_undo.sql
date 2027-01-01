@@ -7,5 +7,6 @@ drop trigger if exists lead_worked_on on public.crm_profiles;
 drop trigger if exists lead_worked_on on public.lead_people;
 drop trigger if exists lead_worked_on on public.properties;
 drop trigger if exists lead_worked_on on public.property_timelines;
+drop trigger if exists lead_worked_on on public.timeline_steps;
 drop function if exists public.lead_worked_on();
 drop table if exists public.lead_worked;

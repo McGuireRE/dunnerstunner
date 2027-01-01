@@ -20,7 +20,7 @@ __MIGRATION__
 
   CHECK('only the two new functions', funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('lead_worked_on', 'agent_lead_updates')));
   CHECK('no policy changed, and the new table has none', pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public'));
-  CHECK('the six triggers', (select count(*) from pg_trigger where tgname = 'lead_worked_on' and not tgisinternal) = 6);
+  CHECK('the seven triggers', (select count(*) from pg_trigger where tgname = 'lead_worked_on' and not tgisinternal) = 7);
   CHECK('the table is shut to everyone', (select relrowsecurity from pg_class where oid = 'public.lead_worked'::regclass) and not has_table_privilege('authenticated', 'public.lead_worked', 'select') and not has_table_privilege('anon', 'public.lead_worked', 'select') and not has_table_privilege('authenticated', 'public.lead_worked', 'insert'));
   CHECK('the read is for the signed in only, the stamp for nobody', has_function_privilege('authenticated', 'public.agent_lead_updates()', 'execute') and not has_function_privilege('anon', 'public.agent_lead_updates()', 'execute') and not has_function_privilege('authenticated', 'public.lead_worked_on()', 'execute'));
   CHECK('nothing points at a lead from it', not exists (select 1 from pg_constraint where conrelid = 'public.lead_worked'::regclass and contype = 'f'));
@@ -93,6 +93,24 @@ __MIGRATION__
   insert into public.property_events (property_id, at, actor, kind) values (h3, now() - interval '2 days', 'owner@example.com', 'rb'); CHECK('an owner''s doing on a file is not his', not public.agent_lead_updates()->'homes' ? h3::text);
   insert into public.property_events (property_id, at, actor, kind) values (h3, now() - interval '3 days', 'rb-agent@example.com', 'rb'); CHECK('his is, on the home and on its lead', (public.agent_lead_updates()->'homes'->>h3::text)::timestamptz = now() - interval '3 days' and (public.agent_lead_updates()->'leads'->>le::text)::timestamptz = now() - interval '3 days');
   update public.properties set legal_description = 'Rb two' where id = h3; CHECK('an edit on the file', (public.agent_lead_updates()->'homes'->>h3::text)::timestamptz = now());
+
+  -- LockedOn, by his own import: no stamp, and its lines on a person don't count
+  delete from public.lead_worked where id in (la, lb, h2, cb); delete from public.crm_tasks where lead_id = lb; delete from public.lead_worked where id = lb;
+  perform set_config('app.lockedon_run', 'on', true); update public.leads set lockedon_added_at = now() where id = lb; perform public.contact_change_put(cb, 'method_add', null, 'Added from LockedOn: rb', '{}', '{}'); perform public.contact_change_put(cb, 'consent', null, 'LockedOn says do not contact', '{}', '{}'); perform set_config('app.lockedon_run', '', true);
+  CHECK('a LockedOn import is not his', not public.agent_lead_updates()->'leads' ? lb::text);
+
+  -- on a lead's home: a step on its timeline, a fact, a tie, a job with no lead
+  foreach k in array array['step', 'tie', 'job'] loop
+    if k = 'step' then insert into public.property_timelines (property_id) select h2 where not exists (select 1 from public.property_timelines where property_id = h2 and closed_at is null); delete from public.lead_worked where id = h2;
+      insert into public.timeline_steps (timeline_id, stage, title, created_by) select t.id, 1, 'Rb', 'RB-agent@example.com' from public.property_timelines t where t.property_id = h2 and t.closed_at is null returning id into w;
+      CHECK('a timeline step is stamped', exists (select 1 from public.lead_worked where id = h2)); delete from public.lead_worked where id = h2; CHECK('and read', public.agent_lead_updates()->'leads' ? lb::text); delete from public.timeline_steps where id = w;
+    elsif k = 'tie' then insert into public.property_ties (property_id, other_id, words, made_at, made_by) values (h3, h2, 'Rb', now(), 'rb-agent@example.com') returning id into w; CHECK('a home tied in', public.agent_lead_updates()->'leads' ? lb::text); delete from public.property_ties where id = w;
+    else insert into public.crm_tasks (title, source, property_id) values ('Rb', 'diary', h2); delete from public.lead_worked where id = h2; CHECK('a job on the home with no lead', public.agent_lead_updates()->'leads' ? lb::text); delete from public.crm_tasks where property_id = h2 and lead_id is null; end if;
+    delete from public.lead_worked where id in (lb, h2); CHECK('and with that gone it is not: ' || k, not public.agent_lead_updates()->'leads' ? lb::text);
+  end loop;
+  insert into public.property_fact_values (property_id, key, value, source, recorded_by) values (h1, 'cv', '1', 'tim', 'rb-agent@example.com'); CHECK('a fact about the home', (public.agent_lead_updates()->'leads'->>la::text)::timestamptz >= now());
+  insert into public.claude_filings (at, kind, state, words, print, tags, settled_at, settled_by) values (now() - interval '20 days', 'ask', 'done', 'Rb', gen_random_uuid()::text, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', lb)), now() - interval '1 hour', 'tim');
+  CHECK('what Claude asked goes by the day he said yes', (public.agent_lead_updates()->'leads'->>lb::text)::timestamptz = now() - interval '1 hour');
 
   -- a stamp never gets in the way of Claude's Undo
   k := public.claude_seen(ld, null); insert into public.lead_worked values (ld, now()); CHECK('Claude''s Undo reads a lead the same with a stamp or without', k = public.claude_seen(ld, null));

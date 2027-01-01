@@ -23,16 +23,18 @@ do $$ begin
 end $$;
 
 create table public.lead_worked (id uuid primary key, at timestamptz not null);
-comment on table public.lead_worked is '137: when Tim last did something to a lead or a home that keeps no day of its own. id: a lead''s or a property''s. Written only by lead_worked_on().';
+comment on table public.lead_worked is '137: when Tim last did something to a lead or a home that keeps no day of its own. id: a lead''s, a property''s or a person''s. Written only by lead_worked_on().';
 alter table public.lead_worked enable row level security;
 revoke all on public.lead_worked from public, anon, authenticated;
 
 create function public.lead_worked_on() returns trigger language plpgsql security definer set search_path = public as $$
 declare n jsonb := case when tg_op <> 'DELETE' then to_jsonb(new) end; o jsonb := case when tg_op <> 'INSERT' then to_jsonb(old) end; k uuid;
 begin
-  if not public.is_agent() then return null; end if;
+  if coalesce(current_setting('app.lockedon_run', true), '') = 'on' or not public.is_agent() then return null; end if;
   if tg_op = 'UPDATE' and n - 'updated_at' = o - 'updated_at' then return null; end if;
-  k := (coalesce(n, o)->>tg_argv[0])::uuid; if k is null then return null; end if;
+  if tg_table_name = 'timeline_steps' then select t.property_id into k from public.property_timelines t where t.id = (coalesce(n, o)->>'timeline_id')::uuid;
+  else for i in 0 .. tg_nargs - 1 loop k := coalesce(k, (coalesce(n, o)->>tg_argv[i])::uuid); end loop; end if;
+  if k is null then return null; end if;
   if tg_table_name = 'crm_tasks' and coalesce(n, o)->>'source' like 'report\_trail:%' and (tg_op <> 'UPDATE'
     or exists (select 1 from public.leads l where l.id = k and (l.status <> 'open' or l.became_file_at is not null or l.connected_at is not null))) then return null; end if;
   if pg_try_advisory_xact_lock(hashtextextended('lead_worked:' || k, 0)) then
@@ -42,11 +44,12 @@ begin
 end $$;
 revoke all on function public.lead_worked_on() from public, anon, authenticated;
 create trigger lead_worked_on after update on public.leads for each row execute function public.lead_worked_on('id');
-create trigger lead_worked_on after insert or update or delete on public.crm_tasks for each row execute function public.lead_worked_on('lead_id');
-create trigger lead_worked_on after insert or update or delete on public.crm_profiles for each row execute function public.lead_worked_on('lead_id');
+create trigger lead_worked_on after insert or update or delete on public.crm_tasks for each row execute function public.lead_worked_on('lead_id', 'property_id', 'contact_id');
+create trigger lead_worked_on after insert or update or delete on public.crm_profiles for each row execute function public.lead_worked_on('lead_id', 'property_id', 'contact_id');
 create trigger lead_worked_on after insert or update or delete on public.lead_people for each row execute function public.lead_worked_on('lead_id');
 create trigger lead_worked_on after update on public.properties for each row execute function public.lead_worked_on('id');
 create trigger lead_worked_on after update on public.property_timelines for each row execute function public.lead_worked_on('property_id');
+create trigger lead_worked_on after insert or update or delete on public.timeline_steps for each row execute function public.lead_worked_on();
 
 create function public.agent_lead_updates() returns jsonb language plpgsql stable security definer set search_path = public set jit = off as $$
 declare js jsonb;
@@ -57,18 +60,22 @@ begin
     select w.id, w.at from public.lead_worked w
     union all select u.id, greatest(m.created_at, m.edited_at) from public.crm_communications m join public.crm_communication_links x on x.communication_id = m.id
       cross join lateral (values (x.lead_id), (x.property_id), (x.contact_id)) u(id) where m.removed_at is null and u.id is not null
-    union all select h.contact_id, h.at from public.crm_contact_changes h where lower(h.by) in (select mail from me)
+    union all select h.contact_id, h.at from public.crm_contact_changes h where lower(h.by) in (select mail from me) and h.label !~ '^(LockedOn |Name from LockedOn: |Added from LockedOn: |Open home, from LockedOn: )'
     union all select n.lead_id, greatest(n.created_at, n.updated_at, n.removed_at) from public.property_notes n where n.lead_id is not null
     union all select u.id, d.created_at from public.property_documents d cross join lateral (values (d.property_id), (d.contact_id)) u(id) where u.id is not null and lower(d.created_by) in (select mail from me)
-    union all select (t->>'id')::uuid, f.at from public.claude_filings f cross join lateral jsonb_array_elements(f.tags) t where f.state in ('in', 'done')
-    union all select t.lead_id, greatest(t.created_at, t.done_at) from public.crm_tasks t where t.lead_id is not null and t.source in ('lead', 'diary')
+    union all select (t->>'id')::uuid, greatest(f.at, case when f.state = 'done' then f.settled_at end) from public.claude_filings f cross join lateral jsonb_array_elements(f.tags) t where f.state in ('in', 'done')
+    union all select coalesce(t.lead_id, t.property_id, t.contact_id), greatest(t.created_at, t.done_at) from public.crm_tasks t where coalesce(t.lead_id, t.property_id, t.contact_id) is not null and t.source in ('lead', 'diary')
+    union all select t.property_id, greatest(case when lower(s.created_by) in (select mail from me) then s.created_at end, case when lower(s.done_by) in (select mail from me) then s.done_at end) from public.timeline_steps s join public.property_timelines t on t.id = s.timeline_id
+    union all select v.property_id, v.recorded_at from public.property_fact_values v where lower(v.recorded_by) in (select mail from me)
+    union all select v.property_id, greatest(case when lower(v.chosen_by) in (select mail from me) then v.chosen_at end, case when lower(v.ticked_by) in (select mail from me) then v.ticked_at end) from public.property_profile v
+    union all select u.id, greatest(y.made_at, y.ended_at) from public.property_ties y cross join lateral (values (y.property_id), (y.other_id)) u(id)
     union all select e.property_id, e.at from public.property_events e where e.property_id is not null and lower(e.actor) in (select mail from me)
     union all select e.property_id, e.at from public.appraisal_events e where e.property_id is not null and e.kind <> 'opened' and lower(e.actor) in (select mail from me)
     union all select a.property_id, e.at from public.agreement_events e join public.agreements a on a.id = e.agreement_id where a.property_id is not null and lower(e.actor) in (select mail from me)
     union all select v.property_id, v.updated_at from public.appraisal_views v where v.property_id is not null
     union all select i.property_id, i.updated_at from public.property_inspections i),
   placed as materialized (select p.id, public.sales_prop_key(p.address) k from public.properties p where btrim(coalesce(p.address, '')) <> ''),
-  done as materialized (select q.id, max(q.at) at from (select id, at from did union all select placed.id, greatest(n.created_at, n.updated_at, n.removed_at) from public.property_notes n join placed on placed.k = n.prop_key) q group by q.id),
+  done as materialized (select q.id, max(q.at) at from (select id, at from did union all select placed.id, greatest(n.created_at, n.updated_at, n.removed_at) from public.property_notes n join placed on placed.k = n.prop_key) q where q.at is not null group by q.id),
   mine as (select l.id lead, v.id from public.leads l cross join lateral (values (l.id), (l.property_id), (l.contact_id)) v(id) where v.id is not null
     union select lp.lead_id, lp.contact_id from public.lead_people lp),
   files as (select p.id home, p.id from public.properties p where not p.profile_only
@@ -84,7 +91,7 @@ grant execute on function public.agent_lead_updates() to authenticated;
 
   if coalesce(( funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('lead_worked_on', 'agent_lead_updates'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('only the two new functions'); end if;
   if coalesce(( pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no policy changed, and the new table has none'); end if;
-  if coalesce(( (select count(*) from pg_trigger where tgname = 'lead_worked_on' and not tgisinternal) = 6), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the six triggers'); end if;
+  if coalesce(( (select count(*) from pg_trigger where tgname = 'lead_worked_on' and not tgisinternal) = 7), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the seven triggers'); end if;
   if coalesce(( (select relrowsecurity from pg_class where oid = 'public.lead_worked'::regclass) and not has_table_privilege('authenticated', 'public.lead_worked', 'select') and not has_table_privilege('anon', 'public.lead_worked', 'select') and not has_table_privilege('authenticated', 'public.lead_worked', 'insert')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the table is shut to everyone'); end if;
   if coalesce(( has_function_privilege('authenticated', 'public.agent_lead_updates()', 'execute') and not has_function_privilege('anon', 'public.agent_lead_updates()', 'execute') and not has_function_privilege('authenticated', 'public.lead_worked_on()', 'execute')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the read is for the signed in only, the stamp for nobody'); end if;
   if coalesce(( not exists (select 1 from pg_constraint where conrelid = 'public.lead_worked'::regclass and contype = 'f')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nothing points at a lead from it'); end if;
@@ -158,6 +165,24 @@ grant execute on function public.agent_lead_updates() to authenticated;
   insert into public.property_events (property_id, at, actor, kind) values (h3, now() - interval '3 days', 'rb-agent@example.com', 'rb'); if coalesce(( (public.agent_lead_updates()->'homes'->>h3::text)::timestamptz = now() - interval '3 days' and (public.agent_lead_updates()->'leads'->>le::text)::timestamptz = now() - interval '3 days'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('his is, on the home and on its lead'); end if;
   update public.properties set legal_description = 'Rb two' where id = h3; if coalesce(( (public.agent_lead_updates()->'homes'->>h3::text)::timestamptz = now()), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an edit on the file'); end if;
 
+  -- LockedOn, by his own import: no stamp, and its lines on a person don't count
+  delete from public.lead_worked where id in (la, lb, h2, cb); delete from public.crm_tasks where lead_id = lb; delete from public.lead_worked where id = lb;
+  perform set_config('app.lockedon_run', 'on', true); update public.leads set lockedon_added_at = now() where id = lb; perform public.contact_change_put(cb, 'method_add', null, 'Added from LockedOn: rb', '{}', '{}'); perform public.contact_change_put(cb, 'consent', null, 'LockedOn says do not contact', '{}', '{}'); perform set_config('app.lockedon_run', '', true);
+  if coalesce(( not public.agent_lead_updates()->'leads' ? lb::text), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a LockedOn import is not his'); end if;
+
+  -- on a lead's home: a step on its timeline, a fact, a tie, a job with no lead
+  foreach k in array array['step', 'tie', 'job'] loop
+    if k = 'step' then insert into public.property_timelines (property_id) select h2 where not exists (select 1 from public.property_timelines where property_id = h2 and closed_at is null); delete from public.lead_worked where id = h2;
+      insert into public.timeline_steps (timeline_id, stage, title, created_by) select t.id, 1, 'Rb', 'RB-agent@example.com' from public.property_timelines t where t.property_id = h2 and t.closed_at is null returning id into w;
+      if coalesce(( exists (select 1 from public.lead_worked where id = h2)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a timeline step is stamped'); end if; delete from public.lead_worked where id = h2; if coalesce(( public.agent_lead_updates()->'leads' ? lb::text), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and read'); end if; delete from public.timeline_steps where id = w;
+    elsif k = 'tie' then insert into public.property_ties (property_id, other_id, words, made_at, made_by) values (h3, h2, 'Rb', now(), 'rb-agent@example.com') returning id into w; if coalesce(( public.agent_lead_updates()->'leads' ? lb::text), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a home tied in'); end if; delete from public.property_ties where id = w;
+    else insert into public.crm_tasks (title, source, property_id) values ('Rb', 'diary', h2); delete from public.lead_worked where id = h2; if coalesce(( public.agent_lead_updates()->'leads' ? lb::text), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a job on the home with no lead'); end if; delete from public.crm_tasks where property_id = h2 and lead_id is null; end if;
+    delete from public.lead_worked where id in (lb, h2); if coalesce(( not public.agent_lead_updates()->'leads' ? lb::text), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and with that gone it is not: ' || k); end if;
+  end loop;
+  insert into public.property_fact_values (property_id, key, value, source, recorded_by) values (h1, 'cv', '1', 'tim', 'rb-agent@example.com'); if coalesce(( (public.agent_lead_updates()->'leads'->>la::text)::timestamptz >= now()), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a fact about the home'); end if;
+  insert into public.claude_filings (at, kind, state, words, print, tags, settled_at, settled_by) values (now() - interval '20 days', 'ask', 'done', 'Rb', gen_random_uuid()::text, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', lb)), now() - interval '1 hour', 'tim');
+  if coalesce(( (public.agent_lead_updates()->'leads'->>lb::text)::timestamptz = now() - interval '1 hour'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('what Claude asked goes by the day he said yes'); end if;
+
   -- a stamp never gets in the way of Claude's Undo
   k := public.claude_seen(ld, null); insert into public.lead_worked values (ld, now()); if coalesce(( k = public.claude_seen(ld, null)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('Claude''s Undo reads a lead the same with a stamp or without'); end if;
 
@@ -174,6 +199,7 @@ drop trigger if exists lead_worked_on on public.crm_profiles;
 drop trigger if exists lead_worked_on on public.lead_people;
 drop trigger if exists lead_worked_on on public.properties;
 drop trigger if exists lead_worked_on on public.property_timelines;
+drop trigger if exists lead_worked_on on public.timeline_steps;
 drop function if exists public.lead_worked_on();
 drop table if exists public.lead_worked;
   if coalesce(( funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f')
