@@ -184,7 +184,7 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
   const apprLink = !pending && typeof c.apprUrl === "string" && APPR_LINK_RE.test(c.apprUrl) ? c.apprUrl : "";
   if (apprLink) {
     const q = apprLink.indexOf("?");
-    txt(p1, EVID.words(c) ? `Written appraisal, ${EVID.words(c).replace("Version", "version")}:` : "Written appraisal (permanent link):", 318, 421, 7.5, B, INK, 222);
+    txt(p1, EVID.words(c) ? `Written appraisal, ${EVID.words(c).replace("Version", "version")}:` : "Written appraisal (permanent link):", 318, 421, 7.5, B, INK, 210);
     txt(p1, apprLink.slice(0, q), 318, 440, 7.5, F, INK);
     txt(p1, apprLink.slice(q), 318, 459, 7.5, F, INK);
     if (EVID.words(c)) tap(p1, 318, 411, 540, 463, apprLink);   // 135: a tap opens it. An agreement from before that has no day beside its link, and prints as it always has

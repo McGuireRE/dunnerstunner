@@ -26438,6 +26438,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // package has none. Anything else kept is an old copy of what the page works out for itself (which can't be told without the price list)
       const gone = (T.put || []).concat(!id && HAS_CAT && (T.fromCamp || !(had.brought || campMade(had.campaign))) ? ['campaign', 'brought'] : []).filter(k => k in had);
       gone.forEach(k => { delete had[k]; }); if (gone.length) KEEP.forget('agl', tLocalId(), gone);   // (what is put here in their place is kept as the page is drawn)
+      // 135: one of our appraisal links kept here from before the database moved this agreement on to a newer version, or kept on one already out to be signed, is nobody's change
+      if (id && window.EVID.link({ apprUrl: had['c:apprUrl'] }) && had['c:apprUrl'] !== ag.config.apprUrl && (ag.status !== 'draft' || tNewer(ag.config.apprUrl, had['c:apprUrl']))) { ['c:apprUrl', 'c:apprOn'].forEach(k => { delete had[k]; }); KEEP.forget('agl', tLocalId(), ['c:apprUrl', 'c:apprOn']); }
       if (id) tBegan(had);
       tPut(had); if ('c:apprUrl' in had) { if (had['c:apprOn']) days[had['c:apprUrl']] = had['c:apprOn']; dayOf(); } if (!id && had.campaign && !had.brought) T.brought = 'an earlier home';   // kept before whose it was was noted: the address here may be another home's
       // the price for the example sets the Trade Me listing, as it does when it is typed on this page
@@ -26542,15 +26544,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const on = x => b.people.find(p => p.id === x.id); had.people = (had.people || []).concat(agPeople(T.people.filter(x => x.id && !x.signed_at && !on(x)))); S.people = S.people.filter(x => x.signed_at || on(x)).map(x => Object.assign({}, x, x.signed_at ? {} : on(x))); });
   }
   // answers that mean nothing apart go together: his Yes is never put beside their details
-  const tGroups = () => AG_PAIRS.map(([s, ...l]) => l.map(k => s[0] + ':' + k)).concat([window.FEE.KEYS.map(k => 'c:' + k), ['a:prior', 'a:priorAgencies'], ['c:mktMode', 'campaign']]);
+  // (the example's price isn't tied to the appraisal's link here: the link moves on by itself as a newer version goes out, and that is no answer to his price)
+  const tGroups = () => AG_PAIRS.map(([s, ...l]) => l.filter(k => k !== 'appr' || l[0] !== 'ask').map(k => s[0] + ':' + k)).concat([window.FEE.KEYS.map(k => 'c:' + k), ['a:prior', 'a:priorAgencies'], ['c:mktMode', 'campaign']]);
   const TWO_SAYS = { address: 'The address', campaign: 'The marketing campaign', schedule: 'The steps', 'a:prior': 'Other agents', 'a:priorAgencies': 'Previous agencies', 'a:interested': 'Interested buyers', 'a:vQuotes': 'Visits for a quote', 'a:vSales': 'Sales assessments', 'a:vNotify': 'Telling them before each visit', 'a:vNotice': 'Notice for a visit', 'a:vNotes': 'Access notes', 'a:mkt': 'Marketing now or later', legal_name: 'full legal name', pref_name: 'goes by', email: 'email', phone: 'mobile' };
   const twoName = k => TWO_SAYS[k] || (window.FEE.KEYS.includes(k.slice(2)) && k[0] === 'c' ? 'The commission' : IMP_LABELS[k.slice(2)] || AG_SAYS[k.slice(2)] || 'An answer in the agreement');
-  const twoSay = (k, v) => typeof v === 'boolean' ? (v ? 'Ticked' : 'Not ticked') : window.KEEPC.blank(v) ? 'Nothing' : v === 'yes' ? 'Yes' : v === 'no' ? 'No' : k === 'campaign' ? (x => `${x.title}, ${money(x.total)}`)(computeCampaign(v)) : k === 'a:interested' ? v.map(b => [b.name, b.phone, b.email, b.exclude ? 'excluded for 10 working days' : 'part of the campaign'].filter(Boolean).join(', ')).join('\n') : Array.isArray(v) && v.every(x => typeof x === 'string') ? v.join(', ') : KEEP_SAY(v) || 'Nothing';
+  const twoSay = (k, v) => k === 'c:apprUrl' && window.EVID.link({ apprUrl: v }) ? `Version ${window.EVID.RE.exec(v)[1]} of the appraisal you sent` : typeof v === 'boolean' ? (v ? 'Ticked' : 'Not ticked') : window.KEEPC.blank(v) ? 'Nothing' : v === 'yes' ? 'Yes' : v === 'no' ? 'No' : k === 'campaign' ? (x => `${x.title}, ${money(x.total)}`)(computeCampaign(v)) : k === 'a:interested' ? v.map(b => [b.name, b.phone, b.email, b.exclude ? 'excluded for 10 working days' : 'part of the campaign'].filter(Boolean).join(', ')).join('\n') : Array.isArray(v) && v.every(x => typeof x === 'string') ? v.join(', ') : KEEP_SAY(v) || 'Nothing';
   // his Save on an agreement that is there already. g and L: the agreement and its people as they are now. Only what he changed on this page goes on it, and what
   // changed elsewhere since it opened stays, and comes onto the page. part: a draft, whose terms have saved as he typed, so only its address and people are left
   function tMerge(g, L, part) {
     const W = window.TWOH, cp = x => JSON.parse(JSON.stringify(x)), S = T.seen, one = (o, a) => Object.assign({ address: a || '' }, part ? {} : o), was = one(agRaw(S), S.address), mine = one(tFlat(), T.ag.address), now = one(agRaw(g), g.address);
-    const m = W.terms(was, mine, now, { auto: T.auto, groups: tGroups(), theirs: T.offered ? window.FEE.KEYS.map(k => 'c:' + k) : [] }), P = W.people(S.people, T.people, L, T.del), row = {}, at = (o, k) => o[k] === undefined ? null : o[k];
+    // 135: the day beside the appraisal's link is always the database's, and so is one of our links once the agreement is out to be signed: only an address of his own is his
+    const theirs = (T.offered ? window.FEE.KEYS.map(k => 'c:' + k) : []).concat('c:apprOn', g.status !== 'draft' && window.EVID.link({ apprUrl: mine['c:apprUrl'] }) ? 'c:apprUrl' : []);
+    const m = W.terms(was, mine, now, { auto: T.auto, groups: tGroups(), theirs }), P = W.people(S.people, T.people, L, T.del), row = {}, at = (o, k) => o[k] === undefined ? null : o[k];
     if (!part) COOL.ticks(m.put, mine, now);
     const two = m.two.map(ks => ({ keys: ks, name: [...new Set(ks.map(twoName))].join(', '), mine: ks.map(k => [twoName(k), twoSay(k, at(mine, k))]), theirs: ks.map(k => [twoName(k), twoSay(k, at(now, k))]), take: cp(ks.map(k => [k, at(now, k)])) }))
       .concat(P.two.map(x => ({ id: x.id, f: x.f, person: cp(L.find(p => p.id === x.id)), name: x.name + (x.f === 'off' ? '' : ': ' + TWO_SAYS[x.f]), mine: [['', x.f === 'off' ? 'Taken off' : x.mine || 'Nothing']], theirs: [['', x.theirs || 'Nothing']] })));
@@ -27008,6 +27013,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const tApprDraft = () => (T.ag.status || 'draft') === 'draft' && !T.people.some(x => x.signed_at);
   // the front page shows apprUrl only when it is our permanent link (fn/shared.ts and fn/pdf.ts APPR_LINK_RE)
   const apPerma = c => window.EVID.link(c);
+  // is a a later version of the same appraisal as b
+  const tNewer = (a, b) => { const x = window.EVID.RE.exec(a || ''), y = window.EVID.RE.exec(b || ''); return !!x && !!y && a.split('&v=')[0] === b.split('&v=')[0] && +x[1] > +y[1]; };
   // "Version 2, sent 3 January 2027" as a link to that version, or '' (135). Where: the front page they sign from, and Tim's own pages
   const apGiven = c => window.EVID.words(c) ? `<a href="${esc(window.EVID.link(c))}" target="_blank" rel="noopener">${esc(window.EVID.words(c))}</a>` : '';
   // 135 (Tim, 1 January 2027: "if this appraisal turns into an AA. add the hyperlink"): a sent appraisal goes in by itself, so what shows first is which one it is. The box for

@@ -1,9 +1,10 @@
 -- 135: the written appraisal goes into the agency agreement as evidence (Tim, 1 January 2027: "if this appraisal turns into an AA. add the hyperlink",
 -- "it gets inserted into the signed AA. it is evidence", "only ever locked if an appraisal with it in is signed").
 -- Since 037 an agreement can hold the permanent link of a sent appraisal (config.apprUrl, clause 23.1), put there by a tap, on a draft only. Now:
---   1. it goes in by itself when Tim opens a draft agreement for a home he has sent an appraisal for;
+--   1. it goes in by itself when Tim opens a draft agreement for a home he has sent an appraisal for, once its email has gone. When the newest one hasn't reached them, or
+--      was withdrawn or put away, nothing goes in by itself: an older one in its place is for him to choose;
 --   2. beside it is the day that version was sent (config.apprOn, a New Zealand day, always worked out here), so the signed agreement says which one and when;
---   3. until someone signs, sending a newer version moves the link on to it, on an agreement already out to be signed too. Whoever has it open is asked to
+--   3. until someone signs, a newer version moves the link on to it once its email has gone, on an agreement already out to be signed too. Whoever has it open is asked to
 --      read it again before signing (126, and 119's own check);
 --   4. the first signature fixes it for good, as it fixes the rest of the terms (guard_signed_agreement, not changed here).
 -- An agreement someone has signed is never touched: it keeps the link it has, or none. Who can open an appraisal doesn't change.
@@ -52,12 +53,17 @@ begin
   return new;
 end $$;
 
--- the appraisal a new agreement for this home goes with: the newest one sent to these owners, never one withdrawn, put away, or from an earlier sale of the home
+-- has the email with this copy gone: an agreement says they were given it, so until then it isn't put in by itself
+create or replace function public.appraisal_reached(p_snapshot uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.appraisal_mail m where m.snapshot_id = p_snapshot and m.status = 'sent') $$;
+
+-- the appraisal a new agreement for this home goes with: the newest one sealed for these owners, once its email has gone. When that one hasn't reached them, or has been
+-- withdrawn or put away, there is none: an older one is left for Tim to choose
 create or replace function public.agreement_appraisal_for(p_property uuid) returns jsonb language sql stable security definer set search_path = public as $$
   select case when public.is_agent() then (
-    select jsonb_build_object('link', public.appraisal_link_of(s.chain_id, s.version), 'on', to_char(s.sent_at at time zone 'Pacific/Auckland', 'YYYY-MM-DD'), 'version', s.version)
-      from public.appraisal_snapshots s where s.property_id = p_property and s.sealed_at is not null and public.timeline_in_cycle(p_property, s.sent_at) and not public.appraisal_withdrawn(s.id)
-       and not exists (select 1 from public.record_shelf h where h.kind = 'appraisal' and h.record_id = s.appraisal_id) order by s.sent_at desc, s.version desc limit 1) end $$;
+    select case when public.appraisal_reached(x.id) and not public.appraisal_withdrawn(x.id) and not exists (select 1 from public.record_shelf h where h.kind = 'appraisal' and h.record_id = x.appraisal_id)
+        then jsonb_build_object('link', public.appraisal_link_of(x.chain_id, x.version), 'on', to_char(x.sent_at at time zone 'Pacific/Auckland', 'YYYY-MM-DD'), 'version', x.version) end
+      from (select s.* from public.appraisal_snapshots s where s.property_id = p_property and s.sealed_at is not null and public.timeline_in_cycle(p_property, s.sent_at) order by s.sent_at desc, s.version desc limit 1) x) end $$;
 
 -- put on a draft when Tim opens it, before the page reads it. The agreement as it is then, or null when there was nothing to do. Never over an address he typed,
 -- never when he has said the appraisal was given another way or is still to come, and never once anyone else can see it or has signed
@@ -67,11 +73,11 @@ begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into g from public.agreements where id = p_id for no key update;
   if g.id is null or g.status <> 'draft' or exists (select 1 from public.agreement_people where agreement_id = g.id and signed_at is not null) or exists (select 1 from public.lawyer_links where agreement_id = g.id)
-     or coalesce(g.config->>'appr', 'done') = 'pending' or coalesce(g.config->>'apprHow', '') <> '' then return null; end if;
+     or coalesce(g.config->>'appr', 'done') = 'pending' or coalesce(g.config->>'apprHow', '') <> '' or g.property_id is null or not public.timeline_in_cycle(g.property_id, g.created_at) then return null; end if;   -- (one from an earlier sale of the home is never touched)
   u := btrim(coalesce(g.config->>'apprUrl', ''));
   if u = '' then x := public.agreement_appraisal_for(g.property_id);
   elsif public.appraisal_link_on(u) is not null then   -- ours already: the newest version of that same appraisal, and its day if it has none
-    select * into s from public.appraisal_snapshots v where v.chain_id = (substring(u from 'appraisal=([0-9a-f-]{36})'))::uuid and v.property_id = g.property_id and not public.appraisal_withdrawn(v.id) order by v.version desc limit 1;
+    select * into s from public.appraisal_snapshots v where v.chain_id = (substring(u from 'appraisal=([0-9a-f-]{36})'))::uuid and v.property_id = g.property_id and not public.appraisal_withdrawn(v.id) and (public.appraisal_reached(v.id) or public.appraisal_link_of(v.chain_id, v.version) = u) order by v.version desc limit 1;
     if s.id is not null then x := jsonb_build_object('link', public.appraisal_link_of(s.chain_id, s.version), 'on', public.appraisal_link_on(public.appraisal_link_of(s.chain_id, s.version)), 'version', s.version); end if;
   end if;
   if x is null or (x->>'link' = u and g.config->>'apprOn' is not distinct from x->>'on') then return null; end if;
@@ -80,20 +86,24 @@ begin
   return to_jsonb(g);
 end $$;
 
--- a newer version is sent: every agreement for that home that names an earlier version of it, and that nobody has signed, names this one. Agreements are held one
--- at a time in the order of their ids, after the appraisal itself, as withdrawing one does; someone signing at this moment is waited for, and then counts
+-- a newer version reaches them (its email has gone): every agreement for that home that names an earlier version of it, and that nobody has signed, names this one.
+-- Agreements are held one at a time in the order of their ids; someone signing at this moment is waited for, and then counts. Whatever happens here, the email stays
+-- recorded as sent, so it can never go twice: a draft catches up when he opens it
 create or replace function public.appraisal_link_follows() returns trigger language plpgsql security definer set search_path = public as $$
-declare a record; l text := public.appraisal_link_of(new.chain_id, new.version);
+declare a record; s public.appraisal_snapshots; l text;
 begin
-  for a in select g.id, g.config->>'apprUrl' as was from public.agreements g where g.property_id = new.property_id and g.status in ('draft', 'sent', 'parked') and coalesce(g.config->>'appr', '') <> 'pending'
+  select * into s from public.appraisal_snapshots where id = new.snapshot_id; l := public.appraisal_link_of(s.chain_id, s.version);
+  if s.property_id is null or public.appraisal_withdrawn(s.id) then return null; end if;
+  for a in select g.id, g.config->>'apprUrl' as was from public.agreements g where g.property_id = s.property_id and g.status in ('draft', 'sent', 'parked') and coalesce(g.config->>'appr', '') <> 'pending' and public.timeline_in_cycle(g.property_id, g.created_at)
       and split_part(g.config->>'apprUrl', '&v=', 1) = split_part(l, '&v=', 1) and public.appraisal_link_on(g.config->>'apprUrl') is not null order by g.id for no key update loop
-    if exists (select 1 from public.agreement_people p where p.agreement_id = a.id and p.signed_at is not null) then continue; end if;
+    if split_part(a.was, '&v=', 2)::int >= s.version or exists (select 1 from public.agreement_people p where p.agreement_id = a.id and p.signed_at is not null) then continue; end if;
     update public.agreements set config = config || jsonb_build_object('apprUrl', l) where id = a.id;
-    perform public.log_event(a.id, coalesce(auth.jwt()->>'email', 'agent'), 'appraisal_link', jsonb_build_object('now', 'version ' || new.version, 'was', 'before that, version ' || split_part(a.was, '&v=', 2)));
+    perform public.log_event(a.id, coalesce(auth.jwt()->>'email', 'agent'), 'appraisal_link', jsonb_build_object('now', 'version ' || s.version, 'was', 'before that, version ' || split_part(a.was, '&v=', 2)));
   end loop;
-  return new;
+  return null;
+exception when others then raise warning '135: the link did not move on: %', sqlerrm; return null;
 end $$;
-create trigger appraisal_snapshots_follow after insert on public.appraisal_snapshots for each row execute function public.appraisal_link_follows();
+create trigger appraisal_mail_follow after update of status on public.appraisal_mail for each row when (new.status = 'sent' and old.status is distinct from 'sent') execute function public.appraisal_link_follows();
 
-revoke all on function public.appraisal_link_of(uuid, int), public.appraisal_link_on(text), public.agreement_appraisal_for(uuid), public.agent_agreement_appraisal(uuid), public.appraisal_link_follows() from public, anon, authenticated;
+revoke all on function public.appraisal_link_of(uuid, int), public.appraisal_link_on(text), public.appraisal_reached(uuid), public.agreement_appraisal_for(uuid), public.agent_agreement_appraisal(uuid), public.appraisal_link_follows() from public, anon, authenticated;
 grant execute on function public.agreement_appraisal_for(uuid), public.agent_agreement_appraisal(uuid) to authenticated;

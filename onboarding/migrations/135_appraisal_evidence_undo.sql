@@ -1,7 +1,8 @@
 -- Takes 135 off again, and puts 037's guard back as it was. The page before this one goes back first (today's asks for two functions that go with this).
--- Nothing on an agreement is changed: a link already there stays, signed or not, and the day beside it (config.apprOn) means nothing to the older page or PDF.
+-- A link already on an agreement stays, signed or not. The day beside it (config.apprOn) comes off one nobody has signed, as nothing keeps it right any more; a signed one
+-- keeps it, with the rest of its terms, and it means nothing to the older page or PDF.
 set local lock_timeout = '5s';
-drop trigger appraisal_snapshots_follow on public.appraisal_snapshots;
+drop trigger appraisal_mail_follow on public.appraisal_mail;
 drop function public.appraisal_link_follows();
 drop function public.agent_agreement_appraisal(uuid);
 drop function public.agreement_appraisal_for(uuid);
@@ -27,5 +28,7 @@ begin
   end if;
   return new;
 end $$;
+drop function public.appraisal_reached(uuid);
 drop function public.appraisal_link_on(text);
 drop function public.appraisal_link_of(uuid, int);
+update public.agreements g set config = g.config - 'apprOn' where g.config ? 'apprOn' and g.status in ('draft', 'sent', 'parked') and not exists (select 1 from public.agreement_people p where p.agreement_id = g.id and p.signed_at is not null);

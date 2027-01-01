@@ -2907,14 +2907,14 @@ No new table. Rules: `src/asks-core.js`, the same as the database's (`tests/asks
 - Changed: `appraisal_snapshot_build` (look 20), `ap_pri_for`, `ap_pri_answer`, `ap_pri_who`, `vendor_priorities_read`, `vendor_fee_ask`, `agent_appraisal_new_version`.
 - Go-live: the page first, then this. The `notify` function after it (mail-core.js). Tests: `asks-local.js`, `asks-practice.sql` (made by `asks-rollback.js`), `asks*.test.js`.
 
-## 135: the appraisal in the agency agreement (built 1 January 2027, NOT applied; needs 037 and 126). Undo: 135_appraisal_evidence_undo.sql (after the page before this one is back)
+## 135: the appraisal in the agency agreement (built 1 January 2027, NOT applied; needs 037 and 126). Undo: 135_appraisal_evidence_undo.sql (after the page before this one is back; it takes `apprOn` off agreements nobody has signed)
 
 The permanent link of a sent appraisal (`agreements.config.apprUrl`, clause 23.1) goes in by itself, with the New Zealand day that version was sent beside it in `config.apprOn`. Until someone signs it follows the newest version of that
 appraisal; the first signature fixes both with the rest of the terms (`guard_signed_agreement`, not changed). No new table. An agreement someone has signed is never touched, and who can open an appraisal doesn't change.
 
 - `appraisal_link_of(chain, version)`, `appraisal_link_on(link)` (nobody can call these): the link of a version, and its day or null.
 - `guard_agreement_appr_link` (037's trigger on `agreements`): works out `apprOn` itself on every write until someone signs, so it is never typed; and a sent or parked agreement nobody has signed may move to a newer version of the same appraisal, and to nothing else.
-- `agreement_appraisal_for(property)` (the agent): `{link, on, version}` of the newest one sent to these owners, never one withdrawn, archived or removed, or from an earlier sale. For a new agreement.
-- `agent_agreement_appraisal(agreement)` (the agent, as he opens a draft): puts that in an empty draft, or moves one of ours to its newest version. Null when there is nothing to do: a typed address, given another way (`apprHow`), "Not yet", with a lawyer, sent or signed.
-- Trigger `appraisal_snapshots_follow` (after insert on `appraisal_snapshots`, function `appraisal_link_follows`): a newer version moves every unsigned agreement that names an earlier one. Each is noted in `agreement_events` as `appraisal_link`.
+- `agreement_appraisal_for(property)` (the agent): `{link, on, version}` of the newest one sealed for these owners, once its email has gone (`appraisal_reached(snapshot)`, which nobody can call). Null when that one hasn't reached them, was withdrawn, archived or removed: an older one is never put in its place by itself. For a new agreement.
+- `agent_agreement_appraisal(agreement)` (the agent, as he opens a draft): puts that in an empty draft, or moves one of ours to its newest version. Null when there is nothing to do: a typed address, given another way (`apprHow`), "Not yet", with a lawyer, sent or signed, or an agreement from an earlier sale of the home.
+- Trigger `appraisal_mail_follow` (on `appraisal_mail`, when an email becomes `sent`; function `appraisal_link_follows`): a newer version that has reached them moves every unsigned agreement that names an earlier one. It never stops the email being recorded as sent. Each is noted in `agreement_events` as `appraisal_link`.
 - Go-live: this first, then the page, then the functions that bundle `fn/pdf.ts` or `fn/shared.ts`. Tests: `node onboarding/tests/appraisal-evidence-local.js` (with two connections at once, and the undo), `appraisal-evidence-practice.sql` (made by `appraisal-evidence-rollback.js`), `appraisal-evidence.test.js`.

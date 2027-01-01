@@ -32,6 +32,23 @@ const PHONE = 'https://packages.dunnerstunner.co.nz/onboarding/', TABLES = ['agr
 
   const snap = async (p, n) => { if (process.env.SHOTS_DIR) { require('fs').mkdirSync(process.env.SHOTS_DIR, { recursive: true }); await p.screenshot({ path: `${process.env.SHOTS_DIR}/${n}.png` }); } };
 
+  // 135: a newer version of the appraisal goes out from another device while he has the agreement open, and the database moves its link on. He changes the example's price: it
+  // saves, the link stays where it is, and nothing is asked. An older link kept on this device from before is let go of
+  step('the appraisal moves on', async X => {
+    const { Q, p, k, expect, tab, ag, change, open, id } = X, C = 'c7777777-7777-4777-8777-777777777777', L = v => `${PHONE}?appraisal=${C}&v=${v}`, move = v => change(`a.config = Object.assign({}, a.config, { appr: 'done', ask: a.config.ask || '600000', askBasis: 'median', apprUrl: '${L(v)}', apprOn: '2026-12-0${v}' });`);
+    await change(`D.appraisal_snapshots = [1, 2, 3].map(v => ({ id: 'SN' + v, appraisal_id: '${C}', chain_id: '${C}', property_id: a.property_id, version: v, sent_at: '2026-12-0' + v + 'T01:00:00Z', sealed_at: 'x', recipients: [] }));`); await move(1); await open(0); expect(/^Version 1, sent 1 December 2026/.test(await k.text('#tApprIn')), 'version 1 to begin with: ' + await k.text('#tApprIn'));
+    await move(2); await p.fill('#t_ask', '655000'); await tab(1); let c = (await ag()).config; expect(c.ask === '655000' && c.apprUrl === L(2) && c.apprOn === '2026-12-02' && !(await p.$('#tTwo')) && !/Not saved/.test(await Q.errText()), 'his price saves and the link stays on version 2: ' + JSON.stringify([c.ask, c.apprUrl, c.apprOn]) + await Q.errText()); await tab(0); expect(/^Version 2, sent 2 December 2026/.test(await k.text('#tApprIn')), 'and his page says so: ' + await k.text('#tApprIn'));
+    await move(3); await p.evaluate(([id, l]) => window.__KEEP && window.__KEEP.put('agl', id, { 'c:apprUrl': l, 'c:apprOn': '2026-12-01' }), [id, L(1)]); await p.fill('#t_ask', '660000'); await k.wait(900); await open(0); expect(/^Version 3, sent 3 December 2026/.test(await k.text('#tApprIn')), 'opened again with something typed and not saved: ' + await k.text('#tApprIn')); await tab(1); c = (await ag()).config; expect(c.ask === '660000' && c.apprUrl === L(3) && !(await p.$('#tTwo')), 'and it saves: ' + JSON.stringify([c.ask, c.apprUrl]) + await Q.errText());
+    // an address of his own, typed at the same moment: that one is his to choose, in words he can read
+    await tab(0); await p.click('#tApprAlt summary'); await p.fill('#t_apprUrl', 'https://example.com/printed'); await change(`a.config = Object.assign({}, a.config, { apprUrl: '${L(3)}'.replace('v=3', 'v=4'), apprOn: '2026-12-04' }); D.appraisal_snapshots.push(Object.assign({}, D.appraisal_snapshots[0], { id: 'SN4', version: 4, sent_at: '2026-12-04T01:00:00Z' }));`); await tab(1); expect(/Version 4 of the appraisal you sent/.test(await k.text('#tTwo')) && !/appraisal=/.test(await k.text('#tTwo')), 'asked, in words: ' + await k.text('#tTwo'));
+    await p.click('#tTwo [data-twopick="theirs"]'); await k.wait(300); await tab(1); c = (await ag()).config; expect(c.apprUrl === L(4) && c.apprOn === '2026-12-04', 'the other one: ' + JSON.stringify([c.apprUrl, c.apprOn]) + await Q.errText());
+  });
+
+  // the owner ticks the guide on their phone after he opened the page, and then he says he approached them: what they ticked about cancelling had other words
+  step('ticks under other words', async X => {
+    const { k, expect, pick, tab, ag, change, open } = X; await open(0); await change(`a.answers = Object.assign({}, a.answers, { guide: [...'01234567'], acks: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'] });`); await pick('[data-c="approach"][value="unsolicited"]'); await tab(1);
+    const g = await ag(); expect(g.config.approach === 'unsolicited' && g.answers.guide.join('') === '0234567' && g.answers.acks.length === 10 && !g.answers.acks.includes('5'), 'those two come off, and the rest stay: ' + JSON.stringify([g.answers.guide, g.answers.acks])); });
+
   // the fault itself: he has page 1 open, an owner answers on their phone, and he moves on to page 2
   for (const scheme of ['light', 'dark']) step('two devices ' + scheme, async X => {
     const { Q, p, k, expect, tab, ag, folk, phone, open, send } = X; await open(0); const o = await phone();
