@@ -19,7 +19,8 @@ The sales update's steps must be on main before Friday 8 January, 6:41pm. That j
 - Practice runs on live: keep away from a library update. last-updated holds seven busy tables for a second or so, so at a quiet moment.
 
 ## Before
-1. Write the step on the plan. Check main is still 6b405b23; never force a push.
+0. The three practice runs (below), on Tim's "ready", before any migration: each puts its own migration on for itself and takes it off again.
+1. Write the step on the plan. Check main is still 6b405b23, or 0ddb5095 if the sales update's steps went first (the final commit is a fast-forward of either); never force a push.
 2. Live, read only: the last migration is 134 (20270101071724). Note any agreement out for signing that nobody has signed, with its link: its link can move on to a newer version of the same appraisal. Note any sent appraisal with a kicker: its sellers will see the line, and its second rate stays as it was sent.
 3. Ask Tim to hold off, from now until he is told: don't open, make, change or send an agreement or an appraisal, and don't change his usual fee. Allow 30 minutes.
 
@@ -40,14 +41,14 @@ Database first, functions second, page last: the older page works with the new d
 - A tab left open on the older page can't read a kicker filled in on the new one: it asks for the second percentage again, and saving there loses that it was filled in.
 
 ## Undo: check first, then backwards
-**0. Look, read only, before anything moves.** Any agreement signed since with `config.apprOn`: the older PDF would leave the day out of a signed agreement's front page. If there is one, don't undo the functions or the page: put a fix forward.
-1. Main back to the page at 6b405b23 (a new commit that reverts, never a force push). Wait the ten minutes, and have Tim reopen the portal.
+**0. Ask Tim to hold off, as in Before, step 3. Then look, read only, before anything moves.** Any agreement with `config.apprOn` that anyone has signed since (one of two owners counts): the older PDF would leave the day out of its front page. If there is one, leave the page, the functions and 135 as they are, and put a fix forward.
+1. Main back to the page at 6b405b23 (a new commit that reverts, never a force push). Keep `SALES-UPDATE-RUN.md`, `sales-look-back.test.js` and `data-care.test.js` as they are: the sales update's steps have nothing to do with the rest. Wait the ten minutes, and have Tim reopen the portal.
 2. `agreement-pdf` and `notify` back to 6b405b23.
 3. The undo files: 137, 136, 135. They work in any order, and with the others still on.
 
 Afterwards: a kicker filled in by the new page needs its second percentage typed again; a link already on an agreement stays, without its day on one nobody has signed; the Last updated stamps go.
 
-One job alone: the pages are built as one, so take it out with a new commit on main, then its own undo file. 137 alone can come off with no page change: Last updated is then not offered. So can 136: the graph shows the one fee.
+One job alone: the pages are built as one, so take it out with a new commit on main, then its own undo file. 137 alone can come off with no page change: Last updated is then not offered. So can 136: the graph shows the one fee. 135 alone needs the page, then `agreement-pdf` and `notify` back to 6b405b23, then its undo file.
 
 ## Practice runs on live (one "ready" covers them; each in its own call, nothing left behind)
 | File in onboarding/tests | Checks |
@@ -56,4 +57,4 @@ One job alone: the pages are built as one, so take it out with a new commit on m
 | kicker-beside-practice.sql | 14 |
 | last-updated-practice.sql | 57 |
 
-On a local copy of today's database: every one right, alone and with the others on; all three on and then all three undone left every function, trigger, column, policy and who may run what exactly as before. None uses up an agreement number, and none waits more than 5 seconds for anyone. The functions and triggers they touch match live's (read only, 1 January).
+On a local copy of today's database: every one right, alone and with the others on; all three on and then all three undone left every function, trigger, column, policy and who may run what exactly as before. None uses up an agreement number, and none waits more than 5 seconds for any one thing someone else has hold of. The functions and triggers they touch match live's (read only, 1 January).
