@@ -90,7 +90,7 @@
       case 'opinion': return opinion(sec, f);
       case 'campaign': return '<div class="apv-camp' + ((sec.bars || []).length + (sec.tail ? 1 : 0) > 9 ? ' dense' : '') + '">' + wave(sec) + '</div>';
       case 'methodcards': return methodCards(sec);
-      case 'plans': return plans(sec);
+      case 'plans': return plans(sec, f);
       case 'panel': return '<aside class="apv-panel"><h3 class="apv-panel-h">' + inline(sec.title, f) + '</h3>' + (sec.items || []).map(x => '<p>' + inline(x, f) + '</p>').join('') + aboutBits() + '</aside>';
       // LW3 phase B (036): each draws its own heading, and nothing at all when it has nothing to show (Tim, 28 November 2026)
       case 'header': return hero(sec, ev);
@@ -239,11 +239,11 @@
   }
   // the marketing plans as cards that swipe sideways inside their own strip (the page itself never scrolls sideways); Tim's pick first.
   // As in the sample: arrows and a dot for each plan under the strip (screen only; in print every plan is on the page).
-  function plans(sec) {
+  function plans(sec, f) {
     const items = sec.items || [];
     if (!items.length) return '';   // no plan, no strip, no note (Tim, 28 November 2026)
     // look 21 (Tim, 1 January 2027): the list itself is open, with the packages as buttons (pack-ui.js). In print, and if it can't open, the packages in words
-    if (OLD_LOOK >= 21) { const P = items.filter(p => p.key !== 'custom' || (p.rec && sec.start)), cost = p => dollars(typeof APL !== 'undefined' && APL.packPrice(p.key, sec.book || undefined) || p.price), own = p => p.rec && sec.start;
+    if (OLD_LOOK >= 21) { const P = items.filter(p => p.key !== 'custom' || (p.rec && sec.start)), cost = p => dollars(sec.book && typeof APL !== 'undefined' && APL.packTotal(p.key, APL.bandOf((f || {}).ranges), sec.book) || p.price), own = p => p.rec && sec.start;
       return '<div data-plan-box></div><div class="apv-packs apv-print-only">' + P.map(p => '<div class="apv-card"><h4>' + esc(p.key === 'custom' ? 'Chosen for your home' : p.name) + (own(p) ? '' : ', ' + esc(cost(p)) + ' incl. GST') + '</h4>' + (p.rec ? '<p class="apv-note">Recommended for your home' + (own(p) && p.key !== 'custom' ? ', with changes' : '') + '</p>' : '')
         + '<p>' + esc((own(p) && typeof APL !== 'undefined' && typeof ITEMS !== 'undefined' ? Object.entries(sec.start).filter(([k]) => k === 'TM' || ITEMS[k]).map(([k, n]) => (k === 'TM' ? 'Trade Me Platinum listing' : ITEMS[k].name) + (n > 1 ? ' × ' + n : '')) : p.items || []).join(', ')) + '</p></div>').join('') + (sec.included ? '<p class="apv-note">' + inline(sec.included) + '</p>' : '') + '</div>'; }
     const cards = items.map(p => '<div class="apv-plan' + (p.rec ? ' apv-rec' : '') + '" data-plan="' + esc(p.key) + '" role="listitem">' + (p.rec ? '<span class="apv-tag">Recommended for your home</span>' : '<span class="apv-pill">Also available</span>')
@@ -609,17 +609,32 @@
   const DEFAULT_NOTE = 'Thank you for having me through your home, and for telling me what matters to you. This is my appraisal: where I think buyers will land, how I would sell it, and the marketing I would suggest.\n\nAny questions at all, {{reach}}.';
   // the marketing plans from the shared catalogue (catalogue.js: PACKAGES and ITEMS), Tim's pick first and marked
   // off (048, a template's choice): the plans not offered on this appraisal; the recommended one is always offered
-  function plansFor(pick, cat, off) {
+  // book: which price list (catalogue.js) the prices come from
+  function plansFor(pick, cat, off, book) {
     const P = (cat && cat.PACKAGES) || {}, I = (cat && cat.ITEMS) || {}, hide = Array.isArray(off) ? off.map(String) : [];
     const itemName = (k, q) => { const i = k === 'TM' ? { name: 'Trade Me Platinum listing' } : I[k]; return i ? i.name + (q > 1 ? ' × ' + q : '') : ''; };
-    const list = Object.keys(P).map(k => ({ key: k, name: P[k].name, price: P[k].price, tagline: P[k].tagline, items: Object.entries(P[k].items || {}).map(([i, q]) => itemName(i, q)).filter(Boolean), rec: k === pick }));
+    const list = Object.keys(P).map(k => ({ key: k, name: P[k].name, price: book && typeof APL !== 'undefined' && APL.packPrice(k, book) || P[k].price, tagline: P[k].tagline, items: Object.entries(P[k].items || {}).map(([i, q]) => itemName(i, q)).filter(Boolean), rec: k === pick }));
     list.push({ key: 'custom', name: 'Build your own', price: 0, tagline: 'We choose each part of the campaign together, item by item, from the same price list, so you pay only for what suits your home.', items: [], rec: pick === 'custom' });
     const shown = list.filter(x => x.rec || !hide.includes(x.key));
     const rec = shown.filter(x => x.rec), rest = shown.filter(x => !x.rec);
     return rec.concat(rest);
   }
-  // the changes he made to the package he recommends: every tick of it, with Trade Me as TM (its band is the home's), or null when it is the package as it comes
-  const planStart = s => { const o = s && s.plan && s.planSel; return o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length ? Object.fromEntries(Object.entries(o).filter(([k, n]) => /^[A-Za-z0-9_]{1,40}$/.test(k) && n >= 1 && n <= 99).map(([k, n]) => [k, Math.round(n)])) : null; };
+  // what he recommends. planSel is one value, { plan, book, sel }: the package it belongs to, the price list it was chosen from, and his own ticks where he changed it
+  // (Trade Me as TM, whose band is the home's). One that belongs to another package than the set-up's is no longer his choice, and isn't used
+  function planPick(s) {
+    const k = (s && s.plan) || null, o = s && s.planSel, mine = !!k && isObj(o) && o.plan === k, n = mine ? Math.floor(+o.book) : 0;
+    const sel = mine && isObj(o.sel) ? Object.fromEntries(Object.entries(o.sel).filter(([x, q]) => /^[A-Za-z0-9_]{1,40}$/.test(x) && q >= 1 && q <= 99).map(([x, q]) => [x, Math.round(q)])) : {};
+    return { plan: k, book: n >= 1 && n <= 99 ? n : null, sel: Object.keys(sel).length ? sel : null };
+  }
+  const planStart = s => planPick(s).sel;
+  // the price list this appraisal's packages are at. Sent: the one it was sent with. Not sent: the one his recommendation was chosen from while that costs less, else
+  // today's, so an Elite chosen at $11,000 stays there until he taps it again and nothing ever goes up by itself. No number: chosen before 1 January 2027
+  function planBook(rec) {
+    if (typeof APL === 'undefined') return undefined; const P = ((rec && rec.sections) || []).find(x => x && x.type === 'plans'), p = planPick(rec && rec.setup);
+    if (rec && rec.status === 'sent') return (P && P.book) || 1;
+    const was = p.book || (P && p.plan && (P.items || []).some(i => i && i.rec && i.key === p.plan) ? P.book || 1 : 0); if (!was || !p.plan || (p.plan === 'custom' && !p.sel)) return APL.now();
+    return APL.held(APL.recommended(p.plan, APL.bandOf((rec.fields || {}).ranges), p.sel), was);
+  }
   const longDate = d => { const x = d ? new Date(String(d).length === 10 ? d + 'T12:00:00' : d) : new Date(); return x.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Pacific/Auckland' }); };
   // checks Tim's set-up; returns a problem in plain words, or ''
   // o, for a basic appraisal only: { draft: it is only being kept, so how he saw the home and the sales can still be to come, sales: how many recent sales are shown }
@@ -814,12 +829,12 @@
     return '';
   }
 
-  // writes the standard sections, in the agreed order, from the set-up. ctx: { address, preparedOn, cat: { PACKAGES, ITEMS, CATALOGUE } }
+  // writes the standard sections, in the agreed order, from the set-up. ctx: { address, preparedOn, cat: { PACKAGES, ITEMS, CATALOGUE }, book: planBook(the record) }
   // Returns { title, sections, fields }. Nothing is priced here: every figure is one Tim typed.
   // 048: the order, the blocks switched off and the wording come from the set-up (a copy of its template's); with none of them set,
   // exactly the sections written before templates.
   function writeStandard(s, ranges, ctx) {
-    const c = ctx || {}, m = wayOf(s.method) || { key: '', name: '' }, who = String(s.preparedFor || '').trim(), W = wordsOf(s), off = offOf(s);
+    const c = ctx || {}, book = c.book || planPick(s).book, m = wayOf(s.method) || { key: '', name: '' }, who = String(s.preparedFor || '').trim(), W = wordsOf(s), off = offOf(s);
     const fields = { ranges: (ranges || []).map((r, i) => ({ key: r.key || String.fromCharCode(65 + i), option: String(r.option || '').trim(), involves: '', low: Math.round(+r.low), high: Math.round(+r.high) })),
       method: { name: m.name, key: m.key, text: String(s.methodText || '').trim() } };
     const priceWording = String(s.priceWording == null ? PRICE_WORDING : s.priceWording).trim().slice(0, 1500);
@@ -848,7 +863,7 @@
       price: [{ type: 'heading', text: W.price }, Object.assign({ type: 'opinion' }, priceWording ? { wording: priceWording } : {})],
       sell: [{ type: 'heading', text: W.sell }, { type: 'method' }, waveFor(s.campaign, ''), stepsFor(s.campaign, '')],
       methods: [{ type: 'heading', text: W.methods }].concat(W.methodsBlurb ? [{ type: 'para', text: W.methodsBlurb }] : [], [{ type: 'methodcards', rec: m.key, items: wayItems(s) }]),
-      plans: [{ type: 'heading', text: W.plans }, Object.assign({ type: 'plans', items: plansFor(s.plan, c.cat, s.plansOff), included: inc }, typeof BOOK !== 'undefined' ? { book: BOOK } : {}, planStart(s) ? { start: planStart(s) } : {})],
+      plans: [{ type: 'heading', text: W.plans }, Object.assign({ type: 'plans', items: plansFor(s.plan, c.cat, s.plansOff, book), included: inc }, book ? { book } : {}, planStart(s) ? { start: planStart(s) } : {})],
       panel: [{ type: 'panel', title: W.panelTitle, items: panel }],
       reviews: b.reviews ? [b.reviews] : [],
       closing: closing.map(t => ({ type: 'para', text: t })),
@@ -1312,6 +1327,8 @@
     if (written && live && OLD_LOOK >= 7 && !secs.some(s => s.type === 'docs')) secs.push({ type: 'docs', items: docsDefault() });
     // 050: likewise the closing panel with the standard words, as Send seals it
     if (written && live && OLD_LOOK >= 8 && !isBasic(rec.setup) && !secs.some(s => s.type === 'closer')) secs.push({ type: 'closer' });
+    // look 21: a draft written before its packages had a price list is drawn at the one it will be sent with, so its paper and its list agree
+    if (written && live && OLD_LOOK >= 21 && rec.status !== 'sent') { const bk = planBook(rec); if (bk) secs.forEach((s, i) => { if (s.type === 'plans' && !s.book) secs[i] = Object.assign({}, s, { book: bk }); }); }
     // look 18: the ways to sell sit between the chart and the weeks ahead, wherever their block was
     const ways = OLD_LOOK >= 18 && written;
     if (ways) {
@@ -1907,7 +1924,7 @@
   }
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
-  window.APPR = { openPage, WAYS_TO_PAY, LIST_NOW_URL, PAGE_NAMES, PRICE_PAGE, sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, TENURES, TENURE_WORDS, tenureName, tenureUp, tenureStale, tenureNote, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  window.APPR = { openPage, planPick, planBook, WAYS_TO_PAY, LIST_NOW_URL, PAGE_NAMES, PRICE_PAGE, sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, TENURES, TENURE_WORDS, tenureName, tenureUp, tenureStale, tenureNote, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     oneSuburb, vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence, evidenceFull, adHidden, adFlag,
     METHODS, WAYS, WAYS_HEADING, OPEN, wayOf, wayFigure, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_BLURB_10, CLOSER_BLURB_17, FEE_BUTTON, FEE_BUTTON_19, CLOSER_BUTTON_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,

@@ -4031,17 +4031,20 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       const xo=xv&&typeof xv==='object'&&!Array.isArray(xv)?xv:{}; let chg=''; if('whatChanged' in xo){ if(typeof xo.whatChanged!=='string') return bad('What\'s changed couldn\'t be read. Type it again'); chg=xo.whatChanged.trim(); if(chg.length>1500) return bad('Keep "What\'s changed" under 1,500 characters');
         const wc=apprWording([chg]); if(wc) return bad('What\'s changed: '+wc); if(apContact(chg)) return bad('What\'s changed holds a link, a phone number or an email, which don\'t belong on an appraisal'); }
       const shs=[...new Set(Array.isArray(xo.shares)?xo.shares:[])]; if(shs.length>20) return bad('That\'s too many people at once'); if(shs.some(x=>typeof x!=='string'||!UUIDX.test(x))) return bad('Choose again who it is shared with');
-      let b; try{ b=apBuildExtras(r,apBuild(Object.assign({},r,{_extras:a.p_extras})),a.p_extras); }catch(e){ return bad(e.message); }
+      // 132: the new page names its price list (p_extras.book): a draft written before then takes that number, and its copy is look 21. None named: sealed at 20
+      const bk=no132()?null:apBook(xo.book), rs=bk?Object.assign({},r,{sections:(r.sections||[]).map(s=>s&&s.type==='plans'&&!apBook(s.book)?Object.assign({},s,{book:bk}):s)}):r;
+      let b; try{ b=apBuildExtras(r,apBuild(Object.assign({},rs,{_extras:a.p_extras})),a.p_extras); }catch(e){ return bad(e.message); }
       // 095: the advertisement being sealed never holds the contact line
       if((b.content.sections||[]).some(x=>x&&x.type==='home'&&x.ad&&JSON.stringify(x.ad).includes('{{reach}}'))) return bad('The mockup advertisement holds your contact line ({{reach}}). The advertisement doesn\'t say how to reach you. Open Sections, end it with a call to action such as "Contact '+(String((b.content.site||{}).name||'').trim().split(/\s+/)[0]||'me')+', today.", save, then send.');
       if(+b.content.look===19&&localStorage.getItem('mockNo128')!=='1') b.content.look=20;   // 128: appraisal_snapshot_build seals look 20
-      if(+b.content.look===20&&!no132()) b.content.look=21;   // 132: and look 21 from here on
+      if(bk) b.content.look=21;
       if(localStorage.getItem('mockApOld')!=='1') b.content.valid_until=vd; delete b.content.whats_changed; if(chg&&APS().some(x=>x.chain_id===apChain(r.id))) b.content.whats_changed=chg;   // localStorage mockApOld = '1': sent as before 074, with no valid until (an old copy, sealed as it was)
       // 037 appraisal_reach_off: {{reach}} in the sealed sections, figures, comparables (ticked comparison text) or set-up while the
       // sealed contact has no way to reach Tim
       if(apReachOff(b.content.site)&&JSON.stringify([b.content.sections,b.content.fields,b.content.comps,r.setup]).includes('{{reach}}')) return bad(AP_REACH_OFF);
       if(JSON.stringify(b.content).length>+(localStorage.getItem('mockApMaxContent')||2000000)) return bad('This appraisal is too long to send (its wording is over 2 MB). Shorten or remove some sections, then send again');
       { const no=apBasicBad(r); if(no) return bad(no); }   // 122 appraisal_views_basic
+      if(bk) r.sections=rs.sections;
       const chain=apChain(r.id), ver=APS().filter(s=>s.chain_id===chain).reduce((m,s)=>Math.max(m,s.version),0)+1;
       // never an empty entry; a listed file missing from storage stops the send, named
       const pths=b.paths.filter(p=>p&&p.bucket&&p.path), miss=pths.find(p=>!SO()[p.path]);
@@ -4243,6 +4246,9 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     save(); return ok({prelisting_id:pl.id,event_id:ev}); }
   if(name==='vendor_appraisal_plan_save'){ if(apPlanClosed(s.property_id)) return bad('Your agreement has been sent to be signed, so this list can\'t be changed here. '+(apTimReachM(sitePublic(siteRow()))||'Get in touch with Tim')+' to change it');   // 118
     const plan=apPlanClean(a.p_plan,s.content,false), was=APP().find(p=>p.chain_id===s.chain_id&&p.email===em&&!p.superseded_at);
+    // 132: never at older prices than the copy it is for, unless an earlier version of this appraisal was sent at them
+    const ckB=x=>apBook(((x.sections||[]).find(q=>q.type==='plans')||{}).book)||1, bkP=apBook(plan.book)||1;
+    if(!no132()&&bkP<ckB(s.content)&&!APS().some(e=>e.chain_id===s.chain_id&&e.version<s.version&&ckB(e.content)<=bkP)) return bad('The prices have changed since this list was started. Open your appraisal again, then send it');
     if(was&&was.snapshot_id===s.id&&apCanon(was.plan)===apCanon(plan)){ const e0=APE().find(e=>e.snapshot_id===s.id&&e.kind==='plan_built'&&e.actor===em&&!e.notified_at); return ok({plan_id:was.id,event_id:e0?e0.id:null,at:was.created_at}); }
     if('was' in a.p_plan&&(a.p_plan.was||null)!==(was?was.id:null)) return ok({stale:true});
     // one current plan per person per appraisal, at most 10 saves per person per version; Tim told once per person per copy

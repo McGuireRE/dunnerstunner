@@ -53,6 +53,10 @@
   }
   // the same list at today's prices, and whether that would move its total
   const today = plan => Object.assign({}, plan, { book: now() }), stale = plan => bookOf(plan) < now() && price(plan).total !== price(today(plan)).total;
+  // what a whole package comes to, as the list adds it up: never more than its items at their own prices
+  const packTotal = (key, band, book) => price(start(key, band || 'tm_mid', book)).total;
+  // the price list for a recommendation made at an earlier one and not sent yet: that one while it costs less, else today's
+  const held = (plan, was) => { const p = Object.assign({}, plan, { book: was }); return bookOf(p) < now() && price(p).total < price(today(p)).total ? bookOf(p) : now(); };
   const name = id => { const i = cat().I[id]; return !i ? id : i.name; };
   // exactly what the package holds, whichever Trade Me band, and nothing else
   const pure = plan => { if (!has(cat().P, plan.base)) return false; const b = same(planItems(plan.base, plan.band)); return !diff(same(plan.sel), b).length && !same(plan.sel).tm === !b.tm && !(plan.prep || []).length; };
@@ -83,6 +87,6 @@
   const PIC_OF = { photosign: 'photosign', stdsign: 'sign', pointers: 'pointers', brochures: 'brochure', flyers: 'flyer', tm_lo: 'trademe', tm_mid: 'trademe', tm_hi: 'trademe', audience: 'trademe', portals: 'realestate', rc_bronze: 'realestate', rc_silver: 'realestate', rc_gold: 'realestate', rc_plat: 'realestate', rc_dx: 'social',
     s1: 'social', s2: 'social', s3: 'social', star4: 'newspaper', star2: 'newspaper', starfull: 'newspaper', odt8: 'newspaper', odt4: 'newspaper', odt2: 'newspaper', odtfull: 'newspaper', community: 'newspaper', landing: 'webpage', tour3d: 'floorplan', rooms: 'floorplan', x_staging: 'staging', tv: 'tv',
     agentph: 'photos', m_launch: 'photos', x_extra10: 'photos', x_twilight: 'twilight', x_drone: 'drone', x_section: 'drone', m_pv: 'video', m_full: 'video', x_video: 'video', storyvideo: 'video' };
-  const api = { bandOf, planItems, start, recommended, ticksOf, set, open, unit, clean, diff, whole, price, name, title, toSave, toPackage, toPackageOld, now, bookOf, packPrice, today, stale, pure, fromPackage, packageQuotes, amount, PICS, PIC_OF };
+  const api = { bandOf, planItems, start, recommended, ticksOf, set, open, unit, clean, diff, whole, price, name, title, toSave, toPackage, toPackageOld, now, bookOf, packPrice, packTotal, today, stale, held, pure, fromPackage, packageQuotes, amount, PICS, PIC_OF };
   if (typeof window !== 'undefined') window.APL = api; if (typeof module !== 'undefined') module.exports = api;
 })();

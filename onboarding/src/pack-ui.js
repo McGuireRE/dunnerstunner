@@ -45,9 +45,9 @@
         return `<li class="pk-one" data-group="${g}"><div class="pk-chips" role="group" aria-label="${esc(L[0].sec)}">${show.map(x => `<button type="button" data-one="${g}" data-pick="${x ? x.id : ''}" aria-pressed="${x ? on(x.id) : !i}"${ro ? ' disabled' : ''}>${x ? `${esc(SHORT[x.id])}<small>${esc(cash(A.unit(x.id, sel(), book())))}</small>` : 'None'}</button>`).join('')}</div>${i ? `<div class="pk-desc">${i.desc && g !== 'trademe' ? `<span class="small">${esc(i.desc)}</span>` : ''}${picBtn(i.id)}</div>` : ''}</li>`;
       }
       const head = (t, n) => `<h4 class="pk-g"><span>${esc(t)}</span>${n && !ro ? `<span class="small">${n} ticked</span>` : ''}</h4>`;
+      const band = () => Object.keys(sel()).find(k => /^tm_/.test(k)) || E.plan.band;
       function secs() {
-        const band = Object.keys(sel()).find(k => /^tm_/.test(k)) || E.plan.band;
-        const L = CATALOGUE.slice(1).map(s => { const g = s.items.filter(i => i.group && (i.group !== 'trademe' || E.bands)), rest = s.items.filter(i => !g.includes(i) && (i.group !== 'trademe' || i.id === band)), b = (g.length ? one(g) : '') + rest.map(row).join('');
+        const L = CATALOGUE.slice(1).map(s => { const g = s.items.filter(i => i.group && (i.group !== 'trademe' || E.bands)), rest = s.items.filter(i => !g.includes(i) && (i.group !== 'trademe' || i.id === band())), b = (g.length ? one(g) : '') + rest.map(row).join('');
           return b ? `<section>${head(SECS[s.sec] || s.sec, s.items.filter(i => on(i.id)).length)}<ul class="apl-rows">${b}</ul></section>` : ''; });
         const P = E.plan.prep || [], W = (E.prep || []).map((w, i) => { const t = P.includes(w); return (only || ro) && !t ? '' : `<li class="apl-row${t ? ' on' : ''}" data-prep="${i}"><label class="apl-l"><input type="checkbox" data-nodirty data-work="${i}"${t ? ' checked' : ''}${ro ? ' disabled' : ''}>${words(w, '', quoted(w) ? cash(quoted(w)) : 'Quote')}</label>${t ? quoteBox(w) : ''}</li>`; }).join('');
         if (W) L.push(`<section>${head('Getting the home ready', P.length)}<ul class="apl-rows">${W}</ul></section>`);
@@ -58,8 +58,8 @@
       function top() {
         const k0 = E.plan.base, mixed = !pure(E.plan) || !!String(E.plan.override || '').trim(), away = E.rec && JSON.stringify(Object.entries(E.rec.sel).sort()) !== JSON.stringify(Object.entries(sel()).sort());
         const btn = (d, t, x) => `<button type="button" class="pk-l" ${d}${x || ''}>${t}</button>`;
-        return `${E.packs.length ? `<div class="pk-packs" role="group" aria-label="Packages">${E.packs.map(k => { const me = k === k0; return `<button type="button" data-pkg="${k}" aria-pressed="${me && !mixed}"${me && mixed ? ' class="mix"' : ''}>${esc(name(k))}<small>${me && mixed ? 'changed' : esc(cash(A.packPrice(k, me ? book() : fromBook)))}</small></button>`; }).join('')}</div>` : ''}
-          ${ro ? '' : `<div class="pk-un"><span role="status">${undo ? esc(undo.say) : away ? btn('data-rec', 'Back to what Tim recommends') : esc(E.line || '')}</span>${undo ? btn('data-undo', 'Undo') : `${E.clear ? btn('data-pkg=""', 'Clear') : ''}${btn('data-only', only ? 'Show everything' : 'Show only ticked', ` aria-pressed="${only}"`)}`}</div>`}`;
+        return `${E.packs.length ? `<div class="pk-packs" role="group" aria-label="Packages">${E.packs.map(k => { const me = k === k0; return `<button type="button" data-pkg="${k}" aria-pressed="${me && !mixed}"${me && mixed ? ' class="mix"' : ''}>${esc(name(k))}<small>${me && mixed ? 'changed' : esc(cash(A.packTotal(k, band(), me ? book() : fromBook)))}</small></button>`; }).join('')}</div>` : ''}
+          ${ro ? '' : `<div class="pk-un"><span role="status">${undo ? `${esc(undo.say)} ${btn('data-undo', 'Undo')}` : away ? btn('data-rec', 'Back to what Tim recommends') : esc(E.line || '')}</span>${E.clear ? btn('data-pkg=""', 'Clear') : ''}${btn('data-only', only ? 'Show everything' : 'Show only ticked', ` aria-pressed="${only}"`)}</div>`}`;
       }
       function foot() {
         const p = price(E.plan), n = E.note ? E.note(E.plan, p) : why(E.plan, p); E.host.querySelector('#aplTot').innerHTML = p.none ? `<span>${esc(p.none)}</span>` : `<strong class="apl-n">${esc(cash(p.total))}</strong> <span>${p.over ? 'agreed, ' : ''}incl. GST${asks(p)}</span>${n ? `<span class="small">${esc(n)}</span>` : ''}`;
@@ -68,12 +68,13 @@
       }
       function draw(focus) { const a = at('list').querySelector('[data-always]'); if (a) E.allOpen = a.open; put('top', top()); put('list', secs()); foot(); bars(E.host.firstElementChild);
         if (focus) { const f = E.host.querySelector(focus); if (f && !f.disabled) f.focus({ preventScroll: true }); } }
-      const go = (p, focus, keep) => { if (!keep) undo = null; E.plan = p; draw(focus); E.changed(p, true); }, soft = p => { E.plan = p; foot(); E.changed(p, false); };
+      const go = (p, focus, keep) => { if (!keep) undo = null; E.plan = p; draw(focus); E.changed(p, true); }, soft = p => { E.plan = p; if (undo) { undo = null; put('top', top()); } foot(); E.changed(p, false); };   // typed since: an Undo would take that off too, so it goes
       // a package: its ticks go on in place of what was there. Items he typed in and work from "Before you sell" stay, with their prices
       function pack(k) {
-        const P = E.plan, hand = k === P.base && pure(P) ? book() < fromBook && A.packPrice(k, book()) !== A.packPrice(k, fromBook) : P.base ? !pure(P) : Object.keys(P.sel).length > 1, was = P;
+        const P = E.plan, was = P, over = String(P.override || '').trim(), mine = P.base ? !pure(P) : Object.keys(P.sel).length > 1, again = k && k === P.base && !mine && !over;
         const q = Object.fromEntries(Object.entries(P.quoted || {}).filter(([x]) => (P.prep || []).includes(x))), next = Object.assign({}, P, A.start(k, P.band, fromBook), { prep: P.prep || [], quoted: q }, E.extras ? { override: '' } : {}); Object.keys(refused).forEach(x => { if (!(P.prep || []).includes(x)) delete refused[x]; });
-        undo = hand || String(P.override || '').trim() ? { plan: was, say: !k ? 'Everything came off.' : k === P.base && pure(P) ? 'Now at today\'s prices.' : `${name(k)} ticked. Your changes came off.` } : null; go(next, `[data-pkg="${k}"]`, true);
+        // whatever it takes the place of can be had back in a tap, and at the prices it was at. The same package again, at the same price, changes nothing
+        undo = (again ? price(next).total !== price(P).total : P.base || mine || over) ? { plan: was, say: !k ? 'Everything came off.' : again ? 'Now at today\'s prices.' : `${name(k)} ticked.${mine || over ? ' Your changes came off.' : ''}` } : null; go(next, `[data-pkg="${k}"]`, true);
       }
       E.host.onclick = e => {
         const t = e.target.closest('button'); if (!t) return; const d = t.dataset;
@@ -83,7 +84,7 @@
         if ('undo' in d) { const p = undo.plan; return go(p, `[data-pkg="${p.base || ''}"]`); }
         if ('only' in d) { only = !only; return draw('[data-only]'); }
         if ('rec' in d) return go(Object.assign({}, E.plan, E.rec, { prep: E.plan.prep || [], quoted: E.plan.quoted }), '[data-only]');
-        if ('today' in d) return go(A.today(E.plan), '[data-only]');
+        if ('today' in d) { undo = { plan: E.plan, say: 'Now at today\'s prices.' }; return go(A.today(E.plan), '[data-only]', true); }
         if (d.one) { let p = E.plan; if (d.pick) p = A.set(p, d.pick, 1); else { const x = Object.keys(p.sel).find(k => (ITEMS[k] || {}).group === d.one); if (x) p = A.set(p, x, 0); } return go(d.one === 'trademe' && d.pick ? Object.assign({}, p, { band: d.pick }) : p, `[data-one="${d.one}"][data-pick="${d.pick}"]`); }
         if (d.step) { const id = t.closest('[data-item]').dataset.item, n = (sel()[id] || 0) + +d.step; return go(A.set(E.plan, id, n), `[data-item="${id}"] [data-step="${n ? d.step : 1}"]`); }
         if (d.rmx) { const X = E.plan.extras.slice(); X.splice(+d.rmx, 1); return go(Object.assign({}, E.plan, { extras: X }), '#cbAddX'); }
@@ -116,7 +117,7 @@
         return Object.assign({ pkg: p.base || null, band: p.band, items, extras: p.extras || [], quoted, override: p.override || '' }, p.book ? { book: p.book } : {}); };
       const price = p => { const c = o.compute(as(p)), r = n => Math.round(n * 100) / 100; return !c.lines.length ? { total: 0, items: 0, saving: 0, ask: 0, none: 'Nothing chosen yet.' } : { total: c.overridden ? c.total : r(c.total + o.lim), items: r(c.itemsTotal + o.lim), saving: c.saving, ask: c.lines.filter(l => l.poa).length, over: c.overridden, line: c.total }; };
       return list({ host: box, plan, packs: Object.keys(PACKAGES), quotes: true, tim: o.tim !== false, bands: true, extras: true, clear: true, refused: odd, price,
-        note: (p, x) => x.over ? `The items come to ${cash(x.items)}. The LIM is on its own line.` : `${why(p, x)} The ${cash(o.lim)} LIM is on its own line, so the marketing line is ${cash(x.line)}.`.trim(),
+        note: (p, x) => x.over ? `The items come to ${cash(x.items)}, with the LIM.` : `${why(p, x)} Without the LIM, the marketing line is ${cash(x.line)}.`.trim(),
         changed: (p, done) => { const n = clone(as(p)); if (!n.book) delete camp.book; Object.keys(odd).forEach(k => { if ((p.quoted || {})[k]) delete odd[k]; }); Object.assign(camp, n); if (done && o.changed) o.changed(); } });
     }
     return { list, camp, why, cash };

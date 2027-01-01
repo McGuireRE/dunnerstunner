@@ -1695,11 +1695,11 @@ function step(id, d, ev) {
 }
 function loadPackage(key) {
   const p = plan(), mine = base ? !APL.pure(p) : Object.keys(sel).length > 1;
-  undo = mine ? { sel, base } : null;
+  undo = (base || mine) && !(key && key === base && !mine) ? { sel, base } : null;   // whatever it takes the place of can be had back
   const band = tmBand();
   sel = Object.assign({ lim: 1 }, key ? APL.planItems(key, band) : {});
   base = AP ? null : key;
-  say = mine ? (key ? PACKAGES[key].name + ' ticked. Your changes came off.' : 'Everything came off.') : '';
+  say = !undo ? '' : key ? PACKAGES[key].name + ' ticked.' + (mine ? ' Your changes came off.' : '') : 'Everything came off.';
   renderBuilder();
 }
 let say = '';
@@ -1757,7 +1757,7 @@ function renderBuilder() {
   const order = Object.keys(ITEMS);
   const chosen = Object.entries(sel).sort((x, y) => order.indexOf(x[0]) - order.indexOf(y[0]));
   const { total, saving, poa, why } = campaign(), mixed = base && !APL.pure(plan());
-  document.getElementById('b-packs').innerHTML = Object.keys(PACKAGES).map(k => `<button type="button" aria-pressed="${k === base && !mixed}"${k === base && mixed ? ' class="mix"' : ''} onclick="loadPackage('${k}')">${esc(PACKAGES[k].name)}${AP ? '' : `<small>${k === base && mixed ? 'changed' : fmt(APL.packPrice(k, book))}</small>`}</button>`).join('');
+  document.getElementById('b-packs').innerHTML = Object.keys(PACKAGES).map(k => `<button type="button" aria-pressed="${k === base && !mixed}"${k === base && mixed ? ' class="mix"' : ''} onclick="loadPackage('${k}')">${esc(PACKAGES[k].name)}${AP ? '' : `<small>${k === base && mixed ? 'changed' : fmt(APL.packTotal(k, tmBand(), book))}</small>`}</button>`).join('');
   document.getElementById('b-say').textContent = say; document.getElementById('b-undo').hidden = !undo;
   document.getElementById('sum-list').innerHTML = chosen.map(([id, q]) => {
     const i = ITEMS[id];
@@ -1826,15 +1826,15 @@ const SIGN = PAY_CHOICE + `<div class="ps-sign"><div>Vendor signature</div><div>
 function buildPackageSheet(key) {
   const p = PACKAGES[key];
   const items = resolve(p.items);
-  const { total } = totals(items);
-  const save = Math.round((total - p.price) * 100) / 100;
+  const { total } = totals(items), cost = APL.packTotal(key, tmBand(), book);   // never more than its items come to on their own
+  const save = Math.round((total - cost) * 100) / 100;
   return sheetHead(`${p.name} marketing package`, p.tagline) +
     itemRows(items) +
     `<p class="ps-incl">${INCLUDED_LINE}</p>
      <div class="ps-totals">
        <div><span>Value of items if bought separately</span><span>${fmt(total)}</span></div>
        ${save > 0 ? `<div><span>Package saving</span><span>−${fmt(save)}</span></div>` : ''}
-       <div class="grand"><span>${p.name} package, incl. GST</span><span>${fmt(p.price)}</span></div>
+       <div class="grand"><span>${p.name} package, incl. GST</span><span>${fmt(cost)}</span></div>
      </div>` + SIGN;
 }
 
@@ -1865,7 +1865,7 @@ function buildCompareSheet() {
     rows += `<tr><td>${esc(i.name)}</td>${keys.map(k => `<td class="c">${cell(k, i.id)}</td>`).join('')}</tr>`;
   }));
   rows += `<tr><td style="padding-top:8pt"><b style="font-weight:500">Package price, incl. GST</b></td>${keys.map(k =>
-    `<td class="c" style="padding-top:8pt;font-family:'Cormorant Garamond',serif;font-size:15pt;color:#2e2e2e">${fmt(PACKAGES[k].price)}</td>`).join('')}</tr>`;
+    `<td class="c" style="padding-top:8pt;font-family:'Cormorant Garamond',serif;font-size:15pt;color:#2e2e2e">${fmt(APL.packTotal(k, tmBand(), book))}</td>`).join('')}</tr>`;
   return sheetHead('Marketing packages compared', 'Digital, Premium and Elite side by side.') +
     `<table><thead><tr><th>Feature</th>${keys.map(k => `<th class="c">${PACKAGES[k].name}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
      <p class="ps-incl">${INCLUDED_LINE}</p>
