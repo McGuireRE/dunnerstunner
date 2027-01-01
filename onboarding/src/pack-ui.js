@@ -26,7 +26,8 @@
     }
 
     function list(E) {
-      let pics = {}, undo = null, only = false; const refused = Object.assign({}, E.refused), ro = !!E.ro, price = E.price || A.price, sel = () => E.plan.sel, on = id => !!sel()[id], book = () => A.bookOf(E.plan), fromBook = E.book || A.now();
+      let pics = {}, undo = null, only = false; const refused = Object.assign({}, E.refused), ro = !!E.ro, eff = p => E.hold ? Object.assign({}, p, { book: A.held(p, A.bookOf(p)) }) : p, price = E.price || (p => A.price(eff(p))), sel = () => E.plan.sel, on = id => !!sel()[id], book = () => A.bookOf(eff(E.plan)), fromBook = E.book || A.now();
+      // hold: a list not sent yet keeps its earlier prices only while they cost less, as what is written from it does
       const bare = p => Object.assign({}, p, { prep: [] }), pure = p => A.pure(bare(p)), quoted = k => (E.plan.quoted || {})[k];
       E.host.innerHTML = `<div class="pk"><div class="pk-top" data-pk="top"></div><p class="small pk-old" data-pk="old" hidden></p><div id="aplList" data-pk="list"></div><div class="apl-tot" data-pk="foot"><div id="aplTot" role="status"></div>${E.foot || ''}</div></div>`;
       const at = k => E.host.querySelector(`[data-pk="${k}"]`), drawn = {}, put = (k, h) => { if (drawn[k] !== h) { at(k).innerHTML = h; drawn[k] = h; } };
@@ -62,7 +63,7 @@
           ${ro ? '' : `<div class="pk-un"><span role="status">${undo ? `${esc(undo.say)} ${btn('data-undo', 'Undo')}` : away ? btn('data-rec', 'Back to what Tim recommends') : esc(E.line || '')}</span>${E.clear ? btn('data-pkg=""', 'Clear') : ''}${btn('data-only', only ? 'Show everything' : 'Show only ticked', ` aria-pressed="${only}"`)}</div>`}`;
       }
       function foot() {
-        const p = price(E.plan), n = E.note ? E.note(E.plan, p) : why(E.plan, p); E.host.querySelector('#aplTot').innerHTML = p.none ? `<span>${esc(p.none)}</span>` : `<strong class="apl-n">${esc(cash(p.total))}</strong> <span>${p.over ? 'agreed, ' : ''}incl. GST${asks(p)}</span>${n ? `<span class="small">${esc(n)}</span>` : ''}`;
+        const p = price(E.plan), n = E.note ? E.note(E.plan, p) : why(eff(E.plan), p); E.host.querySelector('#aplTot').innerHTML = p.none ? `<span>${esc(p.none)}</span>` : `<strong class="apl-n">${esc(cash(p.total))}</strong> <span>${p.over ? 'agreed, ' : ''}incl. GST${asks(p)}</span>${n ? `<span class="small">${esc(n)}</span>` : ''}`;
         const t = E.tim && !ro && book() < A.now() ? price(A.today(E.plan)) : null, o = at('old'); o.hidden = !t || t.total === p.total;
         const h = o.hidden ? '' : `Kept at the prices it was chosen at. At today's prices it would be ${esc(cash(t.total))}. <button type="button" class="pk-l" data-today>Use today's prices</button>`; put('old', h);
       }

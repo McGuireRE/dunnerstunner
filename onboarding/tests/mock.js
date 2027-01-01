@@ -4032,7 +4032,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
         const wc=apprWording([chg]); if(wc) return bad('What\'s changed: '+wc); if(apContact(chg)) return bad('What\'s changed holds a link, a phone number or an email, which don\'t belong on an appraisal'); }
       const shs=[...new Set(Array.isArray(xo.shares)?xo.shares:[])]; if(shs.length>20) return bad('That\'s too many people at once'); if(shs.some(x=>typeof x!=='string'||!UUIDX.test(x))) return bad('Choose again who it is shared with');
       // 132: the new page names its price list (p_extras.book): a draft written before then takes that number, and its copy is look 21. None named: sealed at 20
-      const bk=no132()?null:apBook(xo.book), rs=bk?Object.assign({},r,{sections:(r.sections||[]).map(s=>s&&s.type==='plans'&&!apBook(s.book)?Object.assign({},s,{book:bk}):s)}):r;
+      const bk=no132()?null:apBook(xo.book), rs=bk?Object.assign({},r,{sections:(r.sections||[]).map(s=>s&&s.type==='plans'?Object.assign({},s,{book:bk}):s)}):r;
       let b; try{ b=apBuildExtras(r,apBuild(Object.assign({},rs,{_extras:a.p_extras})),a.p_extras); }catch(e){ return bad(e.message); }
       // 095: the advertisement being sealed never holds the contact line
       if((b.content.sections||[]).some(x=>x&&x.type==='home'&&x.ad&&JSON.stringify(x.ad).includes('{{reach}}'))) return bad('The mockup advertisement holds your contact line ({{reach}}). The advertisement doesn\'t say how to reach you. Open Sections, end it with a call to action such as "Contact '+(String((b.content.site||{}).name||'').trim().split(/\s+/)[0]||'me')+', today.", save, then send.');
@@ -4248,7 +4248,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     const plan=apPlanClean(a.p_plan,s.content,false), was=APP().find(p=>p.chain_id===s.chain_id&&p.email===em&&!p.superseded_at);
     // 132: never at older prices than the copy it is for, unless an earlier version of this appraisal was sent at them
     const ckB=x=>apBook(((x.sections||[]).find(q=>q.type==='plans')||{}).book)||1, bkP=apBook(plan.book)||1;
-    if(!no132()&&bkP<ckB(s.content)&&!APS().some(e=>e.chain_id===s.chain_id&&e.version<s.version&&ckB(e.content)<=bkP)) return bad('The prices have changed since this list was started. Open your appraisal again, then send it');
+    if(!no132()&&bkP<ckB(s.content)&&!APS().some(e=>e.chain_id===s.chain_id&&e.version<s.version&&ckB(e.content)<=bkP)&&!APP().some(t=>t.chain_id===s.chain_id&&t.email==='from-tim'&&(apBook(t.plan.book)||1)<=bkP)) return bad('The prices have changed since this list was started. Open your appraisal again, then send it');
     if(was&&was.snapshot_id===s.id&&apCanon(was.plan)===apCanon(plan)){ const e0=APE().find(e=>e.snapshot_id===s.id&&e.kind==='plan_built'&&e.actor===em&&!e.notified_at); return ok({plan_id:was.id,event_id:e0?e0.id:null,at:was.created_at}); }
     if('was' in a.p_plan&&(a.p_plan.was||null)!==(was?was.id:null)) return ok({stale:true});
     // one current plan per person per appraisal, at most 10 saves per person per version; Tim told once per person per copy

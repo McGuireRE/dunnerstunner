@@ -3,7 +3,7 @@
 -- and ticks only, prints true and false only, and sends no email. Each build of a sealed copy reads the whole Sales library, so only the two newest real
 -- appraisals are built (before, after and undone), beside the invented ones.
 do $rb$
-declare c jsonb := '[]'; r record; j jsonb; a jsonb; k jsonb; u uuid[]; agent text; owner1 text; pid uuid; aid uuid; aid2 uuid; sid uuid; sid0 uuid; aid3 uuid; sid3 uuid; tid uuid; td date := (now() at time zone 'Pacific/Auckland')::date;
+declare c jsonb := '[]'; r record; j jsonb; a jsonb; k jsonb; u uuid[]; agent text; owner1 text; pid uuid; aid uuid; aid2 uuid; sid uuid; sid0 uuid; aid3 uuid; sid3 uuid; sid4 uuid; aid4 uuid; tid uuid; td date := (now() at time zone 'Pacific/Auckland')::date;
   secs jsonb; funcs text; funcs2 text; whole text; acls text; rows_ text; trg text; pol text; said text; mine constant text[] := array['agent_appraisal_send', 'appraisal_section_clean', 'appraisal_plan_clean', 'agent_campaign_package', 'vendor_appraisal_plan_save', 'copy_book', 'price_book', 'plan_ticks'];
   seen constant text := 'select md5(coalesce((select string_agg(to_jsonb(q)::text, ''|'' order by q.id) from public.appraisal_snapshots q), '''') || coalesce((select string_agg(to_jsonb(q)::text, ''|'' order by q.id) from public.appraisal_views q), '''') || coalesce((select string_agg(to_jsonb(q)::text, ''|'' order by q.id) from public.appraisal_vendor_plans q), '''') || coalesce((select string_agg(to_jsonb(q)::text, ''|'' order by q.id) from public.property_timelines q), '''') || coalesce((select string_agg(to_jsonb(q)::text, ''|'' order by q.id) from public.agreements q), ''''))';
   others constant text := 'select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''''), '','' order by p.oid)) from pg_proc p where p.pronamespace = ''public''::regnamespace and p.prokind = ''f'' and p.proname <> all ($1)';
@@ -78,6 +78,17 @@ begin
     begin perform public.vendor_appraisal_plan_save(sid, ('{"sel":{"lim":1,"star2":1},"band":"tm_mid","base":"elite","total":11000,' || said || '}')::jsonb); said := 'it was taken'; exception when others then said := sqlerrm; end;
     c := c || jsonb_build_array(jsonb_build_array('older prices than the copy has are refused', said like 'The prices have changed since%')); end loop;
   j := public.vendor_appraisal_plan_save(sid, '{"sel":{"lim":1,"star2":1},"band":"tm_mid","base":"elite","total":12000,"book":2}'); c := c || jsonb_build_array(jsonb_build_array('and today''s are taken', j ? 'plan_id'));
+  -- he settles a package chosen before today on a copy at today's: the list they then change is at the prices he showed them, so it is taken
+  perform set_config('request.jwt.claims', agent, true); select campaign_package into k from public.property_timelines where id = tid;
+  j := public.agent_appraisal_plan_settle(sid, '{"sel":{"lim":1,"star2":1},"band":"tm_mid","base":"digital","total":3000}', array(select v.id from public.appraisal_vendor_plans v join public.appraisal_snapshots z on z.id = v.snapshot_id where z.chain_id = (select chain_id from public.appraisal_snapshots where id = sid) and v.superseded_at is null), '{"pkg":"digital","band":"tm_mid","items":{"star2":1},"extras":[],"quoted":{},"override":""}', k, true);
+  perform set_config('request.jwt.claims', owner1, true);
+  begin k := public.vendor_appraisal_plan_save(sid, '{"sel":{"lim":1,"star2":2},"band":"tm_mid","base":"digital","total":3100}'); said := ''; exception when others then k := '{}'; said := sqlerrm; end;
+  c := c || jsonb_build_array(jsonb_build_array('a change to what he settled is taken, at its prices: ' || said, j->>'ok' = 'true' and k ? 'plan_id'));
+  -- a draft whose packages already had a number: it goes at the one the page names
+  perform set_config('request.jwt.claims', agent, true); aid4 := (public.agent_appraisal_new_version(aid2)->>'appraisal_id')::uuid;
+  sid4 := (public.agent_appraisal_send(aid4, array['rb-owner@example.com'], 'Your appraisal: RB', E'Hello Robin,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim', '{"book":3}')->>'snapshot_id')::uuid;
+  c := c || jsonb_build_array(jsonb_build_array('a draft goes at the price list the page names', (select public.copy_book(content) = 3 from public.appraisal_snapshots where id = sid4) and (select public.copy_book(jsonb_build_object('sections', sections)) = 3 from public.appraisal_views where id = aid4)));
+  perform set_config('request.jwt.claims', owner1, true);
   j := public.vendor_appraisal_plan_save(sid3, '{"sel":{"lim":1,"star2":1},"band":"tm_mid","base":"elite","total":11000,"book":1}'); c := c || jsonb_build_array(jsonb_build_array('a list begun on an earlier version keeps its prices on the next', j ? 'plan_id'));
   begin execute $u$/*UNDO*/$u$; c := c || '[["the undo stops once one is sent", false]]'; exception when others then c := c || jsonb_build_array(jsonb_build_array('the undo stops once one is sent', sqlerrm like 'An appraisal has been sent with the open list%')); end;
   raise exception 'ROLLBACK % checks right of %. WRONG: %', (select count(*) from jsonb_array_elements(c) x where x->1 = 'true'), jsonb_array_length(c), coalesce((select string_agg(upper(x->>0), '; ') from jsonb_array_elements(c) x where x->1 is distinct from 'true'), 'none');

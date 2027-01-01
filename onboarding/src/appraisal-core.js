@@ -631,7 +631,7 @@
   // today's, so an Elite chosen at $11,000 stays there until he taps it again and nothing ever goes up by itself. No number: chosen before 1 January 2027
   function planBook(rec) {
     if (typeof APL === 'undefined') return undefined; const P = ((rec && rec.sections) || []).find(x => x && x.type === 'plans'), p = planPick(rec && rec.setup);
-    if (rec && rec.status === 'sent') return (P && P.book) || 1;
+    if (rec && rec.status === 'sent') return P ? P.book || 1 : p.book || APL.now();   // sent with no packages in it: nobody was shown a price, so it is the one he chose at, else today's
     const was = p.book || (P && p.plan && (P.items || []).some(i => i && i.rec && i.key === p.plan) ? P.book || 1 : 0); if (!was || !p.plan || (p.plan === 'custom' && !p.sel)) return APL.now();
     return APL.held(APL.recommended(p.plan, APL.bandOf((rec.fields || {}).ranges), p.sel), was);
   }
@@ -1327,8 +1327,8 @@
     if (written && live && OLD_LOOK >= 7 && !secs.some(s => s.type === 'docs')) secs.push({ type: 'docs', items: docsDefault() });
     // 050: likewise the closing panel with the standard words, as Send seals it
     if (written && live && OLD_LOOK >= 8 && !isBasic(rec.setup) && !secs.some(s => s.type === 'closer')) secs.push({ type: 'closer' });
-    // look 21: a draft written before its packages had a price list is drawn at the one it will be sent with, so its paper and its list agree
-    if (written && live && OLD_LOOK >= 21 && rec.status !== 'sent') { const bk = planBook(rec); if (bk) secs.forEach((s, i) => { if (s.type === 'plans' && !s.book) secs[i] = Object.assign({}, s, { book: bk }); }); }
+    // look 21: a draft is drawn at the price list it will be sent with, whenever it was written, so its paper and its list agree
+    if (written && live && OLD_LOOK >= 21 && rec.status !== 'sent') { const bk = planBook(rec); if (bk) secs.forEach((s, i) => { if (s.type === 'plans') secs[i] = Object.assign({}, s, { book: bk }); }); }
     // look 18: the ways to sell sit between the chart and the weeks ahead, wherever their block was
     const ways = OLD_LOOK >= 18 && written;
     if (ways) {

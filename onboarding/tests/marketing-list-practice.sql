@@ -3,7 +3,7 @@
 -- and ticks only, prints true and false only, and sends no email. Each build of a sealed copy reads the whole Sales library, so only the two newest real
 -- appraisals are built (before, after and undone), beside the invented ones.
 do $rb$
-declare c jsonb := '[]'; r record; j jsonb; a jsonb; k jsonb; u uuid[]; agent text; owner1 text; pid uuid; aid uuid; aid2 uuid; sid uuid; sid0 uuid; aid3 uuid; sid3 uuid; tid uuid; td date := (now() at time zone 'Pacific/Auckland')::date;
+declare c jsonb := '[]'; r record; j jsonb; a jsonb; k jsonb; u uuid[]; agent text; owner1 text; pid uuid; aid uuid; aid2 uuid; sid uuid; sid0 uuid; aid3 uuid; sid3 uuid; sid4 uuid; aid4 uuid; tid uuid; td date := (now() at time zone 'Pacific/Auckland')::date;
   secs jsonb; funcs text; funcs2 text; whole text; acls text; rows_ text; trg text; pol text; said text; mine constant text[] := array['agent_appraisal_send', 'appraisal_section_clean', 'appraisal_plan_clean', 'agent_campaign_package', 'vendor_appraisal_plan_save', 'copy_book', 'price_book', 'plan_ticks'];
   seen constant text := 'select md5(coalesce((select string_agg(to_jsonb(q)::text, ''|'' order by q.id) from public.appraisal_snapshots q), '''') || coalesce((select string_agg(to_jsonb(q)::text, ''|'' order by q.id) from public.appraisal_views q), '''') || coalesce((select string_agg(to_jsonb(q)::text, ''|'' order by q.id) from public.appraisal_vendor_plans q), '''') || coalesce((select string_agg(to_jsonb(q)::text, ''|'' order by q.id) from public.property_timelines q), '''') || coalesce((select string_agg(to_jsonb(q)::text, ''|'' order by q.id) from public.agreements q), ''''))';
   others constant text := 'select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''''), '','' order by p.oid)) from pg_proc p where p.pronamespace = ''public''::regnamespace and p.prokind = ''f'' and p.proname <> all ($1)';
@@ -39,10 +39,11 @@ begin
 --   2. "book", a whole number saying which price list a choice was made from, is kept with a seller's list, the plan he settles, a home's marketing package
 --      and a sealed copy's packages. With none, it was chosen before today, and the page keeps its old prices
 --   3. "start", the ticks he recommends when he has changed a package, goes into the sealed copy
---   4. a seller's list is never taken at older prices than the copy they have, unless an earlier version of that appraisal was sent at them
--- No stored row changes now. At Send, a draft written before today has its price list's number put on its packages, so it and its copy agree.
+--   4. a seller's list is never taken at older prices than the copy they have, unless an earlier version of that appraisal was sent at them,
+--      or a plan Tim settled on it is
+-- No stored row changes now. At Send, the draft has its price list's number put on its packages, so it and its copy agree.
 -- Replaced, each checked first: agent_appraisal_send, vendor_appraisal_plan_save, appraisal_section_clean, appraisal_plan_clean, agent_campaign_package.
--- Undo: 132_marketing_list_undo.sql. This goes live first, then the page. Either way round is safe, but the page alone can't keep a list's prices.
+-- Undo: 132_marketing_list_undo.sql. This goes live first, then the page, never the other way round: the new page on the old database would lose which price list a copy was sent at.
 set local lock_timeout = '5s';
 -- one whole number from 1 to 99, or nothing
 create function public.price_book(v jsonb) returns int language sql immutable set search_path = public as $$
@@ -60,20 +61,21 @@ declare r record; d text;
 begin
   for r in select * from (values
     ('public.agent_appraisal_send(uuid,text[],text,text,jsonb)', '323c52396760fd7b1d46c027f248c0b7', $s$  built := public.appraisal_snapshot_build(r.id, p_extras);
-$s$, $s$  -- 132: the new page names the price list its packages are at, and its copy is drawn as the open list (look 21). A draft written before then takes that number here,
+$s$, $s$  -- 132: the new page names the price list its packages are at, and its copy is drawn as the open list (look 21). The draft takes that number here, whenever it was written,
   -- so it and its copy agree. The page before it names none, and is sealed at 20 as it always was
   if public.price_book(p_extras->'book') is not null then
-    update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'type' = 'plans' and public.price_book(s->'book') is null then s || jsonb_build_object('book', public.price_book(p_extras->'book')) else s end order by i)
-      from jsonb_array_elements(v.sections) with ordinality as e(s, i)) where v.id = r.id and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'plans' and public.price_book(s->'book') is null);
+    update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'type' = 'plans' then s || jsonb_build_object('book', public.price_book(p_extras->'book')) else s end order by i)
+      from jsonb_array_elements(v.sections) with ordinality as e(s, i)) where v.id = r.id and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'plans' and public.price_book(s->'book') is distinct from public.price_book(p_extras->'book'));
   end if;
   built := public.appraisal_snapshot_build(r.id, p_extras);
   if public.price_book(p_extras->'book') is not null then built := jsonb_set(built, '{content,look}', '21'); end if;
 $s$),
     ('public.vendor_appraisal_plan_save(uuid,jsonb)', '9619e8aa4c70b9e04b88d793a2013a11', $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
 $s$, $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
-  -- 132: never at older prices than the copy it is for, unless an earlier version of this appraisal was sent at them
+  -- 132: never at older prices than the copy it is for, unless they have been shown them: an earlier version of this appraisal was sent at them, or a plan Tim settled on it is
   if coalesce(public.price_book(clean->'book'), 1) < public.copy_book(s.content)
-     and not exists (select 1 from public.appraisal_snapshots e where e.chain_id = s.chain_id and e.version < s.version and public.copy_book(e.content) <= coalesce(public.price_book(clean->'book'), 1)) then
+     and not exists (select 1 from public.appraisal_snapshots e where e.chain_id = s.chain_id and e.version < s.version and public.copy_book(e.content) <= coalesce(public.price_book(clean->'book'), 1))
+     and not exists (select 1 from public.appraisal_vendor_plans t where t.chain_id = s.chain_id and t.email = 'from-tim' and coalesce(public.price_book(t.plan->'book'), 1) <= coalesce(public.price_book(clean->'book'), 1)) then
     raise exception 'The prices have changed since this list was started. Open your appraisal again, then send it';
   end if;
 $s$),
@@ -111,10 +113,11 @@ $m$;
 --   2. "book", a whole number saying which price list a choice was made from, is kept with a seller's list, the plan he settles, a home's marketing package
 --      and a sealed copy's packages. With none, it was chosen before today, and the page keeps its old prices
 --   3. "start", the ticks he recommends when he has changed a package, goes into the sealed copy
---   4. a seller's list is never taken at older prices than the copy they have, unless an earlier version of that appraisal was sent at them
--- No stored row changes now. At Send, a draft written before today has its price list's number put on its packages, so it and its copy agree.
+--   4. a seller's list is never taken at older prices than the copy they have, unless an earlier version of that appraisal was sent at them,
+--      or a plan Tim settled on it is
+-- No stored row changes now. At Send, the draft has its price list's number put on its packages, so it and its copy agree.
 -- Replaced, each checked first: agent_appraisal_send, vendor_appraisal_plan_save, appraisal_section_clean, appraisal_plan_clean, agent_campaign_package.
--- Undo: 132_marketing_list_undo.sql. This goes live first, then the page. Either way round is safe, but the page alone can't keep a list's prices.
+-- Undo: 132_marketing_list_undo.sql. This goes live first, then the page, never the other way round: the new page on the old database would lose which price list a copy was sent at.
 set local lock_timeout = '5s';
 -- one whole number from 1 to 99, or nothing
 create function public.price_book(v jsonb) returns int language sql immutable set search_path = public as $$
@@ -132,20 +135,21 @@ declare r record; d text;
 begin
   for r in select * from (values
     ('public.agent_appraisal_send(uuid,text[],text,text,jsonb)', '323c52396760fd7b1d46c027f248c0b7', $s$  built := public.appraisal_snapshot_build(r.id, p_extras);
-$s$, $s$  -- 132: the new page names the price list its packages are at, and its copy is drawn as the open list (look 21). A draft written before then takes that number here,
+$s$, $s$  -- 132: the new page names the price list its packages are at, and its copy is drawn as the open list (look 21). The draft takes that number here, whenever it was written,
   -- so it and its copy agree. The page before it names none, and is sealed at 20 as it always was
   if public.price_book(p_extras->'book') is not null then
-    update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'type' = 'plans' and public.price_book(s->'book') is null then s || jsonb_build_object('book', public.price_book(p_extras->'book')) else s end order by i)
-      from jsonb_array_elements(v.sections) with ordinality as e(s, i)) where v.id = r.id and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'plans' and public.price_book(s->'book') is null);
+    update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'type' = 'plans' then s || jsonb_build_object('book', public.price_book(p_extras->'book')) else s end order by i)
+      from jsonb_array_elements(v.sections) with ordinality as e(s, i)) where v.id = r.id and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'plans' and public.price_book(s->'book') is distinct from public.price_book(p_extras->'book'));
   end if;
   built := public.appraisal_snapshot_build(r.id, p_extras);
   if public.price_book(p_extras->'book') is not null then built := jsonb_set(built, '{content,look}', '21'); end if;
 $s$),
     ('public.vendor_appraisal_plan_save(uuid,jsonb)', '9619e8aa4c70b9e04b88d793a2013a11', $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
 $s$, $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
-  -- 132: never at older prices than the copy it is for, unless an earlier version of this appraisal was sent at them
+  -- 132: never at older prices than the copy it is for, unless they have been shown them: an earlier version of this appraisal was sent at them, or a plan Tim settled on it is
   if coalesce(public.price_book(clean->'book'), 1) < public.copy_book(s.content)
-     and not exists (select 1 from public.appraisal_snapshots e where e.chain_id = s.chain_id and e.version < s.version and public.copy_book(e.content) <= coalesce(public.price_book(clean->'book'), 1)) then
+     and not exists (select 1 from public.appraisal_snapshots e where e.chain_id = s.chain_id and e.version < s.version and public.copy_book(e.content) <= coalesce(public.price_book(clean->'book'), 1))
+     and not exists (select 1 from public.appraisal_vendor_plans t where t.chain_id = s.chain_id and t.email = 'from-tim' and coalesce(public.price_book(t.plan->'book'), 1) <= coalesce(public.price_book(clean->'book'), 1)) then
     raise exception 'The prices have changed since this list was started. Open your appraisal again, then send it';
   end if;
 $s$),
@@ -176,20 +180,21 @@ do $x$
 declare r record; d text;
 begin
   for r in select * from (values
-    ('public.agent_appraisal_send(uuid,text[],text,text,jsonb)', '494c30754961e0a481a7f7018d9702b7', $s$  -- 132: the new page names the price list its packages are at, and its copy is drawn as the open list (look 21). A draft written before then takes that number here,
+    ('public.agent_appraisal_send(uuid,text[],text,text,jsonb)', '7412ace6921e2685ae036c400074042e', $s$  -- 132: the new page names the price list its packages are at, and its copy is drawn as the open list (look 21). The draft takes that number here, whenever it was written,
   -- so it and its copy agree. The page before it names none, and is sealed at 20 as it always was
   if public.price_book(p_extras->'book') is not null then
-    update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'type' = 'plans' and public.price_book(s->'book') is null then s || jsonb_build_object('book', public.price_book(p_extras->'book')) else s end order by i)
-      from jsonb_array_elements(v.sections) with ordinality as e(s, i)) where v.id = r.id and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'plans' and public.price_book(s->'book') is null);
+    update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'type' = 'plans' then s || jsonb_build_object('book', public.price_book(p_extras->'book')) else s end order by i)
+      from jsonb_array_elements(v.sections) with ordinality as e(s, i)) where v.id = r.id and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'plans' and public.price_book(s->'book') is distinct from public.price_book(p_extras->'book'));
   end if;
   built := public.appraisal_snapshot_build(r.id, p_extras);
   if public.price_book(p_extras->'book') is not null then built := jsonb_set(built, '{content,look}', '21'); end if;
 $s$, $s$  built := public.appraisal_snapshot_build(r.id, p_extras);
 $s$),
-    ('public.vendor_appraisal_plan_save(uuid,jsonb)', 'a9370d4ce9daf15234b0ac964ee70a03', $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
-  -- 132: never at older prices than the copy it is for, unless an earlier version of this appraisal was sent at them
+    ('public.vendor_appraisal_plan_save(uuid,jsonb)', '996377e869007f8bb282fade6bd15f1d', $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
+  -- 132: never at older prices than the copy it is for, unless they have been shown them: an earlier version of this appraisal was sent at them, or a plan Tim settled on it is
   if coalesce(public.price_book(clean->'book'), 1) < public.copy_book(s.content)
-     and not exists (select 1 from public.appraisal_snapshots e where e.chain_id = s.chain_id and e.version < s.version and public.copy_book(e.content) <= coalesce(public.price_book(clean->'book'), 1)) then
+     and not exists (select 1 from public.appraisal_snapshots e where e.chain_id = s.chain_id and e.version < s.version and public.copy_book(e.content) <= coalesce(public.price_book(clean->'book'), 1))
+     and not exists (select 1 from public.appraisal_vendor_plans t where t.chain_id = s.chain_id and t.email = 'from-tim' and coalesce(public.price_book(t.plan->'book'), 1) <= coalesce(public.price_book(clean->'book'), 1)) then
     raise exception 'The prices have changed since this list was started. Open your appraisal again, then send it';
   end if;
 $s$, $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
@@ -220,10 +225,11 @@ $u$;
 --   2. "book", a whole number saying which price list a choice was made from, is kept with a seller's list, the plan he settles, a home's marketing package
 --      and a sealed copy's packages. With none, it was chosen before today, and the page keeps its old prices
 --   3. "start", the ticks he recommends when he has changed a package, goes into the sealed copy
---   4. a seller's list is never taken at older prices than the copy they have, unless an earlier version of that appraisal was sent at them
--- No stored row changes now. At Send, a draft written before today has its price list's number put on its packages, so it and its copy agree.
+--   4. a seller's list is never taken at older prices than the copy they have, unless an earlier version of that appraisal was sent at them,
+--      or a plan Tim settled on it is
+-- No stored row changes now. At Send, the draft has its price list's number put on its packages, so it and its copy agree.
 -- Replaced, each checked first: agent_appraisal_send, vendor_appraisal_plan_save, appraisal_section_clean, appraisal_plan_clean, agent_campaign_package.
--- Undo: 132_marketing_list_undo.sql. This goes live first, then the page. Either way round is safe, but the page alone can't keep a list's prices.
+-- Undo: 132_marketing_list_undo.sql. This goes live first, then the page, never the other way round: the new page on the old database would lose which price list a copy was sent at.
 set local lock_timeout = '5s';
 -- one whole number from 1 to 99, or nothing
 create function public.price_book(v jsonb) returns int language sql immutable set search_path = public as $$
@@ -241,20 +247,21 @@ declare r record; d text;
 begin
   for r in select * from (values
     ('public.agent_appraisal_send(uuid,text[],text,text,jsonb)', '323c52396760fd7b1d46c027f248c0b7', $s$  built := public.appraisal_snapshot_build(r.id, p_extras);
-$s$, $s$  -- 132: the new page names the price list its packages are at, and its copy is drawn as the open list (look 21). A draft written before then takes that number here,
+$s$, $s$  -- 132: the new page names the price list its packages are at, and its copy is drawn as the open list (look 21). The draft takes that number here, whenever it was written,
   -- so it and its copy agree. The page before it names none, and is sealed at 20 as it always was
   if public.price_book(p_extras->'book') is not null then
-    update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'type' = 'plans' and public.price_book(s->'book') is null then s || jsonb_build_object('book', public.price_book(p_extras->'book')) else s end order by i)
-      from jsonb_array_elements(v.sections) with ordinality as e(s, i)) where v.id = r.id and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'plans' and public.price_book(s->'book') is null);
+    update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'type' = 'plans' then s || jsonb_build_object('book', public.price_book(p_extras->'book')) else s end order by i)
+      from jsonb_array_elements(v.sections) with ordinality as e(s, i)) where v.id = r.id and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'plans' and public.price_book(s->'book') is distinct from public.price_book(p_extras->'book'));
   end if;
   built := public.appraisal_snapshot_build(r.id, p_extras);
   if public.price_book(p_extras->'book') is not null then built := jsonb_set(built, '{content,look}', '21'); end if;
 $s$),
     ('public.vendor_appraisal_plan_save(uuid,jsonb)', '9619e8aa4c70b9e04b88d793a2013a11', $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
 $s$, $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
-  -- 132: never at older prices than the copy it is for, unless an earlier version of this appraisal was sent at them
+  -- 132: never at older prices than the copy it is for, unless they have been shown them: an earlier version of this appraisal was sent at them, or a plan Tim settled on it is
   if coalesce(public.price_book(clean->'book'), 1) < public.copy_book(s.content)
-     and not exists (select 1 from public.appraisal_snapshots e where e.chain_id = s.chain_id and e.version < s.version and public.copy_book(e.content) <= coalesce(public.price_book(clean->'book'), 1)) then
+     and not exists (select 1 from public.appraisal_snapshots e where e.chain_id = s.chain_id and e.version < s.version and public.copy_book(e.content) <= coalesce(public.price_book(clean->'book'), 1))
+     and not exists (select 1 from public.appraisal_vendor_plans t where t.chain_id = s.chain_id and t.email = 'from-tim' and coalesce(public.price_book(t.plan->'book'), 1) <= coalesce(public.price_book(clean->'book'), 1)) then
     raise exception 'The prices have changed since this list was started. Open your appraisal again, then send it';
   end if;
 $s$),
@@ -284,20 +291,21 @@ do $x$
 declare r record; d text;
 begin
   for r in select * from (values
-    ('public.agent_appraisal_send(uuid,text[],text,text,jsonb)', '494c30754961e0a481a7f7018d9702b7', $s$  -- 132: the new page names the price list its packages are at, and its copy is drawn as the open list (look 21). A draft written before then takes that number here,
+    ('public.agent_appraisal_send(uuid,text[],text,text,jsonb)', '7412ace6921e2685ae036c400074042e', $s$  -- 132: the new page names the price list its packages are at, and its copy is drawn as the open list (look 21). The draft takes that number here, whenever it was written,
   -- so it and its copy agree. The page before it names none, and is sealed at 20 as it always was
   if public.price_book(p_extras->'book') is not null then
-    update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'type' = 'plans' and public.price_book(s->'book') is null then s || jsonb_build_object('book', public.price_book(p_extras->'book')) else s end order by i)
-      from jsonb_array_elements(v.sections) with ordinality as e(s, i)) where v.id = r.id and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'plans' and public.price_book(s->'book') is null);
+    update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'type' = 'plans' then s || jsonb_build_object('book', public.price_book(p_extras->'book')) else s end order by i)
+      from jsonb_array_elements(v.sections) with ordinality as e(s, i)) where v.id = r.id and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'plans' and public.price_book(s->'book') is distinct from public.price_book(p_extras->'book'));
   end if;
   built := public.appraisal_snapshot_build(r.id, p_extras);
   if public.price_book(p_extras->'book') is not null then built := jsonb_set(built, '{content,look}', '21'); end if;
 $s$, $s$  built := public.appraisal_snapshot_build(r.id, p_extras);
 $s$),
-    ('public.vendor_appraisal_plan_save(uuid,jsonb)', 'a9370d4ce9daf15234b0ac964ee70a03', $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
-  -- 132: never at older prices than the copy it is for, unless an earlier version of this appraisal was sent at them
+    ('public.vendor_appraisal_plan_save(uuid,jsonb)', '996377e869007f8bb282fade6bd15f1d', $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
+  -- 132: never at older prices than the copy it is for, unless they have been shown them: an earlier version of this appraisal was sent at them, or a plan Tim settled on it is
   if coalesce(public.price_book(clean->'book'), 1) < public.copy_book(s.content)
-     and not exists (select 1 from public.appraisal_snapshots e where e.chain_id = s.chain_id and e.version < s.version and public.copy_book(e.content) <= coalesce(public.price_book(clean->'book'), 1)) then
+     and not exists (select 1 from public.appraisal_snapshots e where e.chain_id = s.chain_id and e.version < s.version and public.copy_book(e.content) <= coalesce(public.price_book(clean->'book'), 1))
+     and not exists (select 1 from public.appraisal_vendor_plans t where t.chain_id = s.chain_id and t.email = 'from-tim' and coalesce(public.price_book(t.plan->'book'), 1) <= coalesce(public.price_book(clean->'book'), 1)) then
     raise exception 'The prices have changed since this list was started. Open your appraisal again, then send it';
   end if;
 $s$, $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
@@ -341,6 +349,17 @@ $u$; said := 'it ran';
     begin perform public.vendor_appraisal_plan_save(sid, ('{"sel":{"lim":1,"star2":1},"band":"tm_mid","base":"elite","total":11000,' || said || '}')::jsonb); said := 'it was taken'; exception when others then said := sqlerrm; end;
     c := c || jsonb_build_array(jsonb_build_array('older prices than the copy has are refused', said like 'The prices have changed since%')); end loop;
   j := public.vendor_appraisal_plan_save(sid, '{"sel":{"lim":1,"star2":1},"band":"tm_mid","base":"elite","total":12000,"book":2}'); c := c || jsonb_build_array(jsonb_build_array('and today''s are taken', j ? 'plan_id'));
+  -- he settles a package chosen before today on a copy at today's: the list they then change is at the prices he showed them, so it is taken
+  perform set_config('request.jwt.claims', agent, true); select campaign_package into k from public.property_timelines where id = tid;
+  j := public.agent_appraisal_plan_settle(sid, '{"sel":{"lim":1,"star2":1},"band":"tm_mid","base":"digital","total":3000}', array(select v.id from public.appraisal_vendor_plans v join public.appraisal_snapshots z on z.id = v.snapshot_id where z.chain_id = (select chain_id from public.appraisal_snapshots where id = sid) and v.superseded_at is null), '{"pkg":"digital","band":"tm_mid","items":{"star2":1},"extras":[],"quoted":{},"override":""}', k, true);
+  perform set_config('request.jwt.claims', owner1, true);
+  begin k := public.vendor_appraisal_plan_save(sid, '{"sel":{"lim":1,"star2":2},"band":"tm_mid","base":"digital","total":3100}'); said := ''; exception when others then k := '{}'; said := sqlerrm; end;
+  c := c || jsonb_build_array(jsonb_build_array('a change to what he settled is taken, at its prices: ' || said, j->>'ok' = 'true' and k ? 'plan_id'));
+  -- a draft whose packages already had a number: it goes at the one the page names
+  perform set_config('request.jwt.claims', agent, true); aid4 := (public.agent_appraisal_new_version(aid2)->>'appraisal_id')::uuid;
+  sid4 := (public.agent_appraisal_send(aid4, array['rb-owner@example.com'], 'Your appraisal: RB', E'Hello Robin,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim', '{"book":3}')->>'snapshot_id')::uuid;
+  c := c || jsonb_build_array(jsonb_build_array('a draft goes at the price list the page names', (select public.copy_book(content) = 3 from public.appraisal_snapshots where id = sid4) and (select public.copy_book(jsonb_build_object('sections', sections)) = 3 from public.appraisal_views where id = aid4)));
+  perform set_config('request.jwt.claims', owner1, true);
   j := public.vendor_appraisal_plan_save(sid3, '{"sel":{"lim":1,"star2":1},"band":"tm_mid","base":"elite","total":11000,"book":1}'); c := c || jsonb_build_array(jsonb_build_array('a list begun on an earlier version keeps its prices on the next', j ? 'plan_id'));
   begin execute $u$-- Undo of 132_marketing_list.sql. Put the old page back first, then run this. It is only possible before anything has been sent or saved at the new prices:
 -- the old page reads a look 21 copy as the oldest look there is, and knows no price list.
@@ -355,20 +374,21 @@ do $x$
 declare r record; d text;
 begin
   for r in select * from (values
-    ('public.agent_appraisal_send(uuid,text[],text,text,jsonb)', '494c30754961e0a481a7f7018d9702b7', $s$  -- 132: the new page names the price list its packages are at, and its copy is drawn as the open list (look 21). A draft written before then takes that number here,
+    ('public.agent_appraisal_send(uuid,text[],text,text,jsonb)', '7412ace6921e2685ae036c400074042e', $s$  -- 132: the new page names the price list its packages are at, and its copy is drawn as the open list (look 21). The draft takes that number here, whenever it was written,
   -- so it and its copy agree. The page before it names none, and is sealed at 20 as it always was
   if public.price_book(p_extras->'book') is not null then
-    update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'type' = 'plans' and public.price_book(s->'book') is null then s || jsonb_build_object('book', public.price_book(p_extras->'book')) else s end order by i)
-      from jsonb_array_elements(v.sections) with ordinality as e(s, i)) where v.id = r.id and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'plans' and public.price_book(s->'book') is null);
+    update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'type' = 'plans' then s || jsonb_build_object('book', public.price_book(p_extras->'book')) else s end order by i)
+      from jsonb_array_elements(v.sections) with ordinality as e(s, i)) where v.id = r.id and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'plans' and public.price_book(s->'book') is distinct from public.price_book(p_extras->'book'));
   end if;
   built := public.appraisal_snapshot_build(r.id, p_extras);
   if public.price_book(p_extras->'book') is not null then built := jsonb_set(built, '{content,look}', '21'); end if;
 $s$, $s$  built := public.appraisal_snapshot_build(r.id, p_extras);
 $s$),
-    ('public.vendor_appraisal_plan_save(uuid,jsonb)', 'a9370d4ce9daf15234b0ac964ee70a03', $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
-  -- 132: never at older prices than the copy it is for, unless an earlier version of this appraisal was sent at them
+    ('public.vendor_appraisal_plan_save(uuid,jsonb)', '996377e869007f8bb282fade6bd15f1d', $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
+  -- 132: never at older prices than the copy it is for, unless they have been shown them: an earlier version of this appraisal was sent at them, or a plan Tim settled on it is
   if coalesce(public.price_book(clean->'book'), 1) < public.copy_book(s.content)
-     and not exists (select 1 from public.appraisal_snapshots e where e.chain_id = s.chain_id and e.version < s.version and public.copy_book(e.content) <= coalesce(public.price_book(clean->'book'), 1)) then
+     and not exists (select 1 from public.appraisal_snapshots e where e.chain_id = s.chain_id and e.version < s.version and public.copy_book(e.content) <= coalesce(public.price_book(clean->'book'), 1))
+     and not exists (select 1 from public.appraisal_vendor_plans t where t.chain_id = s.chain_id and t.email = 'from-tim' and coalesce(public.price_book(t.plan->'book'), 1) <= coalesce(public.price_book(clean->'book'), 1)) then
     raise exception 'The prices have changed since this list was started. Open your appraisal again, then send it';
   end if;
 $s$, $s$  clean := public.appraisal_plan_clean(p_plan, s.content, false);
