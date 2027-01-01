@@ -104,7 +104,8 @@ window.__home = s => { const full = { st: 'street', rd: 'road', ave: 'avenue', a
   const a = __street(s).toLowerCase().replace(/^(?:unit|flat|apartment|apt|shop)\s*([a-z])\s+(?=\d)|^([a-z])\/(?=\d)/, (_, x, y) => '0' + (x || y) + ' '), lot = /^lot\b/.test(a), m = a.replace(/^(?:unit|flat|lot|apartment|apt|shop)\s*/, '').match(/^(\d[\d\sa-z\/&-]*?)\s+([a-z'’]{2}.*)$/), num = m ? m[1] : '';
   const w = (m ? m[2] : a).replace(/^saint\b/, 'st').split(/[^a-z0-9]+/).filter(Boolean); let end = ''; if (w.length > 2 && /^(north|south|east|west)$/.test(w[w.length - 1]) && kinds.has(w[w.length - 2])) end = w.pop(); if (w.length > 1) w[w.length - 1] = full[w[w.length - 1]] || w[w.length - 1];
   const n = num.match(/\d+/g) || []; return { n: n.join('/'), base: n[n.length - 1] || '', unit: n.slice(0, -1).join('/'), l: [...new Set(num.match(/[a-z]/g) || [])], st: w.join(''), end, lot }; };
-window.__sameHome = (a, b) => a.st === b.st && a.n === b.n && a.lot === b.lot && (!a.end || !b.end || a.end === b.end) && (a.l.length ? a.l.some(x => b.l.includes(x)) : !b.l.length);
+window.__flat = h => h.lot ? 0 : +h.unit && !h.l.length ? +h.unit : !+h.unit && h.l.length === 1 ? h.l[0].charCodeAt(0) - 96 : 0;   // which flat, however it is written: 4/20, 20D and D/20 are all the fourth (seen on 2 January 2027)
+window.__sameHome = (a, b) => a.st === b.st && a.lot === b.lot && (!a.end || !b.end || a.end === b.end) && ((a.n === b.n && (a.l.length ? a.l.some(x => b.l.includes(x)) : !b.l.length)) || (!!a.base && a.base === b.base && !!__flat(a) && __flat(a) === __flat(b)));
 window.__subKey = s => (s || '').split(',')[0].trim().replace(/^(st\.?|saint)\s+/i, 'saint ').toLowerCase().replace(/[^a-z0-9]/g, '');
 // REINZ leaves the suburb blank on some council records. The town in the address settles it when that is a suburb known here; with none but Dunedin, the street's other sales do, when they are all
 // in one suburb and one is at the same number, or three or more are and the number is among theirs. A town not known here, or one the number disagrees with, is left blank: it isn't filed. Worked out afresh each time, as the library's list grows
@@ -238,7 +239,7 @@ that shares two of a held sale's date, price and street address (within 90 days 
 surely it, such as a suburb now written another way: it is neither filed nor changed; say it in the message.
 
 `unsure` also holds REINZ's second records (seen on 1 January 2027: the council's record beside the agent's, often with another date, price or way of writing the address): a row for a home that is already held, or
-already in `todo`, within 90 days; or the council's row for the same street, day and price. When in doubt a sale is not filed and is named, never filed twice: a real one among them waits for Tim's word. A council's row
+already in `todo`, within 90 days (flat 4/20 and 20D are taken for one home); or the council's row for the same street, day and price. When in doubt a sale is not filed and is named, never filed twice: a real one among them waits for Tim's word. A council's row
 never moves a held sale's date. `twoFigures` is a held sale whose price REINZ now shows both ways (the figure held, and another on the same home), or that only the council's row still matches while the agent's has moved: step 5a leaves it alone, and the message names it (when the two prices are the same, it is the date that moved: say that)
 (Tim chose that for the first one, 1 January 2027). `noSuburb` and `noPrice` are rows that can't be filed for want of one. None of these are in the library, so their month won't agree, and the message says why.
 Every row read is matched, new, or in one of those lists. The lists are cut to three here (REINZ's row, then the sale it is like; in `moved`, REINZ's date, then the one held); `__unsure`, `__noSuburb`, `__noPrice` and `__placed` hold them all.
@@ -573,7 +574,7 @@ the Saturday run's business, not this one's. Then tell Tim in one line: how many
 - When no update has finished for over three months, the next one reads from the month the last finished one reached; only the month three
   back is ever closed off.
 - Reading one month at a time, and going back to a month with a panel open, worked on REINZ on 1 January 2027 (the range by the page's own picker, see `__setMonth`). Opening new sales month by month
-  (NEW MONTHS, NEXT MONTH) has still only been tried on a pretend page: that run had none to file.
+  (NEW MONTHS, NEXT MONTH) worked there on 2 January 2027, with three council records, which have no photos: copying a new sale's photos that way is still to be seen.
 - A late sale is filed whatever its sale date. The sale texts leave out one that was already more than five weeks (35 days) old the day it was
   filed (Tim, 1 January 2027; 129); it is still in the library and the reports. Nothing to do for that in a run.
 - Where the advert sits in REINZ's panel has not been seen, so no run reads one yet ("Where the advert sits", step 5).
