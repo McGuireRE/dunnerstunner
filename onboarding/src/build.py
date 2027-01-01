@@ -34,7 +34,7 @@ arc = read('area-report-core.js')   # 086: the area report's one drawing, for Ti
 pipe, pipeui = read('pipeline-core.js'), read('pipeline-ui.js')   # 107: the pipeline map, suburbs, What's nearby and LockedOn (rules, then the pages)
 ltag, profui = read('lead-tag-core.js'), read('profile-ui.js')   # 105: the Lead tag's rules; 106: the circle picture and header on a person's or a home's page
 prosc, prosui = read('pros-core.js'), read('pros-ui.js')   # 115: Professionals beside People: lawyers, agents and trades (rules, then the pages)
-aplc, planui = read('plan-core.js'), read('plan-ui.js')   # the marketing plan sellers build on page two of an appraisal: the rules and the money, then the pages
+aplc, packui, planui = read('plan-core.js'), read('pack-ui.js'), read('plan-ui.js')   # (pack-ui: the open list with the packages as buttons, on every screen) the marketing plan sellers build on page two of an appraisal: the rules and the money, then the pages
 feec, feeg, sgnc, sgnui = read('fee-core.js'), read('fee-graph.js'), read('signup-core.js'), read('signup-ui.js')   # 119: the fee's rules, then the appraisal's last page (the sign-up page): its rules and words, then the screens
 askc, askui = read('asks-core.js'), read('asks-ui.js')   # 128: the questions between an appraisal's pages: the rules and the standard questions, then the popups and where Tim prepares them
 wayui = read('sell-ui.js')   # 120: the way of selling: what a seller picks on page two, and Tim's "Use this"
@@ -166,6 +166,7 @@ html = f'''<!doctype html>
 {aplc}
 </script>
 <script>
+{packui}
 {planui}
 </script>
 <script>
@@ -267,7 +268,7 @@ print('built', os.path.normpath(out), len(html), 'bytes')
 
 # The portal bundle: the styles and page markup go in first, then each script runs as its own script element, in the same
 # order as index.html, so the app behaves the same. It runs only after the shell has said it is the portal (window.MRE_PORTAL).
-parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, addr, stp, uns, qa, mkt, appr, plists, fvcore, tlc, tiles, shp, byd, arc, cpn, pipe, pipeui, ltag, apst, stepui, aplc, planui, feec, feeg, sgnc, sgnui, askc, askui, wayui, qkc, qkui, docc, docui, rlc, rlui, boxui, docany, profui, prosc, prosui, shic, shiui, clu, keepc, twoh, keepui, ptime, ptc, pptime, srch, srchui, lck, dyc, js]   # every script of index.html, in its order (the signing and negotiation cores too)
+parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, addr, stp, uns, qa, mkt, appr, plists, fvcore, tlc, tiles, shp, byd, arc, cpn, pipe, pipeui, ltag, apst, stepui, aplc, packui, planui, feec, feeg, sgnc, sgnui, askc, askui, wayui, qkc, qkui, docc, docui, rlc, rlui, boxui, docany, profui, prosc, prosui, shic, shiui, clu, keepc, twoh, keepui, ptime, ptc, pptime, srch, srchui, lck, dyc, js]   # every script of index.html, in its order (the signing and negotiation cores too)
 bundle = ('/* McGuire Real Estate portal: built by onboarding/src/build.py from onboarding/src. Do not edit by hand. */\n'
           '(function () {\n'
           '  if (!window.MRE_PORTAL) return;\n'

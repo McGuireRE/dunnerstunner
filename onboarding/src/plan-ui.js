@@ -11,13 +11,13 @@
 //     .examplesNow()  Promise of { kind: address } of the ones he has now       .examplePaths()  their paths, for the copies made at Send
 (function () {
   window.PLANUI = function (H) {
-    const A = window.APL, { $, $$, esc, sb } = H, nm = s => `<span translate="no">${esc(s)}</span>`;
+    const A = window.APL, PK = window.PACKUI(H), { $, $$, esc, sb } = H, nm = s => `<span translate="no">${esc(s)}</span>`;
     const cash = n => '$' + Number(n).toLocaleString('en-NZ', Math.round(n) === n ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
     const itemName = (id, n) => { const i = ITEMS[id]; return (i ? i.name : id) + (i && i.qty && n > 1 ? ` × ${n}` : ''); };
     const asks = p => p.ask ? `, plus ${plural(p.ask, 'quote')}` : '';
     const totalHTML = p => `<strong class="apl-n">${esc(cash(p.total))}</strong> <span>incl. GST${asks(p)}</span>`;
-    const why = (plan, p) => p.saving ? `Includes the ${PACKAGES[plan.base].name} plan's saving of ${cash(p.saving)}.` : plan.base && !p.kept ? `Something in the ${PACKAGES[plan.base].name} plan was taken out, so each item is at its own price.` : '';
+    const why = PK.why;
     const linesOf = plan => CATALOGUE.flatMap(s => s.items).filter(i => plan.sel[i.id]).map(i => itemName(i.id, plan.sel[i.id])).concat(plan.prep || []);
     const listHTML = plan => `<ul class="apl-list">${linesOf(plan).map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
     // what changed from one plan to another, in words: { added, out }. A different number of the same thing says both
@@ -44,8 +44,11 @@
     const usable = (p, prep) => { const keep = (p.prep || []).filter(x => prep.includes(x)), q = Object.assign({}, p.quoted); (p.prep || []).forEach(x => { if (!prep.includes(x)) delete q[x]; }); return Object.assign({}, p, { prep: keep, quoted: q }); };
     const gone = (p, prep) => (p.prep || []).filter(x => !prep.includes(x)), goneText = L => `${list(L)} ${L.length === 1 ? 'isn\'t' : 'aren\'t'} in the newest version of the appraisal, so ${L.length === 1 ? 'it isn\'t' : 'they aren\'t'} in the list below.`;
 
-    /* ── the list itself, the same one for the sellers and for Tim. E: { host, plan, prep, pics, quotes (Tim's: a box for each price still to
-       come), ro, changed(plan) } ── */
+    // is this package in Your campaign the one he settled? One settled before 1 January 2027 was kept without its price list's number
+    const samePack = (k, plan) => eq(k, A.toPackage(plan)) || (!plan.book && eq(k, A.toPackageOld(plan)));
+
+    /* ── the list on a copy sent before look 21, kept as it was sent: in folds, below the swipe cards. Everywhere else has pack-ui.js's.
+       E: { host, plan, prep, pics, quotes, ro, changed(plan) } ── */
     function editor(E) {
       let pics = {}; const refused = {}, ro = !!E.ro, opened = new Set(E.open || []);
       const inPlan = id => !!E.plan.sel[id];
@@ -53,7 +56,7 @@
       const quoteBox = (k, on) => E.quotes && on ? `<label class="apl-q"><span>${k in refused ? 'One amount, please, such as 450' : 'Quote, incl. GST'}</span><input type="text" inputmode="decimal" data-nodirty data-quote="${esc(k)}" maxlength="10" value="${esc(k in refused ? refused[k] : (E.plan.quoted || {})[k] || '')}"${k in refused ? ' aria-invalid="true"' : ''} placeholder="$"></label>` : '';
       function row(i) {
         const on = inPlan(i.id), dx = i.id === 'rc_dx', can = A.open(E.plan.sel, i.id), fixed = i.fixed || i.required, n = E.plan.sel[i.id] || 0;
-        const price = i.fixed ? 'Included' : i.poa ? ((E.plan.quoted || {})[i.id] ? cash((E.plan.quoted || {})[i.id]) : 'Quote') : dx && !can ? '' : cash(A.unit(i.id, E.plan.sel)) + (i.qty ? ` ${/^[aeiou]/i.test(i.unit[0]) ? 'an' : 'a'} ${i.unit[0]}` : '');
+        const price = i.fixed ? 'Included' : i.poa ? ((E.plan.quoted || {})[i.id] ? cash((E.plan.quoted || {})[i.id]) : 'Quote') : dx && !can ? '' : cash(A.unit(i.id, E.plan.sel, A.bookOf(E.plan))) + (i.qty ? ` ${/^[aeiou]/i.test(i.unit[0]) ? 'an' : 'a'} ${i.unit[0]}` : '');
         const desc = i.required ? i.desc : dx && !can ? (inPlan('rc_plat') ? 'Platinum already includes it' : 'Goes with Bronze, Silver or Gold') : i.group === 'trademe' ? '' : i.desc || '';
         const words = `<span class="apl-w"><span class="apl-t">${esc(i.name)}</span>${desc ? `<span class="small">${esc(desc)}</span>` : ''}</span><span class="apl-p">${esc(price)}</span>`;
         return `<li class="apl-row${on || i.fixed ? ' on' : ''}" data-item="${esc(i.id)}">${i.fixed ? `<div class="apl-l"><span class="apl-k" aria-hidden="true">✓</span>${words}</div>`
@@ -90,16 +93,20 @@
     /* ── page two of an appraisal ── */
     function attach(o) {
       const box = o.doc && o.doc.querySelector('[data-plan-box]'); if (!box) return;
+      // fresh: from look 21 the list is open from the start, with the packages as buttons. bk: the price list this copy was sent with
+      const fresh = !(o.look < 21), bk = () => o.book || (o.st && o.st.book) || (fresh ? A.now() : 1);
       const band = A.bandOf(o.ranges), prep = Array.from(new Set((o.prep || []).filter(Boolean))), st = o.st = o.st || {}, vendor = o.mode === 'vendor', read = () => o.mode === 'read' || !!st.closed;
       // the prices Tim has quoted count on any list opened here, for whatever of it is ticked: a seller's own list never holds them
-      const priced = p => Object.assign({}, p, { quoted: Object.assign({}, st.settled ? st.settled.quoted : st.quotes) }), full = p => priced(A.clean(p, band)), begin = k => priced(A.start(k, band)), known = p => usable(full(p), prep), newer = () => !!st.mine && (!st.settled || String(st.mine_at) > String(st.settled_at));
-      const offered = (o.plans || []).filter(p => PACKAGES[p.key]).map(p => p.key), first = ((o.plans || []).find(p => p.rec && PACKAGES[p.key]) || {}).key || offered[0] || 'premium';
+      const priced = p => Object.assign({}, p, { quoted: Object.assign({}, st.settled ? st.settled.quoted : st.quotes) }), full = p => priced(A.clean(p, band)), begin = k => priced(A.start(k, band, bk())), known = p => usable(full(p), prep), newer = () => !!st.mine && (!st.settled || String(st.mine_at) > String(st.settled_at));
+      const offered = (o.plans || []).filter(p => PACKAGES[p.key]).map(p => p.key), first = ((o.plans || []).find(p => p.rec && PACKAGES[p.key]) || {}).key || (fresh && (o.plans || []).some(p => p.rec) ? '' : offered[0] || 'premium');
+      // what he recommends: a package, or one with changes of his own (o.start: its ticks, with Trade Me as TM, whose band is the home's)
+      const begun = () => !fresh || !o.start ? begin(first) : priced(A.recommended(first, band, o.start, bk()));
       box.innerHTML = '<div data-apl="says"></div><div data-apl="build" class="no-print"></div>'; const says = box.querySelector('[data-apl="says"]'), build = box.querySelector('[data-apl="build"]');
       function sayDraw(note) {
         // nothing promises a change that can't be made: closed, an earlier version, or someone it is shared with
         o.doc.querySelectorAll('[data-plan-build]').forEach(b => { if (!read()) return; if (b.dataset.planBuild === 'custom') b.hidden = true; else b.textContent = 'See what\'s in it'; });
         const s = st.settled ? `<section class="apv-card apl-card" id="aplSettled"><h3 class="apv-h3">${st.sofar ? 'The plan so far' : 'Your plan, checked by Tim'}</h3>${st.settled_at ? `<p class="apv-note">${esc(H.when(st.settled_at))}</p>` : ''}${st.mine && !newer() ? changeHTML(changes(full(st.mine), full(st.settled)), 'Tim') || '<p>Everything you chose is in it.</p>' : ''}${keptHTML(st.settled)}<p>${totalHTML(asKept(st.settled))}</p></section>` : '';
-        const m = newer() ? `<section class="apv-card apl-card" id="aplMine"><h3 class="apv-h3">${st.settled ? 'Your newer list' : 'Your list'}</h3><p class="apv-note">Sent to Tim ${esc(H.when(st.mine_at))}. He'll check it and add any quotes. Nothing is booked, and there's nothing to pay.</p>${keptHTML(st.mine)}<p>${totalHTML(asKept(st.mine))}</p></section>` : '';
+        const m = newer() ? `<section class="apv-card apl-card" id="aplMine"><h3 class="apv-h3">${st.settled ? 'Your newer list' : 'Your list'}</h3><p class="apv-note">Sent to Tim ${esc(H.when(st.mine_at))}. He'll check it and add any quotes. Nothing is booked, and there's nothing to pay.</p>${fresh ? `<div class="apv-print-only">${keptHTML(st.mine)}</div>` : keptHTML(st.mine)}<p>${totalHTML(asKept(st.mine))}</p></section>` : '';
         says.innerHTML = (note ? `<p class="apl-said" role="status">${esc(note)}</p>` : '') + s + m + (st.closed && vendor ? `<p class="apv-note" id="aplClosed">Your agreement has been sent to be signed, so the list is closed. ${esc(o.reach || 'Get in touch with Tim')} to change it.</p>` : '');
         const c = o.doc.querySelector('.apv-plan[data-plan="custom"] [data-plan-build]'); if (c && vendor && !read() && (st.mine || store.get(o.key))) c.textContent = 'Change your list';
       }
@@ -108,37 +115,46 @@
       // the list that was sent, still on this device because the answer was lost: it isn't an unsent one. Once Tim has settled a
       // plan since, the same ticks ask for something back, so they stay
       const tidy = () => { const d = store.get(o.key); if (d && newer() && sameList(known(d.plan), known(st.mine))) store.drop(o.key); };
-      const load = () => going = going || Promise.resolve().then(o.load).then(x => { ['mine', 'mine_id', 'mine_at', 'settled', 'settled_id', 'settled_at', 'closed', 'sofar', 'pkg', 'quotes'].forEach(k => { st[k] = x[k]; });   // quotes: the package's own, when it holds something this list can't, so ticks kept here keep their prices
+      const load = () => going = going || Promise.resolve().then(o.load).then(x => { ['mine', 'mine_id', 'mine_at', 'settled', 'settled_id', 'settled_at', 'closed', 'sofar', 'pkg', 'quotes', 'book'].forEach(k => { st[k] = x[k]; });   // quotes: the package's own, when it holds something this list can't, so ticks kept here keep their prices
         ready = true; tidy(); if (box.isConnected && says.isConnected) sayDraw(); }).finally(() => { going = null; });
-      async function open(key) {
-        if (!ready) { build.innerHTML = '<section class="apv-card apl" id="aplBuild"><p id="aplWait" role="status" tabindex="-1">Getting your list...</p></section>'; build.scrollIntoView({ block: 'center' });
+      async function open(key, quiet) {
+        if (!ready) { build.innerHTML = '<section class="apv-card apl" id="aplBuild"><p id="aplWait" role="status" tabindex="-1">Getting your list...</p></section>'; if (!quiet) build.scrollIntoView({ block: 'center' });
           let bad = null; try { await load(); } catch (e) { bad = e; } if (!build.isConnected || !build.querySelector('#aplWait')) return;
-          if (!ready) { build.querySelector('.apl').innerHTML = `<p id="aplWait" role="status">Your list didn\'t open${!bad || H.netErr(bad) ? ': there\'s no signal' : ''}. Anything you ticked on this device is kept.</p><button type="button" class="apl-chip" id="aplRetry">Try again</button>`; build.querySelector('#aplRetry').addEventListener('click', () => open(key)); return; } }
+          if (!ready) { build.querySelector('.apl').innerHTML = `<p id="aplWait" role="status">Your list didn\'t open${!bad || H.netErr(bad) ? ': there\'s no signal' : ''}. Anything you ticked on this device is kept.</p><button type="button" class="apl-chip" id="aplRetry">Try again</button>`; build.querySelector('#aplRetry').addEventListener('click', () => open(key, quiet)); if (fresh) o.doc.querySelectorAll('.apv-packs').forEach(x => x.classList.remove('apv-print-only')); return; }
+          if (fresh) o.doc.querySelectorAll('.apv-packs').forEach(x => x.classList.add('apv-print-only')); }
         const ro = read(), had = ro ? null : store.get(o.key), mineKept = had && (had.tag || '') === tagOf(st) ? had.plan : null, late = had && !mineKept ? known(had.plan) : null;
-        const from = mineKept || (newer() ? st.mine : st.settled || st.mine), lateLost = late ? gone(full(had.plan), prep) : [], own = from ? known(from) : null, start = own && !(ro && PACKAGES[key]) ? own : begin(PACKAGES[key] ? key : first), lost = own && start === own ? gone(full(from), prep) : [];
+        const from = mineKept || (newer() ? st.mine : st.settled || st.mine), lateLost = late ? gone(full(had.plan), prep) : [], own = from ? known(from) : null, start = own && !(ro && PACKAGES[key]) ? own : PACKAGES[key] ? begin(key) : begun(), lost = own && start === own ? gone(full(from), prep) : [];
         const other = own && !ro && PACKAGES[key] && own.base !== key, h = ro ? `What's in ${PACKAGES[start.base] ? PACKAGES[start.base].name : 'it'}` : 'Build your own';
-        build.innerHTML = `<section class="apv-card apl" id="aplBuild" aria-label="${esc(h)}"><h3 class="apv-h3" tabindex="-1">${esc(h)}</h3>
-          ${ro ? '' : `<p>${own ? 'This is your list so far.' : `It starts with everything in the ${esc(PACKAGES[start.base].name)} plan.`} Tick what you'd like. The total changes as you go.</p>
-          ${late ? '<p class="apv-note" id="aplLate">Different ticks are kept on this device. <button type="button" class="apl-chip" id="aplUse">Use those ticks</button></p>' : ''}${lateLost.length ? '<p class="apv-note" id="aplLateLost" hidden></p>' : ''}${lost.length ? `<p class="apv-note" id="aplLost">${esc(goneText(lost))}</p>` : ''}
+        const foot = `${ro || !o.send ? '' : `<button type="button" class="apv-cp-btn" id="aplSend">${vendor ? 'Send my choice to Tim' : 'Use this plan'}</button>`}<p class="apl-note" id="aplNote" role="status"></p>`;
+        const notes = `${late ? '<p class="apv-note" id="aplLate">Different ticks are kept on this device. <button type="button" class="apl-chip" id="aplUse">Use those ticks</button></p>' : ''}${lateLost.length ? '<p class="apv-note" id="aplLateLost" hidden></p>' : ''}${lost.length ? `<p class="apv-note" id="aplLost">${esc(goneText(lost))}</p>` : ''}`;
+        // what he settled, or what they sent, is already shown above: nothing more to read, and nothing to change
+        if (fresh && ro && own) { build.innerHTML = ''; return; }
+        const LEAD = ' Tick what you\'d like. The total changes as you go.';
+        if (fresh) build.innerHTML = `<section class="apv-card apl" id="aplBuild" aria-label="Your marketing" tabindex="-1">${ro ? '' : `<p data-lead>${own ? 'This is your list so far.' : first || offered.length ? 'Start from a package, then tick what you\'d like.' : 'Tick what you\'d like.'}</p>${notes}`}<div id="aplPack"></div></section>`;
+        else build.innerHTML = `<section class="apv-card apl" id="aplBuild" aria-label="${esc(h)}"><h3 class="apv-h3" tabindex="-1">${esc(h)}</h3>
+          ${ro ? '' : `<p data-lead>${own ? 'This is your list so far.' : `It starts with everything in the ${esc(PACKAGES[start.base].name)} plan.`}${LEAD}</p>
+          ${notes}
           <div class="apl-from" role="group" aria-label="Start again from a plan"><span class="small">${own ? 'Start again from' : 'Start from'}</span>${(offered.length ? offered : Object.keys(PACKAGES)).map(k => `<button type="button" class="apl-chip" data-from="${k}">${esc(PACKAGES[k].name)}</button>`).join('')}</div>${other ? `<p class="apv-note">Your ticks are kept. To see the ${esc(PACKAGES[key].name)} plan instead, tap it above.</p>` : ''}`}
-          <div id="aplList"></div><div class="apl-tot"><div id="aplTot" role="status"></div>${ro || !o.send ? '' : `<button type="button" class="apv-cp-btn" id="aplSend">${vendor ? 'Send my choice to Tim' : 'Use this plan'}</button>`}<p class="apl-note" id="aplNote" role="status"></p></div></section>`;
+          <div id="aplList"></div><div class="apl-tot"><div id="aplTot" role="status"></div>${foot}</div></section>`;
         const say = (t, k) => { const n = build.querySelector('#aplNote'); if (n) { n.textContent = t; n.dataset.kind = k || ''; } };
         const tot = p => { const x = A.price(p), w = why(p, x); build.querySelector('#aplTot').innerHTML = `${totalHTML(x)}${w ? `<span class="small">${esc(w)}</span>` : ''}`; };
-        ed = editor({ host: build.querySelector('#aplList'), plan: start, prep, pics: o.pics, ro, open: ['s1', 's2'], changed: p => { tot(p); store.put(o.key, p, tagOf(st)); say(''); } }); tot(start);
-        const lead = t => { build.querySelector('.apl .apv-h3 + p').textContent = t + ' Tick what you\'d like. The total changes as you go.'; };
+        const rec = begun(), kept = p => { store.put(o.key, p, tagOf(st)); say(''); };
+        if (fresh) ed = PK.list({ host: build.querySelector('#aplPack'), plan: start, prep, pics: o.pics, ro, packs: offered, book: bk(), rec: o.start ? rec : null, line: vendor && first ? `Tim recommends ${A.title(rec)}` : '', foot, changed: kept });
+        else { ed = editor({ host: build.querySelector('#aplList'), plan: start, prep, pics: o.pics, ro, open: ['s1', 's2'], changed: p => { tot(p); kept(p); } }); tot(start); }
+        const lead = t => { build.querySelector('[data-lead]').textContent = t + (fresh ? '' : LEAD); };
         build.querySelectorAll('[data-from]').forEach(b => b.addEventListener('click', () => { ed.set(begin(b.dataset.from)); lead(`It starts with everything in the ${PACKAGES[b.dataset.from].name} plan.`); }));
-        const u = build.querySelector('#aplUse'); if (u) u.addEventListener('click', () => { ed.set(late); lead('These are the ticks kept on this device.'); build.querySelector('#aplLate').remove(); const L = build.querySelector('#aplLateLost'), was = build.querySelector('#aplLost'); if (was) was.remove(); if (L) { L.textContent = goneText(lateLost); L.hidden = false; } build.querySelector('.apv-h3').focus({ preventScroll: true }); });
+        const u = build.querySelector('#aplUse'); if (u) u.addEventListener('click', () => { ed.set(late); lead('These are the ticks kept on this device.'); build.querySelector('#aplLate').remove(); const L = build.querySelector('#aplLateLost'), was = build.querySelector('#aplLost'); if (was) was.remove(); if (L) { L.textContent = goneText(lateLost); L.hidden = false; } (build.querySelector('.apv-h3') || build.querySelector('#aplBuild')).focus({ preventScroll: true }); });
         const s = build.querySelector('#aplSend'); if (s) s.addEventListener('click', async () => {
           if (busy) return; busy = true; s.disabled = true; say(vendor ? 'Sending...' : 'Saving...'); const plan = ed.plan(); let r; try { r = await o.send(plan, st); } catch (e) { r = { ok: false, msg: H.netErr(e) ? '' : String((e && e.message) || '') }; } busy = false; if (!s.isConnected) return; s.disabled = false;
-          if (r && r.stale) { say(r.msg, 'err'); build.querySelector('#aplNote').insertAdjacentHTML('beforeend', ' <button type="button" class="apl-chip" id="aplAgain">Show it</button>'); build.querySelector('#aplAgain').addEventListener('click', () => { ready = false; open('custom'); }); return; }
+          if (r && r.stale) { say(r.msg, 'err'); build.querySelector('#aplNote').insertAdjacentHTML('beforeend', ' <button type="button" class="apl-chip" id="aplAgain">Show it</button>'); build.querySelector('#aplAgain').addEventListener('click', () => { ready = false; open(fresh ? '' : 'custom'); }); return; }
           if (!r || !r.ok) return say((r && r.msg) || `${vendor ? 'Not sent' : 'Not saved'}: there's no signal. Your ticks are kept on this device. Try again when you have it.`, 'err');
           // ticked again while it was on its way: that stays on the device, still to send
           const same = JSON.stringify(ed.plan()) === JSON.stringify(plan); Object.assign(st, r.st || {}); if (same) store.drop(o.key); else store.put(o.key, ed.plan(), tagOf(st));
           if (same) return attach(Object.assign({}, o, { st, loaded: true, said: r.msg })); say(r.msg + ' You have changed it since: send it again to update it.'); });
-        const t = build.querySelector('.apv-h3'); t.scrollIntoView({ block: 'start', behavior: 'auto' }); t.focus({ preventScroll: true });
+        if (quiet) return; const t = build.querySelector('.apv-h3') || build.querySelector('#aplBuild'); t.scrollIntoView({ block: 'start', behavior: 'auto' }); t.focus({ preventScroll: true });
       }
       sayDraw(o.said); if (o.said) says.querySelector('.apl-said').scrollIntoView({ block: 'start' });
-      o.doc.querySelectorAll('[data-plan-build]').forEach(b => { b.onclick = () => open(b.dataset.planBuild); }); if (!ready) load().catch(() => { });
+      o.doc.querySelectorAll('[data-plan-build]').forEach(b => { b.onclick = () => open(b.dataset.planBuild); }); if (fresh) open('', true); else if (!ready) load().catch(() => { });
     }
 
     /* ── Tim's own pages ── */
@@ -156,9 +172,9 @@
       const live = () => sd && sd.snaps[0] && sd.snaps[0].appraisal_id === rec.id ? sd.snaps[0] : null;
       const load = async () => { if (!home) return {}; const [d, closed, t] = await Promise.all([H.sentData(rec.id), H.outForSigning(rec.property_id), timeline(rec.property_id)]); sd = d; const last = live() && sd.plans.find(p => p.email === 'from-tim');
                 // pkg: the package, only when what shows is that package. The newest thing agreed shows: the package, when it has changed since he settled one
-        const k = t.campaign_package || null, p = A.fromPackage(k, prep), kept = last && (!k || eq(k, A.toPackage(A.clean(last.plan))));
-        if (last && (kept || !p)) return { settled: last.plan, settled_id: last.id, settled_at: last.created_at, closed, pkg: kept ? k : null };
-        return { settled: p && settledForm(p), quotes: k ? A.packageQuotes(k, prep) : {}, settled_id: p ? JSON.stringify(canon(k)) : '', sofar: true, closed, pkg: p ? k : null }; };
+        const k = t.campaign_package || null, p = A.fromPackage(k, prep), kept = last && (!k || samePack(k, A.clean(last.plan))), book = live() && !(+live().look >= 21) ? 1 : undefined;   // book: a copy sent before look 21 keeps the prices it was sent with
+        if (last && (kept || !p)) return { settled: last.plan, settled_id: last.id, settled_at: last.created_at, closed, pkg: kept ? k : null, book };
+        return { settled: p && settledForm(p), quotes: k ? A.packageQuotes(k, prep) : {}, settled_id: p ? JSON.stringify(canon(k)) : '', sofar: true, closed, pkg: p ? k : null, book }; };
       const send = async (plan, st) => {
         if (!home) return { ok: false, msg: 'This appraisal isn\'t on a home\'s file yet, so there is nowhere to keep the plan. Your ticks are kept on this device.' };
         const ps = await H.must(sb.from('properties').select('id,cycle_at').eq('id', rec.property_id)), cyc = ((ps || [])[0] || {}).cycle_at; if (cyc && String(live() ? live().sent_at : rec.created_at) < String(cyc)) return { ok: false, msg: 'This appraisal was for an earlier sale of this home, so its plan isn\'t used for this one.' };
@@ -185,25 +201,25 @@
       if (bad) return stop('This didn\'t open', H.netErr(bad) ? 'This needs signal. Try again when you have it.' : esc(bad.message || 'Try again.'));
       if (!snap) return stop('Not sent yet', 'Sellers choose their marketing on the appraisal you send. Presenting it, you can choose it with them on page two.');
       if (H.withdrawn(sd, snap)) return stop('You have withdrawn this appraisal', 'They can\'t see a plan on it, so there is nothing to check here.');
-      const c = snap.content || {}, shown = +c.look >= 16, secs = c.sections || [], band = A.bandOf((c.fields || {}).ranges), prep = Array.from(new Set(secs.filter(s => s.type === 'prep').flatMap(s => (s.items || []).map(i => String(i.what || '').trim())).filter(Boolean)));
+      const c = snap.content || {}, shown = +c.look >= 16, secs = c.sections || [], band = A.bandOf((c.fields || {}).ranges), pls = secs.find(s => s.type === 'plans') || {}, bk = +c.look >= 21 ? pls.book || A.now() : 1, prep = Array.from(new Set(secs.filter(s => s.type === 'prep').flatMap(s => (s.items || []).map(i => String(i.what || '').trim())).filter(Boolean)));
       const last = sd.plans.find(p => p.email === 'from-tim') || null, L = sd.plans.filter(p => p.email !== 'from-tim').sort((a, b) => a.created_at < b.created_at ? -1 : 1).map(p => ({ id: p.id, who: H.who(snap, p.email), at: p.created_at, plan: A.clean(p.plan, band), raw: p.plan, newer: !!last && p.created_at > last.created_at }));
       const settled = last ? A.clean(last.plan, band) : null, key = 'tim:' + sd.chain, tag = [last].concat(L).map(x => x ? x.id : '').join('|'), had = closed ? null : store.get(key), draft = had && usable(A.clean(had.plan, band), prep), kept = draft && had.tag === tag ? draft : null, late = draft && !kept ? draft : null;
       let was = tl.campaign_package || null, ed = null; const first = n => String(n).includes('@') ? n : String(n).split(/\s+/)[0], differ = L.length > 1 && L.slice(1).some(x => { const d = changes(L[0].plan, x.plan); return d.added.length || d.out.length; });
       const has = (p, k) => p.sel[k] || 0, tm = k => /^tm_/.test(k);
       const diffs = !differ ? [] : Object.keys(ITEMS).filter(k => !tm(k) && new Set(L.map(x => has(x.plan, k))).size > 1).map(k => [ITEMS[k].name, L.map(x => has(x.plan, k) ? ITEMS[k].qty ? String(has(x.plan, k)) : 'Yes' : 'No')])
         .concat(prep.filter(w => new Set(L.map(x => x.plan.prep.includes(w))).size > 1).map(w => [w, L.map(x => x.plan.prep.includes(w) ? 'Yes' : 'No')]));
-      const rec = ((secs.find(s => s.type === 'plans') || {}).items || []).find(p => p.rec && PACKAGES[p.key]), recKey = rec ? rec.key : 'premium';
-      const camp = was && !(settled && eq(was, A.toPackage(settled))) ? A.fromPackage(was, prep) : null, use = p => usable(p, prep);
+      const rec = (pls.items || []).find(p => p.rec && PACKAGES[p.key]), recKey = rec ? rec.key : 'premium';
+      const moved = was && !(settled && samePack(was, settled)), camp = moved ? A.fromPackage(was, prep) : null, use = p => usable(p, prep);
       // the prices he has already quoted come along with a seller's later list, for whatever is still on it
       // Your campaign's, when it has changed since he settled
-      const quotes = was && !(settled && eq(was, A.toPackage(settled))) ? A.packageQuotes(was, prep) : (settled && settled.quoted) || {}, withQuotes = p => { const q = Object.assign({}, quotes, p.quoted); Object.keys(q).forEach(k => { if (!p.sel[k] && !(p.prep || []).includes(k)) delete q[k]; }); return Object.assign({}, p, { quoted: q }); }, carried = (p, from) => from && Object.keys(p.quoted || {}).length > 0;
-      // Your campaign keeps a plan's saving when something is taken out, and here it goes (Tim, 9:23pm 28 December): say so when that moves the total
+      const quotes = moved ? A.packageQuotes(was, prep) : (settled && settled.quoted) || {}, withQuotes = p => { const q = Object.assign({}, quotes, p.quoted); Object.keys(q).forEach(k => { if (!p.sel[k] && !(p.prep || []).includes(k)) delete q[k]; }); return Object.assign({}, p, { quoted: q }); }, carried = (p, from) => from && Object.keys(p.quoted || {}).length > 0;
+      // a package chosen before 1 January 2027 is added up as it was then in Your campaign, and by today's rule here: say so when that moves the total
       const campWas = camp ? H.campTotal(was) : 0, campNow = camp ? A.price(camp).total : 0, campMoved = camp && Math.abs(campWas - campNow) >= 0.01;
-      const starts = (late ? [{ label: 'What you were part way through', plan: late }] : []).concat(L.map(x => ({ label: `${first(x.who)}'s list`, plan: withQuotes(use(x.plan)), theirs: true })), settled ? [{ label: 'What you settled', plan: use(settled) }] : [], camp ? [{ label: 'What\'s in Your campaign', plan: camp }] : [], [{ label: `The ${PACKAGES[recKey].name} plan`, plan: A.start(recKey, band) }]);
-      const begin = kept || (late ? null : settled && !L.some(x => x.newer) ? use(settled) : L.length ? differ ? null : withQuotes(use(L[L.length - 1].plan)) : camp), other = was && !(settled && eq(was, A.toPackage(settled)));
+      const starts = (late ? [{ label: 'What you were part way through', plan: late }] : []).concat(L.map(x => ({ label: `${first(x.who)}'s list`, plan: withQuotes(use(x.plan)), theirs: true })), settled ? [{ label: 'What you settled', plan: use(settled) }] : [], camp ? [{ label: 'What\'s in Your campaign', plan: camp }] : [], [{ label: `The ${PACKAGES[recKey].name} package`, plan: A.start(recKey, band, bk) }]);
+      const begin = kept || (late ? null : settled && !L.some(x => x.newer) ? use(settled) : L.length ? differ ? null : withQuotes(use(L[L.length - 1].plan)) : camp || starts[starts.length - 1].plan), other = moved;
       H.main().innerHTML = `<div class="view-pad" id="aplCheck">${flag}<h1>The marketing they chose</h1><p class="lede">${nm(c.address || '')}</p>
         ${closed ? '<div class="card note tight"><p style="margin:0">The agreement has gone to be signed, so the plan is closed. Change the marketing on the agreement.</p></div>' : ''}
-        ${L.length ? L.map(x => { const b = x.plan.base, d = b ? changes(A.start(b, x.plan.band), x.plan) : null, p = asKept(x.raw), no = gone(x.plan, prep);
+        ${L.length ? L.map(x => { const b = x.plan.base, d = b ? changes(A.start(b, x.plan.band, A.bookOf(x.plan)), x.plan) : null, p = asKept(x.raw), no = gone(x.plan, prep);
           return `<section class="card" data-list="${esc(x.id)}"><h2>${nm(first(x.who))}'s list${x.newer ? ' <span class="pill">New since you settled it</span>' : ''}</h2><p class="small">Sent ${esc(H.when(x.at))}</p><p><strong>${esc(A.title(x.plan))}</strong>: ${esc(cash(p.total))} incl. GST${asks(p)}</p>${d ? changeHTML(d, 'They') : ''}${no.length ? `<p class="small" data-gone>${esc(list(no))} ${no.length === 1 ? 'isn\'t' : 'aren\'t'} in the newest version of the appraisal, so ${no.length === 1 ? 'it' : 'they'} can't go in the plan.</p>` : ''}<details class="pf-edit"><summary>Everything on it</summary>${listHTML(x.plan)}</details></section>`; }).join('')
           : `<section class="card"><p style="margin:0">Nobody has sent you a list yet.${shown ? ' You can still set the plan here, and they\'ll see it on their appraisal.' : ''}</p></section>`}${shown ? '' : '<div class="card note tight" id="aplOld"><p style="margin:0">This appraisal was sent before the marketing plan became part of it, so they can\'t see a plan on their copy. What you settle here goes into Your campaign. To show it to them, send an updated version.</p></div>'}
         ${L.length > 1 ? differ ? `<section class="card" id="aplDiffer"><h2>Where they differ</h2><p class="small">Neither sees the other's list.</p><table><thead><tr><td></td>${L.map(x => `<th scope="col">${nm(first(x.who))}</th>`).join('')}</tr></thead><tbody>${diffs.map(([n, v]) => `<tr><td>${esc(n)}</td>${v.map(y => `<td>${y}</td>`).join('')}</tr>`).join('')}</tbody></table></section>` : '<p class="small" id="aplSame">They both chose the same things.</p>' : ''}
@@ -213,9 +229,10 @@
       const say = (t, k) => { const n = $('#aplNote'); if (n) { n.textContent = t; n.dataset.kind = k || ''; } };
       const work = (plan, keep, theirs) => { const had = () => { $('#aplCarried').hidden = !carried(plan, theirs); };
         if (ed) { had(); ed.set(plan); return; }
-        $('#aplWork').innerHTML = `<div id="aplList"></div>${other ? `<p class="small" id="aplOther">${settled ? `The package in Your campaign has changed since you settled this${shown ? ', and they still see the plan you settled' : ''}.` : `Your campaign already has a marketing package${shown ? ', and they haven\'t been shown it' : ''}.`} Saving puts this one in its place${shown ? ' and shows it to them' : ''}.${campMoved ? ` It comes to ${esc(cash(campWas))} there, LIM included, and ${esc(cash(campNow))} here${camp.base && !A.whole(camp) ? ', because a plan\'s saving ends when something is taken out of it' : ''}.` : ''}${camp ? '' : ' What is there now can\'t be started from here, because it has something in it this appraisal doesn\'t list, a price for the whole, or a price that isn\'t one amount.'}</p>` : ''}<p class="small" id="aplCarried" hidden>The quotes you gave before are filled in.</p><p class="small" id="aplAsk"></p><div class="apl-tot"><div id="aplTot" role="status"></div><button type="button" class="btn primary" id="aplSave">${shown ? 'Save and show them' : 'Save to Your campaign'}</button><p class="apl-note" id="aplNote" role="status"></p></div>`;
-        const tot = p => { const x = A.price(p), w = why(p, x); $('#aplTot').innerHTML = `${totalHTML(x)}${w ? `<span class="small">${esc(w)}</span>` : ''}`; $('#aplAsk').textContent = x.ask ? `${plural(x.ask, 'thing')} still ${x.ask === 1 ? 'has' : 'have'} no price.${shown ? ` They'll see ${x.ask === 1 ? 'it' : 'them'} as a quote to come.` : ''}` : ''; };
-        ed = editor({ host: $('#aplList'), plan, prep, pics: examplesNow, quotes: true, open: CATALOGUE.map((s, i) => 's' + i).filter((k, i) => i && CATALOGUE[i].items.some(x => x.poa && plan.sel[x.id])).concat((plan.prep || []).length ? ['prep'] : [], ['s1']), changed: p => { tot(p); store.put(key, p, tag); say(shown ? 'Kept on this device. They see nothing until you save.' : 'Kept on this device until you save.'); } }); tot(plan);
+        $('#aplWork').innerHTML = `${other ? `<p class="small" id="aplOther">${settled ? `The package in Your campaign has changed since you settled this${shown ? ', and they still see the plan you settled' : ''}.` : `Your campaign already has a marketing package${shown ? ', and they haven\'t been shown it' : ''}.`} Saving puts this one in its place${shown ? ' and shows it to them' : ''}.${campMoved ? ` It comes to ${esc(cash(campWas))} there, LIM included, and ${esc(cash(campNow))} here.` : ''}${camp ? '' : ' What is there now can\'t be started from here, because it has something in it this appraisal doesn\'t list, a price for the whole, or a price that isn\'t one amount.'}</p>` : ''}<p class="small" id="aplCarried" hidden>The quotes you gave before are filled in.</p><p class="small" id="aplAsk"></p><div id="aplPack"></div>`;
+        const tot = p => { const x = A.price(p); $('#aplAsk').textContent = x.ask ? `${plural(x.ask, 'thing')} still ${x.ask === 1 ? 'has' : 'have'} no price.${shown ? ` They'll see ${x.ask === 1 ? 'it' : 'them'} as a quote to come.` : ''}` : ''; };
+        ed = PK.list({ host: $('#aplPack'), plan, prep, pics: examplesNow, quotes: true, tim: true, packs: Object.keys(PACKAGES), book: bk, foot: `<button type="button" class="btn primary" id="aplSave">${shown ? 'Save and show them' : 'Save to Your campaign'}</button><p class="apl-note" id="aplNote" role="status"></p>`,
+          changed: p => { tot(p); store.put(key, p, tag); say(shown ? 'Kept on this device. They see nothing until you save.' : 'Kept on this device until you save.'); } }); tot(plan);
         had(); if (keep) say('You were part way through this. What you changed is still here.');
         $('#aplSave').addEventListener('click', async () => { const b = $('#aplSave'), p = ed.plan(); b.disabled = true; say('Saving...'); let r; try { r = await settle(snap.id, p, sd.plans.map(x => x.id), was, true); } catch (e) { r = { error: e }; } if (!b.isConnected) return; b.disabled = false;
           if (r.error || !r.data) return say(H.netErr(r.error) ? 'Not saved: there\'s no signal. What you changed is kept on this device.' : 'Not saved: ' + String((r.error && r.error.message) || 'try again').replace(/\.?$/, '.'), 'err');

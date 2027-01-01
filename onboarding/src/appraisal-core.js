@@ -242,6 +242,10 @@
   function plans(sec) {
     const items = sec.items || [];
     if (!items.length) return '';   // no plan, no strip, no note (Tim, 28 November 2026)
+    // look 21 (Tim, 1 January 2027): the list itself is open, with the packages as buttons (pack-ui.js). In print, and if it can't open, the packages in words
+    if (OLD_LOOK >= 21) { const P = items.filter(p => p.key !== 'custom' || (p.rec && sec.start)), cost = p => dollars(typeof APL !== 'undefined' && APL.packPrice(p.key, sec.book || undefined) || p.price), own = p => p.rec && sec.start;
+      return '<div data-plan-box></div><div class="apv-packs apv-print-only">' + P.map(p => '<div class="apv-card"><h4>' + esc(p.key === 'custom' ? 'Chosen for your home' : p.name) + (own(p) ? '' : ', ' + esc(cost(p)) + ' incl. GST') + '</h4>' + (p.rec ? '<p class="apv-note">Recommended for your home' + (own(p) && p.key !== 'custom' ? ', with changes' : '') + '</p>' : '')
+        + '<p>' + esc((own(p) && typeof APL !== 'undefined' && typeof ITEMS !== 'undefined' ? Object.entries(sec.start).filter(([k]) => k === 'TM' || ITEMS[k]).map(([k, n]) => (k === 'TM' ? 'Trade Me Platinum listing' : ITEMS[k].name) + (n > 1 ? ' × ' + n : '')) : p.items || []).join(', ')) + '</p></div>').join('') + (sec.included ? '<p class="apv-note">' + inline(sec.included) + '</p>' : '') + '</div>'; }
     const cards = items.map(p => '<div class="apv-plan' + (p.rec ? ' apv-rec' : '') + '" data-plan="' + esc(p.key) + '" role="listitem">' + (p.rec ? '<span class="apv-tag">Recommended for your home</span>' : '<span class="apv-pill">Also available</span>')
       + '<h3>' + esc(p.name) + '</h3>' + (p.price ? '<p class="apv-plan-price">' + esc(dollars(p.price)) + '</p><p class="apv-plan-gst">Including GST.' + (p.tagline ? ' ' + inline(p.tagline) : '') + '</p>' : (p.tagline ? '<p class="apv-plan-gst">' + inline(p.tagline) + '</p>' : ''))
       + ((p.items || []).length ? '<ul class="apv-tick">' + p.items.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '')
@@ -399,7 +403,7 @@
   // button says "Customising Your Campaign". A copy sealed at 18 or below keeps its order, its boxes and its button
   // 20 (128, the questions between the pages, 31 December 2026): the price has its own page, straight after the comparables, and every question pops up from
   // the button to the next page (asks-ui.js puts them on the page: none is in the drawing). A copy sealed at 19 or below keeps the price on page one
-  const LOOK = 20;
+  const LOOK = 21;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Your campaign', SELL_HEADING_OLD = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price estimate', PRICE_HEADING_OLD = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING, 'recommended marketing method': SELL_HEADING };
@@ -614,6 +618,8 @@
     const rec = shown.filter(x => x.rec), rest = shown.filter(x => !x.rec);
     return rec.concat(rest);
   }
+  // the changes he made to the package he recommends: every tick of it, with Trade Me as TM (its band is the home's), or null when it is the package as it comes
+  const planStart = s => { const o = s && s.plan && s.planSel; return o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length ? Object.fromEntries(Object.entries(o).filter(([k, n]) => /^[A-Za-z0-9_]{1,40}$/.test(k) && n >= 1 && n <= 99).map(([k, n]) => [k, Math.round(n)])) : null; };
   const longDate = d => { const x = d ? new Date(String(d).length === 10 ? d + 'T12:00:00' : d) : new Date(); return x.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Pacific/Auckland' }); };
   // checks Tim's set-up; returns a problem in plain words, or ''
   // o, for a basic appraisal only: { draft: it is only being kept, so how he saw the home and the sales can still be to come, sales: how many recent sales are shown }
@@ -842,7 +848,7 @@
       price: [{ type: 'heading', text: W.price }, Object.assign({ type: 'opinion' }, priceWording ? { wording: priceWording } : {})],
       sell: [{ type: 'heading', text: W.sell }, { type: 'method' }, waveFor(s.campaign, ''), stepsFor(s.campaign, '')],
       methods: [{ type: 'heading', text: W.methods }].concat(W.methodsBlurb ? [{ type: 'para', text: W.methodsBlurb }] : [], [{ type: 'methodcards', rec: m.key, items: wayItems(s) }]),
-      plans: [{ type: 'heading', text: W.plans }, { type: 'plans', items: plansFor(s.plan, c.cat, s.plansOff), included: inc }],
+      plans: [{ type: 'heading', text: W.plans }, Object.assign({ type: 'plans', items: plansFor(s.plan, c.cat, s.plansOff), included: inc }, typeof BOOK !== 'undefined' ? { book: BOOK } : {}, planStart(s) ? { start: planStart(s) } : {})],
       panel: [{ type: 'panel', title: W.panelTitle, items: panel }],
       reviews: b.reviews ? [b.reviews] : [],
       closing: closing.map(t => ({ type: 'para', text: t })),
@@ -1349,7 +1355,7 @@
       if (ways && s.type === 'campaign') { parts.push(section(plainWave(s), f, ev)); continue; }
       if (s.type === 'heading' && mAt) { parts.push('<div class="apv-card apv-mcard"><h3 class="apv-h3">' + inline(s.text, f) + '</h3>' + (mAt === 2 ? '<p class="apv-note">' + inline(nx.text, f) + '</p>' : '') + section(mAt === 2 ? nx2 : nx, f, ev) + '<p class="apv-note">' + esc(METHODS_NOTE) + '</p></div>'); i += mAt; continue; }
       // the marketing plans sit inside the campaign under a smaller heading, as in the sample's "Choose your marketing"
-      if (s.type === 'heading' && nx.type === 'plans') { parts.push('<h3 class="apv-h3 apv-plans-h">' + inline(s.text, f) + '</h3><p class="apv-note no-print"><span class="apv-narrow">Swipe to compare the plans.</span><span class="apv-wide">Use the arrows to compare the plans.</span> ' + (OLD_LOOK < 5 ? 'The one I recommend for your home is shown first.' : 'The recommended plan is shown first.') + '</p>' + section(nx, f, ev) + (paged ? WAYS_TO_PAY : '')); i++; continue; }
+      if (s.type === 'heading' && nx.type === 'plans') { parts.push('<h3 class="apv-h3 apv-plans-h">' + inline(s.text, f) + '</h3>' + (OLD_LOOK >= 21 ? '' : '<p class="apv-note no-print"><span class="apv-narrow">Swipe to compare the plans.</span><span class="apv-wide">Use the arrows to compare the plans.</span> ' + (OLD_LOOK < 5 ? 'The one I recommend for your home is shown first.' : 'The recommended plan is shown first.') + '</p>') + section(nx, f, ev) + (paged ? WAYS_TO_PAY : '')); i++; continue; }
       // look 16: the steps of the campaign are "The weeks ahead", with no dates
       if (paged && s.type === 'list' && ((secs[i - 1] || {}).type === 'campaign' || (ways && (secs[i - 1] || {}).type === 'methodcards'))) { parts.push(weeks(ways ? Object.assign({}, s, { items: (s.items || []).filter(x => !METHOD_STEP.test(String(x))) }) : s)); continue; }
       parts.push(section(s, f, ev));

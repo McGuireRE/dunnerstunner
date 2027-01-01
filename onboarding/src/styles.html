@@ -2127,7 +2127,42 @@ div.apl-l, .apl-l:has(input:disabled) { cursor: default; }
 .apl-q { flex: 1 0 100%; display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 0 8px; margin: 0; font-weight: 400; font-size: 15px; }
 .apl-q input { width: 8.5em; min-height: 44px; margin: 0; text-align: right; }
 .apl-tot { position: sticky; bottom: 0; z-index: 2; margin: 0 -18px -18px; padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; background: var(--surface); }
-body.pnav-on .apl-tot { bottom: calc(57px + env(safe-area-inset-bottom, 0px)); padding-bottom: 14px; }
+/* the open list with the packages as buttons (pack-ui.js). --pk-top and --pk-bot: how far the page's own bars reach; --pk-in: the card's own space at its sides */
+.pk { --pk-in: 18px; margin-top: 6px; }
+.pk-top { position: sticky; top: calc(var(--pk-top, 0px) + env(safe-area-inset-top, 0px)); z-index: 3; margin: 0 calc(-1 * var(--pk-in)); padding: 10px var(--pk-in) 2px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.pk-packs { display: flex; gap: 7px; }
+.pk-packs button { flex: 1 1 0; min-width: 0; min-height: 54px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; line-height: 1.25; cursor: pointer; }
+.pk-packs small, .pk-chips small { display: block; font-weight: 400; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.pk-packs button.mix { border: 2px solid var(--accent); }
+.pk-packs button[aria-pressed="true"] { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+.pk-un { display: flex; align-items: center; justify-content: space-between; gap: 4px 14px; min-height: 44px; font-size: 15px; }
+.pk-un > span { flex: 1 1 auto; min-width: 0; color: var(--muted); line-height: 1.3; }
+.pk-l { min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.pk-un > .pk-l { flex: none; }
+.pk-old { margin: 10px 0 0; }
+.pk-g { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 18px 0 2px; font: inherit; font-weight: 700; }
+.pk-g .small { font-weight: 400; margin: 0; }
+.pk .apl-row, .pk-one { border-top: 1px solid var(--line); flex-wrap: nowrap; }
+.pk .apl-row:has(.apl-q) { flex-wrap: wrap; }
+.pk .apl-rows > :first-child { border-top: 1px solid var(--line); }
+.pk .apl-qty { flex: none; gap: 2px; padding: 0; }
+.pk .apl-qty button { border: 0; background: none; color: var(--accent); }
+.pk .apl-qty span { min-width: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.pk .apl-row:has(.apl-qty) .apl-l { cursor: default; flex-wrap: wrap; gap: 0 12px; } .pk .apl-row:has(.apl-qty) .apl-w { flex: 1 1 100%; } .pk .apl-row:has(.apl-qty) .apl-p { font-size: 14.5px; color: var(--muted); }
+.pk-one { padding: 10px 0; }
+.pk-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 7px; }
+.pk-chips button { min-height: 50px; padding: 5px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; line-height: 1.25; cursor: pointer; }
+.pk-chips button[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--accent-soft); font-weight: 600; }
+.pk-desc { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 6px; } .pk-desc .small { margin: 0; }
+.pk-x { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; } .pk-x input { margin: 0; min-width: 0; flex: 1 1 auto; } .pk-x input[data-xprice] { flex: 0 0 6.5em; text-align: right; } .pk-x .btn { flex: none; min-width: 44px; }
+.pk label.small { display: block; margin: 0 0 6px; }
+.pk [data-always] { margin-top: 18px; }
+.pk .apl-tot { margin: 0 calc(-1 * var(--pk-in)) -18px; bottom: var(--pk-bot, 0px); }
+#campBox .pk { --pk-in: 0px; } #campBox .pk-top, #campBox .pk .apl-tot { background: var(--bg); border-radius: 0; margin-bottom: 0; }
+.pk button:focus-visible, .pk :is(input, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.apv-doc .apv-packs .apv-card { break-inside: avoid; } .apv-doc .apv-packs h4 { margin: 0 0 4px; }
+@media print { .pk { display: none; } }
+body.pnav-on .apl-tot { bottom: calc(57px + env(safe-area-inset-bottom, 0px)); padding-bottom: 14px; } body.pnav-on .pk .apl-tot { bottom: var(--pk-bot, 57px); }
 body:not(.pnav-on) .apl-tot { padding-right: 66px; }   /* clear of the light and dark button in the corner */
 .apl-tot #aplTot .small { display: block; margin: 0; }
 .apl-tot .apv-cp-btn, .apl-tot .btn { margin-top: 8px; }
