@@ -162,14 +162,16 @@ Deno.serve(async (req) => {
       const { data: reqs } = await db.from("cancellation_requests").select("*").eq("agreement_id", agreement_id).order("requested_at", { ascending: false }).limit(1);
       const r = reqs?.[0]; if (!r) return json({ ok: true, note: "nothing to send" });
       const first = (n: string) => (n || "").split(" ")[0];
-      await sendMail(db, agreement_id, "cancel_request", { to: TIM_EMAIL, subject: `Request to cancel: ${ag.address} (${r.within_cooling_off ? "within cooling-off" : "after cooling-off"})`,
-        html: wrap(`<p><strong>${esc(r.requested_by)}</strong> has asked to cancel the agency agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}), ${r.within_cooling_off ? "<strong>within the cooling-off period</strong>" : "after the cooling-off period"}.</p>
+      const notice = !!r.acks?.notice && !!r.within_cooling_off;   // the owners weren't asked to talk about selling first, and are in their 5 working days: it counts from when they sent it
+      await sendMail(db, agreement_id, "cancel_request", { to: TIM_EMAIL, subject: `${notice ? "Notice" : "Request"} to cancel: ${ag.address} (${r.within_cooling_off ? "within cooling-off" : "after cooling-off"})`,
+        html: wrap(`<p><strong>${esc(r.requested_by)}</strong> ${notice ? "has given notice to cancel" : "has asked to cancel"} the agency agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}), ${r.within_cooling_off ? "<strong>within the cooling-off period</strong>" : "after the cooling-off period"}.</p>
           <p>Call them on <strong>${esc(r.phone || "their usual number")}</strong>.${r.reasons ? `</p><p>Their reasons: “${esc(r.reasons)}”` : " No reasons given."}</p>
-          <p>Nothing has changed yet. Talk it through, then process the request on the agreement page.</p>
+          <p>${notice ? "They're within their 5 working days, so this counts from when they sent it. Ring them, then cancel it on the agreement page." : "Nothing has changed yet. Talk it through, then process the request on the agreement page."}</p>
           <p><a href="${APP_URL}" style="display:inline-block;background:#D9432C;color:#fff;padding:11px 18px;border-radius:6px;text-decoration:none;font-weight:600">Open the agreement</a></p>`) });
       const person = (people || []).find((p: any) => p.id === r.person_id);
-      if (person?.email) await sendMail(db, agreement_id, "cancel_request_ack", { to: person.email, subject: `Your request about ${ag.address}`,
-        html: wrap(`<p>Kia ora ${esc(first(person.pref_name || person.legal_name))},</p><p>I've received your request to cancel the agency agreement for ${esc(ag.address)}. I'll call you on ${esc(r.phone || "your number")}, usually the same day, so we can talk it through.</p><p>Nothing changes until we've spoken, and you'll get written confirmation of whatever we decide.${r.within_cooling_off ? " Your request was made within your cooling-off period, and that's recorded." : ""}</p>`) }).catch(() => null);
+      if (person?.email) await sendMail(db, agreement_id, "cancel_request_ack", { to: person.email, subject: `Your ${notice ? "notice to cancel," : "request about"} ${ag.address}`,
+        html: wrap(notice ? `<p>Kia ora ${esc(first(person.pref_name || person.legal_name))},</p><p>I've received your notice to cancel the agency agreement for ${esc(ag.address)}. It counts from when you sent it, ${esc(fmtDT(r.requested_at))}.${r.phone ? ` I'll call you on ${esc(r.phone)}, usually the same day.` : ""} You'll get written confirmation.</p>`
+          : `<p>Kia ora ${esc(first(person.pref_name || person.legal_name))},</p><p>I've received your request to cancel the agency agreement for ${esc(ag.address)}. I'll call you on ${esc(r.phone || "your number")}, usually the same day, so we can talk it through.</p><p>Nothing changes until we've spoken, and you'll get written confirmation of whatever we decide.${r.within_cooling_off ? " Your request was made within your cooling-off period, and that's recorded." : ""}</p>`) }).catch(() => null);
       return json({ ok: true });
     }
     if (type === "cancel_processed") {

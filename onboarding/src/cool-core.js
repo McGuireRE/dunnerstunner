@@ -18,6 +18,10 @@
   const TOLD = 'I was told when this agreement ends', told = c => uninvited(c) ? `${TOLD}, and that I can cancel within 5 working days after I get my copy` : TOLD;
   // Tim's own reminder, on the page they sign from
   const SAY = 'They can cancel within 5 working days after they get their copy, in writing or just by telling you. The law asks you to say this out loud before they sign, here or on their phones.';
-  const API = { uninvited, ONE, FIVE, RIGHT, right, guide, line, told, SAY, REACH };
+  // two copies of one agreement being put together (flat keys, as two-hands-core.js has them): a tick about cancelling counts only from a side whose words were the ones it
+  // ends up with. put is changed in place
+  const ticks = (put, ...sides) => [['a:guide', '1'], ['a:acks', '5']].forEach(([k, n]) => { const five = o => uninvited({ approach: (o || {})['c:approach'] });
+    if (Array.isArray(put[k]) && put[k].map(String).includes(n) && !sides.some(o => five(o) === five(put) && Array.isArray((o || {})[k]) && o[k].map(String).includes(n))) put[k] = put[k].filter(x => String(x) !== n); });
+  const API = { uninvited, ONE, FIVE, RIGHT, right, guide, line, told, ticks, SAY, REACH };
   root.COOL = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

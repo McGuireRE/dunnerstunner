@@ -1114,7 +1114,9 @@
     return loadVendor(ids[0]);
   }
   // what only the sellers can say, and which of their pages asks it: 1 who owns it, 2 the property questions, 0 all answered
-  const agAsks = an => !an.titleOk ? 1 : ['work', 'wt', 'meth', 'def'].some(k => !an[k] || (an[k] === 'yes' && !String(an[k + 'Detail'] || '').trim())) ? 2 : 0;
+  // a part of the guide, or one of the things that happened, not ticked: one comes off when Tim changes how the listing came about, as its words change
+  const agTicks = an => (an.guide || []).length < GUIDE.length ? 6 : (an.acks || []).length < acksList(CFG).length ? 7 : LAST;
+  const agAsks = an =>!an.titleOk ? 1 : ['work', 'wt', 'meth', 'def'].some(k => !an[k] || (an[k] === 'yes' && !String(an[k + 'Detail'] || '').trim())) ? 2 : 0;
   async function loadVendor(id) {
     A = await must(sb.from('agreements').select('*').eq('id', id).single()); JCTX.pid = A.property_id || null; JVIEW = { ag: id };
     P = await must(sb.from('agreement_people').select('*').eq('agreement_id', id).order('position'));
@@ -1122,7 +1124,7 @@
     CFG = A.config || {}; ANS = Object.assign({}, A.answers || {});
     if (A.status === 'signed' || A.status === 'countersigned' || (ME && ME.signed_at)) { await loadCancelReq(); await loadVars(); await loadForms(); STEP = LAST; const vt = varToSign(); if (vt) return viewVendorVariation(vt); }
     else if (A.status === 'parked') return vendorParked();
-    else { const asks = agAsks(ANS); STEP = othersSigned() ? Math.min(Math.max(+(ANS._step || 0), 7), LAST - 1) : Math.min(+(ANS._step || 0), asks || LAST - 1, LAST - 1); }   // with something only they can say still to come, never past the page that asks it
+    else { const asks = agAsks(ANS); STEP = othersSigned() ? Math.min(Math.max(+(ANS._step || 0), 7), LAST - 1) : Math.min(+(ANS._step || 0), asks || LAST - 1, agTicks(ANS), LAST - 1); }   // with something only they can say or tick still to come, never past the page that asks it
     showStep(STEP);
   }
   // somebody has signed: what they signed can't change, so all that is left for the next one is to read what comes before signing, and sign the same
@@ -1626,25 +1628,25 @@ function lawyerForm(id, title, blurb) {
     ${paperworkHTML()}
     ${sharedHTML()}
     ${varDoneHTML()}
-    ${A.cooling_off_until && ['signed', 'countersigned'].includes(A.status) ? `<p class="small" style="margin-top:28px;color:var(--muted)">${CR && CR.status !== 'processed' ? `A request to cancel this agreement is with Tim (sent ${esc(fmtDT(CR.requested_at))}). He'll call you to talk it through.` : `Your cooling-off period ${new Date() <= new Date(A.cooling_off_until) ? 'ends' : 'ended'} ${unsol ? 'at the end of ' : '5pm, '}${esc(fmtDate(A.cooling_off_until))}. If you need to change or cancel this agreement, <a href="#" id="cancelLink">start here</a>.`}</p>` : ''}`;
+    ${A.cooling_off_until && ['signed', 'countersigned'].includes(A.status) ? `<p class="small" style="margin-top:28px;color:var(--muted)">${CR && CR.status !== 'processed' ? (CR.acks || {}).notice ? `Your notice to cancel is with Tim (sent ${esc(fmtDT(CR.requested_at))}). You'll get written confirmation.` : `A request to cancel this agreement is with Tim (sent ${esc(fmtDT(CR.requested_at))}). He'll call you to talk it through.` : `Your cooling-off period ${new Date() <= new Date(A.cooling_off_until) ? 'ends' : 'ended'} ${unsol ? 'at the end of ' : '5pm, '}${esc(fmtDate(A.cooling_off_until))}. If you need to change or cancel this agreement, <a href="#" id="cancelLink">start here</a>.`}</p>` : ''}`;
   };
   let CR = null;
   async function loadCancelReq() { try { const rows = await must(sb.from('cancellation_requests').select('*').eq('agreement_id', A.id).order('requested_at', { ascending: false }).limit(1)); CR = rows[0] || null; } catch (_) { CR = null; } }
   function viewCancelRequest() {
-    const inCO = A.cooling_off_until && new Date() <= new Date(A.cooling_off_until);
+    const inCO = A.cooling_off_until && new Date() <= new Date(A.cooling_off_until), now_ = cancelNow();
     header('Changing or cancelling', '', 100); actions(false);
     main().innerHTML = `<section class="screen active">
-      <h1>Before you ask to cancel</h1>
-      <p class="lede">Selling a home is a big decision, and so is stopping. Just as I made sure you were properly informed when you signed, I'll do the same now. This sends me a request; nothing is cancelled until we've spoken.</p>
+      <h1>${now_ ? 'Cancel your agreement' : 'Before you ask to cancel'}</h1>
+      <p class="lede">${now_ ? 'You can cancel for any reason. This sends me your notice, and it counts from when you send it.' : 'Selling a home is a big decision, and so is stopping. Just as I made sure you were properly informed when you signed, I\'ll do the same now. This sends me a request; nothing is cancelled until we\'ve spoken.'}</p>
       <div class="card"><h3>What happens</h3><ol class="steps-list">
-        <li><span class="n">1</span><span>You tell me what's changed (optional) and send the request</span></li>
-        <li><span class="n">2</span><span>I call you, usually the same day. If it's a misunderstanding we can often put it right; if you still want to stop, I'll process it</span></li>
+        <li><span class="n">1</span><span>${now_ ? 'You tell me what\'s changed (optional) and send your notice' : 'You tell me what\'s changed (optional) and send the request'}</span></li>
+        <li><span class="n">2</span><span>${now_ ? 'I call you, usually the same day, in case it\'s something I can put right' : 'I call you, usually the same day. If it\'s a misunderstanding we can often put it right; if you still want to stop, I\'ll process it'}</span></li>
         <li><span class="n">3</span><span>You get written confirmation once it's done</span></li></ol></div>
-      <div class="card ${inCO ? 'note' : ''} tight"><p class="small" style="margin:0">${inCO ? `You're within your cooling-off period, which ends ${esc(fmtDT(A.cooling_off_until))}. Sending this request now records that you asked in time, whatever we decide after talking.` : 'Your cooling-off period has ended, so the agreement\'s own terms apply: after the review date either of us can end it with 7 days\' written notice, and before then by agreement. We\'ll talk through where things stand.'} <span class="clause">Clause 2 and the Real Estate Agents Act 2008</span></p></div>
+      <div class="card ${inCO ? 'note' : ''} tight"><p class="small" style="margin:0">${now_ ? `You have until the end of ${esc(fmtDate(A.cooling_off_until))}. You can tell me in person or by phone instead.` : inCO ? `You're within your cooling-off period, which ends ${esc(fmtDT(A.cooling_off_until))}. Sending this request now records that you asked in time, whatever we decide after talking.` : 'Your cooling-off period has ended, so the agreement\'s own terms apply: after the review date either of us can end it with 7 days\' written notice, and before then by agreement. We\'ll talk through where things stand.'} <span class="clause">${now_ ? 'Fair Trading Act 1986, section 36M' : 'Clause 2 and the Real Estate Agents Act 2008'}</span></p></div>
       <label class="f" for="crWhy">What's prompted this? <span class="opt">(optional)</span></label>
       <textarea id="crWhy" placeholder="For example: our plans have changed, I'm not sure about the fee, I'd like to wait until the new year"></textarea>
-      <label class="f" for="crPhone">Best number to call you on</label><input type="tel" id="crPhone" value="${esc(ME ? ME.phone || '' : '')}">
-      <div class="choices" style="margin-top:14px">
+      <label class="f" for="crPhone">Best number to call you on${now_ ? ' <span class="opt">(optional)</span>' : ''}</label><input type="tel" id="crPhone" value="${esc(ME ? ME.phone || '' : '')}">
+      <div class="choices" style="margin-top:14px${now_ ? ';display:none' : ''}">
         <label class="choice cb"><input type="checkbox" id="crC1"><span class="mark"></span><span><span class="ct">I understand this is a request, and nothing changes until Tim and I have spoken</span></span></label>
         <label class="choice cb"><input type="checkbox" id="crC2"><span class="mark"></span><span><span class="ct">I've had time to think about this and I'm not making the decision under pressure</span><span class="cd">If anything about your situation is making this hard, say so and I'll help where I can</span></span></label>
       </div>
@@ -1652,30 +1654,32 @@ function lawyerForm(id, title, blurb) {
     actions(true, 'Back', 'Continue');
     onBack = () => showStep(LAST);
     onNext = async () => {
-      if (!$('#crC1').checked || !$('#crC2').checked) return err('Please tick both boxes to continue.');
+      if (!now_ && (!$('#crC1').checked || !$('#crC2').checked)) return err('Please tick both boxes to continue.');
       const why = $('#crWhy').value.trim(), phone = $('#crPhone').value.trim();
-      if (num(phone) < 1e6) return err('Add a phone number I can reach you on.');
+      if (num(phone) < 1e6 && !(now_ && !phone)) return err('Add a phone number I can reach you on.');
       viewCancelConfirm(why, phone);
     };
     top();
   }
+  // the owners weren't asked to talk about selling first, and their five working days aren't up: what they send is a notice, not a request (Fair Trading Act 1986, s 36M)
+  const cancelNow = () => COOL.uninvited(CFG) && !!A.cooling_off_until && new Date() <= new Date(A.cooling_off_until);
   function viewCancelConfirm(why, phone) {
-    header('Changing or cancelling', '', 100);
+    const now_ = cancelNow(); header('Changing or cancelling', '', 100);
     main().innerHTML = `<section class="screen active">
-      <h1>Send your request to cancel</h1>
-      <p class="lede">Check this is right. When you send it, Tim is told straight away and will call you on ${esc(phone)}.</p>
-      <div class="card"><table class="sum"><tr><td>Agreement</td><td style="white-space:normal">${nt(A.address)} (${nt(A.ref)})</td></tr><tr><td>Requested by</td><td style="white-space:normal">${esc(ME ? ME.legal_name : '')}</td></tr><tr><td>Reasons</td><td style="white-space:normal">${why ? esc(why) : '<span class="small">Not given</span>'}</td></tr><tr><td>Call me on</td><td>${esc(phone)}</td></tr></table></div>
-      <div class="choices"><label class="choice cb"><input type="checkbox" id="crFinal"><span class="mark"></span><span><span class="ct">Send my request to cancel the agency agreement</span><span class="cd">Signed in as ${esc(SESSION.user.email)}, the same way I signed</span></span></label></div>
+      <h1>${now_ ? 'Send your notice to cancel' : 'Send your request to cancel'}</h1>
+      <p class="lede">Check this is right. When you send it, Tim is told straight away${phone ? ` and will call you on ${esc(phone)}` : ''}.</p>
+      <div class="card"><table class="sum"><tr><td>Agreement</td><td style="white-space:normal">${nt(A.address)} (${nt(A.ref)})</td></tr><tr><td>Requested by</td><td style="white-space:normal">${esc(ME ? ME.legal_name : '')}</td></tr><tr><td>Reasons</td><td style="white-space:normal">${why ? esc(why) : '<span class="small">Not given</span>'}</td></tr><tr><td>Call me on</td><td>${phone ? esc(phone) : '<span class="small">Not given</span>'}</td></tr></table></div>
+      <div class="choices"><label class="choice cb"><input type="checkbox" id="crFinal"><span class="mark"></span><span><span class="ct">${now_ ? 'Cancel the agency agreement' : 'Send my request to cancel the agency agreement'}</span><span class="cd">Signed in as ${esc(SESSION.user.email)}, the same way I signed</span></span></label></div>
       <div class="err"></div></section>`;
-    actions(true, 'Back', 'Send request');
+    actions(true, 'Back', now_ ? 'Send notice' : 'Send request');
     onBack = () => viewCancelRequest();
     onNext = async () => {
-      if (!$('#crFinal').checked) return err('Tick the box to send your request.');
-      await must(sb.rpc('vendor_request_cancellation', { a: A.id, p_reasons: why, p_phone: phone, p_acks: { confirm: true, request_only: true, not_under_pressure: true, signed_in_as: SESSION.user.email }, p_user_agent: navigator.userAgent }));
+      if (!$('#crFinal').checked) return err(now_ ? 'Tick the box to send your notice.' : 'Tick the box to send your request.');
+      await must(sb.rpc('vendor_request_cancellation', { a: A.id, p_reasons: why, p_phone: phone, p_acks: { confirm: true, ...(now_ ? { notice: true } : { request_only: true, not_under_pressure: true }), signed_in_as: SESSION.user.email }, p_user_agent: navigator.userAgent }));
       const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'cancel_request', agreement_id: A.id } }); if (fe) console.warn('cancel email', fe);
       await loadCancelReq();
-      header('Request sent', '', 100); actions(true, '', 'Back to your agreement'); onNext = async () => showStep(LAST);
-      main().innerHTML = `<section class="screen active"><h1>Thanks, your request is with Tim.</h1><p class="lede">He'll call you on ${esc(phone)}, usually the same day, to talk it through. Nothing changes until then, and you'll get written confirmation of whatever is decided.</p><p class="small">If you'd rather not wait, call or text Tim on <strong>027 562 7207</strong>.</p></section>`;
+      header(now_ ? 'Notice sent' : 'Request sent', '', 100); actions(true, '', 'Back to your agreement'); onNext = async () => showStep(LAST);
+      main().innerHTML = `<section class="screen active">${now_ ? `<h1>Thanks, your notice is with Tim.</h1><p class="lede">It counts from now. ${phone ? `He'll call you on ${esc(phone)}, usually the same day, and you'll` : 'You\'ll'} get written confirmation.</p>` : `<h1>Thanks, your request is with Tim.</h1><p class="lede">He'll call you on ${esc(phone)}, usually the same day, to talk it through. Nothing changes until then, and you'll get written confirmation of whatever is decided.</p>`}<p class="small">If you'd rather not wait, call or text Tim on <strong>027 562 7207</strong>.</p></section>`;
       top();
     };
     top();
@@ -5188,6 +5192,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tMerge(g, L, part) {
     const W = window.TWOH, cp = x => JSON.parse(JSON.stringify(x)), S = T.seen, one = (o, a) => Object.assign({ address: a || '' }, part ? {} : o), was = one(agRaw(S), S.address), mine = one(tFlat(), T.ag.address), now = one(agRaw(g), g.address);
     const m = W.terms(was, mine, now, { auto: T.auto, groups: tGroups(), theirs: T.offered ? window.FEE.KEYS.map(k => 'c:' + k) : [] }), P = W.people(S.people, T.people, L, T.del), row = {}, at = (o, k) => o[k] === undefined ? null : o[k];
+    if (!part) COOL.ticks(m.put, mine, now);
     const two = m.two.map(ks => ({ keys: ks, name: [...new Set(ks.map(twoName))].join(', '), mine: ks.map(k => [twoName(k), twoSay(k, at(mine, k))]), theirs: ks.map(k => [twoName(k), twoSay(k, at(now, k))]), take: cp(ks.map(k => [k, at(now, k)])) }))
       .concat(P.two.map(x => ({ id: x.id, f: x.f, person: cp(L.find(p => p.id === x.id)), name: x.name + (x.f === 'off' ? '' : ': ' + TWO_SAYS[x.f]), mine: [['', x.f === 'off' ? 'Taken off' : x.mine || 'Nothing']], theirs: [['', x.theirs || 'Nothing']] })));
     // someone has signed, so the terms are fixed: what the page put in by itself is no reason to try
@@ -6106,9 +6111,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const printBtn = '<button class="btn ghost" type="button" id="printBtn">Print this page</button>';
     const canEnd = ['signed', 'countersigned', 'sent', 'parked'].includes(ag.status) || ag.status === 'draft' && people.some(p => p.signed_at);   // 119: a draft one owner has agreed to by tapping can only be ended, not changed
     const endBtn = canEnd ? '<button class="btn ghost" type="button" id="endBtn">End agency</button>' : '';
-    const crOpen = creqs.filter(r => r.status !== 'processed').map(r => `<div class="card warnc no-print" data-cr="${r.id}"><h3>Request to cancel from ${esc(r.requested_by)}</h3>
+    const crOpen = creqs.filter(r => r.status !== 'processed').map(r => `<div class="card warnc no-print" data-cr="${r.id}"><h3>${(r.acks || {}).notice ? 'Notice' : 'Request'} to cancel from ${esc(r.requested_by)}</h3>
         <p class="small">Sent ${esc(fmtDT(r.requested_at))}, ${r.within_cooling_off ? '<strong>within the cooling-off period</strong>' : 'after the cooling-off period'}. Call them on <strong>${esc(r.phone || 'their usual number')}</strong>.${r.reasons ? `<br>Their reasons: “${esc(r.reasons)}”` : '<br>No reasons given.'}</p>
-        <p class="small">Talk it through first. If it was a misunderstanding and they're happy to continue, record that. If they still want to cancel, process it and they'll get written confirmation.</p>
+        <p class="small">${(r.acks || {}).notice ? 'They\'re within their 5 working days, so this counts from when they sent it. Ring them, then cancel it here.' : 'Talk it through first. If it was a misunderstanding and they\'re happy to continue, record that. If they still want to cancel, process it and they\'ll get written confirmation.'}</p>
         <label class="f">Notes from the conversation</label><textarea data-crnotes="${r.id}" placeholder="Who you spoke to, when, what was agreed"></textarea>
         <div class="toolbar"><button class="btn primary" type="button" data-crdo="cancelled" data-crid="${r.id}">Cancel the agreement</button><button class="btn ghost" type="button" data-crdo="continuing" data-crid="${r.id}">They're continuing</button></div><div class="err"></div></div>`).join('');
     const crDone = creqs.filter(r => r.status === 'processed').map(r => `<div class="card tight"><div class="small"><strong>Cancellation request</strong> from ${esc(r.requested_by)}, ${esc(fmtDT(r.requested_at))}${r.within_cooling_off ? ' (within cooling-off)' : ''}: ${r.outcome === 'cancelled' ? 'agreement cancelled' : 'continuing'} ${esc(fmtDT(r.processed_at))}.${r.reasons ? ' Reasons: ' + esc(r.reasons) + '.' : ''}${crNote(r) ? ' Notes: ' + esc(crNote(r)) : ''}</div></div>`).join('');
