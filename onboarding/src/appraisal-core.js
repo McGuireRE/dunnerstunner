@@ -919,7 +919,8 @@
   // the facts a mockup listing may show, in the order a listing shows them. Never the owners (Relab), rates, valuations, the title or
   // legal description, and never the bedroom count on its own: the room wording comes only from Tim's call on each room (FVC.wording).
   const HOME_FACTS = [['pType', 'Type'], ['living_dining', 'Living and dining'], ['pBath', 'Bathrooms'], ['ensuites', 'Ensuites'], ['toilets', 'Toilets'],
-    ['pFloor', 'Floor area'], ['pLand', 'Land area'], ['levels', 'Levels'], ['pYear', 'Year built'], ['pBuild', 'Construction'], ['pHeat', 'Heating'],
+    ['pFloor', 'Floor area'], ['pLand', 'Land area'], ['levels', 'Levels'], ['pYear', 'Year built'], ['pBuild', 'Construction'],
+    ['hHeat', 'Heating'], ['hCeil', 'Ceiling insulation'], ['hUnder', 'Underfloor insulation'], ['hWalls', 'Wall insulation'], ['hWin', 'Windows'], ['pHeat', 'Heating'],
     ['garaging', 'Garaging'], ['parking_spaces', 'Parking spaces'], ['pPark', 'Parking'], ['extra_spaces', 'Extra spaces'], ['outdoor', 'Outdoors'], ['outlook', 'Outlook'], ['title_type', 'Title']];
   const HOME_FACT_KEYS = HOME_FACTS.map(x => x[0]);
   // the facts on offer for the mockup, from the property profile (028): only the keys above, only a chosen value, never one from Relab.
@@ -929,9 +930,12 @@
     if (String(wording || '').trim()) out.push({ key: 'rooms', label: 'Rooms', value: String(wording).trim() });
     HOME_FACTS.forEach(([k, label]) => { const x = (facts || []).find(y => y && y.key === k && y.value_id && y.source !== 'relab');
       if (!x) return; let v = x.display || (Array.isArray(x.value) ? x.value.join(', ') : x.value);
+      if (typeof window !== 'undefined' && window.WARM && window.WARM.KEYS.includes(k)) v = window.WARM.fact(k, x.value);   // 133: in a few words, without the owner's own
       v = String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); if (!v || /^(unknown|n\/?a|none|-)$/i.test(v)) return;
       if ((k === 'pFloor' || k === 'pLand') && /^\d+(\.\d+)?$/.test(v)) v = Number(v).toLocaleString('en-NZ') + ' m²';
       out.push({ key: k, label, value: v }); });
+    // 133: once Heating has an answer of its own, pHeat is the owner's "Anything else?" note, not a fact about the home
+    if ((facts || []).some(x => x && x.key === 'hHeat' && x.value_id && x.source !== 'relab')) { const i = out.findIndex(x => x.key === 'pHeat'); if (i >= 0) out.splice(i, 1); }
     // parking once: the count when there is one, otherwise the description
     return out.some(x => x.key === 'parking_spaces') ? out.filter(x => x.key !== 'pPark') : out;
   }

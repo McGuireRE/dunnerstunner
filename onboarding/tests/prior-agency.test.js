@@ -18,7 +18,7 @@ await p.fill('#tAddr','14 Highgate, Maori Hill, Dunedin'); await p.fill('#t_owne
 await p.fill('#tPeople [data-pk=legal_name]','Margaret Anne Smith'); await p.fill('#tPeople [data-pk=pref_name]','Maggie'); await p.fill('#tPeople [data-pk=email]','maggie@example.com');
 await p.click('#tAddP'); await p.fill('#tPeople [data-i="1"] [data-pk=legal_name]','Peter Smith'); await p.fill('#tPeople [data-i="1"] [data-pk=email]','peter@example.com');
 await tick('[data-an=titleOk]'); await p.fill('#t_ask','1150000'); await p.fill('#t_pBed','5'); await p.fill('#t_pBath','2');
-for(const k of ['work','wt','meth','def']) await tick(`input[name=t_an_${k}][value=no]`);
+for(const k of ['work','wt','meth','def']) await tick(`input[name=t_an_${k}][value=no]`); await require('./warm-kit.js').notSure(p);
 await p.screenshot({path:require('path').join(__dirname,'out','t1.png'),fullPage:true});
 await p.click('#next'); await p.waitForTimeout(400);
 const h2=await p.textContent('h1');

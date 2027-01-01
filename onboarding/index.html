@@ -363,6 +363,14 @@ hr.soft { border: none; border-top: 1px solid var(--line); margin: 24px 0; }
 .ichip span { display: flex; align-items: center; justify-content: center; text-align: center; width: 100%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 10px; padding: 10px 14px; font-weight: 500; line-height: 1.25; }
 .ichip input:checked + span { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent) inset; }
 .ichip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* 133: insulation, heating and windows */
+.wm-all > h3 { margin: 18px 0 8px; }
+.wm + .wm { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+.wm-q { font-weight: 600; margin-bottom: 8px; }
+.wm .ichip { min-height: 44px; } .wm .ichip span { padding: 8px 12px; }
+.wm-more { border-left: 2px solid var(--line); margin: 12px 0 0; padding: 0 0 2px 12px; }
+.wm-h { font-weight: 600; } .wm-l { font-size: 15px; font-weight: 500; margin: 12px 0 6px; } .wm-more > .wm-l:first-child { margin-top: 0; } .wm-l .opt { font-weight: 400; color: var(--muted); }
+.wm-miss { color: var(--accent); font-size: 15px; font-weight: 600; margin: 10px 0 0; } .wm-w { padding: 10px 0 0; } .wm-offer .btn { white-space: normal; text-align: left; padding: 6px 0; }
 .insp .iclr { font-size: 14px; padding: 8px 0 0; }
 .insp .iuse { width: 100%; margin: 0 0 8px; font-size: 15px; text-align: left; white-space: normal; }
 .insp input[type=text], .insp textarea { font-size: 17px; }
@@ -4728,6 +4736,75 @@ window.I18N_STRINGS = {
     "Ongoing building work",
     "Anything else visitors should know? <1>(optional)</1>",
     "Please answer each Yes or No question.",
+    "Windows",
+    "Ceiling",
+    "Underfloor",
+    "Walls",
+    "Tap all you have",
+    "Glazing",
+    "Partly",
+    "Concrete floor",
+    "How do you know?",
+    "Certificate or invoice",
+    "Seen it",
+    "Was told",
+    "What kind? <1>(optional)</1>",
+    "Blanket or segments",
+    "Loose-fill",
+    "Polystyrene",
+    "Foil",
+    "Roughly what year? <1>(optional)</1>",
+    "Describe it in your own words",
+    "In your own words <1>(optional)</1>",
+    "Ducted heat pump",
+    "Central heating",
+    "Wood burner",
+    "Multi-fuel burner",
+    "Pellet fire",
+    "Open fire",
+    "Gas heater",
+    "Night store heater",
+    "Panel heater",
+    "Underfloor heating",
+    "Heat transfer system",
+    "Ventilation system",
+    "Other",
+    "No fixed heating",
+    "Other heating",
+    "What is it?",
+    "What does it run on?",
+    "Gas",
+    "Diesel",
+    "Wood or pellets",
+    "Electricity",
+    "How does the heat come out?",
+    "Radiators",
+    "Ducted vents",
+    "Where?",
+    "Lounge",
+    "Dining",
+    "Kitchen",
+    "Hallway",
+    "Main bedroom",
+    "Other bedrooms",
+    "Bathroom",
+    "Whole home",
+    "Not working or not used",
+    "Single",
+    "Double",
+    "Triple",
+    "A mix",
+    "Which do you have?",
+    "which rooms?",
+    "Frames <1>(optional)</1>",
+    "Timber",
+    "Aluminium",
+    "Thermally broken aluminium",
+    "uPVC",
+    "Double glazing added later? <1>(optional)</1>",
+    "Fitted into the older frames",
+    "Anything else? <1>(optional)</1>",
+    "Please answer this one.",
     "Tell us a little about anything you answered Yes to."
    ]
   ],
@@ -12889,7 +12966,8 @@ window.JOURNEY_MEDIA_HINTS = {
   // the facts a mockup listing may show, in the order a listing shows them. Never the owners (Relab), rates, valuations, the title or
   // legal description, and never the bedroom count on its own: the room wording comes only from Tim's call on each room (FVC.wording).
   const HOME_FACTS = [['pType', 'Type'], ['living_dining', 'Living and dining'], ['pBath', 'Bathrooms'], ['ensuites', 'Ensuites'], ['toilets', 'Toilets'],
-    ['pFloor', 'Floor area'], ['pLand', 'Land area'], ['levels', 'Levels'], ['pYear', 'Year built'], ['pBuild', 'Construction'], ['pHeat', 'Heating'],
+    ['pFloor', 'Floor area'], ['pLand', 'Land area'], ['levels', 'Levels'], ['pYear', 'Year built'], ['pBuild', 'Construction'],
+    ['hHeat', 'Heating'], ['hCeil', 'Ceiling insulation'], ['hUnder', 'Underfloor insulation'], ['hWalls', 'Wall insulation'], ['hWin', 'Windows'], ['pHeat', 'Heating'],
     ['garaging', 'Garaging'], ['parking_spaces', 'Parking spaces'], ['pPark', 'Parking'], ['extra_spaces', 'Extra spaces'], ['outdoor', 'Outdoors'], ['outlook', 'Outlook'], ['title_type', 'Title']];
   const HOME_FACT_KEYS = HOME_FACTS.map(x => x[0]);
   // the facts on offer for the mockup, from the property profile (028): only the keys above, only a chosen value, never one from Relab.
@@ -12899,9 +12977,12 @@ window.JOURNEY_MEDIA_HINTS = {
     if (String(wording || '').trim()) out.push({ key: 'rooms', label: 'Rooms', value: String(wording).trim() });
     HOME_FACTS.forEach(([k, label]) => { const x = (facts || []).find(y => y && y.key === k && y.value_id && y.source !== 'relab');
       if (!x) return; let v = x.display || (Array.isArray(x.value) ? x.value.join(', ') : x.value);
+      if (typeof window !== 'undefined' && window.WARM && window.WARM.KEYS.includes(k)) v = window.WARM.fact(k, x.value);   // 133: in a few words, without the owner's own
       v = String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); if (!v || /^(unknown|n\/?a|none|-)$/i.test(v)) return;
       if ((k === 'pFloor' || k === 'pLand') && /^\d+(\.\d+)?$/.test(v)) v = Number(v).toLocaleString('en-NZ') + ' m²';
       out.push({ key: k, label, value: v }); });
+    // 133: once Heating has an answer of its own, pHeat is the owner's "Anything else?" note, not a fact about the home
+    if ((facts || []).some(x => x && x.key === 'hHeat' && x.value_id && x.source !== 'relab')) { const i = out.findIndex(x => x.key === 'pHeat'); if (i >= 0) out.splice(i, 1); }
     // parking once: the count when there is one, otherwise the description
     return out.some(x => x.key === 'parking_spaces') ? out.filter(x => x.key !== 'pPark') : out;
   }
@@ -13967,7 +14048,7 @@ window.JOURNEY_MEDIA_HINTS = {
   const ROOFING = ['Corrugated iron', 'Long run', 'Coloursteel', 'Concrete tiles', 'Clay tiles', 'Decramastic', 'Slate', 'Membrane', 'Butynol', 'Shingles'];
   const INSULATION = ['Ceiling', 'Underfloor', 'Walls', 'Partial', 'None seen', 'Unknown'];
   const FLOORING = ['Carpet', 'Native timber', 'Engineered timber', 'Laminate', 'Tiles', 'Vinyl', 'Polished concrete', 'Cork'];
-  const GLAZING = ['Single', 'Double', 'Thermal break', 'Retrofit double', 'Mixed'];
+  const GLAZING = ['Single', 'Double', 'Triple', 'Thermal break', 'Retrofit double', 'Mixed'];
   const LEVELS = ['Single level', 'Two levels', 'Three levels', 'Split level', 'Basement'];
   const EXTRA_SPACES = ['Flat', 'Conservatory or sunroom', 'Guest house', 'Study', 'Gym', 'Workshop', 'Rumpus', 'Sleepout', 'Pool', 'Sauna', 'Carport', 'Cinema',
     'Games room', 'Studio', 'Storage', 'Attic', 'Office', 'Library', 'Media room', 'Basement', 'Cellar', 'Wine cellar'];
@@ -18119,9 +18200,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         <details class="sg-fold"${shut(act)}><summary>A trust or company, someone acting for them, or GST</summary><div class="choices">${[['Owners', 'They own it personally'], ['Trustee', 'As trustees of a trust'], ['Director', 'As directors of a company'], ['Authorised signatory, agent or attorney', 'On someone else\'s behalf']].map(([v, t]) => H.TF.radio('an', 'capacity', v, t, '', 'Owners')).join('')}</div>
           <div data-treveal="an:capacity:Trustee|Director|Authorised signatory, agent or attorney">${H.TF.text('an', 'entity', 'Name of the trust, company or person they act for')}</div><div class="f">GST registered for this sale?</div><div class="choices two">${H.TF.radio('an', 'gst', 'no', 'No', '', 'no')}${H.TF.radio('an', 'gst', 'yes', 'Yes', '', 'no')}</div><div data-treveal="an:gst:yes">${H.TF.text('an', 'gstNo', 'GST number', { im: 'numeric' })}</div></details>
         <div class="card qk-qs">${QS.map(([k, q, more, dl]) => `<div class="qk-q" role="radiogroup" aria-labelledby="qq_${k}"><span id="qq_${k}"><strong>${q}</strong><span class="small">${more}</span></span><div class="ipick two choices">${radio(k, 'no', 'No')}${radio(k, 'yes', 'Yes')}</div></div><div data-treveal="an:${k}:yes">${H.TF.area('an', k + 'Detail', dl)}</div>`).join('')}</div>
+        ${window.WARMUI.on(T.ag, an) ? window.WARMUI.html('an', an) : ''}<div id="tPump"></div>
         <details class="sg-fold" id="qtWait"><summary>Can wait</summary><div class="qk-wait">${[['rooms', 'Rooms and sizes'], ['title', 'Title reference'], ['mkt', 'Marketing'], ['buyers', 'Interested buyers'], ['access', 'Access notes']].map(([k, t]) => `<button class="btn link" type="button" data-qkchg="${k}">${t}</button>`).join('')}${H.plink(`properties/${T.ag.property_id}`, 'Photos', 'btn link')}${H.plink(`properties/${T.ag.property_id}/appraisal/new`, 'Questionnaire', 'btn link')}</div></details>`;
     }
     function tableBind(T) {
+      H.warm(() => { T.an.chattels = (T.an.chattels || []).filter(x => x !== 'Heat pump'); $('[data-qkrow="stays"] strong').textContent = T.an.chattels.concat(T.an.chatOther ? [T.an.chatOther] : []).join(', ') || 'Nothing listed'; });
       const fee = () => { const cfg = Object.assign({}, T.c); $$('#tFeeBoxes [data-c]').forEach(i => { cfg[i.dataset.c] = i.value.trim(); }); const m = T.offered ? F.missing(T.c) : F.missing(cfg), ask = parseFloat(String(cfg.ask || '').replace(/[^0-9.]/g, '')) || 0;
         $('#qtFee').textContent = m ? T.offered ? 'Still being chosen' : 'Not filled in yet' : F.full(T.offered ? T.c : cfg); $('#qtEx').textContent = m ? '' : cfg.appr === 'pending' || !ask ? 'The dollar example comes with the appraisal' : `At ${cash(ask)}: ${cash(F.at(T.offered ? T.c : cfg, ask))} plus GST`; };
       fee(); ['input', 'change'].forEach(e => $('#qtFeeBox').addEventListener(e, fee)); H.feeShape(fee);
@@ -20164,6 +20247,236 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
 
+// Insulation, heating and windows, each its own answer on an agreement (migration 133; Tim, 1 January 2027: "it is very important in Dunedin to ensure these are
+// parsed out and well described"). The rules and the words alone, with nothing about the page or the database, so they are tested alone (warm-core.test.js).
+// The pages are warm-ui.js. fn/pdf.ts reads this same file for the agreement's PDF. fv_warm in migration 133 holds the same rules for a First visit's taps (tests/warm-local.js keeps the two the same).
+//
+// An answer is kept as plain words, so the property file, its history and every list that shows a fact can show it as it is:
+//   hCeil, hUnder, hWalls   "Yes; blanket or segments; about 2016; certificate or invoice. In their words: “Wool”"      "Not sure"      "Concrete floor"
+//   hHeat                   "Central heating (runs on diesel; radiators; lounge, hallway) · Wood burner (lounge). In their words: “New in 2019”"
+//   hWin                    "A mix: triple (main bedroom), double (lounge, kitchen); fitted into the older frames; frames: timber, aluminium"
+//   WARM.parse(key, words)      what was answered, or null when it isn't an answer         WARM.format(key, answer)   the words for it, '' for none
+//   WARM.missing(answers)       the first question with no answer, in words, or ''         WARM.has(answers)          whether any of the five is there
+//   WARM.rows(answers)          the agreement's own wording: [[heading, [lines]]], or null when none of the five is there, so an older agreement reads as it always did
+//   WARM.short(answers)         the same in a few words, for a file, an appraisal or a recap: [[heading, words]]
+//   WARM.fact(key, words)       one of them in a few words, for a list of a home's facts. '' when it is nothing to show a buyer
+//   WARM.offers(answers)        what the Vendor Declaration and Healthy Homes can be offered: { insulation, glazing, burner, c2, c3, u2, u3, w1, h2, gtype, ceil, under, wall, heater }
+//   WARM.pump(answers)          a heat pump stays with the house, but there is none under Heating
+(function (root) {
+  'use strict';
+  const INS = ['hCeil', 'hUnder', 'hWalls'], KEYS = INS.concat('hHeat', 'hWin'), LABEL = { hCeil: 'Ceiling insulation', hUnder: 'Underfloor insulation', hWalls: 'Wall insulation', hHeat: 'Heating', hWin: 'Windows' }, PLACE = { hCeil: 'Ceiling', hUnder: 'Underfloor', hWalls: 'Walls' };
+  const SLAB = 'Concrete floor', HAVE = ['Yes', 'Partly', 'None', 'Not sure'], KIND = ['Blanket or segments', 'Loose-fill', 'Polystyrene', 'Foil', 'Not sure'], HOW = ['Certificate or invoice', 'Seen it', 'Was told'];
+  const NONE = 'No fixed heating', OTHER = 'Other', OFF = 'Not working or not used', HEAT = ['Heat pump', 'Ducted heat pump', 'Central heating', 'Wood burner', 'Multi-fuel burner', 'Pellet fire', 'Open fire', 'Gas heater', 'Night store heater', 'Panel heater', 'Underfloor heating', 'Heat transfer system', 'Ventilation system', OTHER, NONE];
+  const ROOM = ['Lounge', 'Dining', 'Kitchen', 'Hallway', 'Main bedroom', 'Other bedrooms', 'Bathroom', 'Whole home'], ON = ['Gas', 'Diesel', 'Heat pump', 'Wood or pellets', 'Electricity', 'Not sure'], OUT = ['Radiators', 'Underfloor', 'Ducted vents'];
+  const GLASS = ['Single', 'Double', 'Triple', 'A mix', 'Not sure'], MIX = ['Triple', 'Double', 'Single'], FRAME = ['Timber', 'Aluminium', 'Thermally broken aluminium', 'uPVC', 'Not sure'], RETRO = 'Fitted into the older frames';
+  const low = s => !s ? '' : /^[A-Z]{2}/.test(s) ? s : s[0].toLowerCase() + s.slice(1), up = s => s ? s[0].toUpperCase() + s.slice(1) : '', and = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
+  const find = (list, s) => list.find(x => x.toLowerCase() === String(s || '').trim().toLowerCase()) || '', order = (list, a) => list.filter(x => a.includes(x)).concat(a.filter((x, i) => !list.includes(x) && a.indexOf(x) === i));
+  // his or their own words, on one line, without the marks that say where they begin and end
+  const tidy = (s, n) => String(s == null ? '' : s).replace(/[“”]/g, '"').replace(/ ?· ?/g, ', ').replace(/\s+/g, ' ').trim().slice(0, n).trim(), name = s => tidy(String(s == null ? '' : s).replace(/[();]/g, ' '), 80), SAYS = '. In their words: “', WORDS = 300;
+  const room = s => tidy(String(s || '').replace(/[();,·]/g, ' '), 40);
+  const say = (base, w) => { const t = tidy(w, WORDS); return base && t ? `${base}${SAYS}${t}”` : base; };
+  const cut = s => { const t = String(s == null ? '' : s).trim(), i = t.indexOf(SAYS); return i < 0 || !t.endsWith('”') ? [t, ''] : [t.slice(0, i), t.slice(i + SAYS.length, -1)]; };
+  const year = y => /^(18|19|20)\d\d$/.test(String(y || '').trim()) ? String(y).trim() : '';
+  // "timber (bathroom), aluminium": names, each with its rooms
+  const listed = (o, list) => order(list, Object.keys(o)).map(k => low(k) + ((o[k] || []).length ? ` (${order(ROOM, o[k]).map(low).join(', ')})` : '')).join(', ');
+  function unlisted(s, list) { const o = {}, re = /\s*([^(),]+?)\s*(?:\(([^()]*)\))?\s*(?:,|$)/y; let m; re.lastIndex = 0; while (re.lastIndex < s.length) { m = re.exec(s); if (!m || !m[0]) return null; const k = find(list, m[1]); if (!k) return null; o[k] = rooms(m[2]); } return Object.keys(o).length ? o : null; }
+  const rooms = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean).map(x => find(ROOM, x) || up(x));
+
+  function parseIns(key, t) {
+    const [b, w] = cut(t), p = b.split('; '), a = find(key === 'hUnder' ? HAVE.concat(SLAB) : HAVE, p[0]), v = { a, kind: '', year: '', how: '', w };
+    if (!a) return null; if (!['Yes', 'Partly'].includes(a)) return p.length > 1 ? null : v;
+    for (const x of p.slice(1)) { const k = x === 'kind not sure' ? 'Not sure' : find(KIND, x), y = /^about (\d{4})$/.exec(x), h = find(HOW, x); if (k) v.kind = k; else if (y && year(y[1])) v.year = y[1]; else if (h) v.how = h; else return null; }
+    return v;
+  }
+  function formatIns(key, v) {
+    if (!v || !v.a || (v.a === SLAB && key !== 'hUnder')) return ''; const more = ['Yes', 'Partly'].includes(v.a);
+    return say([v.a].concat(more ? [v.kind === 'Not sure' ? 'kind not sure' : low(v.kind), year(v.year) ? 'about ' + year(v.year) : '', low(v.how)].filter(Boolean) : []).join('; '), more ? v.w : '');
+  }
+  // what they have, in the list's order: [{ h, what, on, out, rooms, off, w }]
+  function parseHeat(t) {
+    const s = String(t == null ? '' : t).trim(); if (!s) return null; const out = [];
+    for (const x of s.split(' · ')) { const [b, w] = cut(x), m = /^([^(]+?)(?: \(([^()]*)\))?$/.exec(b); if (!m) return null; const o = /^other: (.+)$/i.exec(m[1]), h = o ? OTHER : find(HEAT, m[1]); if (!h || out.some(y => y.h === h)) return null;
+      const v = { h, what: o ? o[1] : '', on: '', out: [], rooms: [], off: false, w };
+      (m[2] || '').split(/[;,]/).map(y => y.trim()).filter(Boolean).forEach(y => { const r = /^runs on (.+)$/i.exec(y); if (r && h === 'Central heating' && find(ON, r[1])) v.on = find(ON, r[1]); else if (h === 'Central heating' && find(OUT, y)) v.out.push(find(OUT, y)); else if (find([OFF], y)) v.off = true; else v.rooms.push(find(ROOM, y) || up(y)); });
+      out.push(v); }
+    return out.length > 1 && out.some(y => y.h === NONE) ? null : out;
+  }
+  function formatHeat(l) {
+    const a = (l || []).filter(v => v && HEAT.includes(v.h)), use = a.some(v => v.h === NONE) ? [{ h: NONE }] : HEAT.map(h => a.find(v => v.h === h)).filter(Boolean);
+    return use.map(v => { if (v.h === NONE) return NONE; const c = v.h === 'Central heating', p = [c && v.on ? 'runs on ' + low(v.on) : '', c ? order(OUT, v.out || []).map(low).join(', ') : '', order(ROOM, (v.rooms || []).map(room).filter(Boolean)).map(low).join(', '), v.off ? low(OFF) : ''].filter(Boolean).join('; ');
+      return say((v.h === OTHER && name(v.what) ? 'Other: ' + name(v.what) : v.h) + (p ? ` (${p})` : ''), v.w); }).join(' · ');
+  }
+  // { a, g: { Double: [rooms] }, f: { Timber: [rooms] }, retro, w }
+  function parseWin(t) {
+    const [b, w] = cut(t), p = b.split('; '), m = /^(a mix): (.+)$/i.exec(p[0]), a = m ? 'A mix' : find(GLASS, p[0]), v = { a, g: {}, f: {}, retro: false, w }; if (!a) return null;
+    if (m) { v.g = unlisted(m[2], MIX); if (!v.g) return null; }
+    for (const x of p.slice(1)) { if (find([RETRO], x)) v.retro = true; else if (/^frames: /i.test(x)) { v.f = unlisted(x.slice(8), FRAME); if (!v.f) return null; } else return null; }
+    return v;
+  }
+  function formatWin(v) {
+    if (!v || !GLASS.includes(v.a)) return ''; const g = v.a === 'A mix' ? listed(v.g || {}, MIX) : '', f = v.f && v.f['Not sure'] ? 'not sure' : listed(v.f || {}, FRAME), dbl = v.a === 'Double' || (v.a === 'A mix' && !!(v.g || {}).Double);
+    return say([v.a + (g ? ': ' + g : ''), v.retro && dbl ? low(RETRO) : '', f ? 'frames: ' + f : ''].filter(Boolean).join('; '), v.w);
+  }
+  const parse = (k, t) => typeof t !== 'string' || !t.trim() ? null : INS.includes(k) ? parseIns(k, t) : k === 'hHeat' ? parseHeat(t) : k === 'hWin' ? parseWin(t) : null;
+  const format = (k, v) => INS.includes(k) ? formatIns(k, v) : k === 'hHeat' ? formatHeat(v) : k === 'hWin' ? formatWin(v) : '';
+  const given = (an, k) => typeof (an || {})[k] === 'string' && !!an[k].trim(), has = an => KEYS.some(k => given(an, k));
+  const missing = an => { const k = KEYS.find(x => !parse(x, (an || {})[x])); return k ? LABEL[k].toLowerCase() : ''; };
+
+  /* the agreement's wording, on the page and in the PDF */
+  const own = w => w ? ` In the Client's words: “${w}”` : '', list = a => and(a.map(low)), at = a => a && a.length ? ` (${list(a)})` : '';
+  function insSays(v) {
+    if (v.a === SLAB) return 'concrete floor'; if (v.a === 'None') return 'no insulation known to the Client'; if (v.a === 'Not sure') return 'not known to the Client';
+    const d = [v.kind && v.kind !== 'Not sure' ? low(v.kind) : '', v.year ? 'about ' + v.year : ''].filter(Boolean).join(', '), t = (v.a === 'Partly' ? 'partly insulated' : 'insulated') + (d ? ` (${d})` : '');
+    return v.how === HOW[0] ? t + '. The Client has a certificate or invoice' : v.how === HOW[1] ? t + ', seen by the Client' : v.how === HOW[2] ? 'the Client was told it is ' + t : 'the Client believes it is ' + t;
+  }
+  const heatSays = v => { if (v.h === NONE) return 'No fixed heating.'; const p = [v.on === 'Not sure' ? 'what it runs on is not known to the Client' : v.on ? 'runs on ' + low(v.on) : '', list(v.out), list(v.rooms), v.off ? low(OFF) : ''].filter(Boolean).join('; '); return (v.h === OTHER ? up(v.what) || 'Other heating' : v.h) + (p ? ` (${p})` : '') + '.' + own(v.w); };
+  function winSays(v) {
+    const o = [], f = Object.keys(v.f), g = Object.keys(v.g);
+    if (v.a === 'Not sure') o.push('Glazing: not known to the Client.'); else if (v.a !== 'A mix') o.push(v.a + ' glazed.'); else if (!g.length) o.push('A mix of glazing.'); else g.forEach(k => o.push(v.g[k].length ? `${k} glazed${at(v.g[k])}.` : `Partly ${low(k)} glazed.`));   // in a mix, one with no rooms is never said of the whole home
+    if (v.retro) o.push('Double glazing fitted into the older frames.');
+    if (f.length < 2) f.forEach(k => o.push(k === 'Not sure' ? 'Frames: not known to the Client.' : `${k} frames.`));
+    else { const some = f.filter(k => !v.f[k].length); f.filter(k => v.f[k].length).forEach(k => o.push(`${k} frames${at(v.f[k])}.`)); if (some.length) o.push(some.length < 2 ? `Some ${low(some[0])} frames.` : up(list(some)) + ' frames.'); }
+    if (v.w) o.push(own(v.w).trim()); return o;
+  }
+  // words that aren't one of the answers (nothing on a page makes any) are printed as they stand, never left out
+  function rows(an) {
+    if (!has(an)) return null; const v = k => parse(k, an[k]), raw = k => given(an, k) ? [String(an[k]).trim()] : ['–'];
+    const out = [['Insulation', INS.map(k => { const x = v(k); return `${PLACE[k]}: ${x ? insSays(x) + '.' + own(x.w) : raw(k)[0]}`; })], ['Heating', v('hHeat') ? v('hHeat').map(heatSays) : raw('hHeat')], ['Windows', v('hWin') ? winSays(v('hWin')) : raw('hWin')]];
+    const n = String(an.pHeat || '').trim(); if (n) out.push(['Heating and insulation notes', [n]]); return out;
+  }
+
+  /* in a few words */
+  const insShort = v => v.a === SLAB ? 'concrete floor' : [low(v.a), v.kind && v.kind !== 'Not sure' ? low(v.kind) : '', v.year ? 'about ' + v.year : ''].filter(Boolean).join(', ');
+  const heatShort = v => { const p = [v.on && v.on !== 'Not sure' ? low(v.on) : '', list(v.out), list(v.rooms), v.off ? low(OFF) : ''].filter(Boolean).join('; '); return (v.h === OTHER ? name(v.what) || 'Other heating' : v.h) + (p ? ` (${p})` : ''); };
+  const winShort = v => { const g = Object.keys(v.g), f = Object.keys(v.f).filter(k => k !== 'Not sure'); return [v.a === 'Not sure' ? 'Glazing not sure' : v.a !== 'A mix' ? v.a + ' glazed' : g.length ? up(and(g.map(k => v.g[k].length ? low(k) + at(v.g[k]) : 'partly ' + low(k)))) + ' glazed' : 'A mix of glazing', v.retro ? low(RETRO) : '', f.length ? and(f.map(low)) + ' frames' : ''].filter(Boolean).join(', '); };
+  const shorts = an => { const v = k => parse(k, (an || {})[k]), o = [], i = INS.filter(v).map(k => `${low(PLACE[k])} ${insShort(v(k))}`); if (i.length) o.push(['Insulation', up(i.join('; '))]); if (v('hHeat')) o.push(['Heating', up(v('hHeat').map((x, n) => n ? low(heatShort(x)) : heatShort(x)).join(', '))]); if (v('hWin')) o.push(['Windows', winShort(v('hWin'))]); return o; };
+  const short = an => { const o = shorts(an), n = String((an || {}).pHeat || '').trim(); return n ? o.concat([[o.length ? 'Heating and insulation notes' : 'Heating and insulation', n]]) : o; };
+
+  // one of them on its own, as a fact to show a buyer: '' where there is nothing to say
+  const fact = (k, t) => { const v = parse(k, t); if (!v) return ''; if (INS.includes(k)) return ['Yes', 'Partly', SLAB].includes(v.a) ? up(insShort(v)) : ''; if (k === 'hHeat') return v[0].h === NONE ? '' : v.map((x, n) => n ? low(heatShort(x)) : heatShort(x)).join(', '); return v.a === 'Not sure' ? '' : winShort(v); };
+  const FIRE = ['Wood burner', 'Multi-fuel burner', 'Pellet fire', 'Open fire'];
+  function offers(an) {
+    const v = k => parse(k, (an || {})[k]), o = {}, s = Object.fromEntries(shorts(an)), h = v('hHeat'), w = v('hWin'), put = (k, t) => { if (t) o[k] = t; };
+    put('insulation', s.Insulation); put('glazing', s.Windows); if (h) { put('burner', up(h.filter(x => FIRE.includes(x.h) || (x.h === OTHER && /fire|burner|stove/i.test(x.what))).map(heatShort).map((x, i) => i ? low(x) : x).join(', ')));
+      const live = h.filter(x => x.h !== NONE && x.h !== 'Ventilation system' && x.h !== 'Heat transfer system' && !x.off); put('h2', live.map(heatShort).join(', ')); put('heater', o.h2); }
+    [['hCeil', 'c'], ['hUnder', 'u']].forEach(([k, c]) => { const x = v(k); if (!x || !['Yes', 'Partly'].includes(x.a)) return; put(c + '2', x.year ? 'Installed about ' + x.year : ''); put(c + '3', x.kind !== 'Not sure' && x.kind); });
+    if (v('hUnder') && v('hUnder').a === SLAB) put('under', 'N/A'); if (v('hWalls')) put('w1', up(insShort(v('hWalls'))));
+    if (w && w.a !== 'Not sure') put('gtype', w.a === 'A mix' ? s.Windows : w.a + ' glazed'); return o;
+  }
+  // "Heat pump" is ticked in the chattels to begin with, whatever the home has
+  const pump = an => { const h = parse('hHeat', (an || {}).hHeat); return !!h && ((an || {}).chattels || []).includes('Heat pump') && !h.some(x => /heat pump/i.test(x.h) || x.on === 'Heat pump' || /heat pump/i.test(x.what)); };
+
+  /* a First visit's taps: rooms [{ base, label, features }], and the two lists. What a tap can't say is left for the owner (fv_warm in migration 133 is the same) */
+  const TAP = { 'Heat pump': 'Heat pump', 'Woodburner': 'Wood burner', 'Panel heater': 'Panel heater', 'Underfloor heating': 'Underfloor heating', 'Ventilation': 'Ventilation system' }, BASE = { living: 'Lounge', open_plan: 'Open plan living', lounge: 'Lounge', dining: 'Dining', kitchen: 'Kitchen', hallway: 'Hallway', bedroom: 'Other bedrooms', bathroom: 'Bathroom' };
+  const roomOf = r => /master|main bed/i.test(r.label || '') ? 'Main bedroom' : BASE[r.base] || find(ROOM, room(r.label)) || room(r.label);
+  function fromVisit(list, ins, glz) {
+    const o = {}, I = ins || [], G = glz || [], R = list || [], spots = I.filter(x => ['Ceiling', 'Underfloor', 'Walls'].includes(x)), part = I.includes('Partial');
+    if (!I.includes('None seen') && !(part && spots.length > 1)) spots.forEach(x => { o[{ Ceiling: 'hCeil', Underfloor: 'hUnder', Walls: 'hWalls' }[x]] = part ? 'Partly' : 'Yes'; });
+    const H = Object.keys(TAP).concat('Fireplace').map(f => ({ h: TAP[f] || OTHER, what: TAP[f] ? '' : 'Fireplace', rooms: R.filter(r => (r.features || []).includes(f)).map(roomOf).filter(Boolean), n: R.filter(r => (r.features || []).includes(f)).length })).filter(x => x.n);
+    const t = formatHeat(H); if (t) o.hHeat = t;
+    const g = MIX.filter(x => G.includes(x) || (x === 'Double' && G.includes('Retrofit double'))), a = G.includes('Mixed') || g.length > 1 ? 'A mix' : g[0] || '';
+    if (a) o.hWin = formatWin({ a, g: Object.fromEntries(g.map(x => [x, []])), retro: G.includes('Retrofit double'), f: G.includes('Thermal break') ? { 'Thermally broken aluminium': [] } : {} });
+    return o;
+  }
+  const API = { KEYS, INS, LABEL, PLACE, SLAB, HAVE, KIND, HOW, HEAT, NONE, OTHER, OFF, ROOM, ON, OUT, GLASS, MIX, FRAME, RETRO, WORDS, parse, format, has, missing, rows, short, fact, offers, pump, fromVisit, tidy, year };
+  root.WARM = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// Insulation, heating and windows on a page (migration 133): the same five questions on Tim's agreement page, his quick listing and the owner's phone. The rules and
+// the words are warm-core.js. Each question keeps its answer, in words, in one hidden box with the page's own mark on it (data-an for Tim, data-a for an owner), so the
+// page reads, saves, compares and undoes it as it does any other box. Detail shows only once it is needed.
+//   WARMUI.on(ag, an)                   whether this agreement is asked the questions: an agreement already sent or signed when they came in keeps its one box
+//   WARMUI.gap(ag, an)                  the first of them still to answer before anyone signs, or ''
+//   WARMUI.ask(ag)                      on the page: takes them to the first one still to answer, and says so. False when there is none
+//   WARMUI.html(mark, an, { locked })   the questions, with "Anything else?" last          WARMUI.wire(root)   once they are on the page
+//   WARMUI.pump(box, { an, off, add })  Tim only: a heat pump stays with the house but isn't under Heating
+//   WARMUI.offers(list)                 [[where, words, { yes }]]: what the agreement says, offered under a box of another form that is still empty. Nothing goes in until it's tapped
+(function () {
+  const W = window.WARM, esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const SOME = ['Yes', 'Partly'], PLACES = W.ROOM.slice(0, -1);
+  const must = ag => !ag || !ag.id || ag.home_questions === true, on = (ag, an) => must(ag) || W.has(an), gap = (ag, an) => must(ag) ? W.missing(an) : '';
+  // t: 'radio' for the answer itself, which is never un-tapped; 'checkbox' for the rest. f: what it sets, "room:Heat pump"
+  const chips = (k, f, list, is, label, t) => `<div class="ipick" role="${t === 'radio' ? 'radiogroup' : 'group'}" aria-label="${esc(label)}">${list.map(x => `<label class="ichip"><input type="${t || 'checkbox'}"${t === 'radio' ? ` name="wm_${k}"` : ''} data-wf="${esc(f)}" value="${esc(x)}"${is(x) ? ' checked' : ''}><span>${esc(x)}</span></label>`).join('')}</div>`;
+  const q = (t, opt) => `<div class="wm-l">${esc(t)}${opt ? ' <span class="opt">(optional)</span>' : ''}</div>`, box = (f, v, label, o) => `<input type="text" data-wf="${esc(f)}" value="${esc(v || '')}" aria-label="${esc(label)}" maxlength="${(o || {}).max || W.WORDS}"${(o || {}).num ? ' inputmode="numeric"' : ''}>`;
+  const words = (f, v, label) => v ? q('In your own words', 1) + box(f, v, label + ': in your own words') : `<button class="btn link wm-w" type="button" data-wwords="${esc(f)}" data-wlabel="${esc(label)}">Describe it in your own words</button>`;
+  const rooms = (k, f, got, off, label) => { const own = got.filter(x => !W.ROOM.includes(x)), list = (off === undefined ? PLACES : W.ROOM).concat(own); return chips(k, f, off === undefined ? list : list.concat(W.OFF), x => x === W.OFF ? !!off : got.includes(x), label); };
+  const blank = k => W.INS.includes(k) ? { a: '', kind: '', year: '', how: '', w: '' } : k === 'hHeat' ? [] : { a: '', g: {}, f: {}, retro: false, w: '' };
+
+  const more = {
+    ins: (k, v) => !SOME.includes(v.a) ? '' : `<div class="wm-more">${q('How do you know?')}${chips(k, 'how', W.HOW, x => v.how === x, W.LABEL[k] + ': How do you know?')}${q('What kind?', 1)}${chips(k, 'kind', W.KIND, x => v.kind === x, W.LABEL[k] + ': What kind?')}${q('Roughly what year?', 1)}${box('year', v.year, W.LABEL[k] + ': Roughly what year?', { num: 1, max: 12 })}${words('w', v.w, W.LABEL[k])}</div>`,
+    heat: (k, l) => W.HEAT.map(h => l.find(x => x.h === h)).filter(x => x && x.h !== W.NONE).map(x => `<div class="wm-more" data-wheat="${esc(x.h)}"><div class="wm-h">${esc(x.h === W.OTHER ? 'Other heating' : x.h)}</div>${x.h === W.OTHER ? q('What is it?') + box('what:' + x.h, x.what, 'What is it?', { max: 80 }) : ''}
+      ${x.h === 'Central heating' ? q('What does it run on?') + chips(k, 'on:' + x.h, W.ON, y => x.on === y, x.h + ': What does it run on?') + q('How does the heat come out?') + chips(k, 'out:' + x.h, W.OUT, y => x.out.includes(y), x.h + ': How does the heat come out?') : ''}${q('Where?')}${rooms(k, 'room:' + x.h, x.rooms, x.off, x.h + ': Where?')}${words('w:' + x.h, x.w, x.h)}</div>`).join(''),
+    win: (k, v) => !v.a ? '' : `<div class="wm-more">${v.a === 'A mix' ? `${q('Which do you have?')}${chips(k, 'g', W.MIX, x => !!v.g[x], 'Which do you have?')}<div data-wsub="g">${sub.g(k, v)}</div>` : ''}${q('Frames', 1)}${chips(k, 'f', W.FRAME, x => !!v.f[x], 'Frames')}<div data-wsub="f">${sub.f(k, v)}</div><div data-wsub="retro">${sub.retro(k, v)}</div>${words('w', v.w, 'Windows')}</div>`,
+  };
+  const which = (k, n, x, got) => `<div class="wm-l"><span>${esc(x)}</span><span>: </span><span>which rooms?</span></div>` + rooms(k, n + 'r:' + x, got, undefined, x);
+  const sub = { g: (k, v) => W.MIX.filter(x => v.g[x]).map(x => which(k, 'g', x, v.g[x])).join(''), f: (k, v) => { const l = W.FRAME.filter(x => v.f[x] && x !== 'Not sure'); return l.length > 1 ? l.map(x => which(k, 'f', x, v.f[x])).join('') : ''; },
+    retro: (k, v) => v.a === 'Double' || (v.a === 'A mix' && v.g.Double) ? q('Double glazing added later?', 1) + chips(k, 'retro', [W.RETRO], () => v.retro, 'Double glazing added later?') : '' };
+  const sort = k => W.INS.includes(k) ? 'ins' : k === 'hHeat' ? 'heat' : 'win';
+  function part(mark, k, an) {
+    const raw = typeof (an || {})[k] === 'string' ? an[k] : '', v = W.parse(k, raw) || blank(k), s = sort(k), title = s === 'ins' ? (k === 'hWalls' ? 'Walls' : W.PLACE[k]) : s === 'heat' ? 'Tap all you have' : 'Glazing';
+    const list = s === 'ins' ? (k === 'hUnder' ? W.HAVE.concat(W.SLAB) : W.HAVE) : s === 'heat' ? W.HEAT : W.GLASS;
+    return `<div class="wm" data-wm="${k}"><input type="hidden" id="wm_${k}" data-${mark}="${k}" value="${esc(raw)}"><div class="wm-q">${esc(title)}</div>${chips(k, 'a', list, x => s === 'heat' ? v.some(y => y.h === x) : v.a === x, W.LABEL[k], s === 'heat' ? 'checkbox' : 'radio')}<div data-wmore>${more[s](k, v)}</div>${raw.trim() && !W.parse(k, raw) ? `<p class="small"><span>Written before: </span><span translate="no">${esc(raw)}</span></p>` : ''}</div>`;
+  }
+  // nothing can change here any more: what it says, as it will be printed
+  const read = an => (W.rows(an) || []).map(([h, l]) => `<div class="fact"><div class="k">${esc(h)}</div><div class="v" style="font-weight:400" translate="no">${l.map(esc).join('<br>')}</div></div>`).join('');
+  function html(mark, an, o) {
+    if ((o || {}).locked) return `<div class="card tight facts">${read(an) || '<p class="small">Not answered</p>'}</div>`; const p = k => part(mark, k, an);
+    return `<div class="wm-all"><h3>Insulation</h3><div class="card tight">${W.INS.map(p).join('')}</div><h3>Heating</h3><div class="card tight">${p('hHeat')}</div><h3>Windows</h3><div class="card tight">${p('hWin')}</div>
+      <label class="f" for="wm_note">Anything else? <span class="opt">(optional)</span></label><input type="text" id="wm_note" data-${mark}="pHeat" value="${esc((an || {}).pHeat || '')}"></div>`;
+  }
+  // "c. 2016" is about 2016. "Before 1978" isn't, so it says nothing (their own words can), and nothing has been done yet next year
+  const aYear = x => { const y = (/^\s*(?:(?:c|ca|circa|about|around|approx|roughly)\b\.?|~)?\s*(\d{4})\s*$/i.exec(x) || ['', ''])[1]; return +y > new Date().getFullYear() ? '' : y; };
+  const flip = (a, x, yes) => yes ? (a.includes(x) ? a : a.concat(x)) : a.filter(y => y !== x);
+  // one tap or one letter typed: what is kept changes first, then the detail under it is drawn, so whoever listens on the page reads the new answer
+  function wireOne(el) {
+    const k = el.dataset.wm, s = sort(k), held = $(`#wm_${k}`, el), v = { now: W.parse(k, held.value) || blank(k) }, room = $('[data-wmore]', el), part2 = n => { const d = $(`[data-wsub="${n}"]`, el); if (d) d.innerHTML = sub[n](k, v.now); };
+    const only = (f, x) => $$(`[data-wf="${CSS.escape(f)}"]`, el).forEach(i => { if (i.value !== x) i.checked = false; }), keep = () => { held.value = W.format(k, v.now); };
+    const set = t => {
+      const [f, h] = t.dataset.wf.split(/:(.*)/s), x = t.value, yes = t.checked, n = v.now, typed = t.type === 'text', one = y => { if (yes) only(t.dataset.wf, y); return yes ? y : ''; };
+      if (s === 'heat') {
+        if (f === 'a') { if (yes && x === W.NONE) { v.now = [{ h: x }]; only('a', x); } else { v.now = n.filter(y => y.h !== W.NONE && y.h !== x); if (yes) { v.now.push({ h: x, what: '', on: '', out: [], rooms: [], off: false, w: '' }); $$('[data-wf="a"]', el).forEach(i => { if (i.value === W.NONE) i.checked = false; }); } } keep(); room.innerHTML = more.heat(k, v.now); return; }
+        const y = n.find(z => z.h === h); if (!y) return; if (typed) y[f] = x; else if (f === 'on') y.on = one(x); else if (f === 'out') y.out = flip(y.out, x, yes); else if (x === W.OFF) y.off = yes; else y.rooms = flip(y.rooms, x, yes); return keep();
+      }
+      if (f === 'a') { if (s === 'ins') { if (SOME.includes(n.a)) v.was = n; v.now = SOME.includes(x) ? Object.assign(SOME.includes(n.a) ? n : v.was || n, { a: x }) : Object.assign(blank(k), { a: x }); }   // a slip onto None and back loses nothing
+       else v.now = Object.assign(n, { a: x, g: x === 'A mix' ? n.g : {}, retro: x === 'Double' && n.retro }); keep(); room.innerHTML = more[s](k, v.now); return; }
+      if (typed) n[f] = f === 'year' ? aYear(x) : x; else if (s === 'ins') n[f] = one(x); else if (f === 'retro') n.retro = yes;
+      else if (f === 'g') { if (yes) n.g[x] = []; else delete n.g[x]; if (!n.g.Double) n.retro = false; part2('g'); part2('retro'); }
+      else if (f === 'f') { if (yes && x === 'Not sure') { n.f = { [x]: [] }; only('f', x); } else { delete n.f['Not sure']; if (yes) { n.f[x] = []; $$('[data-wf="f"]', el).forEach(i => { if (i.value === 'Not sure') i.checked = false; }); } else delete n.f[x]; } part2('f'); }
+      else if (f === 'gr' || f === 'fr') { const o = n[f[0]]; if (o[h]) o[h] = flip(o[h], x, yes); }
+      keep();
+    };
+    el.addEventListener('input', e => { if (e.target.dataset.wf) set(e.target); });
+    // a year left half typed says nothing, so it doesn't stay on the page looking as if it does
+    el.addEventListener('change', e => { if (e.target.dataset.wf === 'year') e.target.value = W.year(aYear(e.target.value)); });
+    el.addEventListener('click', e => { const b = e.target.closest('[data-wwords]'); if (!b) return; const d = document.createElement('div'); d.innerHTML = q('In your own words', 1) + box(b.dataset.wwords, '', b.dataset.wlabel + ': in your own words'); b.replaceWith(d); $('input', d).focus(); });
+  }
+  // the first one still to answer, shown where it is. True when there is one
+  function ask(ag) {
+    if (!must(ag)) return false; const el = $$('[data-wm]').find(x => !W.parse(x.dataset.wm, $(`#wm_${x.dataset.wm}`, x).value)); $$('.wm-miss').forEach(x => x.remove()); if (!el) return false;
+    el.insertAdjacentHTML('beforeend', '<p class="wm-miss" role="alert">Please answer this one.</p>'); el.addEventListener('input', () => $$('.wm-miss', el).forEach(x => x.remove()), { once: true });
+    el.scrollIntoView({ block: 'center' }); const i = $('input[data-wf]', el); if (i) i.focus({ preventScroll: true }); return true;
+  }
+  const wire = root => $$('[data-wm]', root || document).forEach(wireOne);
+
+  function pump(el, o) {
+    if (!el) return; const draw = () => { const yes = W.pump(o.an()); if (!yes) { el.innerHTML = ''; return; } if (el.firstChild) return;
+      el.innerHTML = '<div class="card warnc tight"><p class="small" style="margin:0">Heat pump stays with the house, but it isn\'t under Heating.</p><div class="toolbar"><button class="btn ghost" type="button" data-wpump="add">Add it to Heating</button><button class="btn ghost" type="button" data-wpump="off">Take it off the list</button></div></div>';
+      $('[data-wpump="add"]', el).addEventListener('click', () => { const c = $('[data-wm="hHeat"] [data-wf="a"][value="Heat pump"]'); if (c && !c.checked) c.click(); draw(); }); $('[data-wpump="off"]', el).addEventListener('click', () => { o.off(); draw(); }); };
+    draw(); (el.closest('.view-pad') || document).addEventListener('change', () => { if (el.isConnected) draw(); });
+  }
+
+  function offers(list) {
+    list.forEach(([at, t, o]) => { const el = typeof at === 'string' ? $(at) : at; if (!el || !t || String(el.value || '').trim() || (el.nextElementSibling || {}).className === 'wm-offer') return; const d = document.createElement('div'); d.className = 'wm-offer';
+      d.innerHTML = `<button class="btn link" type="button"><span>Use what the agreement says</span><span>: </span><span translate="no">${esc(t)}</span></button>`; el.after(d); el.addEventListener('input', () => { d.hidden = !!el.value.trim(); });
+      $('button', d).addEventListener('click', () => { if ((o || {}).yes) { const r = $(o.yes); if (r && !r.checked) r.click(); } el.value = t; ['input', 'change'].forEach(n => el.dispatchEvent(new Event(n, { bubbles: true }))); d.hidden = true; }); });
+  }
+  window.WARMUI = { on, gap, ask, html, wire, pump, offers };
+})();
+
+</script>
+<script>
 // An agreement that is out with its owners can be changed by Tim and by them at the same moment (Tim, 31 December 2026: "please schedule that fix").
 // His Save writes only what he has changed, onto the agreement as it is now. What an owner changed and he didn't is kept, and comes onto his page. Where both
 // changed the same thing, nothing is written until he has chosen. The rules alone, with nothing about the page or the database, so they are tested alone
@@ -22623,7 +22936,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     return loadVendor(ids[0]);
   }
   // what only the sellers can say, and which of their pages asks it: 1 who owns it, 2 the property questions, 0 all answered
-  const agAsks = an => !an.titleOk ? 1 : ['work', 'wt', 'meth', 'def'].some(k => !an[k] || (an[k] === 'yes' && !String(an[k + 'Detail'] || '').trim())) ? 2 : 0;
+  const agAsks = (an, ag) => !an.titleOk ? 1 : ['work', 'wt', 'meth', 'def'].some(k => !an[k] || (an[k] === 'yes' && !String(an[k + 'Detail'] || '').trim())) || WARMUI.gap(ag, an) ? 2 : 0;
   async function loadVendor(id) {
     A = await must(sb.from('agreements').select('*').eq('id', id).single()); JCTX.pid = A.property_id || null; JVIEW = { ag: id };
     P = await must(sb.from('agreement_people').select('*').eq('agreement_id', id).order('position'));
@@ -22631,7 +22944,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     CFG = A.config || {}; ANS = Object.assign({}, A.answers || {});
     if (A.status === 'signed' || A.status === 'countersigned' || (ME && ME.signed_at)) { await loadCancelReq(); await loadVars(); await loadForms(); STEP = LAST; const vt = varToSign(); if (vt) return viewVendorVariation(vt); }
     else if (A.status === 'parked') return vendorParked();
-    else { const asks = agAsks(ANS); STEP = othersSigned() ? Math.min(Math.max(+(ANS._step || 0), 7), LAST - 1) : Math.min(+(ANS._step || 0), asks || LAST - 1, LAST - 1); }   // with something only they can say still to come, never past the page that asks it
+    else { const asks = agAsks(ANS, A); STEP = othersSigned() ? Math.min(Math.max(+(ANS._step || 0), 7), LAST - 1) : Math.min(+(ANS._step || 0), asks || LAST - 1, LAST - 1); }   // with something only they can say still to come, never past the page that asks it
     showStep(STEP);
   }
   // somebody has signed: what they signed can't change, so all that is left for the next one is to read what comes before signing, and sign the same
@@ -22755,7 +23068,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   };
 
   /* 2 property */
-  SCREENS[2] = () => `
+  SCREENS[2] = () => { const warm = WARMUI.on(A, ANS); return `
     <h1>Your property</h1>
     <p class="lede">This becomes the Property Description attached to your agreement. Correct anything that's wrong and add what only you know.</p>
     <p class="clause">Clause 9.2.1, Property Description</p>
@@ -22765,8 +23078,9 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
       <div class="row2">${f.text('pBed', 'Bedrooms', { type: 'number' })}${f.text('pBath', 'Bathrooms', { type: 'number' })}</div>
       <div class="row2">${f.text('pFloor', 'Floor area (m²)', { type: 'number' })}${f.text('pLand', 'Land area (m²)', { type: 'number' })}</div>
       <div class="row2 stack">${f.text('pBuild', 'Construction')}${f.text('pPark', 'Parking')}</div>
-      ${f.text('pHeat', 'Heating and insulation')}
+      ${warm ? '' : f.text('pHeat', 'Heating and insulation')}
     </div>
+    ${warm ? WARMUI.html('a', ANS, { locked: othersSigned() }) : ''}
     ${f.area('pLove', 'In your own words, what will buyers love?', { optional: true, ph: 'Morning sun in the kitchen, the quiet street, the walk to the park...' })}
     <h2>What stays with the house</h2><p class="small">Chattels included in the sale. Tap to change.</p>
     ${f.chips('chattels', CHATTELS, CHATTELS_DEFAULT)}
@@ -22781,9 +23095,10 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     <h2>Hazards for visitors</h2><p class="small">So we can keep everyone safe at viewings and visits. <span class="clause">Clause 16.2</span></p>
     ${f.chips('hazards', HAZ, [])}
     ${f.text('hazOther', 'Anything else visitors should know? <span class="opt">(optional)</span>', { ph: 'For example: step down into the lounge' })}
-    <div class="err"></div>`;
+    <div class="err"></div>`; };
+  BIND[2] = () => WARMUI.wire(main());
   NEXT[2] = async () => {
-    const a = collect();
+    const a = collect(); err(''); if (WARMUI.ask(A)) return false;
     for (const k of ['work', 'wt', 'meth', 'def']) if (!a[k]) return err('Please answer each Yes or No question.');
     for (const k of ['work', 'wt', 'meth', 'def']) if (a[k] === 'yes' && !String(a[k + 'Detail'] || '').trim()) return err('Tell us a little about anything you answered Yes to.');
     await saveAns(a); return true;
@@ -22974,7 +23289,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
       <div class="card"><h3>What happens now</h3><ul style="margin:6px 0 0;padding-left:20px"><li>Nothing is signed and nothing has started.</li><li>Your lawyer has been emailed a read-only link, and Tim has a copy.</li><li>Once you've heard back, come back here and carry on. You'll pick up right where you left off.</li></ul></div>
       <div class="card note"><p class="small" style="margin:0">Your lawyer can read the agreement but can't change your answers. If they suggest changes, let Tim know and he'll update it for you.</p></div></section>`;
     actions(true, '', 'I\'ve heard back from my lawyer');
-    onNext = async () => { showStep(othersSigned() ? 7 : agAsks(ANS) || 7); };
+    onNext = async () => { showStep(othersSigned() ? 7 : agAsks(ANS, A) || 7); };
     top();
   }
 
@@ -23015,7 +23330,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
       ['D', 'Commission', `${esc(fp.commission)}<br><span class="small">${esc(fp.example)}</span>`], ['E', 'Costs', `${esc(fp.costs)}<br><span class="small">Invoiced through List Now</span>`]];
     if (fp.condition) rows.push(['', 'Condition', esc(fp.condition)]);
     if (priorList(ANS).length) rows.push(['', 'Previous agency', esc(priorText(ANS)) + '<br><span class="small">Cancelled by the notice you sign below</span>']);
-    rows.push(['', 'Property Description', `${esc(ANS.pBed || '?')} bed, ${esc(ANS.pBath || '?')} bath ${esc((ANS.pType || '').toLowerCase())}`], ['', 'Visiting professionals', `McGuire present at every visit, ${esc((ANS.vNotice || 'Same day is fine').toLowerCase())} notice`], ['', 'Legal advice', esc(fp.legal)]);
+    rows.push(['', 'Property Description', `${esc(ANS.pBed || '?')} bed, ${esc(ANS.pBath || '?')} bath ${esc((ANS.pType || '').toLowerCase())}`], ...(window.WARM.has(ANS) ? window.WARM.short(ANS).map(([h, t]) => ['', h, `<span translate="no">${esc(t)}</span>`]) : []), ['', 'Visiting professionals', `McGuire present at every visit, ${esc((ANS.vNotice || 'Same day is fine').toLowerCase())} notice`], ['', 'Legal advice', esc(fp.legal)]);
     return `
     <h1>Review and sign</h1>
     <p class="lede">Here's your front page, built from your answers.</p>
@@ -23059,7 +23374,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   NEXT[9] = async () => {
     if (!$('#sig0')) return true;
     if (padDrawn && !(await stillSame())) return false;
-    { const asks = othersSigned() ? 0 : agAsks(ANS); if (asks) { showStep(asks); return err(asks === 1 ? 'Please confirm the ownership details before you sign.' : 'Please answer each Yes or No question before you sign.'); } }
+    { const asks = othersSigned() ? 0 : agAsks(ANS, A); if (asks) { showStep(asks); return asks === 2 && WARMUI.ask(A) ? false : err(asks === 1 ? 'Please confirm the ownership details before you sign.' : 'Please answer each Yes or No question before you sign.'); } }
     if (!padDrawn) return err('Please sign in the box.');
     if ($('#noticeOk') && !$('#noticeOk').checked) return err('Tick the box to sign the cancellation notice as well. If you don\'t want to cancel your previous agency, call Tim before signing.');
     const blob = await new Promise(res => $('#sig0').toBlob(res, 'image/png'));
@@ -23392,7 +23707,7 @@ function lawyerForm(id, title, blurb) {
       ${PF.formers.length ? `<details class="card tight"><summary class="small">Earlier owners and people set aside (${PF.formers.length})</summary>${PF.formers.map(x => `<div class="fact"><div class="v" style="font-weight:400">${esc(x.legal_name || x.email)} <span class="small">${esc(x.email || '')}</span></div></div>`).join('')}</details>` : ''}`;
     const propBody = `${locked ? `<table class="sum">
           <tr><td>Title</td><td style="white-space:normal">${esc(p.title_ref || 'Not recorded')}${p.owners_on_title ? '<br><span class="small">' + esc(p.owners_on_title) + '</span>' : ''}</td></tr>
-          ${DESC_FIELDS.filter(([k]) => p.description[k]).map(([k, l]) => `<tr><td>${l}</td><td style="white-space:normal">${esc(p.description[k])}</td></tr>`).join('')}
+          ${DESC_FIELDS.filter(([k]) => p.description[k] && k !== 'pHeat').map(([k, l]) => [l, p.description[k]]).concat(window.WARM.short(p.description)).map(([l, x]) => `<tr><td>${l}</td><td style="white-space:normal">${esc(x)}</td></tr>`).join('')}
           ${['work', 'wt', 'meth', 'def'].filter(k => p.disclosures[k] === 'yes').map(k => `<tr><td>${esc(IMP_LABELS[k])}</td><td style="white-space:normal">${esc(p.disclosures[k + 'Detail'] || 'Yes')}</td></tr>`).join('')}
         </table>`
         : `<label class="f" for="pfAddr" style="margin-top:0">Address</label><input type="text" id="pfAddr" value="${esc(p.address)}">
@@ -26884,8 +27199,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!an.titleOk) return 'Confirm ownership on page 1.';
     for (const k of ['work', 'wt', 'meth', 'def']) if (!an[k]) return 'Answer the property questions on page 1 (work done, leaks, methamphetamine, defects).';
     for (const k of ['work', 'wt', 'meth', 'def']) if (an[k] === 'yes' && !String(an[k + 'Detail'] || '').trim()) return 'Add details for anything answered Yes on page 1.';
-    return '';
+    if (!tHasSigned(t)) { const w = WARMUI.gap(t.ag, an); if (w) return `Answer the ${w} question on page 1.`; }   // 133. Once one of them has signed, the terms are fixed: nothing here stops the next one
+    return tPumpGap(t);
   }
+  const tHasSigned = t => (t.people || []).some(x => x.signed_at);
+  const tPumpGap = t => !tHasSigned(t) && WARMUI.on(t.ag, t.an) && window.WARM.pump(t.an) ? 'A heat pump stays with the house, but it isn\'t under Heating. Fix that on page 1.' : '';
   function tReadyToSign() {
     const an = T.an, gap = tFilled(T); if (gap) return gap;
     if (window.FEE.missing(T.c)) return 'The owners haven\'t all chosen the same fee yet.';
@@ -27099,6 +27417,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   /* page 1 */
   function tPage1() {
+    const warm = WARMUI.on(T.ag, T.an);
     return `<h1>Property and people</h1>
       <p class="lede">Fill in what you know before the appointment. At the table, check it together and complete the rest.</p>
       ${importCardHTML()}
@@ -27131,11 +27450,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="row2">${TF.text('an', 'pBed', 'Bedrooms', { type: 'number' })}${TF.text('an', 'pBath', 'Bathrooms', { type: 'number' })}</div>
         <div class="row2">${TF.text('an', 'pFloor', 'Floor area (m²)', { type: 'number' })}${TF.text('an', 'pLand', 'Land area (m²)', { type: 'number' })}</div>
         <div class="row2 stack">${TF.text('an', 'pBuild', 'Construction')}${TF.text('an', 'pPark', 'Parking')}</div>
-        ${TF.text('an', 'pHeat', 'Heating and insulation')}
+        ${warm ? '' : TF.text('an', 'pHeat', 'Heating and insulation')}
         ${TF.area('an', 'pLove', 'What will buyers love?', { opt: true })}
       </div>
+      ${warm ? WARMUI.html('an', T.an, { locked: T.locked }) : ''}
       <h2>What stays with the house</h2>
-      ${TF.chips('chattels', CHATTELS, CHATTELS_DEFAULT)}
+      ${TF.chips('chattels', CHATTELS, CHATTELS_DEFAULT)}<div id="tPump"></div>
       ${TF.text('an', 'chatOther', 'Anything else staying or going?', { opt: true })}
       <h2>Work done and disclosures</h2><p class="small">The vendor answers to the best of their knowledge. <span class="clause">Clauses 9.2 to 9.5</span></p>
       ${[['work', 'Any renovations, additions or repairs, especially anything needing a building consent?', 'What was done, roughly when, and was it consented?'], ['wt', 'Any leaks or weathertightness issues?', 'Tell us what you know'], ['meth', 'Any methamphetamine use, manufacture or contamination?', 'Tell us what you know'], ['def', 'Any defects, council notices or requirements from anyone?', 'Tell us what you know']].map(([k, q, dl]) => `
@@ -27203,7 +27523,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a campaign someone put together, and not the one every new agreement starts from (which only follows the price)
   const campMade = c => !!c && HAS_CAT && !(c.pkg === 'premium' && computeCampaign(c).pkgMatch && !c.override);
   // what an answer on page 1 is called when it is named back to him
-  const AG_SAYS = { ask: 'Price for the commission example', askBasis: 'What that price is based on', apprUrl: 'Appraisal web address', appr: 'Whether the appraisal has been given', approach: 'How the listing came about', start: 'Commencement date', method: 'Method of sale', methodDate: 'Method of sale\'s date and time', gst: 'GST registration', gstNo: 'GST number', titleOk: 'Ownership confirmed', aml: 'How the sellers are verified', pLove: 'What buyers will love', chattels: 'Chattels', chatOther: 'Other chattels', hazards: 'Hazards', hazOther: 'Other hazards' };
+  const AG_SAYS = { ask: 'Price for the commission example', askBasis: 'What that price is based on', apprUrl: 'Appraisal web address', appr: 'Whether the appraisal has been given', approach: 'How the listing came about', start: 'Commencement date', method: 'Method of sale', methodDate: 'Method of sale\'s date and time', gst: 'GST registration', gstNo: 'GST number', titleOk: 'Ownership confirmed', aml: 'How the sellers are verified', pLove: 'What buyers will love', chattels: 'Chattels', chatOther: 'Other chattels', hazards: 'Hazards', hazOther: 'Other hazards', ...window.WARM.LABEL };
   // an answer with its value, for a message back to him; one of a few set answers is named without it
   const tSays = (k, v) => typedWords(IMP_LABELS[k] || AG_SAYS[k] || 'an answer', /^(yes|no|done|pending|invited|unsolicited|asking|median)$/.test(v) ? '' : k === 'start' ? fmtShort(v) : v).replace(/^gst/, 'GST');
   const tWho = x => { const more = [x.email, x.phone].filter(Boolean).join(', '); return x.legal_name ? x.legal_name + (more ? ` (${more})` : '') : more; };
@@ -27221,7 +27541,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (carry.camp && (old.brought || campMade(old.campaign)) && old.campaign && !same(bare(old.campaign), bare(carry.camp))) out.push('another campaign');
     return out;
   }
+  // 133: the insulation, heating and windows questions, and a heat pump that stays with the house but isn't under Heating
+  function tWarm(off) {
+    WARMUI.wire(main()); if (T.locked || !WARMUI.on(T.ag, T.an)) return;
+    WARMUI.pump($('#tPump'), { an: () => { tCollect(); return T.an; }, off: off || (() => { const x = $('[data-tmulti="chattels"][value="Heat pump"]', main()); if (x && x.checked) x.click(); }) });
+  }
   function tBind1() {
+    tWarm();
     tApprLinkBind();
     tApSugLoad();
     // choosing a file keeps what Tim typed (the form as first drawn is the baseline: only what differs from it is carried) and a pending
@@ -27566,6 +27892,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const unsigned = T.people.filter(p => (p.legal_name || '').trim() && !p.signed_at);
       if (T.quick) { const e = tFilled(T); if (e) return tErr(e); }   // 122: the short page asks for everything Next asks for, ownership and the four questions too
       for (const p of [0, 1]) { const e = tValidate(p); if (e) return tErr(e + ` (page ${p + 1})`); }
+      { const e = tPumpGap(T); if (e) return tErr(e); }   // 133: asked about before it goes to them
       if (unsigned.some(p => !EMAIL_RE.test(p.email || ''))) return tErr('Add an email on page 1 for everyone still to sign, so they can sign in.');
       // signing at a distance: each person needs their own email (Tim, 26 November 2026); the database refuses a shared one too (029)
       { const named_ = T.people.filter(p => (p.legal_name || '').trim()), ems = named_.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean);
@@ -27573,7 +27900,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const guideDone = (T.an.guide || []).length >= GUIDE.length, acksDone = (T.an.acks || []).length >= acksList(T.c).length, legal = ['have', 'waive'].includes(tLawNow()); if (T.ag.status === 'parked' && !legal) return tErr('It is with their lawyer. Record the legal advice choice first, then send it.');
       // who owns it and the property questions are theirs to answer: with any still to come, they start at the page that asks, and go on from there.
       // Once one of them has signed here nothing more is written on it, and the next one opens at Before you sign (loadVendor)
-      if (unsigned.length === T.people.filter(p => (p.legal_name || '').trim()).length) T.an._step = agAsks(T.an) || (!guideDone ? 6 : (!acksDone || !legal) ? 7 : 9);
+      if (unsigned.length === T.people.filter(p => (p.legal_name || '').trim()).length) T.an._step = agAsks(T.an, T.ag) || (!guideDone ? 6 : (!acksDone || !legal) ? 7 : 9);
       { const me = T; if (!(await tSave())) return T === me && tOn() ? undefined : toast('Not sent to their phones: you left the page first. Open the agreement and send it again.', 'err', 6000); }
       if (tHeld(T.ag.status)) { tShow(2); return tErr(T_HELD); }
       if (legal) await tRecordLegal();
@@ -27683,7 +28010,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const scheduleSec = (cfg.schedule && (cfg.schedule.phases || []).length ? `<h2>Campaign schedule</h2>${scheduleHTML(cfg.schedule)}` : '')
       + (BUYD.has8(cfg.mdev) ? `<h2>Marketing development</h2><div class="card">${BUYD.schedule8HTML(cfg.mdev, { esc })}</div>` : '');
     // Screen economy (Tim, 3 December 2026): empty rows stop taking a line each; they are named once, on one line
-    const descRows = [['Construction', [an.pBuild, an.pPark, an.pHeat].map(x => String(x || '').trim()).filter(Boolean).map(esc).join(' · ')],
+    const warm = window.WARM.rows(an), descRows = [['Construction', [an.pBuild, an.pPark, warm ? '' : an.pHeat].map(x => String(x || '').trim()).filter(Boolean).map(esc).join(' · ')],
+      ...(warm || []).map(([h, l]) => [h, l.map(esc).join('<br>')]),
       ['Buyers will love', esc(an.pLove || '')],
       ['Chattels', `${esc((an.chattels || []).join(', '))}${an.chatOther ? ((an.chattels || []).length ? '. ' : '') + esc(an.chatOther) : ''}`],
       ['Work done', an.work === 'yes' ? esc(an.workDetail || '') : an.work === 'no' ? 'None known' : ''],
@@ -27993,9 +28321,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         reno: d.work === 'yes' ? { d: d.workDetail || '' } : d.work === 'no' ? { d: 'None known' } : null,
         era: yr >= 1995 && yr <= 2004 ? { a: 'yes', d: `Built about ${yr}` } : null,
         hazard: haz ? { a: 'yes', d: haz } : null,
-        // insulation is not filled in from the "Heating and insulation" note: that note also covers heating, so the vendors answer it
+        // insulation, glazing and the fire are never filled in: what the agreement says is offered under each, for the vendors to use (133, vfStep)
       },
-      facts: [['Type', d.pType], ['Year built', d.pYear], ['Bedrooms / bathrooms', d.pBed || d.pBath ? `${d.pBed || '?'} / ${d.pBath || '?'}` : ''], ['Floor / land area', d.pFloor || d.pLand ? `${d.pFloor || '?'} m² / ${d.pLand || '?'} m²` : ''], ['Construction', d.pBuild], ['Parking', d.pPark], ['Heating and insulation', d.pHeat],
+      facts: [['Type', d.pType], ['Year built', d.pYear], ['Bedrooms / bathrooms', d.pBed || d.pBath ? `${d.pBed || '?'} / ${d.pBath || '?'}` : ''], ['Floor / land area', d.pFloor || d.pLand ? `${d.pFloor || '?'} m² / ${d.pLand || '?'} m²` : ''], ['Construction', d.pBuild], ['Parking', d.pPark], ...window.WARM.short(d),
         ['Chattels included', (d.chattels || []).join(', ') + (d.chatOther ? '. ' + d.chatOther : '')],
         ['Work done and consents', d.work === 'yes' ? d.workDetail : d.work === 'no' ? 'None known' : ''], ['Weathertightness', d.wt === 'yes' ? d.wtDetail : d.wt === 'no' ? 'No issues known' : ''],
         ['Methamphetamine', d.meth === 'yes' ? d.methDetail : d.meth === 'no' ? 'None known' : ''], ['Defects, notices or requisitions', d.def === 'yes' ? d.defDetail : d.def === 'no' ? 'None known' : ''], ['Hazards for visitors', haz]].filter(x => x[1]),
@@ -28242,6 +28570,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     main().innerHTML = `<section class="screen active" data-signed${i === 3 && !iSigned(fm) ? ' data-signing' : ''}>${h}<div class="err"></div></section>`;
     dvWire({ id: 'vfDv' });
+    if (!locked && (i === 1 || i === 2)) { const w = window.WARM.offers(ANS); WARMUI.offers([['insulation', w.insulation], ['glazing', w.glazing], ['burner', w.burner, { yes: 'input[name="vq_burner"][value="yes"]' }]].filter(x => vfPre(x[0]) !== 'inspection').map(([k, t, o]) => ['#vqd_' + k, t, o])); }
     const fu = () => { const c = $('input[name="vfFile"]:checked'); if ($('#vfChWrap')) $('#vfChWrap').hidden = !(c && c.value === 'changed'); };
     $$('input[name="vfFile"]').forEach(r => r.addEventListener('change', fu));
     const tu = () => { const c = $('input[name="vfTen"]:checked'); if ($('#vfHHWrap')) $('#vfHHWrap').hidden = !(c && c.value !== 'no'); };
@@ -28428,6 +28757,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           const d = $('[data-hsd]', el); if (d) { d.addEventListener('input', () => { el.dataset.t = '1'; if (el.dataset.f2 === '1') { el.dataset.f2 = '0'; sync(); } }); d.addEventListener('change', sync); } });
         hGo(1);
       }
+      { const w = window.WARM.offers(ag.answers); WARMUI.offers(['gtype', 'under', 'heater'].map(k => [`[data-hw="${k}"]`, w[k]]).concat(['c2', 'c3', 'u2', 'u3', 'w1'].map(k => [`[data-hs="${k}"]`, w[k]]))); }   // 133: offered, never filled in
       $('#hSave').addEventListener('click', async () => { read(); await must(sb.from('property_forms').update({ agent_data: ad }).eq('id', fid)); toast('Saved'); });
       $('#hReady').addEventListener('click', async () => {
         read();
@@ -28536,7 +28866,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     power: { no: ['How is it powered instead? e.g. solar, off grid', 1] },
     internet: { text: 'e.g. fibre, wireless broadband, or none' },
     insulation: { text: 'Where it is, e.g. ceiling and underfloor, walls unknown', copy: 'pHeat', link: 'Your heating and insulation note above goes on the agreement. Here, just where the insulation is.' },
-    glazing: { text: 'e.g. double glazed throughout, or single glazed bedrooms' },
+    glazing: { text: 'e.g. double glazed throughout, or single glazed bedrooms', copy: 'hWin' },
     hai: { yes: ['What is registered, e.g. a B&B?'], fu: [{ id: 'ccc', l: 'Code Compliance Certificate', q: 'Does a Code Compliance Certificate exist?', opts: YNU }] },
     burner: { yes: ['What kind of fire, and where? e.g. wood burner in the lounge'], fu: [{ id: 'ccc', l: 'Code Compliance Certificate', q: 'Does it have a Code Compliance Certificate?', opts: YNU },
       { id: 'avail', l: 'Certificate available', q: 'Is that certificate available?', opts: YN2, when: s => s.fu.ccc === 'yes' }] },
@@ -29060,7 +29390,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (dp) more += `<label class="f" for="idd_${k}">${esc(dp[0])} <span class="opt">(${dp[1] ? 'the vendors are asked for this' : 'optional'})</span></label><textarea id="idd_${k}" maxlength="${INSP_MAX}" data-itext="d:${esc(k)}" data-is="det">${esc(s.det || '')}</textarea>`;
     if (sp.kind === 'meth') notes += '<p class="small ihint">Both parts matter: Yes to either makes the answer Yes. No is only noted when both are No.</p>';
     if (sp.kind === 'meth' && s.legacy && !methA(s)) notes += `<p class="small iconf ilegacy">Your earlier note answered this as one question: ${esc(ynuText(s.legacy))}. It stays until you answer both parts above.${['yes', 'no'].includes(INS.facts.meth) ? ` The agreement's page 1 fact says: ${esc(INS.facts.meth === 'yes' ? 'Yes' : INSP_YN.meth[1])}.` : ''}</p>`;
-    if (k === 'burner' && /wood ?burner|wood ?fire|log ?burner|fireplace|\bfire\b|pellet/i.test(String(INS.facts.pHeat || ''))) notes += '<p class="small ilink">You mentioned a fire under heating.</p>';
+    if (k === 'burner' && inspWarm().burner) notes += `<p class="small ilink">The file says: ${esc(inspWarm().burner)}</p>`;
+    else if (k === 'burner' && /wood ?burner|wood ?fire|log ?burner|fireplace|\bfire\b|pellet/i.test(String(INS.facts.pHeat || ''))) notes += '<p class="small ilink">You mentioned a fire under heating.</p>';
     const dk = inspHeld(k);
     if (dk) notes += `<div class="card warnc tight idiff" data-idiff="${esc(k)}"><p class="small" style="margin:0">Your declaration note and the agreement's page 1 fact say different things. Choose which is right. Until you do, the page 1 fact is not changed.</p>
       <div class="fact"><div class="k">Declaration note</div><div class="v" style="font-weight:400">${esc(inorm(INS.decl[k]) ? inspVal(k, INS.decl[k]) : 'Not answered')}</div></div>
@@ -29113,12 +29444,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // never filled in): the defects note for the faults question, the insulation part of the heating note for the insulation one
   const inspCopyFrom = k => { const F = INS.facts;
     if (k === 'faults') return F.def === 'yes' ? String(F.defDetail || '').trim() : F.def === 'no' ? 'None known' : '';
-    if (k === 'insulation') return String(F.pHeat || '').trim();   // the whole note, for Tim to edit
+    if (k === 'insulation') return inspWarm().insulation || String(F.pHeat || '').trim();   // the whole note, for Tim to edit
+    if (k === 'glazing') return inspWarm().glazing || '';
     return ''; };
-  const INSP_COPY_L = { faults: 'Copy from the defects question', insulation: 'Copy my heating and insulation note' };
+  // 133: what the file's own answers about insulation, heating and windows can offer here
+  const inspWarm = () => window.WARM.offers(Object.fromEntries(window.WARM.KEYS.map(k => { const x = profileFact(INS.profile || [], k); return [k, x && typeof x.value === 'string' ? x.value : '']; })));
+  const inspCopyL = k => k === 'faults' ? 'Copy from the defects question' : k === 'glazing' || inspWarm().insulation ? 'Use what the file says' : 'Copy my heating and insulation note';
   function inspCopyPaint() {
     $$('[data-icopybox]').forEach(el => { const k = el.dataset.icopybox, src = inspCopyFrom(k);
-      el.innerHTML = src && !String(inspS(k).det || '').trim() ? `<button class="btn ghost iuse" type="button" data-icopy="${esc(k)}">${esc(INSP_COPY_L[k])}: ${esc(src)}</button>` : ''; });
+      el.innerHTML = src && !String(inspS(k).det || '').trim() ? `<button class="btn ghost iuse" type="button" data-icopy="${esc(k)}">${esc(inspCopyL(k))}: ${esc(src)}</button>` : ''; });
   }
   // the differences to show: a "no hazards" difference only while the hazard answer is still No (after Unknown or Yes it no
   // longer stands, so it is never offered for "Use mine")
@@ -30193,7 +30527,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>Property Description and client answers</h2>
       <div class="card"><table class="sum">
         ${row('Property', `${esc(an.pBed || '?')} bed, ${esc(an.pBath || '?')} bath ${esc((an.pType || '').toLowerCase())}, ${esc(an.pFloor || '?')}m² on ${esc(an.pLand || '?')}m², built ${esc(an.pYear || '?')}`)}
-        ${row('Construction', [an.pBuild, an.pPark, an.pHeat].filter(Boolean).map(esc).join(' · '))}
+        ${row('Construction', [an.pBuild, an.pPark, window.WARM.has(an) ? '' : an.pHeat].filter(Boolean).map(esc).join(' · '))}
+        ${(window.WARM.rows(an) || []).map(([h, l]) => row(h, l.map(esc).join('<br>'))).join('')}
         ${row('Chattels', esc((an.chattels || []).join(', ')) + (an.chatOther ? '. ' + esc(an.chatOther) : ''))}
         ${row('Work done', an.work === 'yes' ? esc(an.workDetail) : an.work === 'no' ? 'None known' : 'Not answered yet')}
         ${row('Weathertightness', an.wt === 'yes' ? esc(an.wtDetail) : an.wt === 'no' ? 'No issues known' : 'Not answered yet')}
@@ -35610,7 +35945,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     shortDay: t => shortDay(t), longDay: d => apValidWords(d), nzDay: t => nzDayOf(t), now: () => AP_NOW(), addDays: (d, n) => OF.addDays(d, n), plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), portalNav: p => portalNav(p), pickBlock: st => addrPickerBlock(st), clean: () => { JDIRTY = false; }, keep: () => KEEP,
     sentData: id => apSentData(id, true), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), expired: s => apExpired(s), versionUrl: (c, v) => apVersionUrl(c, v), shareLive: n => apShareLive(n), apsKeep: (id, s) => apsKeepSend(id, s, false), agKeep: (id, s) => agKeepSend(id, s), agentLoad: () => mlAgentLoad(), agentDetail: (...a) => viewAgentDetail(...a), given: evs => appraisalGiven(evs), givenPut: (id, d) => appraisalGivenPut(id, d), viewTable: (...a) => viewTable(...a), propsGone: () => propsGoneQuick(), repTabs: on => repTabs(on),
     // the appointment itself (T): its boxes, its checks, its saving, and its signing page's parts
-    TF, ID_PHOTO, chattels: CHATTELS_DEFAULT, front: () => tFront(), feePart: () => tFeePart(), feeShape: f => tFeeShape(f), feeGap: () => tFeeGap(T),collect: () => tCollect(), save: () => tSave(), saved: () => tSaved(), show: p => tShow(p), validate: p => tValidate(p), filled: t => tFilled(t), err: m => tErr(m), reveals: () => tReveals(), tKeep: () => tKeep(), page3: () => tPage3(), bind3: () => tBind3(), counterDraw: (b, o) => counterDraw(b, o),
+    TF, ID_PHOTO, chattels: CHATTELS_DEFAULT, front: () => tFront(), feePart: () => tFeePart(), warm: off => tWarm(off), feeShape: f => tFeeShape(f), feeGap: () => tFeeGap(T), collect: () => tCollect(), save: () => tSave(), saved: () => tSaved(), show: p => tShow(p), validate: p => tValidate(p), filled: t => tFilled(t), err: m => tErr(m), reveals: () => tReveals(), tKeep: () => tKeep(), page3: () => tPage3(), bind3: () => tBind3(), counterDraw: (b, o) => counterDraw(b, o),
     steer: (b, n) => { onBack = b; onNext = n; }, at: p => portalAt(p), inPerson: on => { INPERSON_VIEW = on; } });
   // the dunnerstunner reports page (report-links-ui.js; report-links-core.js for the rules): every link to the public report, and its QR codes. It writes nothing itself
   const RLU = window.RLINKSUI({ $, $$, esc, main, top, header, actions, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), fn: SB_URL + '/functions/v1/sales-report', key: SB_KEY, save: (b, n, t) => ngSave(b, n, t), who: (...a) => arWhoPick(...a), begin: (b, id, subs) => arStart(b, 'person', id, 'seller', subs) });
@@ -35661,7 +35996,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a draft agreement: the agreement's own words for the ones he is likeliest to change on two devices
     { const N = { 'c:ask': 'The price for the commission example', 'c:flat': 'The commission', 'c:thr': 'The commission', 'c:pct': 'The commission', 'c:aboveAmt': 'The commission', 'c:aboveType': 'How the commission works', 'c:thr2': 'The commission', 'c:pct2': 'The commission', 'c:min': 'The commission', 'c:start': 'The commencement date', 'c:method': 'The method of sale', 'c:title': 'The title reference', 'c:owners': 'The registered owners', campaign: 'The marketing campaign', brought: 'The campaign is for', schedule: 'The steps', address: 'The address', people: 'Who\'s selling', 'a:pLove': 'What buyers will love' }, 
         // these go when he leaves the box, never half typed: the figures, and what the property's own file takes from the agreement
-        FIG = ['c:ask', 'c:flat', 'c:thr', 'c:pct', 'c:aboveAmt', 'c:thr2', 'c:pct2', 'c:min', 'c:apprUrl', 'c:start', 'c:title', 'c:owners', 'a:pLove', 'a:chatOther'].concat(DESC_FIELDS.map(([k]) => 'a:' + k));
+        FIG = ['c:ask', 'c:flat', 'c:thr', 'c:pct', 'c:aboveAmt', 'c:thr2', 'c:pct2', 'c:min', 'c:apprUrl', 'c:start', 'c:title', 'c:owners', 'a:pLove', 'a:chatOther'].concat(DESC_FIELDS.map(([k]) => 'a:' + k), window.WARM.KEYS.map(k => 'a:' + k));
+      window.WARM.KEYS.forEach(k => { N['a:' + k] = window.WARM.LABEL[k]; });
       const field = f => ({ label: N[f] || 'An answer in the agreement', say: v => typeof v === 'boolean' ? (v ? 'Ticked' : 'Not ticked') : f === 'campaign' && v ? computeCampaign(v).title : KEEP_SAY(v), type: FIG.includes(f) ? 'fig' : 'words', both: /^a:.*(Detail|Other|pLove)$/.test(f) });
       KEEP.kind('agr', { field, send: (id, s) => agKeepSend(id, s) }); KEEP.kind('agl', { local: true, field }); }
     // 123: Home and sellers in Doc signer: id is the home, or the home and the offer. The figures' way: a box goes when he leaves it, never half typed
@@ -39098,7 +39434,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // entity, the description keys and the disclosure keys below, and the people. From a saved Questions before we meet (prelisting_before
   // and _after 001/002, person_link_after 028, qa_from_prelisting 028): the address, the contact's name and email, and (on submit only)
   // the questionnaire's owners and answers.
-  const AG_FILE_KEYS = { c: ['title', 'owners'], an: ['capacity', 'entity', 'pType', 'pYear', 'pBed', 'pBath', 'pFloor', 'pLand', 'pBuild', 'pPark', 'pHeat', 'pLove', 'chattels', 'chatOther', 'work', 'workDetail', 'wt', 'wtDetail', 'meth', 'methDetail', 'def', 'defDetail', 'hazards', 'hazOther'] };
+  const AG_FILE_KEYS = { c: ['title', 'owners'], an: ['capacity', 'entity', 'pType', 'pYear', 'pBed', 'pBath', 'pFloor', 'pLand', 'pBuild', 'pPark', ...window.WARM.KEYS, 'pHeat', 'pLove', 'chattels', 'chatOther', 'work', 'workDetail', 'wt', 'wtDetail', 'meth', 'methDetail', 'def', 'defDetail', 'hazards', 'hazOther'] };
   const blankV = v => v == null || v === false || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
   // the agreement form's page 1 as it opens from a property file (viewTable's fromProp)
   const agFileForm = fp => ({ c: { title: fp.title_ref || '', owners: fp.owners_on_title || '' }, an: Object.assign({}, fp.description || {}, fp.disclosures || {}, fp.ownership || {}) });

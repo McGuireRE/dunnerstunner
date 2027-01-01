@@ -2930,3 +2930,15 @@ Undo: `130_saturday_texts_undo.sql`. Practice run: `tests/saturday-texts-practic
 of the five Saturday hours and `report_texts_weekly(at, hour)` one of them. `report_texts_reply` takes a whole reply of 9, 11, 1, 3 or 5 to one of the sale texts (after the stop rule) and marks its row `TIME: n`;
 the door then calls `report_text_time_send(reply row)` for the answer (purpose `report_time`, which never moves a request's marks). `report_public_texts` takes `{hour}`; the page's state has `hour` and `hours`; the
 lead's texts have `hour`. The job runs `0,30 0-5,20-23 * * *` UTC behind its own condition. Undo: `131_text_time_undo.sql` (the columns stay). Practice run: `tests/text-time-practice.sql`.
+
+## 133: insulation, heating and windows on the agency agreement (built 1 January 2027, NOT applied; needs 057, nothing from 129 to 132). Undo: 133_heating_questions_undo.sql, after the older page is back
+- `agreements.home_questions` (boolean): true when the agreement is asked the questions. False for every agreement sent, signed or ended before; true for drafts never sent, and for every new one. The page holds people to the questions, not the
+  database, as with the four Yes or No questions, so nothing already out can be stopped.
+- Five more keys in `agreements.answers`, `properties.description` and the home's profile (`profile_keys`), each plain words in the one form `src/warm-core.js` writes and reads: `hCeil`, `hUnder`, `hWalls`, `hHeat`, `hWin`.
+  `pHeat` stays, as "Anything else?" (its profile label is now "Heating and insulation notes"). Nothing typed before is moved or changed.
+- Functions: `warm_keys`, `warm_line` (the one line for the export), `fv_warm` (a First visit's taps in the same words as the page: `tests/warm-local.js` compares 4,000 made-up visits). Nobody can call these from outside.
+- Changed: `desc_keys`, `fv_composed_keys`, `fv_compose` (five facts, each with its rooms, in place of the one joined line), `agent_property_export`, and `profile_sync_draft` (none of the five goes onto a draft that isn't asked them).
+- No backfill: a home visited before gets the five when a room or a tap on that visit is next saved.
+- Go-live: this first (the older page takes no notice of it), then every function that builds the agreement's PDF and `doc-prefill`, then the page. Tim makes and sends no agreement in between. Once the page is out, look (read only) for any agreement
+  sent or signed after this went on and before the page did: one of those has never shown the questions, so `home_questions` goes to false on it, by its id, and it can be signed as it was sent.
+  Tests: `warm-local.js`, `warm-practice.sql` (made by `warm-rollback.js`), `warm-core.test.js`, `heating-questions.test.js`.
