@@ -22,7 +22,7 @@
       H.header('List a home', '', 0); H.actions(false);
       H.main().innerHTML = `<div class="view-pad qk" id="qlPage"><h1>List a home</h1><div id="qlTop" hidden></div>
         <label class="f" for="qlAddr">Address</label><input type="text" id="qlAddr" autocomplete="off" maxlength="300" value="${esc(had.address || '')}"><div id="qlMatch"></div><p class="small" id="qlOn" role="status" hidden>On file. Check the owners below.</p>
-        <div id="qlPeople"></div><button class="btn link" type="button" id="qlAdd">+ Add another owner</button>
+        <div id="qlPeople" class="wg"></div><button class="btn link" type="button" id="qlAdd">+ Add another owner</button>
         <div class="toolbar"><button class="btn primary" type="button" id="qlNext">Next</button></div><div id="qlSays" class="small" role="status"></div></div>`;
       const page = $('#qlPage'), addr = $('#qlAddr'), here = () => page.isConnected && seq === H.seq(), tidy = s => String(s || '').replace(/\s+/g, ' ').trim();
       const pull = () => { $$('[data-qlp]', page).forEach(c => { const p = S.people[+c.dataset.qlp], n = $('[data-k=legal_name]', c).value; if (tidy(n) !== tidy(p.legal_name) && p.on) S.people[+c.dataset.qlp] = { legal_name: n, email: $('[data-k=email]', c).value }; else { p.legal_name = n; p.email = $('[data-k=email]', c).value; } }); return S.people; };
@@ -226,7 +226,7 @@
     function tableHTML(T) {
       const c = T.c, an = T.an, fp = H.front(), who = Q.names(named(T)) || 'They', two = named(T).length > 1, miss = !T.offered && F.missing(c), other = an.prior === 'yes' ? Q.and((an.priorAgencies || []).map(x => x.agency).filter(Boolean)) || 'Yes' : 'None', stays = (an.chattels || []).concat(an.chatOther ? [an.chatOther] : []);
       const lim = H.limAmt(c), adm = H.adminAmt(c), radio = (k, v, t) => `<label class="ichip"><input type="radio" name="t_an_${k}" data-an="${k}" value="${v}"${an[k] === v ? ' checked' : ''}><span>${t}</span></label>`, act = (an.capacity || 'Owners') !== 'Owners' || an.gst === 'yes';
-      return `<h1>At the table</h1><div class="ttabs" hidden></div><div class="card qk-rows">
+      return `<h1>At the table</h1><div class="ttabs" hidden></div><div class="wc"><div><div class="card qk-rows">
           ${row('appr', 'Appraisal', c.appr === 'pending' ? 'Not given yet' : c.apprHow ? 'Given another way' : 'Given', c.apprHow ? esc(Q.howName(c.apprHow)) : '')}
           <div class="qk-row" data-qkrow="fee"><span><span class="small">Your fee</span><strong id="qtFee"></strong><span class="small" id="qtEx"></span></span>${miss || T.offered ? '' : '<button class="btn link" type="button" data-qkchg="fee" aria-expanded="false" aria-label="Change: Your fee">Change</button>'}</div><div id="qtFeeBox"${miss || T.offered || T.qFee ? '' : ' hidden'}>${H.feePart()}</div>
           ${row('costs', 'Costs on signing', lim || adm ? [lim ? `LIM ${cash(lim)}` : '', adm ? `administration fee ${cash(adm)}` : ''].filter(Boolean).join(', ') : 'None', lim || adm ? 'Including GST' : '')}
@@ -236,11 +236,13 @@
           ${row('stays', 'What stays with the house', nm(stays.join(', ') || 'Nothing listed'), '')}
           ${row('haz', 'Hazards for visitors', nm(Q.hazards(an)), '')}
           ${row('visits', 'Visits to the home', esc(Q.visits(an)), an.vNotes ? nm(an.vNotes) : '')}</div>
+        </div><div>
         <div class="choices">${H.TF.check('an', 'titleOk', `${nm(who)} ${two ? 'own' : 'owns'} it and can sell it`, 'They\'re the registered owners or authorised to sell, and no one else has an interest (such as a mortgagee sale, estate or relationship property claim). Clause 9.1.1')}</div>
         <details class="sg-fold"${shut(act)}><summary>A trust or company, someone acting for them, or GST</summary><div class="choices">${[['Owners', 'They own it personally'], ['Trustee', 'As trustees of a trust'], ['Director', 'As directors of a company'], ['Authorised signatory, agent or attorney', 'On someone else\'s behalf']].map(([v, t]) => H.TF.radio('an', 'capacity', v, t, '', 'Owners')).join('')}</div>
           <div data-treveal="an:capacity:Trustee|Director|Authorised signatory, agent or attorney">${H.TF.text('an', 'entity', 'Name of the trust, company or person they act for')}</div><div class="f">GST registered for this sale?</div><div class="choices two">${H.TF.radio('an', 'gst', 'no', 'No', '', 'no')}${H.TF.radio('an', 'gst', 'yes', 'Yes', '', 'no')}</div><div data-treveal="an:gst:yes">${H.TF.text('an', 'gstNo', 'GST number', { im: 'numeric' })}</div></details>
         <div class="card qk-qs">${QS.map(([k, q, more, dl]) => `<div class="qk-q" role="radiogroup" aria-labelledby="qq_${k}"><span id="qq_${k}"><strong>${q}</strong><span class="small">${more}</span></span><div class="ipick two choices">${radio(k, 'no', 'No')}${radio(k, 'yes', 'Yes')}</div></div><div data-treveal="an:${k}:yes">${H.TF.area('an', k + 'Detail', dl)}</div>`).join('')}</div>
-        <details class="sg-fold" id="qtWait"><summary>Can wait</summary><div class="qk-wait">${[['rooms', 'Rooms and sizes'], ['title', 'Title reference'], ['mkt', 'Marketing'], ['buyers', 'Interested buyers'], ['access', 'Access notes']].map(([k, t]) => `<button class="btn link" type="button" data-qkchg="${k}">${t}</button>`).join('')}${H.plink(`properties/${T.ag.property_id}`, 'Photos', 'btn link')}${H.plink(`properties/${T.ag.property_id}/appraisal/new`, 'Questionnaire', 'btn link')}</div></details>`;
+        <details class="sg-fold" id="qtWait"><summary>Can wait</summary><div class="qk-wait">${[['rooms', 'Rooms and sizes'], ['title', 'Title reference'], ['mkt', 'Marketing'], ['buyers', 'Interested buyers'], ['access', 'Access notes']].map(([k, t]) => `<button class="btn link" type="button" data-qkchg="${k}">${t}</button>`).join('')}${H.plink(`properties/${T.ag.property_id}`, 'Photos', 'btn link')}${H.plink(`properties/${T.ag.property_id}/appraisal/new`, 'Questionnaire', 'btn link')}</div></details>
+        </div></div>`;
     }
     function tableBind(T) {
       const fee = () => { const cfg = Object.assign({}, T.c); $$('#tFeeBoxes [data-c]').forEach(i => { cfg[i.dataset.c] = i.value.trim(); }); const m = T.offered ? F.missing(T.c) : F.missing(cfg), ask = parseFloat(String(cfg.ask || '').replace(/[^0-9.]/g, '')) || 0;
@@ -256,10 +258,12 @@
       <label class="f" for="idt_${esc(key)}">Photo ID <span class="opt">(the type only; no number is kept)</span></label><select id="idt_${esc(key)}" data-idtype="${esc(key)}"><option value="">Choose</option>${H.ID_PHOTO.map(([k, l]) => `<option value="${k}"${k === LIC ? ' selected' : ''}>${l}</option>`).join('')}</select>
       <div class="toolbar"><button class="btn link" type="button" data-noid="${esc(key)}" data-noname="${esc(name)}">Sign without an ID check</button></div></div>`;
     const allTick = (id, k, t, n, of) => `<label class="choice cb"><input type="checkbox" id="${id}" data-qkall="${k}"${of && n >= of ? ' checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span><span class="cd" data-qkn="${k}"${k === 'guide' ? ' id="tGuideCount"' : ''}>${n} of ${of}</span></span></label>`;
-    const signHTML = o => `<h1>Sign</h1><div class="ttabs" hidden></div>${o.paused}${o.front}<div class="toolbar">${o.pdf}</div>
+    const signHTML = o => `<h1>Sign</h1><div class="ttabs" hidden></div>${o.paused}<div class="wc"><div>${o.front}<div class="toolbar">${o.pdf}</div>
+      </div><div>
       <div class="card qk-tick">${allTick('qsGuide', 'guide', `We've been through the ${o.guides} parts`, o.guided, o.guides)}<details class="sg-fold" id="qsParts"><summary>See each part</summary>${o.guideRows}</details></div>
       <div class="card qk-tick">${allTick('qsAcks', 'acks', `All ${o.acks} things happened, guides given`, o.acked, o.acks)}<div id="qsList">${o.ackRows}</div></div>
-      <h2>Legal advice</h2>${o.lawPick}${o.cancels}<h2>Signatures</h2>${o.signers}
+      <h2>Legal advice</h2>${o.lawPick}
+      </div></div>${o.cancels}<h2>Signatures</h2>${o.signers}
       ${o.toSign ? '<div class="toolbar"><button class="btn ghost" type="button" id="tSendPhones">Send to their phone instead</button></div>' : ''}`;
     // one tick for the whole list, kept in step with each one. Every one of them is the same box, with the same answer kept, as on the full page
     function signBind() {
