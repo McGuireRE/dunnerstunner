@@ -149,7 +149,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   expect(s.tiles === 4 && s.charts.join() === 'median,days_to_sell,sales,bands', 'the market tiles and charts: ' + JSON.stringify([s.tiles, s.charts]));
   expect(s.opinion === '$555,000 to $595,000' && /^In today's market, buyers are expected to pay between$/.test(s.opinKick), 'the opinion of price card: ' + JSON.stringify([s.opinion, s.opinKick]));
   expect(s.brack === '80% of buyers' && s.steps === 3 && s.methods === 0 && s.ways === 8, 'the buyer wave with its bracket, the steps and the ways to sell: ' + JSON.stringify([s.brack, s.steps, s.methods, s.ways]));
-  expect(s.plans.length >= 3 && s.plans.filter(x => x[1]).map(x => x[0]).join() === 'premium' && s.planTicks >= 5 && !s.planSwipes && s.panel && s.close === 'When you\'re ready, so is Tim', 'the list, open, with a button for each package and the recommended one ticked, the panel and the closing line: ' + JSON.stringify([s.plans, s.planTicks, s.close]));
+  expect(s.plans.length === 4 && s.plans[0][0] === '' && s.plans.filter(x => x[1]).map(x => x[0]).join('|') === '' && s.plans[0][1] && s.planTicks === 0 && !s.planSwipes && s.panel && s.close === 'When you\'re ready, so is Tim', 'the list, open, on Build your own with a button for each package beside it, the panel and the closing line: ' + JSON.stringify([s.plans, s.planTicks, s.close]));
   expect(s.planPrice >= 20, 'the total in large type: ' + s.planPrice);
   expect(s.reviews === 3 && s.buyers === 3, 'reviews and the ideal buyers drawn: ' + JSON.stringify([s.reviews, s.buyers]));
   expect(s.homeImgs.length === 3 && s.homeImgs.every(x => x.blob) && s.homeImgs[0].ok && s.homeImgs[0].w > 200, 'phone: the mockup\'s own photos have loaded, with real size: ' + JSON.stringify(s.homeImgs));
@@ -175,9 +175,9 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   await p.evaluate(() => document.querySelector('.mk-dot[data-n="3"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await wait(p, 900);
   out.dot = await p.evaluate(() => { const c = document.querySelector('.apv-comp[data-n="3"]'), r = c.getBoundingClientRect(); return { shown: !c.hidden, inView: r.top < innerHeight && r.bottom > 0, all: document.querySelectorAll('.apv-comp:not([hidden])').length }; });
   expect(out.dot.shown && out.dot.inView && out.dot.all === 6, 'a price dot opens its home (the list shows everything again): ' + JSON.stringify(out.dot));
-  // from look 21 (132) the packages are buttons over one open list: nothing swipes, and a tap ticks that package's items
+  // from look 21 (132) Build your own and the packages are buttons over one open list: nothing swipes, and a tap lists what that package gets
   await p.click('#aplPack [data-pkg="digital"]'); await wait(p, 300); out.plan = await p.evaluate(() => [...document.querySelectorAll('.pk-packs [data-pkg]')].map(b => b.dataset.pkg + b.getAttribute('aria-pressed')).sort().join());
-  expect(out.plan === 'digitaltrue,elitefalse,premiumfalse', 'a package is one tap, and says which is on: ' + out.plan); await p.click('#aplPack [data-pkg="premium"]'); await wait(p, 200);
+  expect(out.plan === 'digitaltrue,elitefalse,false,premiumfalse', 'a package is one tap, and says which is on: ' + out.plan); await p.click('#aplPack [data-pkg="premium"]'); await wait(p, 200);
   // the carousel's arrows sit over the photo, with the count in its corner
   out.car = await p.evaluate(() => { const c = document.querySelector('.apv-comp .apv-car'), r = c.getBoundingClientRect(), bt = c.querySelector('.apv-car-btn.next').getBoundingClientRect(), at = c.querySelector('.apv-car-at').getBoundingClientRect();
     return { over: bt.top > r.top && bt.bottom < r.bottom && bt.right <= r.right, count: at.bottom <= r.bottom && at.right <= r.right, text: c.querySelector('.apv-car-at').textContent }; });
