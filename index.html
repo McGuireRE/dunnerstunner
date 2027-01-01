@@ -635,6 +635,12 @@
   .b-lim button { flex: 0 1 auto; min-height: 44px; padding: 6px 10px; border: 1px solid rgba(255,255,255,0.25); border-radius: 4px; background: var(--mid); color: var(--light-text); font: 400 16px/1.25 'Barlow', sans-serif; cursor: pointer; }
   .b-lim button[aria-pressed="true"] { border: 2px solid var(--orange); font-weight: 600; }
 
+  .b-lim-top { margin-top: 0; } .b-lim small { display: block; font-size: 15px; font-weight: 400; } .b-lim-top button { flex: 1 1 0; }
+  .b-holds { list-style: none; margin: 0; padding: 0; } .b-holds li { padding: 12px 0; border-bottom: 1px solid var(--border); } .b-holds b { font-size: 19px; font-weight: 400; color: var(--light-text); } .b-holds b::before { content: '✓'; color: var(--orange); margin-right: 10px; } .b-holds small { display: block; margin: 3px 0 0 26px; font-size: 15px; line-height: 1.45; color: var(--muted); }
+  .b-band-t { margin: 18px 0 0; font-size: 15px; color: var(--muted); }
+  .b-more { margin: 0 0 32px; } .b-more > summary { min-height: 52px; display: flex; align-items: center; gap: 12px; cursor: pointer; font-size: 20px; color: var(--light-text); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); } .b-more > summary::after { content: '+'; margin-left: auto; font-size: 24px; color: var(--orange); } .b-more[open] > summary::after { content: '−'; } .b-more summary small { font-size: 15px; color: var(--muted); }
+  @media (max-width: 560px) { .b-packs-row:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; } .b-packs:has(.b-packs-row > :nth-child(4)) { position: static; } }
+
   .b-stepper {
     display: inline-flex; align-items: center; gap: 0;
     margin-top: 10px;
@@ -949,14 +955,14 @@
     <div class="cover-bg"></div>
     <div class="cover-grid"></div>
     <div class="cover-inner">
-      <div class="cover-eyebrow">Marketing Packages · October 2026</div>
+      <div class="cover-eyebrow">Marketing Packages · January 2027</div>
       <h1>Your property<br>deserves to be<br><em>seen.</em></h1>
-      <p class="cover-sub">McGuire Real Estate offers three distinct marketing packages, each crafted to reach the right buyers locally, nationally and internationally, to deliver the best net result for your home.</p>
+      <p class="cover-sub">McGuire Real Estate offers three distinct marketing packages, each crafted to reach the right buyers locally, nationally and internationally, to deliver the best net result for your home. The LIM report is $425 on top, unless you supply your own.</p>
 
       <div class="cover-packages">
         <div class="cover-pkg" onclick="showPage('digital')">
           <div class="pkg-name">Digital</div>
-          <div class="pkg-price">$3,000<span> incl. GST</span></div>
+          <div class="pkg-price">$2,500<span> incl. GST</span></div>
         </div>
         <div class="cover-pkg highlight" onclick="showPage('premium')">
           <div class="pkg-name">Premium</div>
@@ -964,7 +970,7 @@
         </div>
         <div class="cover-pkg" onclick="showPage('elite')">
           <div class="pkg-name">Elite</div>
-          <div class="pkg-price">$12,000<span> incl. GST</span></div>
+          <div class="pkg-price">$11,000<span> incl. GST</span></div>
         </div>
         <div class="cover-pkg" onclick="showPage('custom')">
           <div class="pkg-name">Your list</div>
@@ -992,8 +998,8 @@
         </div>
         <div class="plan-price-block">
           <div class="plan-price-label">Package Investment</div>
-          <div class="plan-price"><sup>$</sup>3,000</div>
-          <div class="plan-price-gst">Incl. GST</div>
+          <div class="plan-price"><sup>$</sup>2,500</div>
+          <div class="plan-price-gst">Incl. GST, plus the $425 LIM unless you supply it</div>
         </div>
       </div>
     </div>
@@ -1001,7 +1007,7 @@
     <div class="plan-body">
       <div class="included-banner">
         <div class="included-banner-label">Always Included</div>
-        <div class="included-banner-text">All packages include: LIM Report · ID Verification (AML) · Title Search · Agent Photography · Standard & Photo Signage · Open Home Pointers · Dedicated Landing Page · NZ, AU, US, Indian & Thai property portal listings</div>
+        <div class="included-banner-text">All packages include: ID Verification (AML) · Title Search · Agent Photography · Standard & Photo Signage · Open Home Pointers · Dedicated Landing Page · NZ, AU, US, Indian & Thai property portal listings</div>
       </div>
 
       <div class="section-header">Recommended Add-ons (Included)</div>
@@ -1020,7 +1026,7 @@
             <div class="item-check"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l2.5 2.5L9 1" stroke="#EB4A33" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <div class="item-content">
               <div class="item-name">Trade Me Platinum Listing</div>
-              <div class="item-desc">NZ's most-visited property site. $799 to $999, set by expected sale price</div>
+              <div class="item-desc">NZ's most-visited property site. Platinum, its highest tier</div>
               <div class="item-supplier">Trade Me</div>
             </div>
             <div class="item-cost included">Included</div>
@@ -1036,15 +1042,6 @@
           </div>
         </div>
         <div class="items-list">
-          <div class="item">
-            <div class="item-check"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l2.5 2.5L9 1" stroke="#EB4A33" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-            <div class="item-content">
-              <div class="item-name">Premium Flyers Delivered</div>
-              <div class="item-desc">500+ flyers distributed to the local area</div>
-              <div class="item-supplier">Speedprint</div>
-            </div>
-            <div class="item-cost included">Included</div>
-          </div>
           <div class="item">
             <div class="item-check"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l2.5 2.5L9 1" stroke="#EB4A33" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <div class="item-content">
@@ -1138,7 +1135,7 @@
         <div class="plan-price-block">
           <div class="plan-price-label">Package Investment</div>
           <div class="plan-price"><sup>$</sup>6,000</div>
-          <div class="plan-price-gst">Incl. GST</div>
+          <div class="plan-price-gst">Incl. GST, plus the $425 LIM unless you supply it</div>
         </div>
       </div>
     </div>
@@ -1146,7 +1143,7 @@
     <div class="plan-body">
       <div class="included-banner">
         <div class="included-banner-label">Everything in Digital, plus</div>
-        <div class="included-banner-text">All Digital inclusions · LIM Report · ID Verification (AML) · Title Search · Agent Photography · Signage · Open Home Pointers · Landing Page · International Portal Listings</div>
+        <div class="included-banner-text">All Digital inclusions · ID Verification (AML) · Title Search · Agent Photography · Signage · Open Home Pointers · Landing Page · International Portal Listings</div>
       </div>
 
       <div class="section-header">Recommended Add-ons (Included)</div>
@@ -1165,7 +1162,7 @@
             <div class="item-check"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l2.5 2.5L9 1" stroke="#EB4A33" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <div class="item-content">
               <div class="item-name">Trade Me Platinum Listing</div>
-              <div class="item-desc">NZ's most-visited property site. $799 to $999, set by expected sale price</div>
+              <div class="item-desc">NZ's most-visited property site. Platinum, its highest tier</div>
               <div class="item-supplier">Trade Me</div>
             </div>
             <div class="item-cost included">Included</div>
@@ -1266,7 +1263,7 @@
             <div class="item-check"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l2.5 2.5L9 1" stroke="#EB4A33" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <div class="item-content">
               <div class="item-name">The Star · ¼ Page</div>
-              <div class="item-desc">2 issues</div>
+              <div class="item-desc">2 issues, or 3 for a home expected to sell for over $1,000,000</div>
             </div>
             <div class="item-cost included">Included</div>
           </div>
@@ -1274,7 +1271,7 @@
             <div class="item-check"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l2.5 2.5L9 1" stroke="#EB4A33" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <div class="item-content">
               <div class="item-name">The Star · ½ Page</div>
-              <div class="item-desc">2 issues</div>
+              <div class="item-desc">2 issues, or 1 for a home expected to sell for over $1,000,000</div>
             </div>
             <div class="item-cost included">Included</div>
           </div>
@@ -1316,8 +1313,8 @@
         </div>
         <div class="plan-price-block">
           <div class="plan-price-label">Package Investment</div>
-          <div class="plan-price"><sup>$</sup>12,000</div>
-          <div class="plan-price-gst">Incl. GST</div>
+          <div class="plan-price"><sup>$</sup>11,000</div>
+          <div class="plan-price-gst">Incl. GST, plus the $425 LIM unless you supply it</div>
         </div>
       </div>
     </div>
@@ -1429,14 +1426,6 @@
           <div class="item">
             <div class="item-check"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l2.5 2.5L9 1" stroke="#EB4A33" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <div class="item-content">
-              <div class="item-name">The Star · ¼ Page</div>
-              <div class="item-desc">1 issue</div>
-            </div>
-            <div class="item-cost included">Included</div>
-          </div>
-          <div class="item">
-            <div class="item-check"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l2.5 2.5L9 1" stroke="#EB4A33" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-            <div class="item-content">
               <div class="item-name">The Star · ½ Page</div>
               <div class="item-desc">1 issue</div>
             </div>
@@ -1464,15 +1453,7 @@
             <div class="item-check"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l2.5 2.5L9 1" stroke="#EB4A33" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <div class="item-content">
               <div class="item-name">ODT · ¼ Page</div>
-              <div class="item-desc">1 issue</div>
-            </div>
-            <div class="item-cost included">Included</div>
-          </div>
-          <div class="item">
-            <div class="item-check"><svg viewBox="0 0 10 8" fill="none"><path d="M1 4l2.5 2.5L9 1" stroke="#EB4A33" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-            <div class="item-content">
-              <div class="item-name">ODT · ½ Page</div>
-              <div class="item-desc">1 issue</div>
+              <div class="item-desc">2 issues</div>
             </div>
             <div class="item-cost included">Included</div>
           </div>
@@ -1503,20 +1484,19 @@
   <div class="comparison-page">
     <div class="cover-eyebrow" style="margin-bottom:16px;">All Packages</div>
     <h2>Compare <em style="font-style:italic; color:var(--orange)">everything</em></h2>
-    <p class="sub">All packages include your dedicated McGuire agent, LIM report, ID verification, title search, open home support, and international portal listings.</p>
+    <p class="sub">All packages include your dedicated McGuire agent, ID verification, title search, open home support, and international portal listings.</p>
 
     <table class="comp">
       <thead>
         <tr>
           <th style="width:40%; text-align:left">Feature</th>
-          <th class="plan-col">Digital<br><span style="font-family:'Cormorant Garamond',serif; font-size:20px; color:var(--muted); font-weight:300">$3,000</span></th>
+          <th class="plan-col">Digital<br><span style="font-family:'Cormorant Garamond',serif; font-size:20px; color:var(--muted); font-weight:300">$2,500</span></th>
           <th class="plan-col highlighted">Premium<br><span style="font-family:'Cormorant Garamond',serif; font-size:20px; color:var(--orange); font-weight:300">$6,000</span></th>
-          <th class="plan-col">Elite<br><span style="font-family:'Cormorant Garamond',serif; font-size:20px; color:var(--muted); font-weight:300">$12,000</span></th>
+          <th class="plan-col">Elite<br><span style="font-family:'Cormorant Garamond',serif; font-size:20px; color:var(--muted); font-weight:300">$11,000</span></th>
         </tr>
       </thead>
       <tbody>
         <tr class="section-row"><td colspan="4">Always Included</td></tr>
-        <tr class="item-row"><td>LIM Report (DCC), required for every campaign</td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
         <tr class="item-row"><td>ID Verification (AML)</td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
         <tr class="item-row"><td>Title Search (LINZ)</td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
         <tr class="item-row"><td>Agent Photography</td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
@@ -1533,7 +1513,7 @@
         <tr class="item-row"><td>Custom Photo Signage</td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
         <tr class="item-row"><td>Trade Me Platinum Listing</td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
         <tr class="item-row"><td>Premium Brochures (100+)</td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
-        <tr class="item-row"><td>Premium Flyers Delivered (500+)</td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+        <tr class="item-row"><td>Premium Flyers Delivered (500+)</td><td><span class="dash">—</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
         <tr class="item-row"><td>3D Modelling, Tour & Floorplans</td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
         <tr class="item-row"><td>Trade Me Audience Boost</td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
 
@@ -1550,18 +1530,18 @@
         <tr class="item-row"><td>YouTube, Google, Instagram, Facebook & more</td><td><span class="qty-badge">2 Weeks</span></td><td><span class="qty-badge">2 Weeks</span></td><td><span class="qty-badge">3 Weeks</span></td></tr>
 
         <tr class="section-row"><td colspan="4">Print Media</td></tr>
-        <tr class="item-row"><td>The Star · ¼ Page</td><td><span class="dash">—</span></td><td><span class="qty-badge">2 Issues</span></td><td><span class="qty-badge">1 Issue</span></td></tr>
-        <tr class="item-row"><td>The Star · ½ Page</td><td><span class="dash">—</span></td><td><span class="qty-badge">2 Issues</span></td><td><span class="qty-badge">1 Issue</span></td></tr>
+        <tr class="item-row"><td>The Star · ¼ Page</td><td><span class="dash">—</span></td><td><span class="qty-badge">2 Issues*</span></td><td><span class="dash">—</span></td></tr>
+        <tr class="item-row"><td>The Star · ½ Page</td><td><span class="dash">—</span></td><td><span class="qty-badge">2 Issues*</span></td><td><span class="qty-badge">1 Issue</span></td></tr>
         <tr class="item-row"><td>The Star · Full Page</td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="qty-badge">1 Issue</span></td></tr>
         <tr class="item-row"><td>ODT · ⅛ Page</td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="qty-badge">1 Issue</span></td></tr>
-        <tr class="item-row"><td>ODT · ¼ Page</td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="qty-badge">1 Issue</span></td></tr>
-        <tr class="item-row"><td>ODT · ½ Page</td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="qty-badge">1 Issue</span></td></tr>
+        <tr class="item-row"><td>ODT · ¼ Page</td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="qty-badge">2 Issues</span></td></tr>
 
+        <tr class="item-row"><td>LIM Report (DCC), on top unless you supply your own</td><td><span class="qty-badge">$425</span></td><td><span class="qty-badge">$425</span></td><td><span class="qty-badge">$425</span></td></tr>
         <tr class="price-row">
-          <td>Total Investment (incl. GST)</td>
-          <td class="plan-price-cell">$3,000</td>
+          <td>Package price (incl. GST)</td>
+          <td class="plan-price-cell">$2,500</td>
           <td class="plan-price-cell highlighted">$6,000</td>
-          <td class="plan-price-cell">$12,000</td>
+          <td class="plan-price-cell">$11,000</td>
         </tr>
       </tbody>
     </table>
@@ -1578,7 +1558,7 @@
       </div>
 
     <div class="footnote" style="margin-top: 32px;">
-      <span>*Prices may vary with property size, subject to availability. Suppliers may vary, subject to booking. Current to October 2026. McGuire Real Estate Ltd · Licensed REA 2008</span>
+      <span>*For a home expected to sell for over $1,000,000, Premium has three ¼ pages and one ½ page in The Star. Prices may vary with property size, subject to availability. Suppliers may vary, subject to booking. Current to January 2027. McGuire Real Estate Ltd · Licensed REA 2008</span>
       <span style="color: var(--muted)">mcguire.co.nz</span>
     </div>
   </div>
@@ -1590,12 +1570,12 @@
   <div class="builder-page">
     <div class="builder-head">
       <h2>Your marketing</h2>
-      <p>Start from a package, then tick what you'd like. Your total changes as you go.</p>
+      <p>Build your own, or take a package. Your total changes as you go.</p>
     </div>
 
     <div class="builder-grid">
       <div>
-        <div class="b-packs"><div class="b-packs-row" role="group" aria-label="Packages" id="b-packs"></div><p class="b-un"><span id="b-say" role="status"></span><button type="button" id="b-undo" onclick="undoPackage()" hidden>Undo</button><button type="button" onclick="loadPackage(null)">Clear</button></p></div>
+        <div class="b-packs"><div class="b-packs-row" role="group" aria-label="Packages" id="b-packs"></div><p class="b-un"><span id="b-say" role="status"></span><button type="button" id="b-undo" onclick="undoPackage()" hidden>Undo</button><button type="button" id="b-clear" onclick="clearList()">Clear</button></p></div>
         <div id="builder-list"></div>
       </div>
 
@@ -1646,16 +1626,12 @@
   <div class="pp-page"><div id="pp-content"></div></div>
 </div>
 
-<script src="catalogue.js"></script>
-<script src="onboarding/src/plan-core.js"></script>
+<script src="catalogue.js?v=3"></script>
+<script src="onboarding/src/plan-core.js?v=3"></script>
 <script>
 /* Trade Me band used for package sheets: whatever is picked in the builder, else $400k to $1m */
 function tmBand() { return Object.keys(sel).find(k => ITEMS[k] && ITEMS[k].group === 'trademe') || 'tm_mid'; }
-function resolve(items) {
-  const out = {};
-  Object.entries(items).forEach(([k, q]) => { out[k === 'TM' ? tmBand() : k] = q; });
-  return out;
-}
+function resolve(key) { return APL.planItems(key, tmBand(), book); }   // what the package holds: { item: how many }
 function rcTier(s) { return Object.keys(s).find(k => (ITEMS[k] || {}).group === 'rc'); }
 function priceOf(i, s) {
   if (i.id === 'rc_dx') return DX_PRICE[rcTier(s)] || 0;
@@ -1673,7 +1649,10 @@ let sel = { lim: 1 };   // or lim_own: they supply the LIM themselves (plan-core
    screen: never more than the package's price plus what was added, and never more for taking something out.
    AP: a seller here from an appraisal sent before this list: the old prices it was sent with, added up as they always were */
 const AP = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(new URLSearchParams(location.search).get('ap') || '');
-let base = null, book = AP ? 1 : APL.now(), undo = null;
+let base = null, book = AP ? 1 : APL.now(), undo = null, ownList = null, moreOpen = false;   // ownList: their own list, while they look at a package
+/* from price list 3 (Tim, 2 January 2027) the list is their own, with a price on each item, and a package is its own view: what it gets them, with no price on
+   any part, and anything extra on top */
+const NEW = APL.boxed(book), inPack = () => NEW && !!base;
 const plan = () => ({ base, band: tmBand(), sel, book });
 
 function changed() { undo = null; say = ''; renderBuilder(); }
@@ -1682,6 +1661,7 @@ function toggle(id) {
   if (id === 'lim' && !AP) return setLim(!!sel.lim);
   if (i.fixed || i.required) return;
   if (id === 'rc_dx' && !DX_PRICE[rcTier(sel)]) return;
+  if (inPack()) { sel = APL.set(plan(), id, sel[id] ? 0 : 1).sel; return changed(); }
   sel = { ...sel };
   if (sel[id]) { delete sel[id]; }
   else {
@@ -1695,11 +1675,17 @@ function setLim(own) { sel = APL.withLim(plan(), own).sel; changed(); }
 function step(id, d, ev) {
   ev.stopPropagation();
   const i = ITEMS[id];
+  if (inPack()) { sel = APL.set(plan(), id, (sel[id] || 0) + d).sel; return changed(); }
   const q = Math.max(0, Math.min(i.max, (sel[id] || 0) + d)); sel = { ...sel };
   if (q) sel[id] = q; else delete sel[id];
   changed();
 }
+function setBand(b) { const p = APL.recommended(base, b, APL.ticksOf(plan()), book); sel = p.sel; changed(); }
+function clearList() { const p = plan(); undo = Object.keys(sel).length > 1 ? { sel, base } : null; base = null; sel = APL.start(null, tmBand(), book, APL.limOwn(p)).sel; say = undo ? 'Everything came off.' : ''; renderBuilder(); }
 function loadPackage(key) {
+  if (NEW) { const p = plan(), more = base && Object.keys(APL.extra(p)).length > 0; if ((key || null) === base && !more) return; if (!base) ownList = sel;
+    undo = more ? { sel, base } : null; say = more ? 'What you added came off.' : ''; moreOpen = false; const own = APL.limOwn(p);
+    sel = key ? APL.start(key, tmBand(), book, own).sel : APL.withLim({ sel: ownList || {} }, own).sel; base = key || null; return renderBuilder(); }
   const p = plan(), mine = base ? !APL.pure(p) : Object.keys(sel).length > 1;
   undo = (base || mine) && !(key && key === base && !mine) ? { sel, base } : null;   // whatever it takes the place of can be had back
   const band = tmBand();
@@ -1723,54 +1709,67 @@ function totals(s) {
 /* the list as it stands: its total, and the package's saving in it */
 function campaign() {
   const p = APL.price(plan()), name = base ? PACKAGES[base].name : '', pure = base && APL.pure(plan());
+  if (NEW) { const ex = base ? Math.round((p.total - APL.packPrice(base, book) - (sel.lim ? APL.unit('lim', sel, book) : 0)) * 100) / 100 : 0, L = base ? [sel.lim ? `the LIM ${fmt(APL.unit('lim', sel, book))}` : '', ex > 0 ? `extras ${fmt(ex)}` : ''].filter(Boolean) : [];
+    return { total: p.total, saving: p.saving, cap: p.cap, items: p.items, poa: totals(sel).poa, pure, title: base ? name + ' marketing package' : 'Your marketing campaign', why: base ? (L.length ? `${name} ${fmt(APL.packPrice(base, book))}, plus ${L.join(' and ')}.` : '') : p.cap ? `No more than the ${PACKAGES[p.cap].name} package, which has all of this in it.` : '' }; }
   return { total: p.total, saving: p.saving, items: p.items, poa: totals(sel).poa, pure, title: pure ? name + ' marketing package' : 'Your marketing campaign',
     why: !base ? '' : p.saving > 0 ? (APL.whole(plan()) ? `Includes the ${name} package's saving of ${fmt(p.saving)}.` : `Held at the ${name} package's price, plus anything added.`) : pure ? '' : `Each item at its own price, which comes to less than ${name}.` };
 }
 
 function renderBuilder() {
   const list = document.getElementById('builder-list');
-  list.innerHTML = CATALOGUE.slice(1).concat(CATALOGUE[0]).map(s => `
+  const held = inPack() ? resolve(base) : {};
+  const row = i => {
+    const had = inPack() ? held[i.id] || 0 : 0, on = i.fixed || (sel[i.id] || 0) > had, lock = i.fixed || (i.required && AP);
+    const q = (sel[i.id] || 0) - had;   // in a package: what is on top of it
+    const ctrlType = i.group ? 'radio' : '';
+    const label = i.qty ? `${esc(i.name)}: ${q ? qtyLabel(i, q) : 'none'}` : esc(i.name);
+    const dxOff = i.id === 'rc_dx' && !DX_PRICE[rcTier(sel)];
+    const priceTxt = i.fixed ? 'Included' : i.poa ? 'On request'
+      : i.id === 'rc_dx' ? (sel.rc_plat ? 'Included in Platinum' : dxOff ? 'Pick a tier first' : fmt(priceOf(i, sel)))
+      : (i.qty ? fmt(priceOf(i, sel)) + ' each' : fmt(priceOf(i, sel)));
+    return `
+    <div class="b-row ${on ? 'on' : ''} ${lock ? 'fixed' : ''} ${dxOff ? 'fixed off' : ''}" ${lock || i.qty ? '' : `onclick="toggle('${i.id}')"`}>
+      <button type="button" class="b-control ${ctrlType}" ${lock ? 'disabled' : ''}
+        role="${i.group ? 'radio' : 'checkbox'}" aria-checked="${on}" aria-label="${label}"
+        onclick="event.stopPropagation(); ${i.qty ? `step('${i.id}', ${q ? -q : 1}, event)` : `toggle('${i.id}')`}">${ctrlType ? '' : tick}</button>
+      <div>
+        <div class="b-name">${esc(i.name)}</div>
+        ${i.id === 'lim' && !AP ? `<div class="b-lim" role="group" aria-label="LIM report" onclick="event.stopPropagation()"><button type="button" aria-pressed="${!!sel.lim}" onclick="setLim(false)">Tim orders it</button><button type="button" aria-pressed="${!sel.lim}" onclick="setLim(true)">I'll supply it</button></div>` : ''}
+        ${(i.desc || i.sup) && (i.id !== 'lim' || AP) ? `<div class="b-desc">${i.desc ? esc(i.desc) + '. ' : ''}${esc(i.sup)}</div>` : ''}
+        ${i.qty ? `<div class="b-stepper" onclick="event.stopPropagation()">
+            <button type="button" aria-label="Fewer" onclick="step('${i.id}', -1, event)">−</button>
+            <span aria-live="polite">${q ? qtyLabel(i, q) : 'None'}</span>
+            <button type="button" aria-label="More" onclick="step('${i.id}', 1, event)">+</button>
+          </div>` : ''}
+      </div>
+      <div class="b-price ${i.fixed || i.poa || dxOff ? 'inc' : ''}">${priceTxt}${i.qty && q ? `<div class="b-desc">${fmt(priceOf(i, sel) * q)}</div>` : ''}</div>
+    </div>`;
+  };
+  const section = (title, note, body) => `
     <section class="b-section">
-      <h3 class="b-section-title">${s.sec}${s.note ? `<small>${s.note}</small>` : ''}</h3>
-      ${s.items.map(i => {
-        const on = i.fixed || !!sel[i.id], lock = i.fixed || (i.required && AP);
-        const q = sel[i.id] || 0;
-        const ctrlType = i.group ? 'radio' : '';
-        const label = i.qty ? `${esc(i.name)}: ${q ? qtyLabel(i, q) : 'none'}` : esc(i.name);
-        const dxOff = i.id === 'rc_dx' && !DX_PRICE[rcTier(sel)];
-        const priceTxt = i.fixed ? 'Included' : i.poa ? 'On request'
-          : i.id === 'rc_dx' ? (sel.rc_plat ? 'Included in Platinum' : dxOff ? 'Pick a tier first' : fmt(priceOf(i, sel)))
-          : (i.qty ? fmt(priceOf(i, sel)) + ' each' : fmt(priceOf(i, sel)));
-        return `
-        <div class="b-row ${on ? 'on' : ''} ${lock ? 'fixed' : ''} ${dxOff ? 'fixed off' : ''}" ${lock || i.qty ? '' : `onclick="toggle('${i.id}')"`}>
-          <button type="button" class="b-control ${ctrlType}" ${lock ? 'disabled' : ''}
-            role="${i.group ? 'radio' : 'checkbox'}" aria-checked="${on}" aria-label="${label}"
-            onclick="event.stopPropagation(); ${i.qty ? `step('${i.id}', ${q ? -q : 1}, event)` : `toggle('${i.id}')`}">${ctrlType ? '' : tick}</button>
-          <div>
-            <div class="b-name">${esc(i.name)}</div>
-            ${i.id === 'lim' && !AP ? `<div class="b-lim" role="group" aria-label="LIM report" onclick="event.stopPropagation()"><button type="button" aria-pressed="${!!sel.lim}" onclick="setLim(false)">Tim orders it</button><button type="button" aria-pressed="${!sel.lim}" onclick="setLim(true)">I'll supply it</button></div>` : ''}
-            ${(i.desc || i.sup) && (i.id !== 'lim' || AP) ? `<div class="b-desc">${i.desc ? esc(i.desc) + '. ' : ''}${esc(i.sup)}</div>` : ''}
-            ${i.qty ? `<div class="b-stepper" onclick="event.stopPropagation()">
-                <button type="button" aria-label="Fewer" onclick="step('${i.id}', -1, event)">−</button>
-                <span aria-live="polite">${q ? qtyLabel(i, q) : 'None'}</span>
-                <button type="button" aria-label="More" onclick="step('${i.id}', 1, event)">+</button>
-              </div>` : ''}
-          </div>
-          <div class="b-price ${i.fixed || i.poa || dxOff ? 'inc' : ''}">${priceTxt}${i.qty && q ? `<div class="b-desc">${fmt(priceOf(i, sel) * q)}</div>` : ''}</div>
-        </div>`;
-      }).join('')}
-    </section>`).join('');
+      <h3 class="b-section-title">${title}${note ? `<small>${note}</small>` : ''}</h3>
+      ${body}
+    </section>`, secOf = s => section(s.sec, s.note, s.items.filter(i => !NEW || i.id !== 'lim').map(row).join(''));
+  const det = list.querySelector('.b-more'); if (det) moreOpen = det.open;
+  const limSec = NEW ? section('LIM report', '', `<div class="b-lim b-lim-top" role="group" aria-label="LIM report"><button type="button" aria-pressed="${!!sel.lim}" onclick="setLim(false)">Tim orders it<small>${fmt(APL.unit('lim', sel, book))}</small></button><button type="button" aria-pressed="${!sel.lim}" onclick="setLim(true)">I'll supply it<small>$0</small></button></div>`) : '';
+  if (inPack()) {
+    const all = CATALOGUE.slice(1).flatMap(s => s.items).filter(i => i.id !== 'lim'), fit = all.filter(i => i.group !== 'trademe' && APL.fits(plan(), i.id)), n = Object.keys(APL.extra(plan())).length, B = { tm_lo: 'Up to $400,000', tm_mid: 'To $1 million', tm_hi: 'Over $1 million' };
+    list.innerHTML = limSec + section(`What ${esc(PACKAGES[base].name)} gets you`, '', `<ul class="b-holds">${all.filter(i => held[i.id]).map(i => `<li data-holds="${i.id}"><b>${esc(i.name)}${held[i.id] > 1 ? ` × ${held[i.id]}` : ''}</b>${i.desc && i.group !== 'trademe' ? `<small>${esc(i.desc)}</small>` : ''}</li>`).join('')}</ul>
+      <p class="b-band-t">Expected sale price</p><div class="b-lim" role="group" aria-label="Expected sale price">${Object.keys(B).map(b => `<button type="button" aria-pressed="${b === tmBand()}" onclick="setBand('${b}')">${B[b]}</button>`).join('')}</div>`)
+      + `<details class="b-more"${moreOpen || n ? ' open' : ''}><summary>Add to it${n ? ` <small>${n} added</small>` : ''}</summary>${fit.map(row).join('')}</details>` + secOf(CATALOGUE[0]);
+  } else list.innerHTML = limSec + CATALOGUE.slice(1).concat(CATALOGUE[0]).map(secOf).join('');
 
   const order = Object.keys(ITEMS);
   const chosen = Object.entries(sel).filter(([id]) => ITEMS[id]).sort((x, y) => order.indexOf(x[0]) - order.indexOf(y[0]));
-  const { total, saving, poa, why } = campaign(), mixed = base && !APL.pure(plan());
-  document.getElementById('b-packs').innerHTML = Object.keys(PACKAGES).map(k => `<button type="button" aria-pressed="${k === base && !mixed}"${k === base && mixed ? ' class="mix"' : ''} onclick="loadPackage('${k}')">${esc(PACKAGES[k].name)}${AP ? '' : `<small>${k === base && mixed ? 'changed' : fmt(APL.packTotal(k, tmBand(), book, APL.limOwn(plan())))}</small>`}</button>`).join('');
-  document.getElementById('b-say').textContent = say; document.getElementById('b-undo').hidden = !undo;
-  document.getElementById('sum-list').innerHTML = chosen.map(([id, q]) => {
+  const { total, saving, cap, poa, why } = campaign(), more = inPack() ? APL.extra(plan()) : null, mixed = base && !APL.pure(plan());
+  if (NEW) document.getElementById('b-packs').innerHTML = [''].concat(Object.keys(PACKAGES)).map(k => `<button type="button" aria-pressed="${k === (base || '')}" onclick="loadPackage('${k}')">${k ? `${esc(PACKAGES[k].name)}<small>${fmt(APL.packPrice(k, book))}</small>` : 'Build your own<small>item by item</small>'}</button>`).join('');
+  else document.getElementById('b-packs').innerHTML = Object.keys(PACKAGES).map(k => `<button type="button" aria-pressed="${k === base && !mixed}"${k === base && mixed ? ' class="mix"' : ''} onclick="loadPackage('${k}')">${esc(PACKAGES[k].name)}${AP ? '' : `<small>${k === base && mixed ? 'changed' : fmt(APL.packTotal(k, tmBand(), book, APL.limOwn(plan())))}</small>`}</button>`).join('');
+  document.getElementById('b-say').textContent = say; document.getElementById('b-undo').hidden = !undo; document.getElementById('b-clear').hidden = inPack();
+  document.getElementById('sum-list').innerHTML = (more ? `<li><span>${esc(PACKAGES[base].name)} package</span><span>${fmt(APL.packPrice(base, book))}</span></li>` : '') + (more ? chosen.filter(([id]) => more[id] || id === 'lim').map(([id, q]) => [id, more[id] || q]) : chosen).map(([id, q]) => {
     const i = ITEMS[id];
     const label = i.group === 'trademe' ? 'Trade Me Platinum (' + i.desc.replace('Expected sale price ', '') + ')' : i.name;
     return `<li><span>${esc(label)}${i.qty ? ` × ${q}` : ''}</span><span>${i.poa ? 'On request' : fmt(priceOf(i, sel) * q)}</span></li>`;
-  }).join('') + (sel.lim_own ? '<li><span>LIM report</span><span>You supply it</span></li>' : '') + (saving > 0 ? `<li><span>Package saving</span><span>−${fmt(saving)}</span></li>` : '');
+  }).join('') + (sel.lim_own ? '<li><span>LIM report</span><span>You supply it</span></li>' : '') + (saving > 0 ? `<li><span>${cap ? `Down to the ${esc(PACKAGES[cap].name)} package's price` : 'Package saving'}</span><span>−${fmt(saving)}</span></li>` : '');
   document.getElementById('sum-empty').style.display = chosen.length ? 'none' : 'block';
   document.getElementById('sum-total').textContent = fmt(total);
   const quotes = poa.length ? `Plus ${poa.length} item${poa.length > 1 ? 's' : ''} quoted on request.` : '';
@@ -1784,7 +1783,7 @@ function useForListing() {
 }
 
 /* ── Print sheets ── */
-const SHEET_FOOT = '*Prices include GST and may vary with property size, subject to availability. Suppliers may vary, subject to booking. Current to October 2026.<br>McGuire Real Estate Ltd · Licensed REA 2008 · mcguire.co.nz';
+const SHEET_FOOT = '*Prices include GST and may vary with property size, subject to availability. Suppliers may vary, subject to booking. Current to January 2027.<br>McGuire Real Estate Ltd · Licensed REA 2008 · mcguire.co.nz';
 const INCLUDED_LINE = 'Always included at no charge: ' + CATALOGUE[0].items.map(i => i.name).join(', ') + '.';
 
 function sheetHead(title, sub) {
@@ -1805,7 +1804,7 @@ function sheetHead(title, sub) {
     </div>`;
 }
 
-function itemRows(s) {
+function itemRows(s, bare) {   // bare: what a package holds, with no amounts
   let html = '', last = '';
   CATALOGUE.forEach(sec => sec.items.forEach(i => {
     const mine = i.id === 'lim' && s.lim_own, q = mine ? 1 : s[i.id];
@@ -1815,11 +1814,11 @@ function itemRows(s) {
       <td>${esc(i.name)}${i.group === 'trademe' ? `<small>${esc(i.desc)}</small>` : ''}</td>
       <td>${mine ? 'Supplied by you' : esc(i.sup)}</td>
       <td class="c">${i.qty ? qtyLabel(i, q) : '1'}</td>
-      <td class="r">${mine ? '–' : i.poa ? 'On request' : fmt(priceOf(i, s) * q)}</td>
+      ${bare ? '' : `<td class="r">${mine ? '–' : i.poa ? 'On request' : fmt(priceOf(i, s) * q)}</td>`}
     </tr>`;
   }));
   return `<table>
-    <thead><tr><th>Item</th><th>Supplier</th><th class="c">Qty</th><th class="r">Amount</th></tr></thead>
+    <thead><tr><th>Item</th><th>Supplier</th><th class="c">Qty</th>${bare ? '' : '<th class="r">Amount</th>'}</tr></thead>
     <tbody>${html}</tbody></table>`;
 }
 
@@ -1830,9 +1829,16 @@ const PAY_CHOICE = `<div class="ps-pay">
 </div>`;
 const SIGN = PAY_CHOICE + `<div class="ps-sign"><div>Vendor signature</div><div>Date</div></div>`;
 
+/* a package's own price, the LIM on its own line, what was added, and what it all comes to */
+function packLines(key, more, s) {
+  const lim = s.lim_own ? 0 : APL.unit('lim', s, book), own = APL.packPrice(key, book), add = Object.entries(more).filter(([id]) => !ITEMS[id].poa).reduce((t, [id, q]) => t + priceOf(ITEMS[id], s) * q, 0), poa = Object.keys(more).filter(id => ITEMS[id].poa).length;
+  return `<div><span>${PACKAGES[key].name} package, incl. GST</span><span>${fmt(own)}</span></div>${add ? `<div><span>Added</span><span>${fmt(Math.round(add * 100) / 100)}</span></div>` : ''}<div><span>LIM report</span><span>${lim ? fmt(lim) : 'Supplied by you'}</span></div>
+    ${poa ? `<div><span>Items quoted on request</span><span>${poa}</span></div>` : ''}<div class="grand"><span>Total, incl. GST${poa ? '*' : ''}</span><span>${fmt(Math.round((own + add + lim) * 100) / 100)}</span></div>${poa ? '<div><span style="font-size:8.5pt">*Excludes items quoted on request</span><span></span></div>' : ''}`;
+}
 function buildPackageSheet(key) {
   const p = PACKAGES[key];
-  const items = resolve(p.items);
+  if (NEW) { const held = resolve(key); delete held.lim; return sheetHead(`${p.name} marketing package`, p.tagline) + itemRows(held, true) + `<p class="ps-incl">${INCLUDED_LINE}</p><div class="ps-totals">${packLines(key, {}, sel)}</div>` + SIGN; }
+  const items = resolve(key);
   const { total } = totals(items), cost = APL.packTotal(key, tmBand(), book);   // never more than its items come to on their own
   const save = Math.round((total - cost) * 100) / 100;
   return sheetHead(`${p.name} marketing package`, p.tagline) +
@@ -1846,12 +1852,13 @@ function buildPackageSheet(key) {
 }
 
 function buildCustomSheet() {
-  const { total, saving, items, poa, title, pure } = campaign();
+  const { total, saving, cap, items, poa, title, pure } = campaign();
+  if (inPack()) { const held = resolve(base), more = APL.extra(plan()); delete held.lim; return sheetHead(title, PACKAGES[base].tagline) + itemRows(held, true) + (Object.keys(more).length ? '<p class="ps-incl"><b>Added to it</b></p>' + itemRows(more) : '') + `<p class="ps-incl">${INCLUDED_LINE}</p><div class="ps-totals">${packLines(base, more, sel)}</div>` + SIGN; }
   return sheetHead(title, pure ? PACKAGES[base].tagline : 'A campaign built around your property.') +
     itemRows(sel) +
     `<p class="ps-incl">${INCLUDED_LINE}</p>
      <div class="ps-totals">
-       ${saving > 0 ? `<div><span>Value of items if bought separately</span><span>${fmt(items)}</span></div><div><span>Package saving</span><span>−${fmt(saving)}</span></div>` : ''}
+       ${saving > 0 ? `<div><span>Value of items if bought separately</span><span>${fmt(items)}</span></div><div><span>${cap ? `Down to the ${PACKAGES[cap].name} package's price` : 'Package saving'}</span><span>−${fmt(saving)}</span></div>` : ''}
        ${poa.length ? `<div><span>Items quoted on request</span><span>${poa.length}</span></div>` : ''}
        <div class="grand"><span>Campaign total, incl. GST${poa.length ? '*' : ''}</span><span>${fmt(total)}</span></div>
        ${poa.length ? `<div><span style="font-size:8.5pt">*Excludes items quoted on request</span><span></span></div>` : ''}
@@ -1861,18 +1868,18 @@ function buildCustomSheet() {
 function buildCompareSheet() {
   const keys = ['digital', 'premium', 'elite'];
   const cell = (key, id) => {
-    const q = resolve(PACKAGES[key].items)[id]; const i = ITEMS[id];
+    const held = resolve(key), q = held[id] || (id === 'rc_dx' && held.rc_plat ? 1 : 0), i = ITEMS[id];   // Platinum has Digital Exposure in it
     if (!q) return '–';
     return i.qty ? qtyLabel(i, q) : '✓';
   };
   let rows = '', last = '';
   CATALOGUE.slice(1).forEach(sec => sec.items.forEach(i => {
-    if (!keys.some(k => resolve(PACKAGES[k].items)[i.id])) return;
+    if (NEW && i.id === 'lim' || !keys.some(k => resolve(k)[i.id])) return;
     if (sec.sec !== last) { rows += `<tr class="sec"><td colspan="4">${sec.sec}</td></tr>`; last = sec.sec; }
     rows += `<tr><td>${esc(i.name)}</td>${keys.map(k => `<td class="c">${cell(k, i.id)}</td>`).join('')}</tr>`;
   }));
   rows += `<tr><td style="padding-top:8pt"><b style="font-weight:500">Package price, incl. GST</b></td>${keys.map(k =>
-    `<td class="c" style="padding-top:8pt;font-family:'Cormorant Garamond',serif;font-size:15pt;color:#2e2e2e">${fmt(APL.packTotal(k, tmBand(), book))}</td>`).join('')}</tr>`;
+    `<td class="c" style="padding-top:8pt;font-family:'Cormorant Garamond',serif;font-size:15pt;color:#2e2e2e">${fmt(APL.button(k, tmBand(), book))}</td>`).join('')}</tr>` + (NEW ? `<tr><td>LIM report, on top unless you supply your own</td>${keys.map(() => `<td class="c">${fmt(APL.unit('lim', sel, book))}</td>`).join('')}</tr>` : '');
   return sheetHead('Marketing packages compared', 'Digital, Premium and Elite side by side.') +
     `<table><thead><tr><th>Feature</th>${keys.map(k => `<th class="c">${PACKAGES[k].name}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
      <p class="ps-incl">${INCLUDED_LINE}</p>

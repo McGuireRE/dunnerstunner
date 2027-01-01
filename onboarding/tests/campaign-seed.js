@@ -33,7 +33,7 @@ async function open(o) {
     await ctx.route(OB + '?blank=1', r => r.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><title>.</title>' }));   // a page with nothing on it, for put()
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
     await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message + ' @ ' + String(e.stack || '').split('\n').slice(1, 3).join(' | ')));
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|row-level security|Agent only/.test(m.text())) errs.push('console: ' + m.text()); });
     p.on('dialog', d => d.accept()); return { ctx, p };
