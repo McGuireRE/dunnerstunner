@@ -2,7 +2,7 @@
 -- block, so one statement applies them, runs the checks and then raises, which undoes it all. Needs 128. Invented homes, people and figures only; no email is sent.
 do $t$
 declare bad text := ''; n_ok int := 0; j jsonb; s jsonb; f jsonb; d0 jsonb; td date := (now() at time zone 'Pacific/Auckland')::date; pid uuid; aid uuid; aid2 uuid; sid uuid; u uuid; agent text; owner1 text;
-  b_sets text; b_faces text; b_rows text; b_funcs text; o_sets jsonb; old_read jsonb; note constant text := E'Hello Robin,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim';
+  b_faces text; b_rows text; b_funcs text; b_rest text; old_read jsonb; note constant text := E'Hello Robin,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim';
   strip constant text := '("must": (true|false), )|(, "must": (true|false))';
 begin
   select id into u from auth.users order by id limit 1; if u is null then u := '00000000-0000-4000-8000-0000000000e4'; insert into auth.users (id, email) values (u, 'rb-u1@example.com'); end if;
@@ -20,13 +20,15 @@ begin
   select md5(string_agg(public.ask_face(public.ask_for(v), false)::text || public.ask_face(public.ask_for(v), true)::text, '|' order by v.id)) into b_faces from public.appraisal_views v;
   select md5(string_agg(to_jsonb(v)::text, '|' order by v.id)) || (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.signup_settings q) into b_rows from public.appraisal_views v;
   select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
+  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_rest from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('ask_set', 'ask_face');
 
 -- 134: each question on an appraisal is required or can be skipped, in place of one setting for them all (Tim, 1 January 2027: "i would like to select
 -- which questions are required, and which can be skipped"). Two functions learn one more thing about a question: must, true or false. No table, no column
 -- and no row changes. A set written before this has no must, so each of its questions takes the set's old mode: nothing set up or sent behaves differently.
 -- mode is still said, for a page that was open before this: none, must when every question asked is required, and skip otherwise. The same rules as
--- src/asks-core.js (clean, face); tests/asks-local.js compares the two. Needs 128. Goes on BEFORE the page: the page before this one works with it, but
--- the new page with the old functions would lose his choices.
+-- src/asks-core.js (clean, face); tests/asks-local.js compares the two. Needs 128. Goes on BEFORE the page: the page before this one reads
+-- and asks the same with it. Neither old half keeps his choices though: a tab still open on the old page saves without them, so his devices are reloaded once
+-- the page is on, and the new page with the old functions would lose them too.
 set local lock_timeout = '5s';
 do $x$
 declare r record; d text;
@@ -57,7 +59,7 @@ end $x$;
   if coalesce(( b_rows = (select md5(string_agg(to_jsonb(v)::text, '|' order by v.id)) || (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.signup_settings q) from public.appraisal_views v)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no row changed'); end if;
   if coalesce(( b_faces = (select md5(string_agg(regexp_replace(public.ask_face(public.ask_for(v), false)::text || public.ask_face(public.ask_for(v), true)::text, strip, '', 'g'), '|' order by v.id)) from public.appraisal_views v)
     and not exists (select 1 from public.appraisal_views v, jsonb_array_elements(public.ask_face(public.ask_for(v), true)->'qs') e where e->'keep' = 'false'::jsonb and e->'must' is distinct from to_jsonb(public.ask_for(v)->>'mode' = 'must'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('every appraisal asks what it did, and is as strict as it was'); end if;
-  if coalesce(( (select count(*) = 2 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosrc like '%''must''%' and p.proname in ('ask_set', 'ask_face')) and b_funcs <> ''), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('only the two functions changed'); end if;
+  if coalesce(( b_rest = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('ask_set', 'ask_face'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('only the two functions changed'); end if;
   if coalesce(( not has_function_privilege('anon', 'public.ask_set(jsonb)', 'execute') and not has_function_privilege('authenticated', 'public.ask_set(jsonb)', 'execute') and not has_function_privilege('anon', 'public.ask_face(jsonb,boolean)', 'execute') and not has_function_privilege('authenticated', 'public.ask_face(jsonb,boolean)', 'execute')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and nobody new can call them'); end if;
   perform set_config('request.jwt.claims', owner1, true); j := public.vendor_priorities_read(sid);
   if coalesce(( regexp_replace(j::text, strip, '', 'g')::jsonb = old_read and (select bool_and(e->'must' = 'true'::jsonb) and count(*) > 0 from jsonb_array_elements(j->'asks'->'qs') e where e->'keep' = 'false'::jsonb) and j->'asks'->>'mode' = 'must'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the copy sent before reads the same to its seller, every question still required'); end if;

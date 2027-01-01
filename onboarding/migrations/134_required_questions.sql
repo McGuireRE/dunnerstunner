@@ -2,8 +2,9 @@
 -- which questions are required, and which can be skipped"). Two functions learn one more thing about a question: must, true or false. No table, no column
 -- and no row changes. A set written before this has no must, so each of its questions takes the set's old mode: nothing set up or sent behaves differently.
 -- mode is still said, for a page that was open before this: none, must when every question asked is required, and skip otherwise. The same rules as
--- src/asks-core.js (clean, face); tests/asks-local.js compares the two. Needs 128. Goes on BEFORE the page: the page before this one works with it, but
--- the new page with the old functions would lose his choices.
+-- src/asks-core.js (clean, face); tests/asks-local.js compares the two. Needs 128. Goes on BEFORE the page: the page before this one reads
+-- and asks the same with it. Neither old half keeps his choices though: a tab still open on the old page saves without them, so his devices are reloaded once
+-- the page is on, and the new page with the old functions would lose them too.
 set local lock_timeout = '5s';
 do $x$
 declare r record; d text;

@@ -2,7 +2,7 @@
 -- block, so one statement applies them, runs the checks and then raises, which undoes it all. Needs 128. Invented homes, people and figures only; no email is sent.
 do $t$
 declare bad text := ''; n_ok int := 0; j jsonb; s jsonb; f jsonb; d0 jsonb; td date := (now() at time zone 'Pacific/Auckland')::date; pid uuid; aid uuid; aid2 uuid; sid uuid; u uuid; agent text; owner1 text;
-  b_sets text; b_faces text; b_rows text; b_funcs text; o_sets jsonb; old_read jsonb; note constant text := E'Hello Robin,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim';
+  b_faces text; b_rows text; b_funcs text; b_rest text; old_read jsonb; note constant text := E'Hello Robin,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim';
   strip constant text := '("must": (true|false), )|(, "must": (true|false))';
 begin
   select id into u from auth.users order by id limit 1; if u is null then u := '00000000-0000-4000-8000-0000000000e4'; insert into auth.users (id, email) values (u, 'rb-u1@example.com'); end if;
@@ -20,6 +20,7 @@ begin
   select md5(string_agg(public.ask_face(public.ask_for(v), false)::text || public.ask_face(public.ask_for(v), true)::text, '|' order by v.id)) into b_faces from public.appraisal_views v;
   select md5(string_agg(to_jsonb(v)::text, '|' order by v.id)) || (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.signup_settings q) into b_rows from public.appraisal_views v;
   select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
+  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_rest from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('ask_set', 'ask_face');
 
 __MIGRATION__
 
@@ -27,7 +28,7 @@ __MIGRATION__
   CHECK('no row changed', b_rows = (select md5(string_agg(to_jsonb(v)::text, '|' order by v.id)) || (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.signup_settings q) from public.appraisal_views v));
   CHECK('every appraisal asks what it did, and is as strict as it was', b_faces = (select md5(string_agg(regexp_replace(public.ask_face(public.ask_for(v), false)::text || public.ask_face(public.ask_for(v), true)::text, strip, '', 'g'), '|' order by v.id)) from public.appraisal_views v)
     and not exists (select 1 from public.appraisal_views v, jsonb_array_elements(public.ask_face(public.ask_for(v), true)->'qs') e where e->'keep' = 'false'::jsonb and e->'must' is distinct from to_jsonb(public.ask_for(v)->>'mode' = 'must')));
-  CHECK('only the two functions changed', (select count(*) = 2 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosrc like '%''must''%' and p.proname in ('ask_set', 'ask_face')) and b_funcs <> '');
+  CHECK('only the two functions changed', b_rest = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('ask_set', 'ask_face')));
   CHECK('and nobody new can call them', not has_function_privilege('anon', 'public.ask_set(jsonb)', 'execute') and not has_function_privilege('authenticated', 'public.ask_set(jsonb)', 'execute') and not has_function_privilege('anon', 'public.ask_face(jsonb,boolean)', 'execute') and not has_function_privilege('authenticated', 'public.ask_face(jsonb,boolean)', 'execute'));
   perform set_config('request.jwt.claims', owner1, true); j := public.vendor_priorities_read(sid);
   CHECK('the copy sent before reads the same to its seller, every question still required', regexp_replace(j::text, strip, '', 'g')::jsonb = old_read and (select bool_and(e->'must' = 'true'::jsonb) and count(*) > 0 from jsonb_array_elements(j->'asks'->'qs') e where e->'keep' = 'false'::jsonb) and j->'asks'->>'mode' = 'must');

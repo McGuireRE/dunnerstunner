@@ -11,7 +11,7 @@
 (function (root) {
   'use strict';
   const one = v => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '', isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
-  const MODES = ['must', 'skip', 'none'], GATES = ['price', 'campaign', 'fee', 'others'], TYPES = ['text', 'choice', 'many', 'date', 'money'];
+  const MODES = [['must', 'Must be answered'], ['skip', 'Can be skipped'], ['none', 'Not asked at all']], GATES = ['price', 'campaign', 'fee', 'others'], TYPES = ['text', 'choice', 'many', 'date', 'money'];
   const TYPE_NAMES = { text: 'Typed answer', choice: 'Tap one', many: 'Tick any', date: 'A date', money: 'A dollar figure' };
   const LEN = { lead: 200, text: 300, choice: 80, about: 200, note: 300, answer: 2000 }, MAX_QS = 40, MIN_CH = 2, MAX_CH = 12, MAX_AMOUNT = 100000000;
   // the button each gate is on, the popup's heading, and the page it opens
@@ -55,7 +55,7 @@
   // the cleaning rule (the database's ask_set). A question of his own with no wording is left out; one of the standard ones with a blank goes back to its
   // standard words. The standard ones never go: one that is missing comes back switched off. who's here and ready to sign are always there, and last
   function clean(p0) {
-    const p = isObj(p0) ? p0 : {}, std = STANDARD(), o = { v: 1, mode: MODES.includes(p.mode) ? p.mode : 'skip', qs: [] }, all = o.mode === 'must';
+    const p = isObj(p0) ? p0 : {}, std = STANDARD(), o = { v: 1, mode: MODES.some(m => m[0] === p.mode) ? p.mode : 'skip', qs: [] }, all = o.mode === 'must';
     if (!Array.isArray(p.qs)) { o.qs = std.map(s => s.keep ? s : Object.assign(s, { must: all })); return o; }
     const seen = [], out = [];
     for (const q of p.qs) {
@@ -124,7 +124,10 @@
     return here.filter(q => (!q.when || pick(A, q.when) === 'Yes') && !(q.key === 'pri_preferred' && still) && !(q.key === 'pri_sign' && saidYes(A, G)));
   }
   const skipped = (G, gate, k) => !!(G && G[gate] && Array.isArray(G[gate].skipped) && G[gate].skipped.includes(k));
-  const waiting = (F, gate, A, G) => live(F, gate, A, G).filter(q => !q.keep && !(A || {})[q.key] && !skipped(G, gate, q.key));
+  // one skipped before he made it required is asked again. Not in his own look at it, where he can go on without answering (F.look)
+  const waiting = (F, gate, A, G) => live(F, gate, A, G).filter(q => !q.keep && !(A || {})[q.key] && !(skipped(G, gate, q.key) && (F.look || !needed(F, q))));
+  // the required questions that are never reached if this one is skipped: those after a Yes to it, and the separate page
+  const leadsTo = (S, q) => S.qs.filter(x => x.must === true && !x.off && !x.known && (x.when === q.key || (x.gate === 'others' && ['pri_spoke', 'pri_met_all'].includes(q.key))));
   // the first gate still closed on the way to a page, or '' when the way is open. The fee's own (who's here, ready to sign) is the page's to ask each time
   // An appraisal without one of those pages asks its questions before the next page it does have
   const ORDER = [['price', 'price'], ['campaign', '2']];
@@ -168,6 +171,6 @@
       out[corner] = best ? { met: best.met, why: best.why } : { met: null, why: 'Not answered yet' }; });
     return out;
   }
-  const API = { MODES, GATES, TYPES, TYPE_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, MAX_AMOUNT, GATE, STEPS, STILL, NO_DATE, NOT_SURE, QUOTE, READY, STANDARD, newKey, lacks, clean, asDefault, face, needed, answerOf, same, words, comma, pick, saidNo, saidYes, stillSeeing, live, waiting, closedOn, joinGates, refused, skipped, told, triangle };
+  const API = { MODES, GATES, TYPES, TYPE_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, MAX_AMOUNT, GATE, STEPS, STILL, NO_DATE, NOT_SURE, QUOTE, READY, STANDARD, newKey, lacks, clean, asDefault, face, needed, answerOf, same, words, comma, pick, saidNo, saidYes, stillSeeing, live, waiting, closedOn, leadsTo, joinGates, refused, skipped, told, triangle };
   root.ASK = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
