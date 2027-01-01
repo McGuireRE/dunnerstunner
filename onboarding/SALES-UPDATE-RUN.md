@@ -106,11 +106,11 @@ window.__home = s => { const full = { st: 'street', rd: 'road', ave: 'avenue', a
   const n = num.match(/\d+/g) || []; return { n: n.join('/'), base: n[n.length - 1] || '', unit: n.slice(0, -1).join('/'), l: [...new Set(num.match(/[a-z]/g) || [])], st: w.join(''), end, lot }; };
 window.__sameHome = (a, b) => a.st === b.st && a.n === b.n && a.lot === b.lot && (!a.end || !b.end || a.end === b.end) && (a.l.length ? a.l.some(x => b.l.includes(x)) : !b.l.length);
 window.__subKey = s => (s || '').split(',')[0].trim().replace(/^(st\.?|saint)\s+/i, 'saint ').toLowerCase().replace(/[^a-z0-9]/g, '');
-// REINZ leaves the suburb blank on some council records. The town in the address settles it when that is a suburb known here; with none but Dunedin, a sale at the same street number does, or three or more in the
-// street all in one suburb. A town not known here, or one the number disagrees with, is left blank: it isn't filed. Worked out afresh each time, as the library's list grows
+// REINZ leaves the suburb blank on some council records. The town in the address settles it when that is a suburb known here; with none but Dunedin, the street's other sales do, when they are all
+// in one suburb and one is at the same number, or three or more are and the number is among theirs. A town not known here, or one the number disagrees with, is left blank: it isn't filed. Worked out afresh each time, as the library's list grows
 window.__place = () => { __rows.forEach(r => { if (r.placed) { r.Suburb = ''; r.placed = false; } }); const src = [...(window.__lib || []).map(l => ({ h: __home(l.a), s: l.s })), ...__rows.filter(r => r.Suburb).map(r => ({ h: __home(r.Address), s: r.Suburb.split(',')[0].trim() }))].filter(x => x.s), one = l => new Set(l.map(x => __subKey(x.s))).size === 1 ? l[0].s : '';
   for (const r of __rows.filter(r => !r.Suburb)) { const h = __home(r.Address), q = r.Address.split(',').map(t => t.trim()), rest = q.slice(__street(r.Address) === q[0] ? 1 : 2), town = rest.map(t => t.replace(/\b(rd|rural delivery)\s*\d+\b|\d+/gi, '').trim()).filter(t => t && !/^(dunedin|new zealand|nz|otago)$/i.test(t))[0] || '';
-    const st = src.filter(x => h.st && x.h.st === h.st), at = one(st.filter(x => h.base && x.h.base === h.base)), known = town && src.find(x => __subKey(x.s) === __subKey(town))?.s, s = town ? (known && (!at || __subKey(at) === __subKey(known)) ? known : '') : at || (st.length > 2 ? one(st) : ''); if (s) { r.Suburb = s; r.placed = true; } }
+    const st = src.filter(x => h.st && x.h.st === h.st), at = one(st.filter(x => h.base && x.h.base === h.base)), known = town && src.find(x => __subKey(x.s) === __subKey(town))?.s, all = one(st), by = st.map(x => +x.h.base).filter(Boolean), amid = st.length > 2 && +h.base >= Math.min(...by) - 20 && +h.base <= Math.max(...by) + 20, s = town ? (known && (!at || __subKey(at) === __subKey(known)) ? known : '') : at || amid ? all : ''; if (s) { r.Suburb = s; r.placed = true; } }
   return __rows.filter(r => r.placed).map(r => r.Address.split(',')[0] + ' > ' + r.Suburb); };
 'ok'
 ```
@@ -239,10 +239,10 @@ surely it, such as a suburb now written another way: it is neither filed nor cha
 
 `unsure` also holds REINZ's second records (seen on 1 January 2027: the council's record beside the agent's, often with another date, price or way of writing the address): a row for a home that is already held, or
 already in `todo`, within 90 days; or the council's row for the same street, day and price. When in doubt a sale is not filed and is named, never filed twice: a real one among them waits for Tim's word. A council's row
-never moves a held sale's date. `twoFigures` is a held sale whose price REINZ now shows both ways (the figure held, and another on the same home): step 5a leaves it alone, and the message names it
+never moves a held sale's date. `twoFigures` is a held sale whose price REINZ now shows both ways (the figure held, and another on the same home), or that only the council's row still matches while the agent's has moved: step 5a leaves it alone, and the message names it
 (Tim chose that for the first one, 1 January 2027). `noSuburb` and `noPrice` are rows that can't be filed for want of one. None of these are in the library, so their month won't agree, and the message says why.
-Every row read is matched, new, or in one of those lists. The lists are cut to six here (REINZ's row, then the sale it is like; in `moved`, REINZ's date, then the one held); `__unsure`, `__noSuburb`, `__noPrice` and `__placed` hold them all.
-Read `placed` before FILE: a suburb that looks wrong is taken out of `__todo` and named instead.
+Every row read is matched, new, or in one of those lists. The lists are cut to three here (REINZ's row, then the sale it is like; in `moved`, REINZ's date, then the one held); `__unsure`, `__noSuburb`, `__noPrice` and `__placed` hold them all.
+Read `JSON.stringify(__placed)` before FILE (a part at a time if it is long): a suburb that looks wrong is taken out of `__todo` and named instead.
 
 HELD DRY RUN sends the held sales with `dry_run`, 100 at a time: nothing is kept. It answers with each sale REINZ has changed (`changes`: field, from,
 to) and anything refused with its reason. `corrected` true means Tim's own correction stands over that figure, so what he sees stays.
@@ -263,19 +263,20 @@ const nrm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), sub = s => n
 const held = (window.__lib || []).map(k => ({ ...k, used: false })), all = __rows.map(r => ({ r, d: __iso(r['Sale Date']), p: pr(r), a: street(r.Address), s: r.Suburb, hit: null, how: '' }));
 const council = x => x.r.Organisation === 'Council Provided Sale', order = [...all].sort((a, b) => council(a) - council(b));   // the agents' rows first, here and below: the council's is never taken before the agent's own
 const pass = (how, f) => order.filter(x => !x.hit).forEach(x => { const c = held.filter(l => !l.used && f(l, x)); if (c.length === 1) { c[0].used = true; x.hit = c[0]; x.how = how; } });
-pass('address', (l, x) => l.d === x.d && nrm(l.a) === nrm(x.a) && sub(l.s) === sub(x.s));
+const sameAddr = (l, x) => l.d === x.d && sub(l.s) === sub(x.s) && (nrm(l.a) === nrm(x.a) || nrm(l.a) === nrm(x.r.Address.split(',')[0])); pass('address', sameAddr);
 window.__placed = __place(); all.forEach(x => { x.s = x.r.Suburb; x.h = __home(x.r.Address); }); held.forEach(l => { l.h = __home(l.a); });
-pass('address', (l, x) => l.d === x.d && nrm(l.a) === nrm(x.a) && sub(l.s) === sub(x.s));   // again, for the suburbs just filled in
+pass('address', sameAddr);   // again, for the suburbs just filled in
 pass('price', (l, x) => l.d === x.d && l.p === x.p && hn(l.a) === hn(x.a) && l.h.st.slice(0, 4) === x.h.st.slice(0, 4));
 const moved = (l, x) => !council(x) && l.p === x.p && nrm(l.a) === nrm(x.a) && sub(l.s) === sub(x.s) && gap(l.d, x.d) <= 90; pass('moved', (l, x) => moved(l, x) && all.filter(y => !y.hit && moved(l, y)).length === 1);
 // could row x be the sale l (one held, or a new one already taken)? Then it is not filed
 const alike = (l, x) => { const home = __sameHome(l.h, x.h), near = gap(l.d, x.d) <= 90, sd = l.d === x.d, sp = l.p === x.p, next = l.h.base === x.h.base && ((l.h.unit && x.h.unit && l.h.unit !== x.h.unit) || (l.h.l.length && x.h.l.length && !l.h.l.some(q => x.h.l.includes(q))));
-  return (home && near && (sub(l.s) === sub(x.s) || sp || sd)) || (sd && sp && !next && ((l.h.n && l.h.n === x.h.n) || (l.h.st === x.h.st && (council(x) || l.r && council(l))))) || (!l.r && !l.used && sd && sp); };
+  const nums = h => h.n.split('/').filter(Boolean), share = nums(l.h).some(q => nums(x.h).includes(q));
+  return (home && near && (sub(l.s) === sub(x.s) || sp || sd)) || (near && sp && !next && ((l.h.st === x.h.st && share) || (sub(l.s) === sub(x.s) && l.h.n && l.h.n === x.h.n))) || (sd && sp && !next && ((l.h.n && l.h.n === x.h.n) || (l.h.st === x.h.st && (council(x) || l.r && council(l))))) || (!l.r && !l.used && sd && sp); };
 window.__unsure = []; window.__noPrice = []; window.__noSuburb = []; const fresh = [];
-for (const x of order.filter(x => !x.hit)) { x.of = held.find(l => alike(l, x)) || fresh.find(y => alike(y, x)); (x.of ? __unsure : !x.p ? __noPrice : !x.s ? __noSuburb : fresh).push(x); }
-window.__twoFigures = all.filter(x => x.hit && x.p !== x.hit.p && __unsure.some(y => y.p === x.hit.p && alike(x.hit, y)));
-window.__heldRows = all.filter(x => x.hit && !__twoFigures.includes(x)); window.__todo = fresh.map(x => x.r); const six = l => l.slice(0, 6).map(x => x.a + ' ' + x.d.slice(5) + (x.of ? ' ~ ' + x.of.a + ' ' + x.of.d.slice(5) : ''));
-JSON.stringify({ lib: held.length, withIds: held.every(l => l.id), todo: __todo.length, byAddress: all.filter(x => x.how === 'address').length, byPrice: all.filter(x => x.how === 'price').length, moved: six(all.filter(x => x.how === 'moved').map(x => ({ ...x, of: x.hit }))), unsure: __unsure.length, noSuburb: __noSuburb.length, noPrice: __noPrice.length, placed: __placed.length, twoFigures: __twoFigures.map(x => x.a + ' ' + x.hit.p + ' > ' + x.p), names: { unsure: six(__unsure), noSuburb: six(__noSuburb), noPrice: six(__noPrice), placed: __placed.slice(0, 6) } })
+for (const x of order.filter(x => !x.hit && !(window.__farms || []).includes(x.r))) { x.of = held.find(l => alike(l, x)) || fresh.find(y => alike(y, x)); (x.of ? __unsure : !x.p ? __noPrice : !x.s ? __noSuburb : fresh).push(x); }
+window.__twoFigures = all.filter(x => x.hit && __unsure.some(y => alike(x.hit, y) && ((x.p !== x.hit.p && y.p === x.hit.p) || (council(x) && !council(y)))));
+window.__heldRows = all.filter(x => x.hit && !__twoFigures.includes(x)); window.__todo = fresh.map(x => x.r); const few = l => l.slice(0, 3).map(x => x.a + ' ' + x.d.slice(5) + (x.of ? ' ~ ' + x.of.a + ' ' + x.of.d.slice(5) : ''));
+JSON.stringify({ lib: held.length, withIds: held.every(l => l.id), todo: __todo.length, byAddress: all.filter(x => x.how === 'address').length, byPrice: all.filter(x => x.how === 'price').length, moved: few(all.filter(x => x.how === 'moved').map(x => ({ ...x, of: x.hit }))), unsure: __unsure.length, noSuburb: __noSuburb.length, noPrice: __noPrice.length, placed: __placed.length, twoFigures: __twoFigures.map(x => x.a + ' ' + x.hit.p + ' > ' + x.p), names: { unsure: few(__unsure), noSuburb: few(__noSuburb), noPrice: few(__noPrice), placed: __placed.slice(0, 3) } })
 ```
 `withIds` must be true (if not, HELD LIST hasn't arrived: run it again) and `lib` must not be 0.
 
@@ -383,7 +384,7 @@ __walk(); 'started'
 FILE (after the photos have all been tried: `Object.values(__ph).every(r => r.tried >= r.u.length)`)
 ```js
 __pipe.on = false; const sp = s => (s || '').replace(/\s+/g, ' ').trim(), num = s => { const v = parseFloat((s || '').replace(/[,$]/g, '')); return isNaN(v) ? null : v; }, area = s => { const v = num(s); return v == null ? null : /ha/i.test(s) ? Math.round(v * 100000) / 10 : v; };
-const entry = r => { const w = r.row, parts = w.Address.split(',').map(sp); let addr = parts[0]; if (/^(lot|unit|flat)\s*\S+$/i.test(addr) && parts[1]) addr += ' ' + parts[1];
+const entry = r => { const w = r.row, addr = sp(__street(w.Address));
   const d = { address: addr, suburb: sp(w.Suburb.split(',')[0]), sold_on: __iso(w['Sale Date']), price: Math.round(num(w['Sale Price'])), property_type: sp(w['Sale Category']) };
   const m = w.Organisation === 'Council Provided Sale' ? 'Council record (no agent)' : ({ P: 'Private treaty', A: 'Auction', T: 'Tender' }[sp(w['Sale Method'])[0]] || sp(w['Sale Method']) || null); if (m) d.method = m;
   const b = num(w.Bedrooms); if (b > 0 && b < 30) d.bedrooms = Math.round(b); const ba = num(r.baths); if (r.panelOk && ba > 0 && ba <= 20) d.bathrooms = ba;
@@ -568,8 +569,7 @@ the Saturday run's business, not this one's. Then tell Tim in one line: how many
 - Some older listings' photos are gone from realestate.co.nz (404), so those homes are asked for again each run.
 - A sale REINZ removes altogether is reported (`libUnused`) and stays in the library until Tim removes it.
 - REINZ's address or suburb for a held sale is never taken in (the importer says when it differs): Tim corrects either on the sale's page.
-- A sale REINZ moves by more than 90 days, or moves and re-prices at once, is not matched: it is filed as a new sale, and the month's count or
-  `libUnused` shows it.
+- A sale REINZ moves by more than 90 days is not matched: it is filed as a new sale, and the month's count or `libUnused` shows it. One it moves and re-prices at once, within 90 days, waits in `unsure`.
 - When no update has finished for over three months, the next one reads from the month the last finished one reached; only the month three
   back is ever closed off.
 - Reading one month at a time, and going back to a month with a panel open, worked on REINZ on 1 January 2027 (the range by the page's own picker, see `__setMonth`). Opening new sales month by month
