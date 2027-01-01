@@ -1,10 +1,13 @@
-// The quick listing (migration 122; Tim, 30 December 2026: "if someone says, hey, I want you to list my house, I need to get things going straight away"): from
-// List a home to both signatures in a few taps. A shorter way through what is there already: the appraisal is an ordinary one (setup.basic), sent by the one send step,
-// and At the table and Sign are the ordinary appointment (T, in app.js) laid out short, with its own checks, its own saving and its own signing. Rules and words: quick-core.js
+// One short process for every home (138; Tim, 2 January 2027, on the quick listing: "it would be better working on optimising the existing process"). Every home starts at
+// "Which home?", then a short appraisal, the agreement, and signing. What an appraisal can say beyond its one page is added, one thing at a time, on "Add more".
+// It grew from the quick listing (122; Tim, 30 December 2026: "I need to get things going straight away"), and is a shorter way through what is there already: the appraisal
+// is an ordinary one (setup.basic, with setup.extras for what is added), sent by the one send step, and Agreement and Sign are the ordinary appointment (T, in app.js) laid
+// out short, with its own checks, its own saving and its own signing. Rules and words: quick-core.js, and appraisal-core.js for the extras
 //   const QKU = window.QUICKUI(H)
-//     .list()              List a home: the address and its owners
-//     .appraisal(p, a)     the basic appraisal, on the way to an agreement      .basic(id, open)   the same page by the appraisal's own address; open() when it isn't a basic draft
-//     .onward(rec)         where a basic appraisal's last button goes while he presents it, or ''
+//     .list(pid)           which home: an address and its owners, or a home on file, and its appraisal is started
+//     .appraisal(p, a)     the short appraisal, on the way to an agreement      .basic(id, open, given)   the same page by the appraisal's own address; open() when it isn't a short draft. given: one he has sent is shown too
+//     .more(id)            what can be added to it                              .agree(id)   from an appraisal to its home's agreement, started if there is none
+//     .onward(rec)         where a short appraisal's last button goes while he presents it, or ''
 //     .agreements()        Documents: every agency agreement
 //     .start(T) .path(T) .short(T) .show(T) .signHTML(parts) .idHTML(key, name)   the appointment's two short pages, called by app.js
 (function () {
@@ -16,12 +19,51 @@
     const busy = e => ['40P01', '55P03', '40001', '57014'].includes(String((e || {}).code || '')) || /deadlock|lock timeout|could not obtain lock|statement timeout/i.test((e || {}).message || '');
     const go = (path, instead) => { if (!instead) return H.portalNav(path); H.clean(); H.setAddr(path, 'replace'); return H.portalOpen(path); };
 
-    /* ── List a home ── */
-    async function list() {
-      const seq = H.seq(), had = KEEP().peek('qlist', 'new') || {}, S = { pid: had.pid || '', key: had.key || '', sig: had.sig || '', people: (had.people || []).length ? cp(had.people) : [{}], pick: null };
-      H.header('List a home', '', 0); H.actions(false);
-      H.main().innerHTML = `<div class="view-pad qk" id="qlPage"><h1>List a home</h1><div id="qlTop" hidden></div>
-        <label class="f" for="qlAddr">Address</label><input type="text" id="qlAddr" autocomplete="off" maxlength="300" value="${esc(had.address || '')}"><div id="qlMatch"></div><p class="small" id="qlOn" role="status" hidden>On file. Check the owners below.</p>
+    const STEPS = ['Appraisal', 'Agreement', 'Sign'], strip = n => `<ol class="qk-strip" aria-label="The steps">${STEPS.map((t, i) => `<li${i < n ? ' class="done"' : i === n ? ' class="on" aria-current="step"' : ''}>${t}</li>`).join('')}</ol>`;
+    const START = 'Appraise or list a home', wait = t => { H.header(t, '', 0); H.actions(false); document.body.classList.remove('apv-present'); H.main().innerHTML = '<div class="loading">Loading...</div>'; };
+    // the page a database refusal points to: the agreement already there, or the home whose owners need a look
+    const at = e => /^(agreement|property) ([A-Za-z0-9-]+)$/.exec((e || {}).details || '') || [], fixLink = (e, pid) => { const [, k, id] = at(e); return k === 'property' ? H.plink(`properties/${id}`, 'Open the home\'s page', 'btn ghost') : k && pid ? H.plink(`properties/${pid}/agreement/${id}`, 'Open the agreement', 'btn ghost') : ''; };
+
+    /* ── which home ── */
+    // the owners on a home's file, or for a lead's home with none, the people on the lead
+    async function fileOf(id) {
+      const pf = await H.portalPF(id); let L = pf.people.filter(x => x.legal_name || x.email); const own = L.some(x => String(x.legal_name || '').trim());
+      if (!L.length) L = ((await soft(sb.rpc('agent_lead_people_for', { p_property: id }))) || []).filter(x => !x.part || ['owner', 'co_owner'].includes(x.part)).map(x => ({ legal_name: x.name, email: x.email, phone: x.phone }));
+      return { pf, own, L: L.map(x => ({ legal_name: x.legal_name || '', email: x.email || '', pref_name: x.pref_name || '', phone: x.phone || '', on: true })) };
+    }
+    // its appraisal, started from the template for its suburb: the one on its newest appraisal, else the one in its address. o: { key, pid, address, differ, people, another }
+    async function begin(o) {
+      const [L, rows] = await Promise.all([H.tpls().catch(() => null), o.pid ? soft(sb.from('appraisal_views').select('setup,updated_at').eq('property_id', o.pid).order('updated_at', { ascending: false })) : []]);
+      const sub = (rows || []).map(r => String((r.setup || {}).suburb || '').trim()).find(Boolean) || A.suburbOf(o.address), t = A.suggestTemplate(L || [], sub);
+      try { return await sb.rpc('agent_home_start', { p_key: o.key, p_property: o.pid || null, p_address: o.address, p_different: !!o.differ, p_people: o.people || [], p_template: t ? t.id : null, p_another: !!o.another }); } catch (e) { return { error: e }; }
+    }
+    const notYet = (e, typed) => H.netErr(e) ? `Not started yet: no signal. ${typed ? 'What you typed is kept here. Tap Next again when you have it.' : 'Try again when you have it.'}` : busy(e) ? 'Not started yet: this home is being saved on your other device. Try again.' : why(e, '').trim();
+    async function list(pid) {
+      if (!pid) return form({}); const seq = H.seq(); wait(START); const p = await one('properties', pid); if (seq !== H.seq()) return; if (!p) return H.missing();
+      const [f, rows, off] = await Promise.all([fileOf(pid), H.must(sb.from('appraisal_views').select('id,title,status,updated_at,setup').eq('property_id', pid).order('updated_at', { ascending: false })), H.shelf()]); if (seq !== H.seq()) return;
+      const mine = (rows || []).filter(r => r.status !== 'archived' && !off.has(r.id)); if (mine.length) return have(p, mine);
+      return f.own ? straight({ key: crypto.randomUUID(), pid, address: p.address || '' }) : form({ pid, address: p.address || '', people: f.L });
+    }
+    // nothing to ask: the home and its owners are on file
+    async function straight(o) {
+      const seq = H.seq(), r = await begin(o); if (seq !== H.seq()) return; if (!r.error && r.data) return go(`appraisals/${r.data.appraisal_id}/basic`, true);
+      H.main().innerHTML = `<div class="view-pad qk" id="qlBad"><h1 translate="no">${esc(o.address)}</h1><p role="status">${esc(notYet(r.error))}</p><div class="toolbar"><button class="btn primary" type="button" id="qlAgain">Try again</button>${fixLink(r.error, o.pid)}</div></div>`;
+      $('#qlAgain').addEventListener('click', e => { e.currentTarget.disabled = true; straight(o); }); H.top();
+    }
+    // a home with appraisals already: carry on with one, or start another
+    function have(p, mine) {
+      const sent = mine.find(r => r.status === 'sent'), to = r => r.status === 'sent' || !(r.setup || {}).v ? '' : A.isBasic(r.setup) ? '/basic' : '/steps';
+      H.header(START, '', 0); H.main().innerHTML = `<div class="view-pad qk" id="qlHave"><h1 translate="no">${esc(p.address || 'This home')}</h1><ul class="qk-ags" id="apsMine">${mine.map(r => `<li>${H.plink(`appraisals/${r.id}${to(r)}`, `<span><strong translate="no">${esc(r.title || 'Appraisal')}</strong><span class="small">${r.status === 'sent' ? 'Sent' : 'Not given yet'}, updated ${esc(dayOf(r.updated_at))}</span></span><span class="qk-st${r.status === 'sent' ? '' : ' hot'}">${r.status === 'sent' ? 'Open' : 'Carry on'}</span>`, 'qk-ag')}</li>`).join('')}</ul>
+        <div class="toolbar">${sent ? H.plink(`appraisals/${sent.id}/agree`, 'On to the agreement', 'btn primary') : ''}<button class="btn ${sent ? 'ghost' : 'primary'}" type="button" id="qlAnother">Start another appraisal</button></div></div>`;
+      const b = $('#qlAnother'), key = crypto.randomUUID(); b.addEventListener('click', async () => { b.disabled = true; H.atBtn(b, 'Starting...', 'busy'); const r = await begin({ key, pid: p.id, address: p.address || '', another: true });
+        if (r.error || !r.data) { b.disabled = false; return H.atBtn(b, notYet(r.error), 'err'); } if (b.isConnected) go(`appraisals/${r.data.appraisal_id}/basic`, true); }); H.top();
+    }
+    // from: the home he came from, when its file has no owner yet. What he has typed here already comes first
+    async function form(from) {
+      const slot = from.pid || 'new', seq = H.seq(), had = KEEP().peek('qlist', slot) || {}, S = { pid: had.pid || from.pid || '', key: had.key || '', sig: had.sig || '', people: (had.people || []).length ? cp(had.people) : (from.people || []).length ? cp(from.people) : [{}], pick: null };
+      H.header(START, '', 0); H.actions(false); document.body.classList.remove('apv-present');
+      H.main().innerHTML = `<div class="view-pad qk" id="qlPage"><h1>Which home?</h1><div id="qlTop" hidden></div>
+        <label class="f" for="qlAddr">Address</label><input type="text" id="qlAddr" autocomplete="off" maxlength="300" value="${esc(had.address || from.address || '')}"><div id="qlMatch"></div><p class="small" id="qlOn" role="status" hidden>On file. Check the owners below.</p>
         <div id="qlPeople" class="wg"></div><button class="btn link" type="button" id="qlAdd">+ Add another owner</button>
         <div class="toolbar"><button class="btn primary" type="button" id="qlNext">Next</button></div><div id="qlSays" class="small" role="status"></div></div>`;
       const page = $('#qlPage'), addr = $('#qlAddr'), here = () => page.isConnected && seq === H.seq(), tidy = s => String(s || '').replace(/\s+/g, ' ').trim();
@@ -32,13 +74,13 @@
       const onFile = () => { $('#qlOn').hidden = !S.pid; $('#qlMatch').hidden = !!S.pid; }; draw(); onFile();
       addr.addEventListener('input', () => { S.pid = ''; onFile(); });
       $('#qlAdd').addEventListener('click', () => { pull(); S.people.push({}); draw(); $(`#qlN${S.people.length - 1}`).focus(); });
-      KEEP().mount({ kind: 'qlist', id: 'new', name: 'List a home', path: 'processes/list', srv: { address: null, pid: null, people: null, key: null, sig: null }, slot: '#qlNone', area: '#qlPage', top: '#qlTop', at: { address: '#qlAddr', people: '#qlPeople' }, bare: true, draw: () => { },
+      KEEP().mount({ kind: 'qlist', id: slot, name: START, path: from.pid ? `appraisals/new/${from.pid}` : 'appraisals/new', srv: { address: null, pid: null, people: null, key: null, sig: null }, slot: '#qlNone', area: '#qlPage', top: '#qlTop', at: { address: '#qlAddr', people: '#qlPeople' }, bare: true, draw: () => { },
         read: () => cp({ address: addr.value.trim(), pid: S.pid, people: pull(), key: S.key, sig: S.sig }) });
       // a home on file brings its owners, for him to check; a lead's home with none on file brings the people on the lead. What he typed that isn't one of them stays
-      const pick = async (id, b) => { b.disabled = true; let pf, L = []; try { pf = await H.portalPF(id); L = pf.people.filter(x => x.legal_name || x.email); if (!L.length) L = ((await soft(sb.rpc('agent_lead_people_for', { p_property: id }))) || []).filter(x => !x.part || ['owner', 'co_owner'].includes(x.part)).map(x => ({ legal_name: x.name, email: x.email, phone: x.phone })); }
+      const pick = async (id, b) => { b.disabled = true; let pf, L = []; try { ({ pf, L } = await fileOf(id)); }
         catch (e) { b.disabled = false; return H.atBtn(b, why(e, 'Not opened.'), 'err'); }
         if (!here()) return; const low = s => tidy(s).toLowerCase(), typed = pull().filter(p => (tidy(p.legal_name) || tidy(p.email)) && !p.on && !L.some(x => low(x.legal_name) === low(p.legal_name) || (low(p.email) && low(x.email) === low(p.email))));
-        S.pid = id; addr.value = pf.p.address || ''; S.people = L.map(x => ({ legal_name: x.legal_name || '', email: x.email || '', pref_name: x.pref_name || '', phone: x.phone || '', on: true })).concat(typed); if (!S.people.length) S.people = [{}];
+        S.pid = id; addr.value = pf.p.address || ''; S.people = L.concat(typed); if (!S.people.length) S.people = [{}];
         draw(); onFile(); $('#qlSays').innerHTML = ''; page.dispatchEvent(new Event('change')); };
       const ready = (async () => { const props = await H.markLeadProps((await soft(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }))) || []);
         if (here()) { S.pick = H.addrPicker({ input: addr, box: $('#qlMatch'), props, attr: 'ql-prop', pick: 'Use this home', differId: 'qlDiffer', onPick: pick }); onFile(); } })();
@@ -49,14 +91,13 @@
         const w = Q.people(pull()); if (w.bad) return says(w.bad, $(`#ql${/email/i.test(w.bad) ? 'E' : 'N'}${Math.max(0, w.at)}`));
         // the same home and people keep the same key, so a tap whose answer was lost, or a second tap, is answered with what the first one made
         const sig = JSON.stringify([S.pid, a, !!st.differ, w.people]); if (!S.key || S.sig !== sig) { S.key = crypto.randomUUID(); S.sig = sig; } page.dispatchEvent(new Event('change'));
-        btn.disabled = true; H.atBtn(btn, 'Starting...', 'busy'); let r; try { r = await sb.rpc('agent_quick_list', { p_key: S.key, p_property: S.pid || null, p_address: a, p_different: !!st.differ, p_people: w.people }); } catch (e) { r = { error: e }; }
-        if (r.error || !r.data) { btn.disabled = false; H.atBtn(btn, H.netErr(r.error) ? 'Not started yet: no signal. What you typed is kept here. Tap Next again when you have it.' : busy(r.error) ? 'Not started yet: this home is being saved on your other device. Try again.' : why(r.error, ''), 'err');
-          const m = /^agreement ([A-Za-z0-9-]+)$/.exec((r.error || {}).details || ''); if (m && S.pid && here()) $('#qlSays').innerHTML = H.plink(`properties/${S.pid}/agreement/${m[1]}`, 'Open the agreement', 'btn ghost'); return; }
-        KEEP().drop('qlist', 'new'); if (here()) go(`properties/${r.data.property_id}/quick/${r.data.agreement_id}/appraisal`, true); });
+        btn.disabled = true; $('#qlSays').innerHTML = ''; H.atBtn(btn, 'Starting...', 'busy'); const r = await begin({ key: S.key, pid: S.pid, address: a, differ: st.differ, people: w.people });
+        if (r.error || !r.data) { btn.disabled = false; H.atBtn(btn, notYet(r.error, true), 'err'); if (here()) $('#qlSays').innerHTML = fixLink(r.error, S.pid); return; }
+        KEEP().drop('qlist', slot); if (here()) go(`appraisals/${r.data.appraisal_id}/basic`, true); });
       H.top();
     }
 
-    /* ── the basic appraisal ── */
+    /* ── the short appraisal ── */
     const chainOf = sd => [...new Set(sd.snaps.map(s => s.appraisal_id))], live = g => g && !['ended', 'cancelled'].includes(g.status);
     // the version they hold: the newest one sent and not withdrawn, whichever one the agreement was started with. An updated version not sent yet is never shown in its
     // place: it is a link on the page. The one the agreement names, when it isn't sent itself, stays unless they hold one that is still in date
@@ -68,18 +109,33 @@
     }
     // signed while the appraisal was still to come: the day it was given, if he has recorded one
     const waits = g => !!g && ['signed', 'countersigned'].includes(g.status) && (g.config || {}).appr === 'pending', givenOf = async g => waits(g) ? H.given(await H.must(sb.from('agreement_events').select('kind,detail,at').eq('agreement_id', g.id).eq('kind', 'appraisal_given'))) : '';
-    async function basic(id, open) {
-      const seq = H.seq(), rec = ((await soft(sb.from('appraisal_views').select('*').eq('id', id))) || [])[0]; if (seq !== H.seq()) return; if (!rec || !A.isBasic(rec.setup) || rec.status === 'sent') return open();
+    async function basic(id, open, given) {
+      const seq = H.seq(), rec = ((await soft(sb.from('appraisal_views').select('*').eq('id', id))) || [])[0]; if (seq !== H.seq()) return;
+      if (given && rec && rec.status !== 'sent' && !A.isBasic(rec.setup) && (rec.setup || {}).v) return go(`appraisals/${id}/steps`, true); if (!rec || (rec.status === 'sent' ? !given : !A.isBasic(rec.setup))) return open();
       const [sd, ags] = await Promise.all([H.sentData(id), rec.property_id ? H.must(sb.from('agreements').select('*').eq('property_id', rec.property_id).order('created_at', { ascending: false })) : []]), ids = [id].concat(chainOf(sd)), ag = (ags || []).find(g => live(g) && ids.includes(((g.config || {}).quick || {}).appraisal)) || null;
       const people = ag ? await H.must(sb.from('agreement_people').select('*').eq('agreement_id', ag.id).order('position')) : rec.property_id ? ((await H.must(sb.from('property_people').select('*').eq('property_id', rec.property_id).order('position'))) || []).filter(x => (x.role || 'owner') === 'owner') : [];
-      const given = await givenOf(ag); if (seq !== H.seq()) return; H.setAddr(`appraisals/${id}/basic`, 'replace'); return draw({ rec, ag, people: people || [], sd, given, path: `appraisals/${id}/basic` });
+      const gave = await givenOf(ag); if (seq !== H.seq()) return; H.setAddr(`appraisals/${id}/basic`, 'replace'); return draw({ rec, ag, people: people || [], sd, given: gave, path: `appraisals/${id}/basic` });
     }
-    // presenting a basic appraisal: where its last button goes, when an agreement has been started for it that nobody has signed or been sent. '' when there is none
+    // the home's own agreement, started if there is none (138): the home's file and its owners go onto it, and no fee. P.ag and P.people once it is there; { bad, err } when it can't be
+    async function ensure(P) {
+      if (P.ag) return {}; let r; try { r = await sb.rpc('agent_home_agree', { p_appraisal: P.rec.id }); } catch (e) { r = { error: e }; }
+      if (r.error || !r.data) return { err: r.error || {}, bad: busy(r.error) ? 'This home is being changed on your other device. Try again.' : H.netErr(r.error) ? 'The agreement isn\'t started yet: no signal. Try again when you have it.' : why(r.error, '').trim() };
+      try { P.people = (await H.must(sb.from('agreement_people').select('*').eq('agreement_id', r.data.agreement_id).order('position'))) || []; P.ag = await one('agreements', r.data.agreement_id); } catch (e) { return { err: e, bad: why(e, 'The agreement didn\'t open.') }; } return P.ag ? {} : { err: {}, bad: 'The agreement didn\'t open. Try again.' };
+    }
+    const noAg = (b, P, q) => { b.disabled = false; H.atBtn(b, q.bad, 'err'); const s = $('#qaSays'); if (s) s.innerHTML = fixLink(q.err, P.rec.property_id); };
+    // the copy they hold: sent, its email gone, in date, and not withdrawn
+    const held = sd => sd.snaps.find(s => { const m = sd.mails.find(x => x.snapshot_id === s.id); return !H.withdrawn(sd, s) && !H.expired(s) && m && m.status === 'sent'; });
+    // from any appraisal to its home's agreement: started if there is none, with the appraisal they hold on it, and open at the page it was up to
+    async function agree(id) {
+      const seq = H.seq(); wait('Agreement'); const rec = await one('appraisal_views', id); if (seq !== H.seq()) return; if (!rec) return H.missing(); const P = { rec, ag: null, people: [], sd: await H.sentData(id) }; if (seq !== H.seq()) return;
+      let q = await ensure(P); if (seq !== H.seq()) return; const [, k, a] = at(q.err); if (k === 'agreement') return go(`properties/${rec.property_id}/agreement/${a}`, true); const s = !q.bad && held(P.sd); if (s) q = await settle(P, s); if (seq !== H.seq()) return;
+      if (!q.bad) return go(`properties/${P.ag.property_id}/quick/${P.ag.id}/${Q.where(P.ag, P.people)}`, true);
+      H.main().innerHTML = `<div class="view-pad qk" id="qgBad"><h1>Agreement</h1><p role="status">${esc(q.bad)}</p><div class="toolbar"><button class="btn primary" type="button" id="qgAgain">Try again</button>${fixLink(q.err, rec.property_id)}${rec.property_id ? H.plink(`appraisals/new/${rec.property_id}`, 'Start a new appraisal', 'btn ghost') : ''}</div></div>`; $('#qgAgain').addEventListener('click', () => agree(id)); H.top();
+    }
+    // presenting a short appraisal: its last button goes on to the agreement, unless the one they have is out to be signed, or signed
     async function onward(rec) {
-      if (!rec.property_id || !A.isBasic(rec.setup)) return '';
-      const [sd, ags] = await Promise.all([H.sentData(rec.id), H.must(sb.from('agreements').select('*').eq('property_id', rec.property_id).order('created_at', { ascending: false }))]), ids = [rec.id].concat(chainOf(sd));
-      const ag = (ags || []).find(g => live(g) && ids.includes(((g.config || {}).quick || {}).appraisal)); if (!ag || ag.status !== 'draft') return '';
-      const people = (await H.must(sb.from('agreement_people').select('id,signed_at').eq('agreement_id', ag.id))) || []; return people.some(p => p.signed_at) ? '' : `properties/${rec.property_id}/quick/${ag.id}/${Q.where(ag, people)}`;
+      if (!rec.property_id || !A.isBasic(rec.setup)) return ''; const [L, p] = await Promise.all([H.must(sb.from('agreements').select('id,status,created_at').eq('property_id', rec.property_id)), one('properties', rec.property_id)]), now = (L || []).filter(g => live(g) && !((p || {}).cycle_at && g.created_at < p.cycle_at));
+      if (now.some(g => g.status !== 'draft')) return ''; const ps = now.length ? (await H.must(sb.from('agreement_people').select('id,signed_at').in('agreement_id', now.map(g => g.id)))) || [] : []; return ps.some(x => x.signed_at) ? '' : `appraisals/${rec.id}/agree`;
     }
     // put: what goes on, or how to work it out from the agreement as it is now
     // an agreement nobody has signed or been sent takes what is put here, one part at a time, as the appointment's own pages save it. { ok }, { no } (it can't take it), or { bad }
@@ -97,10 +153,11 @@
       : Object.assign({ appr: 'done', apprUrl: H.versionUrl(s.chain_id, s.version), apprHow: null, quick }, midOf(P) ? { ask: midOf(P), askBasis: 'median' } : {}); });
     const on = P => P.ag.status === 'draft' ? go(`properties/${P.ag.property_id}/quick/${P.ag.id}/table`) : (P.ag.config || {}).appr === 'pending' ? H.agentDetail(P.ag.id, false, 'varPanel') : go(`properties/${P.ag.property_id}/agreement/${P.ag.id}`);   // signed while it was still to come: its date is recorded where it always is
     const owners = P => P.people.filter(x => String(x.legal_name || x.email || '').trim() && x.role !== 'former'), mailTo = P => owners(P).filter(x => Q.EMAIL.test(String(x.email || '').trim()));
-    const otherHTML = P => { if (!P.ag || P.ag.status !== 'draft') return ''; const h = (P.ag.config || {}).apprHow || ''; return `<div class="choices"><label class="choice cb"><input type="checkbox" id="qaOther"${h ? ' checked' : ''}><span class="mark"></span><span><span class="ct">I've given them an appraisal another way</span></span></label></div>
+    const goes = P => P.ag ? P.ag.status === 'draft' : !!P.rec.property_id, SAYS = '<div id="qaSays" class="small" role="status"></div>';   // goes: the agreement can still take it, or there is none yet
+    const otherHTML = P => { if (!goes(P)) return ''; const h = ((P.ag || {}).config || {}).apprHow || ''; return `<div class="choices"><label class="choice cb"><input type="checkbox" id="qaOther"${h ? ' checked' : ''}><span class="mark"></span><span><span class="ct">I've given them an appraisal another way</span></span></label></div>
       <div class="card" id="qaHow" hidden><div class="ct qk-h" id="qaHowH">How they got it</div><div class="ipick" role="radiogroup" aria-labelledby="qaHowH">${Q.HOW.map(([k, t]) => `<label class="ichip"><input type="radio" name="qaHow" value="${k}"${h === k ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>
         <label class="f" for="qaLink">Link to it, if there is one</label><input type="url" id="qaLink" maxlength="1000" autocomplete="off" value="${esc(h ? P.ag.config.apprUrl || '' : '')}"></div>`; };
-    const laterHTML = P => P.ag && P.ag.status === 'draft' ? '<button class="btn link" type="button" id="qaLater">Give it later</button>' : '';
+    const laterHTML = P => goes(P) ? '<button class="btn link" type="button" id="qaLater">Give it later</button>' : '';
     // signed already, and someone on it can't be emailed: the day they got it, recorded as Needs you records it (it starts the agreement)
     const gaveHTML = P => !waits(P.ag) ? '' : P.given ? `<p class="qk-ok" id="qaGaveOn">Recorded as given ${esc(H.longDay(P.given))}</p>` : owners(P).length > mailTo(P).length ? `<div class="card" id="qaGave"><div class="ct qk-h">Given it another way?</div><label class="f" for="qaGaveDay">The day they got it</label><input type="date" id="qaGaveDay" data-nodirty value="${esc(H.nzDay(H.now()))}"><div class="toolbar"><button class="btn primary" type="button" id="qaGaveGo">Written appraisal given</button></div></div>` : '';
     function gaveWire(P) {
@@ -111,14 +168,14 @@
     function otherWire(P, range) {
       const o = $('#qaOther'), l = $('#qaLater'), sync = () => { const y = !!o && o.checked; if ($('#qaHow')) $('#qaHow').hidden = !y; $$('[data-qagive]').forEach(e => { e.hidden = y; }); if ($('#qaOn2')) $('#qaOn2').hidden = !y; }; if (o) { o.addEventListener('change', sync); sync(); }
       const b = $('#qaOn2'); if (b) b.addEventListener('click', async () => { const how = ($('[name=qaHow]:checked') || {}).value, link = $('#qaLink').value.trim(), no = Q.linkBad(link), r = range(); if (!how) return H.atBtn(b, 'Say how they got it.', 'err'); if (no) return H.atBtn(b, no, 'err'); if (r.bad) return H.atBtn(b, r.none ? 'Add your range. The agreement\'s dollar example uses the middle of it.' : r.bad, 'err');
-        b.disabled = true; await KEEP().flushAll(); const q = await agSet(P, { appr: 'done', apprHow: how, apprUrl: link || null, ask: Q.mid(r.low, r.high), askBasis: 'median', quick: quickOf(P) }); b.disabled = false; if (q.bad) return H.atBtn(b, q.bad, 'err'); H.clean(); on(P); });
-      if (l) l.addEventListener('click', async () => { l.disabled = true; await KEEP().flushAll(); const q = await agSet(P, { appr: 'pending', apprHow: null, apprUrl: null, quick: quickOf(P, true) }); l.disabled = false; if (q.bad) return H.atBtn(l, q.bad, 'err'); H.clean(); on(P); });
+        b.disabled = true; await KEEP().flushAll(); const e = await ensure(P); if (e.bad) return noAg(b, P, e); const q = await agSet(P, () => ({ appr: 'done', apprHow: how, apprUrl: link || null, ask: Q.mid(r.low, r.high), askBasis: 'median', quick: quickOf(P) })); b.disabled = false; if (q.bad) return H.atBtn(b, q.bad, 'err'); H.clean(); on(P); });
+      if (l) l.addEventListener('click', async () => { l.disabled = true; await KEEP().flushAll(); const e = await ensure(P); if (e.bad) return noAg(l, P, e); const q = await agSet(P, () => ({ appr: 'pending', apprHow: null, apprUrl: null, quick: quickOf(P, true) })); l.disabled = false; if (q.bad) return H.atBtn(l, q.bad, 'err'); H.clean(); on(P); });
     }
     const rangeSaid = l => (l || []).filter(r => +r.low > 0 && +r.high > 0).map(r => `${cash(r.low)} to ${cash(r.high)}`).join(', ');
     async function draw(P, focus) {
       const { rec } = P, isB = A.isBasic(rec.setup), s = P.sd.snaps.find(x => x.appraisal_id === rec.id); H.header(rec.address || 'Appraisal', '', 0); H.actions(false); document.body.classList.remove('apv-present');
       if (rec.status === 'sent' && s) return drawSent(P, s, isB, focus);
-      if (!isB) { H.main().innerHTML = `<div class="view-pad qk" id="qaPage"><h1>Appraisal</h1><div class="card"><p>You've started the full appraisal for this home.</p>${H.plink(`appraisals/${rec.id}/steps`, 'Carry on with it', 'btn primary')}</div>${otherHTML(P)}${gaveHTML(P)}<div class="toolbar"><button class="btn primary" type="button" id="qaOn2" hidden>On to the agreement</button>${laterHTML(P)}</div></div>`;
+      if (!isB) { H.main().innerHTML = `<div class="view-pad qk" id="qaPage"><h1>Appraisal</h1><div class="card"><p>You've started the full appraisal for this home.</p>${H.plink(`appraisals/${rec.id}/steps`, 'Carry on with it', 'btn primary')}</div>${otherHTML(P)}${gaveHTML(P)}<div class="toolbar"><button class="btn primary" type="button" id="qaOn2" hidden>On to the agreement</button>${laterHTML(P)}</div>${SAYS}</div>`;
         gaveWire(P); otherWire(P, () => { const r = ((rec.fields || {}).ranges || [])[0] || {}; return Q.range(r.low, r.high); }); return H.top(); }
       return drawBasic(P);
     }
@@ -126,12 +183,12 @@
     function drawSent(P, s, isB, focus) {
       const m = P.sd.mails.find(x => x.snapshot_id === s.id), gone = H.withdrawn(P.sd, s), late = H.expired(s), who = Q.and((s.recipients || []).map(r => String(r.name || '').trim().split(/\s+/)[0] || r.email)), ok = !gone && !late && !!m && m.status === 'sent', again = !gone && m && ['failed', 'queued'].includes(m.status);
       const words = gone ? 'You\'ve withdrawn this appraisal.' : ok ? `Given to ${nm(who)} by email` : again ? 'The email didn\'t go. The appraisal is sealed, and they don\'t have it yet.' : late ? 'This appraisal is out of date.' : m ? 'The email may have gone. Check your sent mail before you send it again.' : 'Whether the email went couldn\'t be read just now. Open this page again.';
-      const canOther = !ok && !!P.ag, next = P.sd.draft && P.sd.draft.id !== P.rec.id ? P.sd.draft.id : '';   // next: an updated version he has begun and not sent
-      H.main().innerHTML = `<div class="view-pad qk" id="qaPage"><h1>${isB ? 'Basic appraisal' : 'Appraisal'}</h1><div class="card"><div class="ct qk-h">Your range</div><p translate="no">${esc(rangeSaid((P.rec.fields || {}).ranges)) || 'See the appraisal'}</p>
+      const canOther = !ok && goes(P), next = P.sd.draft && P.sd.draft.id !== P.rec.id ? P.sd.draft.id : '';   // next: an updated version he has begun and not sent
+      H.main().innerHTML = `<div class="view-pad qk" id="qaPage">${strip(0)}<h1>Appraisal</h1><div class="card"><div class="ct qk-h">Your range</div><p translate="no">${esc(rangeSaid((P.rec.fields || {}).ranges)) || 'See the appraisal'}</p>
           <p class="${ok ? 'qk-ok' : 'qk-no'}" id="qaGiven" role="status" tabindex="-1">${words}</p><p class="small">Sent ${esc(dayOf(s.sent_at))}${s.valid_until && !late ? `, valid until ${esc(H.longDay(s.valid_until))}` : ''}.</p><div id="qaOut"></div></div>
-        ${canOther ? otherHTML(P) : ''}${gaveHTML(P)}<div class="toolbar">${again ? '<button class="btn primary" type="button" id="qaAgain" data-qagive>Send the email again</button>' : ''}${ok ? P.ag ? '<button class="btn primary" type="button" id="qaOn">On to the agreement</button>' : H.plink('agreements', 'Back to Documents', 'btn primary') : ''}${canOther ? '<button class="btn primary" type="button" id="qaOn2" hidden>On to the agreement</button>' + laterHTML(P) : ''}${next ? H.plink(`appraisals/${next}/steps`, 'Carry on with the updated version', ok ? 'btn ghost' : 'btn primary') : ''}${H.plink(`appraisals/${P.rec.id}`, 'Open the appraisal', 'btn link')}</div></div>`; gaveWire(P); H.outNote(P.rec, s.chain_id, s.version).then(h => { const o = $('#qaOut'); if (o && h) o.innerHTML = h; });
-      const b = $('#qaOn'); if (b) b.addEventListener('click', async () => { b.disabled = true; const q = await settle(P, s); b.disabled = false; if (q.bad) return H.atBtn(b, q.bad, 'err'); on(P); });
-      const a = $('#qaAgain'); if (a) a.addEventListener('click', async () => { a.disabled = true; H.atBtn(a, 'Sending...', 'busy'); const r = await H.sendMail(m.id); if (!r.ok) { a.disabled = !!r.maybe; return H.atBtn(a, r.msg, 'err'); } m.status = 'sent'; await settle(P, s); if (a.isConnected) draw(P, true); });
+        ${canOther ? otherHTML(P) : ''}${gaveHTML(P)}<div class="toolbar">${again ? '<button class="btn primary" type="button" id="qaAgain" data-qagive>Send the email again</button>' : ''}${ok && P.rec.property_id ? '<button class="btn primary" type="button" id="qaOn">On to the agreement</button>' + H.plink(`properties/${P.rec.property_id}`, 'Leave it there for now', 'btn ghost') : ''}${canOther ? '<button class="btn primary" type="button" id="qaOn2" hidden>On to the agreement</button>' + laterHTML(P) : ''}${next ? H.plink(`appraisals/${next}/steps`, 'Carry on with the updated version', ok ? 'btn ghost' : 'btn primary') : ''}${H.plink(`appraisals/${P.rec.id}`, 'Open the appraisal', 'btn link')}</div>${SAYS}</div>`; gaveWire(P); H.outNote(P.rec, s.chain_id, s.version).then(h => { const o = $('#qaOut'); if (o && h) o.innerHTML = h; });
+      const b = $('#qaOn'); if (b) b.addEventListener('click', async () => { b.disabled = true; const e = await ensure(P); if (e.bad) return noAg(b, P, e); const q = await settle(P, s); b.disabled = false; if (q.bad) return H.atBtn(b, q.bad, 'err'); on(P); });
+      const a = $('#qaAgain'); if (a) a.addEventListener('click', async () => { a.disabled = true; H.atBtn(a, 'Sending...', 'busy'); const r = await H.sendMail(m.id); if (!r.ok) { a.disabled = !!r.maybe; return H.atBtn(a, r.msg, 'err'); } m.status = 'sent'; if (P.ag) await settle(P, s); if (a.isConnected) draw(P, true); });
       if (canOther) otherWire(P, () => { const r = ((P.rec.fields || {}).ranges || [])[0] || {}; return Q.range(r.low, r.high); }); H.top(); if (focus) $('#qaGiven').focus({ preventScroll: true });
     }
     // a comparable is known by its sale in the library. An updated version's copy has no link to it (agent_appraisal_new_version), so it is matched to the same address sold
@@ -140,21 +197,22 @@
     const saleLine = r => [`${cash(r.price)}`, r.bedrooms ? r.bedrooms + ' bed' : '', r.floor_m2 ? Math.round(r.floor_m2) + ' m²' : '', r.sold_on ? 'sold ' + dayOf(r.sold_on + 'T12:00:00+12:00') : ''].filter(Boolean).join(', ');
     async function drawBasic(P) {
       const seq = H.seq(); if (P.comps === undefined) P.comps = (await H.must(sb.from('appraisal_comps').select('id,sale_id,address,price,sold_on,bedrooms,floor_m2,shown,status,compare_text,private_note').eq('appraisal_id', P.rec.id).order('position'))) || []; if (seq !== H.seq()) return;
-      const db = P.rec, rec = H.apsPut(db, KEEP().peek('appr', db.id) || {}), S = rec.setup || {}, r0 = ((rec.fields || {}).ranges || [])[0] || {}, last = P.sd.snaps[0] || null, up = !!last, to = mailTo(P), no = owners(P).filter(x => !to.includes(x)), who = Q.names(to), fig = v => typeof v === 'number' && v ? v.toLocaleString('en-NZ') : v || '';
+      const db = P.rec, rec = H.apsPut(db, KEEP().peek('appr', db.id) || {}), S = rec.setup || {}, r0 = ((rec.fields || {}).ranges || [])[0] || {}, last = P.sd.snaps[0] || null, up = !!last, to = mailTo(P), no = owners(P).filter(x => !to.includes(x)), who = Q.names(to), fig = v => typeof v === 'number' && v ? v.toLocaleString('en-NZ') : v || '', rest = ((rec.fields || {}).ranges || []).slice(1), extras = A.extrasOf(S);
       if (P.on === undefined) { P.on = new Set(P.comps.filter(shows).map(keyOf)); P.as = new Map(); P.auto = !P.comps.length && !String(S.noSales || '').trim() && !up; P.known = new Map(P.comps.map(c => [keyOf(c), Object.assign({}, c, { id: keyOf(c) })])); P.shown = Q.SHOW; P.jobs = Promise.resolve(); P.q = ''; }
-      H.main().innerHTML = `<div class="view-pad qk" id="qaPage"><h1>${up ? 'Updated version' : 'Basic appraisal'}</h1><div id="qaTop" hidden></div><div id="qaKeep">
-        <div class="card" id="qaRange"><div class="ct qk-h">Your range</div><div class="row2"><div><label class="f" for="qaLow">From</label><input type="text" inputmode="numeric" id="qaLow" maxlength="14" autocomplete="off" value="${esc(fig(r0.low))}"></div><div><label class="f" for="qaHigh">To</label><input type="text" inputmode="numeric" id="qaHigh" maxlength="14" autocomplete="off" value="${esc(fig(r0.high))}"></div></div></div>
+      H.main().innerHTML = `<div class="view-pad qk" id="qaPage">${strip(0)}<h1>${up ? 'Updated version' : 'Appraisal'}</h1><div id="qaTop" hidden></div><div id="qaKeep">
+        <div class="card" id="qaRange"><div class="ct qk-h">Your range</div><div class="row2"><div><label class="f" for="qaLow">From</label><input type="text" inputmode="numeric" id="qaLow" maxlength="14" autocomplete="off" value="${esc(fig(r0.low))}"></div><div><label class="f" for="qaHigh">To</label><input type="text" inputmode="numeric" id="qaHigh" maxlength="14" autocomplete="off" value="${esc(fig(r0.high))}"></div></div>${rest.length ? `<p class="small" id="qaRest"><span translate="no">${esc(rest.map(r => `${r.option || 'Another'}: ${rangeSaid([r]) || 'no range yet'}`).join('. '))}.</span> ${H.plink(`appraisals/${rec.id}/add/price`, 'Change', 'btn link')}</p>` : ''}</div>
         <div class="card" id="qaSales"><div class="ct qk-h" id="qaN" role="status"></div><div id="qaList" role="group" aria-labelledby="qaN"></div><div id="qaMore"></div><div id="qaNoneBox" hidden><label class="f" for="qaNone">Why there are no comparable sales</label><textarea id="qaNone" rows="3" maxlength="1000">${esc(S.noSales || '')}</textarea></div><p class="small" id="qaFacts" hidden></p></div>
         <div class="choices" id="qaSaw">${[['person', 'I\'ve inspected it in person'], ['video', 'I\'ve inspected it via video link']].map(([k, t]) => `<label class="choice"><input type="radio" name="qaSaw" value="${k}"${S.inspected === k ? ' checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span></span></label>`).join('')}</div></div>
+        ${H.plink(`appraisals/${rec.id}/add`, `<span>Add more</span><span class="small">${extras.length ? `${extras.length} added` : 'Marketing, how it sells, your note and more'}</span>`, 'btn primary qk-lead')}
         ${up ? '' : otherHTML(P)}${gaveHTML(P)}
-        ${no.length && P.ag ?`<p class="small" data-qagive>${nm(Q.names(no))} ${no.length > 1 ? 'have' : 'has'} no email. Give ${to.length ? 'theirs' : 'it'} another way.</p>` : ''}
+        ${no.length ?`<p class="small" data-qagive>${nm(Q.names(no))} ${no.length > 1 ? 'have' : 'has'} no email. Give ${to.length ? 'theirs' : 'it'} another way.</p>` : ''}
         ${up ? '<label class="f" for="qaChg">What\'s changed <span class="opt">(optional)</span></label><textarea id="qaChg" rows="3" maxlength="1500"></textarea>' : ''}
-        <div class="toolbar">${to.length ? `<button class="btn primary" type="button" id="qaGive" data-qagive>${up ? 'Send the update' : 'Give it'} to ${nm(who)}</button>` : ''}<button class="btn primary" type="button" id="qaOn2" hidden>On to the agreement</button>${up ? '' : laterHTML(P)}</div>
+        <div class="toolbar">${to.length ? `<button class="btn primary" type="button" id="qaGive" data-qagive>${up ? 'Send the update' : 'Give it'} to ${nm(who)}</button>` : ''}<button class="btn primary" type="button" id="qaOn2" hidden>On to the agreement</button>${up ? '' : laterHTML(P)}</div>${SAYS}
         ${to.length ? `<details class="sg-fold" data-qagive id="qaMail"><summary>The email</summary><label class="f" for="qaSub">Subject</label><input type="text" id="qaSub" maxlength="300"><label class="f" for="qaBody">Email</label><textarea id="qaBody" rows="12"></textarea></details>` : ''}
         ${up ? `<div class="card" id="qaWas"><strong>Sent ${esc(dayOf(last.sent_at))}</strong><p class="small"><span translate="no" id="qaWasR"></span>Kept as it was.</p></div>` : ''}
-        <div class="toolbar">${H.plink(`appraisals/${rec.id}/present`, 'See it as they will', 'btn link')}<button class="btn link" type="button" id="qaFull">Make it the full appraisal</button></div><div id="qaKept"></div></div>`;
+        <div class="toolbar">${H.plink(`appraisals/${rec.id}/present`, 'See it as they will', 'btn link')}</div><div id="qaKept"></div></div>`;
       const page = $('#qaPage'), here = () => page.isConnected, ticked = () => P.on.size, range = () => Q.range($('#qaLow').value, $('#qaHigh').value);
-      const read = () => { const l = $('#qaLow').value.trim(), h = $('#qaHigh').value.trim(); return cp({ ranges: [{ key: r0.key || 'A', option: r0.option || 'Your home', low: l, high: h }], inspected: ($('[name=qaSaw]:checked') || {}).value || null, noSales: ticked() ? null : $('#qaNone').value.trim() || null, preparedFor: Q.names(owners(P)) || null }); };
+      const read = () => { const l = $('#qaLow').value.trim(), h = $('#qaHigh').value.trim(); return cp({ ranges: [{ key: r0.key || 'A', option: r0.option || 'Your home', low: l, high: h }].concat(rest), inspected: ($('[name=qaSaw]:checked') || {}).value || null, noSales: ticked() ? null : $('#qaNone').value.trim() || null, preparedFor: Q.names(owners(P)) || null }); };
       KEEP().mount({ kind: 'appr', id: rec.id, name: 'Appraisal: ' + (rec.address || ''), path: P.path, srv: H.apsRaw(db), slot: '#qaKept', area: '#qaKeep', top: '#qaTop', at: { ranges: '#qaRange', inspected: '#qaSaw', noSales: '#qaNone' }, bare: ['ranges'], read, saved: (v, ks, srv, data) => { P.rec = data.row; }, draw: () => { if (here()) { const y = scrollY; drawBasic(P).then(() => scrollTo(0, y)); } } });
       if (up && last.appraisal_id) soft(sb.from('appraisal_views').select('id,fields').eq('id', last.appraisal_id)).then(d => { const t = rangeSaid((((d || [])[0] || {}).fields || {}).ranges); if (here() && t) $('#qaWasR').textContent = t + '. '; });
 
@@ -195,16 +253,15 @@
       const facts = () => { const f = $('#qaFacts'); if (f && P.facts) { f.hidden = false; f.innerHTML = `${esc(P.facts)} <span class="src-badge">Looked up</span>`; } }; facts();
 
       /* giving it */
-      let edited = false; if (to.length) { ['#qaSub', '#qaBody'].forEach(q => $(q).addEventListener('input', () => { edited = true; })); (async () => { try { await H.agentLoad(); await H.siteReady(); } catch (_) { } if (!here() || edited) return; const w = window.MAIL.appraisalDraft({ first: to.map(Q.first).filter(Boolean), address: rec.address, update: up, contact: A.contactFor(H.site() || {}), basic: true }); $('#qaSub').value = w.subject; $('#qaBody').value = w.body; })(); }
+      let edited = false; if (to.length) { ['#qaSub', '#qaBody'].forEach(q => $(q).addEventListener('input', () => { edited = true; })); (async () => { try { await H.agentLoad(); await H.siteReady(); } catch (_) { } if (!here() || edited) return; const w = window.MAIL.appraisalDraft({ first: to.map(Q.first).filter(Boolean), address: rec.address, update: up, contact: A.contactFor(H.site() || {}), basic: !A.shortPages(S).all }); $('#qaSub').value = w.subject; $('#qaBody').value = w.body; })(); }
       otherWire(P, range); gaveWire(P);
-      const full = $('#qaFull'); full.addEventListener('click', async () => { full.disabled = true; await P.jobs; await KEEP().flushAll(); let r; try { r = await H.apsKeep(rec.id, { p: { basic: null }, was: { basic: true } }); } catch (e) { r = { error: e }; } full.disabled = false; if (r.error || !(r.data || {}).ok) return H.atBtn(full, why(r.error, 'Not changed.'), 'err'); H.clean(); go(`appraisals/${rec.id}/steps`); });
       const b = $('#qaGive'); if (b) b.addEventListener('click', async () => {
         const no = (t, el) => { b.disabled = false; H.atBtn(b, t, 'err'); if (el) el.focus(); }, rg = range(); if (rg.bad) return no(rg.bad, $('#qaLow')); if (P.busy) return no('Your recent sales are still being found. One moment.');
         if (!ticked() && !$('#qaNone').value.trim()) return no('Tick a recent sale, or say why there are no comparable sales.', $('#qaNone')); if (!$('[name=qaSaw]:checked')) return no('Say how you inspected it first.', $('[name=qaSaw]'));
         b.disabled = true; H.atBtn(b, up ? 'Sending...' : 'Giving it to them...', 'busy'); const want = ticked(); await P.jobs; if (!here()) return; if (ticked() !== want) return no('Not sent. Check the sales, then try again.');
         let r; try { await KEEP().flushAll(); if (KEEP().clash('appr', rec.id)) return no('You changed something here on two devices. Choose which to keep first.'); const p = read(), raw = H.apsRaw(P.rec); r = await H.apsKeep(rec.id, { p, was: Object.fromEntries(Object.keys(p).map(k => [k, raw[k]])) }); } catch (e) { r = { error: e }; }
         if (!here()) return; if (r.error || !r.data) return no(why(r.error, 'Not sent.')); if (!r.data.ok) return no('This was changed on your other device while it was open here. Open the page again to see it.'); P.rec = r.data.row;
-        const bad = A.checkSetup(P.rec.setup, (P.rec.fields || {}).ranges || [], { sales: want }) || (r.data.written ? '' : 'The appraisal isn\'t complete yet.'); if (bad) return no(bad); try { await H.siteReady(); } catch (_) { } const off = A.reachOffProblem(P.rec.setup, [P.rec.sections, P.rec.fields]); if (off) return no(off);
+        const bad = A.checkSetup(P.rec.setup, (P.rec.fields || {}).ranges || [], { sales: want }) || (r.data.written ? '' : 'The appraisal isn\'t complete yet.'); if (bad) { const k = A.extrasOf(P.rec.setup).find(x => bad.startsWith(A.extraName(x))); $('#qaSays').innerHTML = k ? H.plink(`appraisals/${rec.id}/add/${k}`, 'Fill it in', 'btn ghost') : ''; return no(bad); } try { await H.siteReady(); } catch (_) { } const off = A.reachOffProblem(P.rec.setup, [P.rec.sections, P.rec.fields]); if (off) return no(off);
         const sub = $('#qaSub').value.trim(), body = $('#qaBody').value, chg = up ? $('#qaChg').value.trim() : '', eb = H.sendBad(sub, body, chg); if (eb) { if (!/^What's changed/.test(eb)) $('#qaMail').open = true; return no(eb); }
         const ems = to.map(x => x.email.trim().toLowerCase()), shares = up ? (P.sd.shares || []).filter(n => H.shareLive(n) && ems.includes(String(n.shared_by_email || '').toLowerCase())).map(n => n.id) : [];   // someone they shared it with gets this version too, as the Send page has it to begin with
         const g = await H.sendNow(P.rec, { to: ems, sub, body, day: H.addDays(H.nzDay(H.now()), 42), chg, shares }); if (g.bad) return no(g.bad);
