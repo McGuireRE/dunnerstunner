@@ -125,7 +125,7 @@ Deno.serve(async (req) => {
         <p>Thank you. Everyone has now signed the Sole and Exclusive Agency Agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}, ${esc(ag.agreement_version)}). Your full signed agreement, including all the terms, schedules and signatures, is attached as a PDF.</p>
         ${frontPageTable(ag, people)}
         <p>You can see your agreement at any time, and send a copy to your lawyer, here: <a href="${APP_URL}">${APP_URL}</a></p>
-        <p style="color:#6E6A65;font-size:13.5px">Your cooling-off period ends ${unsol ? "at the end of " : "5pm, "}${esc(fmtDT(ag.cooling_off_until))}. If you need to change or cancel this agreement, sign in at the link above and choose "start here" at the bottom of the page, and I'll call you to talk it through.</p>`),
+        <p style="color:#6E6A65;font-size:13.5px">Your cooling-off period ends ${unsol ? "at the end of " : "5pm, "}${esc(fmtDT(ag.cooling_off_until))}. To cancel before then, sign in at the link above and choose "start here" at the bottom of the page: it counts from when you send it. To change something, or to cancel later, call or text me and we'll talk it through.${ag.config?.appr === "pending" ? " You can also cancel within 2 working days of receiving your written appraisal, at no cost." : ""}</p>`),
       });
       return json(r, r.ok ? 200 : 500);
     }
@@ -163,11 +163,11 @@ Deno.serve(async (req) => {
       const { data: reqs } = await db.from("cancellation_requests").select("*").eq("agreement_id", agreement_id).order("requested_at", { ascending: false }).limit(1);
       const r = reqs?.[0]; if (!r) return json({ ok: true, note: "nothing to send" });
       const first = (n: string) => (n || "").split(" ")[0];
-      const notice = !!r.acks?.notice && !!r.within_cooling_off;   // the owners weren't asked to talk about selling first, and are in their 5 working days: it counts from when they sent it
+      const notice = !!r.acks?.notice && !!r.within_cooling_off;   // sent in their cooling-off period, one working day or five: it counts from when they sent it
       await sendMail(db, agreement_id, "cancel_request", { to: TIM_EMAIL, subject: `${notice ? "Notice" : "Request"} to cancel: ${ag.address} (${r.within_cooling_off ? "within cooling-off" : "after cooling-off"})`,
         html: wrap(`<p><strong>${esc(r.requested_by)}</strong> ${notice ? "has given notice to cancel" : "has asked to cancel"} the agency agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}), ${r.within_cooling_off ? "<strong>within the cooling-off period</strong>" : "after the cooling-off period"}.</p>
           <p>Call them on <strong>${esc(r.phone || "their usual number")}</strong>.${r.reasons ? `</p><p>Their reasons: “${esc(r.reasons)}”` : " No reasons given."}</p>
-          <p>${notice ? "They're within their 5 working days, so this counts from when they sent it. Ring them, then cancel it on the agreement page." : "Nothing has changed yet. Talk it through, then process the request on the agreement page."}</p>
+          <p>${notice ? "They're within their cooling-off period, so this counts from when they sent it. Ring them, then cancel it on the agreement page." : "Nothing has changed yet. Talk it through, then process the request on the agreement page."}</p>
           <p><a href="${APP_URL}" style="display:inline-block;background:#D9432C;color:#fff;padding:11px 18px;border-radius:6px;text-decoration:none;font-weight:600">Open the agreement</a></p>`) });
       const person = (people || []).find((p: any) => p.id === r.person_id);
       if (person?.email) await sendMail(db, agreement_id, "cancel_request_ack", { to: person.email, subject: `Your ${notice ? "notice to cancel," : "request about"} ${ag.address}`,
