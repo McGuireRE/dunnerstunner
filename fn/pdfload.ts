@@ -83,8 +83,15 @@ export async function makeAgreementPdf(db: any, agreementId: string, part?: stri
   }
   const { data: variations, error: ve } = await db.from("agreement_variations").select("*").eq("agreement_id", agreementId).order("number");
   if (whole && ve) throw new Error("The changes to the agreement couldn't be read, so the PDF wasn't made");
+  // the office's street address, from its one home, for the front page of an agreement that came from an uninvited approach
+  let office = "";
+  if (ag?.config?.approach === "unsolicited") {
+    const { data: sp, error: oe }: any = await db.from("site_profile").select("office").limit(1).maybeSingle();
+    office = String(sp?.office || "").trim();
+    if (whole && (oe || !office)) throw new Error("The office address couldn't be read, so the PDF wasn't made");
+  }
   const appendix = part === "campaign" ? undefined : await appendixFor(sigs || [], whole);
-  const input = { ...(await assets()), ag, people: people || [], sigs: sigs || [], sigImages, variations: variations || [], appendix };
+  const input = { ...(await assets()), ag, people: people || [], sigs: sigs || [], sigImages, variations: variations || [], appendix, office };
   const safe = String(ag.address || "agreement").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
   if (part === "campaign") return { bytes: await buildCampaignPdf(input), filename: `McGuire-Campaign-${safe}.pdf`, ag };
   return { bytes: await buildAgreementPdf(input), filename: `McGuire-Agency-Agreement-${ag.ref}-${safe}.pdf`, ag };

@@ -721,6 +721,7 @@ window.I18N_STRINGS = {
     "It starts on the commencement date and keeps going until it's cancelled. It doesn't expire on its own.",
     "For the first 90 days (or your earlier review date) we're both committed. After that either of us can end it with 7 days' written notice.",
     "By law you can cancel by 5pm on the working day after you receive your copy, no questions asked.",
+    "By law you can cancel within 5 working days after you receive your copy, no questions asked. Tell us in writing, in person or by phone.",
     "It ends automatically if your property isn't actively marketed for more than 20 working days, unless you asked for that.",
     "If we market it off-market, you get a written update at least monthly or you're free to cancel.",
     "We can end it if you ask us to do something unlawful, misrepresent the property, hide a material change, or mislead us about who you are.",
@@ -798,6 +799,7 @@ window.I18N_STRINGS = {
     "It was explained when I could end up paying two commissions",
     "Mainly if another agent's sole agency is still running.",
     "I was told when this agreement ends",
+    "I was told when this agreement ends, and that I can cancel within 5 working days after I get my copy",
     "See \"How long it runs, and how it ends\".",
     "Sale methods were explained, including how the method can affect what licensees earn",
     "I understand what McGuire must disclose to buyers",
@@ -879,6 +881,8 @@ window.I18N_STRINGS = {
     "LIM {amount}, marketing to be agreed (including GST)<br/><1>Invoiced through List Now</1>",
     "Condition",
     "Takes effect on receipt of a written appraisal. The client may cancel within 2 working days of receiving it, at no cost.",
+    "Your right to cancel",
+    "By law you can cancel this agreement within 5 working days after you receive your copy, for any reason. Tell us in writing, in person or by phone: Tim McGuire, 027 562 7207, tim@mcguire.co.nz.",
     "McGuire present at every visit, 48 hours notice"
    ]
   ],

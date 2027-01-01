@@ -669,7 +669,7 @@
       GUIDES.sale_purchase ? ['I received the Real Estate Authority guide to sale and purchase agreements', 'Here it is. It explains the agreement a buyer will sign. Read it before you tick.', guideViewer(GUIDES.sale_purchase)] : ['I received the Real Estate Authority guide to sale and purchase agreements', `<a href="${REA_SP}" target="_blank" rel="noopener">Open the sale and purchase guide</a>`],
       ['I know about McGuire\'s complaints process, and that I can go straight to the Real Estate Authority', 'Talk to Tim first if you can. The REA is on 0800 367 7322, whether or not you\'ve used our process.', complaintsHTML()],
       ['It was explained when I could end up paying two commissions', 'Mainly if another agent\'s sole agency is still running.'],
-      ['I was told when this agreement ends', 'See "How long it runs, and how it ends".'],
+      [COOL.told(cfg), 'See "How long it runs, and how it ends".'],
       ['Sale methods were explained, including how the method can affect what licensees earn', ''],
       ['I understand what McGuire must disclose to buyers', 'Clauses 11.1 and 11.2.'],
       cfg.appr === 'pending'
@@ -1388,7 +1388,7 @@
     <p class="lede">Read each section and tick it once it makes sense. If something doesn't, text Tim before you tick it.</p>
     <p class="small">The full legal wording is in the agreement itself, and if anything here differs, the agreement applies. <strong id="readCount">${ticked.length} of ${GUIDE.length}</strong> ticked.</p>
     <div class="toolbar">${pdfBtn()}<button class="btn ghost" type="button" data-tickall="guide">Tick all: I've read and understood these</button></div>
-    ${GUIDE.map((g, i) => `<div class="card gcard ${ticked.includes(String(i)) ? 'done' : ''}"><h3>${esc(g[0])}</h3><div class="clause">${esc(g[1])}</div><ul>${g[2].map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    ${COOL.guide(GUIDE, CFG).map((g, i) => `<div class="card gcard ${ticked.includes(String(i)) ? 'done' : ''}"><h3>${esc(g[0])}</h3><div class="clause">${esc(g[1])}</div><ul>${g[2].map(x => `<li>${esc(x)}</li>`).join('')}</ul>
       <label class="choice cb"><input type="checkbox" data-multi="guide" value="${i}" ${ticked.includes(String(i)) ? 'checked' : ''}><span class="mark"></span><span class="ct">I understand this</span></label></div>`).join('')}
     <div class="err"></div>`;
   };
@@ -1498,6 +1498,7 @@
       costs: [limAmt() ? 'LIM ' + money(limAmt()) : '', adminAmt() ? 'administration fee ' + money(adminAmt()) : '', 'marketing ' + (later ? 'to be agreed' : money(pk.amt))].filter(Boolean).join(', ') + ' (including GST)',
       condition: pending ? 'Takes effect on receipt of a written appraisal. The client may cancel within 2 working days of receiving it, at no cost.' : '',
       legal: (A.legal || {}).choice === 'have' ? 'Received' : 'Chose to go ahead without it',
+      ...(COOL.right(CFG) ? { cancel: COOL.right(CFG) } : {}),
     };
   }
   SCREENS[9] = () => {
@@ -1505,6 +1506,7 @@
     const rows = [['A', 'Client', `${esc(fp.client)}<br><span class="small">GST registered: ${esc(fp.gst)}</span>`], ['B', 'Property', esc(fp.property)], ['C', 'Starts', esc(fp.starts)], ['C', 'Review date', esc(fp.review)],
       ['D', 'Commission', `${esc(fp.commission)}<br><span class="small">${esc(fp.example)}</span>`], ['E', 'Costs', `${esc(fp.costs)}<br><span class="small">Invoiced through List Now</span>`]];
     if (fp.condition) rows.push(['', 'Condition', esc(fp.condition)]);
+    if (fp.cancel) rows.push(['', 'Your right to cancel', esc(fp.cancel)]);
     if (priorList(ANS).length) rows.push(['', 'Previous agency', esc(priorText(ANS)) + '<br><span class="small">Cancelled by the notice you sign below</span>']);
     rows.push(['', 'Property Description', `${esc(ANS.pBed || '?')} bed, ${esc(ANS.pBath || '?')} bath ${esc((ANS.pType || '').toLowerCase())}`], ['', 'Visiting professionals', `McGuire present at every visit, ${esc((ANS.vNotice || 'Same day is fine').toLowerCase())} notice`], ['', 'Legal advice', esc(fp.legal)]);
     return `
@@ -5711,6 +5713,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return out;
   }
   function tBind1() {
+    // how long they have to cancel depends on this answer: when it changes, what was ticked about it (the guide's second part, "I was told when this agreement ends") is ticked again
+    $$('[data-c="approach"]').forEach(r => r.addEventListener('change', () => [['guide', '1'], ['acks', '5']].forEach(([k, n]) => { if (Array.isArray(T.an[k])) T.an[k] = T.an[k].filter(x => String(x) !== n); })));
     tApprLinkBind();
     tApSugLoad();
     // choosing a file keeps what Tim typed (the form as first drawn is the baseline: only what differs from it is carried) and a pending
@@ -5871,6 +5875,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       costs: [limAmt(c) ? 'LIM ' + money(limAmt(c)) : '', adminAmt(c) ? 'administration fee ' + money(adminAmt(c)) : '', 'marketing ' + (later ? 'to be agreed' : money(pk.amt))].filter(Boolean).join(', ') + ' (including GST)',
       condition: pend ? 'Takes effect on receipt of a written appraisal. The client may cancel within 2 working days of receiving it, at no cost.' : '',
       legal: legal === 'have' ? 'Received' : legal === 'waive' ? 'Chose to go ahead without it' : 'Not recorded yet',
+      ...(COOL.right(c) ? { cancel: COOL.right(c) } : {}),
     };
   }
   function tPage3() {
@@ -5880,11 +5885,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const rows = [['A', 'Client', `${esc(fp.client || '(names to come)')}<br><span class="small">GST registered: ${esc(fp.gst)}</span>`], ['B', 'Property', esc(fp.property)], ['C', 'Starts', esc(fp.starts)], ['C', 'Review date', esc(fp.review)],
       ['D', 'Commission', `${esc(fp.commission)}<br><span class="small">${esc(fp.example)}</span>`], ['E', 'Costs', `${esc(fp.costs)}<br><span class="small">Invoiced through List Now</span>`]];
     if (fp.condition) rows.push(['', 'Condition', esc(fp.condition)]);
+    if (fp.cancel) rows.push(['', 'Your right to cancel', esc(fp.cancel)]);
     const named = T.people.filter(p => (p.legal_name || '').trim());
     const manual = (T.c.aml || 'Manual') === 'Manual';
     // the parts, laid out below as the appointment's third page, and by the quick listing as its Sign page
     const front = docViewer(`<div class="card" data-dv-page><table class="sum">${rows.map(r => `<tr><td>${r[0] ? `<span class="clause">${r[0]}</span> ` : ''}${r[1]}</td><td style="white-space:normal">${r[2]}</td></tr>`).join('')}</table></div>`, { id: 'tFrontDv', places: named.length > 1 }),
-      guideRows = GUIDE.map((g, i) => `<details class="acc tguide"><summary><label class="choice cb" style="margin:0;border:0;padding:0;background:none" onclick="event.stopPropagation()"><input type="checkbox" data-tmulti="guide" value="${i}" ${guide.includes(String(i)) ? 'checked' : ''}><span class="mark"></span><span class="ct">${esc(g[0])}</span></label> <span class="clause">${esc(g[1])}</span></summary><div class="in"><ul>${g[2].map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></details>`).join(''),
+      guideRows = COOL.guide(GUIDE, T.c).map((g, i) => `<details class="acc tguide"><summary><label class="choice cb" style="margin:0;border:0;padding:0;background:none" onclick="event.stopPropagation()"><input type="checkbox" data-tmulti="guide" value="${i}" ${guide.includes(String(i)) ? 'checked' : ''}><span class="mark"></span><span class="ct">${esc(g[0])}</span></label> <span class="clause">${esc(g[1])}</span></summary><div class="in"><ul>${g[2].map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></details>`).join(''),
       ackRows = acksL.map((a, i) => `<div class="ack"><input type="checkbox" id="tak${i}" data-tmulti="acks" value="${i}" ${acks.includes(String(i)) ? 'checked' : ''}><label for="tak${i}"><span class="what">${esc(a[0])}</span>${a[1] ? `<div class="how">${a[1]}</div>` : ''}</label>${a[2] ? `<div class="ack-more">${a[2]}</div>` : ''}</div>`).join(''),
       lawPick = tLawSet() ? `<div class="card tight" id="tLawSet"><p style="margin:0">${tLawSet() === 'have' ? 'They\'ve had legal advice.' : 'They\'re going ahead without it.'}</p><p class="small" style="margin:6px 0 0">Someone has signed with that answer, so it can't change here.</p></div>` : `<div class="choices">${[['have', 'They\'ve had legal advice', ''], ['waive', 'They\'re happy to go ahead without it', 'They can still talk to a lawyer before cooling-off ends'], ['send', 'Send it to their lawyer first', 'Their lawyer gets a read-only link, and signing pauses']].map(([v, t, d]) => `<label class="choice"><input type="radio" name="tLegal" value="${v}" ${T.law.says === v ? 'checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span>${d ? `<span class="cd">${d}</span>` : ''}</span></label>`).join('')}</div>
       <div id="tLawWrap" hidden><div class="row2 stack"><div><label class="f">Lawyer's name</label><input type="text" id="tLawN"></div><div><label class="f">Firm <span class="opt">(optional)</span></label><input type="text" id="tLawF"></div></div>
@@ -5898,7 +5904,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${saveNote(`Save ${callName(p) || p.legal_name}'s signature`)}
           <div class="toolbar"><button class="btn primary" type="button" data-signnow="${p.id}">Save ${esc(callName(p) || p.legal_name)}'s signature</button></div>${EMAIL_RE.test(p.email || '') ? '' : copyNoteHTML(p.id, p.legal_name)}</div>`).join('') : `<p class="small">${T.quick ? 'Add the owners first.' : 'Add the sellers on page 1 first.'}</p>`}
       <p class="small">By signing they agree to the Sole and Exclusive Agency Agreement ${esc(AGREEMENT_VERSION.split('-')[0])}, including the Terms and Conditions, the Property Description and the Verification of Ownership. Each signer is emailed their copy once everyone has signed, which starts the cooling-off period.</p>`,
-      paused = parked ? `<div class="card warnc"><h3>Paused for legal advice</h3><p class="small" style="margin:0">Sent to ${esc(L.lawyer || 'their lawyer')}${L.firm ? ', ' + esc(L.firm) : ''}. Once they've heard back, record it below and carry on.</p></div>` : '';
+      paused = (parked ? `<div class="card warnc"><h3>Paused for legal advice</h3><p class="small" style="margin:0">Sent to ${esc(L.lawyer || 'their lawyer')}${L.firm ? ', ' + esc(L.firm) : ''}. Once they've heard back, record it below and carry on.</p></div>` : '')
+        + (COOL.uninvited(T.c) && named.some(p => !p.signed_at) ? `<div class="card note" id="tTell"><h3>Tell them first</h3><p class="small" style="margin:0">${esc(COOL.SAY)}</p></div>` : '');
     if (T.quick) return QKU.signHTML({ front, guideRows, ackRows, lawPick, cancels, signers, paused, guides: GUIDE.length, guided: guide.length, acked: acks.length, acks: acksL.length, toSign: named.some(p => !p.signed_at), pdf: pdfBtn('Open the full agreement (PDF)') });
     return `<h1>Signing</h1>
       <p class="lede">Go through the agreement together, record what's been explained, then sign here or send it to their phones.</p>

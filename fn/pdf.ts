@@ -1,6 +1,7 @@
 import { PDFDocument, rgb, PDFFont, PDFPage, setCharacterSpacing, setWordSpacing, setCharacterSqueeze, setTextRise } from "npm:pdf-lib@1.17.1";
 import fontkit from "npm:@pdf-lib/fontkit@1.1.1";
 import "../onboarding/src/fee-core.js";
+import "../onboarding/src/cool-core.js";
 
 // Builds the full agency agreement: Tim's v3.15 template with page 1 filled in and boxes ticked,
 // all standard terms, then schedules and an execution record with signatures.
@@ -15,10 +16,15 @@ export const APPR_LINK_RE = /^https:\/\/packages\.dunnerstunner\.co\.nz\/onboard
 const tapped = (s: any) => !s.image_path && !!s.snapshot?.tap && s.snapshot?.signing_method === "Agreed by tapping";
 const nzDT = (d: string | Date) => new Date(d).toLocaleString("en-NZ", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Pacific/Auckland" });
 
+const COOL = (globalThis as any).COOL;
+// the Vendor Guide's cooling-off line when the client didn't ask Tim to talk about selling
+const FIVE_DAYS = "Cooling-off: by law, you can cancel within 5 working days after you receive your copy of the agreement, no questions asked. Tell us in writing, in person or by phone.";
+
 export interface PdfInput {
   template: Uint8Array; font: Uint8Array; bold: Uint8Array;
   ag: any; people: any[]; sigs: any[]; sigImages: Record<string, Uint8Array>;
   variations?: any[];
+  office?: string;   // McGuire Real Estate's street address, for the front page of an agreement that came from an uninvited approach
   // Set only for agreements on the phase 2 format (signed after it went live, or not yet signed). Without it
   // the agreement PDF is built exactly as before, so agreements signed earlier come out the same.
   appendix?: Appendix;
@@ -212,6 +218,17 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
     txt(p1, nzDate(agentSig.signed_at), 503, 733, 7.5, F, INK, 52);
   }
 
+  // the front page's notice when the client didn't ask Tim to talk about selling (Fair Trading Act 1986, s 36L(2)). Nothing prints on any other agreement
+  if (COOL.uninvited(c)) {
+    const say = `${COOL.RIGHT} This is as well as your rights in clause 2.1, and applies whatever clause 2.1 says.`;
+    const from = `McGuire Real Estate Limited${inp.office ? `, ${inp.office}` : ""}. Fair Trading Act 1986, section 36M.`;
+    const L = wrap(say, F, 8, 472);
+    p1.drawRectangle({ x: 50, y: H - 802, width: 492, height: 60, borderColor: INK, borderWidth: 0.9 });
+    txt(p1, "Your right to cancel", 60, 755, 9, B, INK);
+    L.forEach((l, i) => txt(p1, l, 60, 767 + i * 10.5, 8, F, INK));
+    txt(p1, from, 60, 767 + L.length * 10.5, 8, F, INK, 472);
+  }
+
   /* ── Page 2: clause 2.3 excluded persons ── */
   const buyers: any[] = a.interested || [];
   const excluded = buyers.filter((b) => b.exclude);
@@ -293,7 +310,7 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
   const L = ag.legal || {};
   row("Legal advice (22.1.1)", L.choice === "have" ? `The Client confirmed legal advice was received${L.lawyer ? ` (${L.lawyer}${L.firm ? ", " + L.firm : ""})` : ""}` : L.choice === "waive" ? "The Client was recommended to seek legal advice and chose to proceed without it" : "Not recorded");
   S.para("Before signing, each signatory separately confirmed each of the following on screen:", 9);
-  ackList(pending, limOn && lim > 0).forEach((t, i) => (a.acks || []).includes(String(i)) ? S.bullet("✓ " + t) : S.bullet("☐ " + t + " (not confirmed)"));
+  ackList(pending, limOn && lim > 0, c).forEach((t, i) => (a.acks || []).includes(String(i)) ? S.bullet("✓ " + t) : S.bullet("☐ " + t + " (not confirmed)"));
   S.gap(4);
   S.para(`The Client also read and confirmed understanding of a plain-English summary of each part of this agreement (${(a.guide || []).length} of 8 sections confirmed).`, 8.5, GREY);
   if (pending) S.para("CONDITION: This agreement takes effect on the Client's receipt of a written appraisal from the Agent. The Client may cancel within 2 working days of receiving it, at no cost.", 9, RED);
@@ -439,14 +456,14 @@ export async function buildCampaignPdf(inp: PdfInput): Promise<Uint8Array> {
   return await doc.save();
 }
 
-function ackList(pending: boolean, lim: boolean) {
+function ackList(pending: boolean, lim: boolean, c: any) {
   return [
     "I was told I may need technical or other advice, and given time to get it",
     "I received the Real Estate Authority guide to agency agreements",
     "I received the Real Estate Authority guide to sale and purchase agreements",
     "I know about McGuire's complaints process, and that I can go straight to the Real Estate Authority",
     "It was explained when I could end up paying two commissions",
-    "I was told when this agreement ends",
+    COOL.told(c),
     "Sale methods were explained, including how the method can affect what licensees earn",
     "I understand what McGuire must disclose to buyers",
     pending ? "I understand this agreement only takes effect once I've received a written appraisal" : "I received a written appraisal",
@@ -612,7 +629,7 @@ function appendixPages(S: Sched, ref: string, c: any) {
   for (const [h, paras, bullets] of VENDOR_GUIDE.sections) {
     S.need(40); S.heading2(h);
     paras.forEach((t) => S.para(guideFee(t, c), 9));
-    bullets.forEach((t) => S.bullet(t));
+    bullets.forEach((t) => S.bullet(COOL.uninvited(c) && /^Cooling-off:/.test(t) ? FIVE_DAYS : t));
     S.gap(4);
   }
   S.para(VENDOR_GUIDE.note, 7.5, GREY);
