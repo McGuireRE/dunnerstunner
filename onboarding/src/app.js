@@ -1406,7 +1406,7 @@
     <p class="lede">Read each section and tick it once it makes sense. If something doesn't, text Tim before you tick it.</p>
     <p class="small">The full legal wording is in the agreement itself, and if anything here differs, the agreement applies. <strong id="readCount">${ticked.length} of ${GUIDE.length}</strong> ticked.</p>
     <div class="toolbar">${pdfBtn()}<button class="btn ghost" type="button" data-tickall="guide">Tick all: I've read and understood these</button></div>
-    <div class="wg">${GUIDE.map((g, i) => `<div class="card gcard${ticked.includes(String(i)) ? 'done' : ''}"><h3>${esc(g[0])}</h3><div class="clause">${esc(g[1])}</div><ul>${g[2].map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    <div class="wg">${GUIDE.map((g, i) => `<div class="card gcard ${ticked.includes(String(i)) ? 'done' : ''}"><h3>${esc(g[0])}</h3><div class="clause">${esc(g[1])}</div><ul>${g[2].map(x => `<li>${esc(x)}</li>`).join('')}</ul>
       <label class="choice cb"><input type="checkbox" data-multi="guide" value="${i}" ${ticked.includes(String(i)) ? 'checked' : ''}><span class="mark"></span><span class="ct">I understand this</span></label></div>`).join('')}</div>
     <div class="err"></div>`;
   };

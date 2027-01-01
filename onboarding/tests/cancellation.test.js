@@ -21,6 +21,11 @@ await p.evaluate(()=>{const db=JSON.parse(localStorage.getItem('mockdb'));db.agr
 await go(); const h6=await p.textContent('h1'); await p.click('[data-tickall=guide]'); await p.waitForTimeout(100); const cnt=await p.textContent('#readCount');
 await p.screenshot({path:require('path').join(__dirname,'out','g_tickall.png'),fullPage:true});
 await p.click('#next'); await p.waitForTimeout(300); const h7=await p.textContent('h1'); await p.click('[data-tickall=acks]'); const n7=await p.$$eval('[data-multi=acks]:checked',e=>e.length);
+// back to the guide: every section ticked before is drawn as done, and one can still be unticked and ticked again
+await p.click('#back'); await p.waitForTimeout(300);
+{ const g=()=>p.evaluate(()=>[document.querySelectorAll('.gcard').length,document.querySelectorAll('.gcard.done').length,document.querySelector('#readCount').textContent]);
+  const a=await g(); if(!a[0]||a[0]!==a[1]) errs.push('the guide, come back to: every ticked section is drawn as done '+JSON.stringify(a));
+  const t1=()=>p.evaluate(()=>document.querySelector('[data-multi=guide]').click()); await t1(); const b=await g(); if(b[1]!==a[0]-1||!b[2].startsWith((a[0]-1)+' of')) errs.push('unticking one section: '+JSON.stringify(b)); await t1(); const c=await g(); if(c[1]!==a[0]||!c[2].startsWith(a[0]+' of')) errs.push('ticking it again: '+JSON.stringify(c)); }
 // Jane cancels
 await as({id:'v-jane',email:'jane@example.com'}); await go();
 const done=(await p.textContent('main')).replace(/\s+/g,' ');
