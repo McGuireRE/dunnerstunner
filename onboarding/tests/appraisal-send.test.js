@@ -168,7 +168,7 @@ const dialogs = []; let dlgNo = false;
   out.refused = await p.evaluate(async ([s, m]) => { const c = window.supabase.createClient(); const r = await c.functions.invoke('repo-link', { body: { snapshot: s, bucket: 'appraisal-media', path: m } }); return r.error ? r.error.status : 200; }, [snap.id, M3]);
   expect(out.refused === 403, 'a photo outside the copy: refused (' + out.refused + ')');
   // 118: Build your own is on the page itself now (appraisal-plan.test.js); a copy sent before still links to the packages page builder
-  expect(!(await p.$('#apvBuild')) && !!(await p.$('#aplPack [data-tick]')), 'built on the page'); await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.appraisal_snapshots[0].content.look = 15; localStorage.setItem('mockdb', JSON.stringify(d)); }); await p.reload(); await wait(p, 2000);
+  expect(!(await p.$('#apvBuild')) && !!(await p.$('#aplPack [data-tick]')), 'built on the page'); await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); const c = d.appraisal_snapshots[0].content; c.look = 15; c.sections.forEach(s => { if (s.type === 'plans') { delete s.book; delete s.start; } }); localStorage.setItem('mockdb', JSON.stringify(d)); }); await p.reload(); await wait(p, 2000);
   const build = await p.getAttribute('#apvBuild', 'href'); out.build = build;
   expect(build === PK + '/?ap=' + AV + '&from=premium#custom', 'Build your own: the packages page builder, with the way back');
 
