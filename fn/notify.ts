@@ -1,4 +1,5 @@
-import { admin, APP_URL, cors, esc, fmtDT, frontPageTable, json, sendMail, TIM_EMAIL, wrap } from "https://raw.githubusercontent.com/McGuireRE/dunnerstunner/5ed46cee4bf3f96b8650f875cb71a64932c7b0c1/fn/shared.ts";
+// From the same commit as this file, like the PDFs below: pinned to an older one, the front page in the emails fell behind the one on screen.
+import { admin, APP_URL, cors, esc, fmtDT, frontPageTable, json, sendMail, TIM_EMAIL, wrap } from "./shared.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { contactMail, timTo } from "./contact_mail.ts";
 import { listed, mayAsk, sendCopies } from "./agreement_copies.ts";
