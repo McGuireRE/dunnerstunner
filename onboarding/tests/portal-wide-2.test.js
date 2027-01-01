@@ -2,7 +2,7 @@
 // library) and the appraisal working screens (Set-up, Sections, Comparables). Against the mock database with invented people and homes only.
 // From 900 px on Tim's portal pages: a file is two columns (the work on the left, the facts on the right, the property and owners folds open
 // from the start), a list is one line a row, Set-up and Sections run in two newspaper columns, Comparables shows two cards to a row.
-// Under 900 px (phone, upright tablet) every one of these pages stacks in today's order, in its 640 px column. A vendor page is untouched.
+// Under 900 px (phone, upright tablet) every one of these pages stacks in today's order, in its 640 px column.
 // The seed (a sold and a draft appraisal, comparables, sales) is the Sales library test's, taken from its own source so the two cannot drift.
 // Set SHOTS_DIR to also write the pictures for a by-eye check.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
@@ -179,10 +179,10 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     await A.ctx.close();
   }
 
-  // ── 4. a vendor page at 1440: the same width as today ──
+  // ── 4. a vendor page at 1440: the wide bar, and the sign-in box kept to a column ──
   { const V = await mk(1440, 900, 'light', true); p = V.p; await p.goto(PK + '/onboarding/'); await wait(p, 900);
     const v = await p.evaluate(() => ({ on: document.body.classList.contains('pnav-on'), main: document.querySelector('main').getBoundingClientRect().width, top: document.querySelector('.top-inner').getBoundingClientRect().width }));
-    expect(!v.on && v.main <= 640.5 && v.top <= 640.5, `vendor: stays at 640 (${JSON.stringify(v)})`);
+    expect(!v.on && v.main <= 640.5 && v.top > 1179, `vendor: the bar is wide, the sign-in box a column (${JSON.stringify(v)})`);
     await V.ctx.close(); }
 
   await b.close();

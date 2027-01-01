@@ -525,8 +525,8 @@
       ${ev.map((e, n) => `<div class="se-ev"><input type="date" value="${esc(e.date || '')}" data-evd="${n}" aria-label="Date"><input type="text" value="${esc(e.time || '')}" data-evt="${n}" placeholder="Time" aria-label="Time"><input type="text" value="${esc(e.title || '')}" data-evn="${n}" placeholder="What happens" aria-label="Event"><button type="button" class="btn link" data-rme="${n}" aria-label="Remove">✕</button></div>`).join('')}
       ${ADDER.pill('id="seAddEv"', 'Add a date')}
       <div class="cb-sec">Phases</div>
-      ${(sch.phases || []).map((p, n) => `<div class="card tight"><div class="row2 stack"><div><label class="f" style="margin-top:0">Phase</label><input type="text" value="${esc(p.title)}" data-pt="${n}"></div><div><label class="f" style="margin-top:0">Commencing</label><input type="date" value="${esc(p.start || '')}" data-pd="${n}"></div></div>
-        <label class="f">What happens <span class="opt">(one per line)</span></label><textarea data-pi="${n}" rows="${Math.max(3, (p.items || []).length)}">${esc((p.items || []).join('\n'))}</textarea></div>`).join('')}`;
+      <div class="wg">${(sch.phases || []).map((p, n) => `<div class="card tight"><div class="row2 stack"><div><label class="f" style="margin-top:0">Phase</label><input type="text" value="${esc(p.title)}" data-pt="${n}"></div><div><label class="f" style="margin-top:0">Commencing</label><input type="date" value="${esc(p.start || '')}" data-pd="${n}"></div></div>
+        <label class="f">What happens <span class="opt">(one per line)</span></label><textarea data-pi="${n}" rows="${Math.max(3, (p.items || []).length)}">${esc((p.items || []).join('\n'))}</textarea></div>`).join('')}</div>`;
     const redraw = () => scheduleEditor(box, sch, getStart);
     $('#seReset', box).addEventListener('click', () => { const d = defaultSchedule(getStart()); sch.phases = d.phases; sch.events = d.events; redraw(); });
     $('#seAddEv', box).addEventListener('click', () => { ev.push({ date: '', time: '', title: '' }); redraw(); });
@@ -1173,6 +1173,7 @@
     <p class="lede">This takes about 15 minutes. I've already filled in what we discussed, so mostly you'll be checking it's right. Your answers save as you go.</p>
     <div class="card tight"><div class="prefill">Prepared by Tim McGuire ${CFG.appr === 'pending' ? 'after our conversation' : 'after your appraisal'}</div>
       <div class="facts"><div class="fact"><div class="k">Property</div><div class="v">${nt(A.address)}</div></div><div class="fact"><div class="k">Agreement</div><div class="v">Sole and Exclusive Agency, ${esc(AGREEMENT_VERSION.split('-')[0])}</div></div></div></div>
+    <div class="wc"><div>
     <h2>What we'll do together</h2>
     <ol class="steps-list">
       <li><span class="n">1</span><span>Confirm who you are and who owns the property</span><span class="t">2 min</span></li>
@@ -1182,8 +1183,10 @@
       <li><span class="n">5</span><span>Read the agreement in plain English</span><span class="t">4 min</span></li>
       <li><span class="n">6</span><span>Sign</span><span class="t">2 min</span></li>
     </ol>
+    </div><div>
     <div class="card note"><h3>Have these handy</h3><p class="small" style="margin:0">Your GST number if you're GST registered, and your driver's licence or passport for the identity check. You can stop at any point and come back to where you left off.</p></div>
-    <p class="small">Questions at any stage? Call or text Tim on <strong>027 562 7207</strong>.</p>`;
+    <p class="small">Questions at any stage? Call or text Tim on <strong>027 562 7207</strong>.</p>
+    </div></div>`;
   };
   NEXT[0] = async () => { await saveAns({}); return true; };
 
@@ -1192,8 +1195,10 @@
     <h1>About you</h1>
     <p class="lede">Everyone on the title signs, each from their own phone, using their own email.</p>
     ${ANS._from_prelisting ? '<div class="card note tight"><p class="small" style="margin:0"><strong>Please check each full name matches the title exactly.</strong> We\'ve filled these in from your earlier answers, and you can change anything here.</p></div>' : ''}
+    <div class="wc"><div>
     <div id="people">${P.map((p, i) => personCard(p, i)).join('')}</div>
     <button class="btn link" type="button" id="addPerson">Add another person</button>
+    </div><div>
     <h2>Who is selling?</h2>
     <p class="small">How you're signing this agreement. <span class="clause">Page 1, section A</span></p>
     <div class="choices">
@@ -1211,6 +1216,7 @@
     <p class="small">Are you registered for GST for this sale, or will you be by settlement? <span class="clause">Page 1, section A</span></p>
     <div class="choices two">${f.radio('gst', 'no', 'No', '', 'no')}${f.radio('gst', 'yes', 'Yes', '', 'no')}</div>
     <div class="reveal" data-reveal="gst=yes">${f.text('gstNo', 'GST number', { im: 'numeric', ph: '123-456-789' })}</div>
+    </div></div>
     <div class="err"></div>`;
   function personCard(p, i) {
     const mine = ME && p.id === ME.id;
@@ -1250,6 +1256,7 @@
     <h1>Your property</h1>
     <p class="lede">This becomes the Property Description attached to your agreement. Correct anything that's wrong and add what only you know.</p>
     <p class="clause">Clause 9.2.1, Property Description</p>
+    <div class="wc"><div>
     <div class="card">
       ${ANS.pType ? '<div class="prefill">Started by Tim</div>' : ''}
       <div class="row2 stack">${f.select('pType', 'Type', ['House', 'Townhouse', 'Unit or apartment', 'Lifestyle', 'Section'], 'House')}${f.text('pYear', 'Year built <span class="opt">(approx.)</span>', { im: 'numeric' })}</div>
@@ -1263,6 +1270,7 @@
     <h2>What stays with the house</h2><p class="small">Chattels included in the sale. Tap to change.</p>
     ${f.chips('chattels', CHATTELS, CHATTELS_DEFAULT)}
     ${f.text('chatOther', 'Anything else staying or going? <span class="opt">(optional)</span>', { ph: 'For example: garden shed stays, dining light goes with us' })}
+    </div><div>
     <h2>Work done on the property</h2><p class="small">Renovations, additions or repairs, especially anything that needed a building consent.</p>
     <div class="choices two">${f.radio('work', 'no', 'None I know of', '', '')}${f.radio('work', 'yes', 'Yes', '', '')}</div>
     <div class="reveal" data-reveal="work=yes">${f.area('workDetail', 'What was done, roughly when, and was it consented?')}</div>
@@ -1273,6 +1281,7 @@
     <h2>Hazards for visitors</h2><p class="small">So we can keep everyone safe at viewings and visits. <span class="clause">Clause 16.2</span></p>
     ${f.chips('hazards', HAZ, [])}
     ${f.text('hazOther', 'Anything else visitors should know? <span class="opt">(optional)</span>', { ph: 'For example: step down into the lounge' })}
+    </div></div>
     <div class="err"></div>`; };
   BIND[2] = () => WARMUI.wire(main());
   NEXT[2] = async () => {
@@ -1287,10 +1296,12 @@
     <h1>Who can visit your property</h1>
     <p class="lede">Buyers often send in inspectors, valuers and tradespeople. Your agreement asks me to check every one of them before they come in. Here's what that means, and the choices that are yours.</p>
     <p class="clause">Clause 16.4 and the Third-Party Investigation Policy</p>
+    <div class="wc"><div>
     <h2>Every professional must</h2>
     <div class="choices">
       ${['Be accompanied by a McGuire representative for the whole visit|Company policy: no buyer, professional or contractor visits without us', 'Give their name and contact details and sign our access form|Before entering, every time', 'Hold current registration or licensing for their trade|', 'Hold current public liability insurance|Evidence available on request', 'Declare why they\'re visiting|An independent assessment, a quote, or a sales assessment', 'Stay independent of any repair work from their own report|When attending as an independent inspector', 'Follow safety directions, bring their own equipment, and keep what they learn confidential|'].map(s => { const [t, d] = s.split('|'); return `<div class="choice locked"><span class="mark"></span><span><span class="ct">${t}</span>${d ? `<span class="cd">${d}</span>` : ''}</span></div>`; }).join('')}
     </div>
+    </div><div>
     <h2>Your choices</h2>
     <div class="choices">
       ${f.check('vQuotes', 'Allow visits to give a buyer a quote', 'For example a builder pricing an extension', true)}
@@ -1298,7 +1309,8 @@
       ${f.check('vNotify', 'Tell me before each visit', 'A text with who is coming, when and why', true)}
     </div>
     ${f.select('vNotice', 'Minimum notice for a visit', ['Same day is fine', '24 hours', '48 hours'], 'Same day is fine')}
-    ${f.text('vNotes', 'Pets, keys, alarm or access notes <span class="opt">(optional)</span>', { ph: 'For example: cat inside, please keep doors closed' })}`;
+    ${f.text('vNotes', 'Pets, keys, alarm or access notes <span class="opt">(optional)</span>', { ph: 'For example: cat inside, please keep doors closed' })}
+    </div></div>`;
 
   /* 4 sale */
   SCREENS[4] = () => {
@@ -1308,6 +1320,7 @@
     <h1>Your sale terms</h1>
     <p class="lede">This is what we agreed. Check it matches your understanding.</p>
     ${pending ? '<div class="card warnc"><h3>Conditional on your written appraisal</h3><p class="small" style="margin:0">You\'re listing before I\'ve given you a written appraisal. This agreement only takes effect once you\'ve received it, and nothing is marketed or spent before then. If the appraisal changes your mind, you can cancel within 2 working days of receiving it, at no cost.</p></div>' : ''}
+    <div class="wc"><div>
     <h2>Commission</h2><p class="clause">Page 1, section D and clause 5</p>
     <div class="card"><div class="prefill">As agreed with Tim, and entered by him</div>
       <table class="sum">${aboveType(CFG) === 'whole' ? `<tr><td>On the whole sale price</td><td class="money">${esc(CFG.pct)}%</td></tr>` : aboveType(CFG) === 'split' ? `<tr><td>On the first ${money(num(CFG.thr))} of the sale price</td><td class="money">${esc(CFG.pct)}%</td></tr><tr><td>Then, on any part above ${money(num(CFG.thr))}</td><td class="money">${esc(CFG.pct2)}%</td></tr>` : aboveType(CFG) === 'none' ?`<tr><td>Flat fee, whatever the sale price</td><td class="money">${money(num(CFG.flat))}</td></tr>` : `<tr><td>Fee for a sale price up to ${money(num(CFG.thr))}</td><td class="money">${money(num(CFG.flat))}</td></tr>
@@ -1321,6 +1334,7 @@
       <div class="fact"><div class="k">Review date</div><div class="v">${pending ? '90 days after it starts' : esc(fmtDate(CFG.start ? new Date(new Date(CFG.start).getTime() + 90 * 864e5) : review))}</div></div></div>
       <p class="small" style="margin:12px 0 0">After the review date either of us can end it with 7 days' written notice. It doesn't expire on its own.</p></div>
     ${CFG.method ? `<h2>Method of sale</h2><p class="clause">Clause 4</p><div class="card tight"><div class="facts"><div class="fact"><div class="k">Method</div><div class="v">${esc(CFG.method)}</div></div></div></div>` : ''}
+    </div><div>
     <h2>Other agents</h2><p class="small">Have you signed with any other real estate agent for this property? <span class="clause">Clause 3</span></p>
     <div class="choices">${f.radio('prior', 'none', 'No, no other agent', '', 'none')}${f.radio('prior', 'yes', 'Yes, I have or had another agency', '', 'none')}</div>
     <div class="reveal" data-reveal="prior=yes"><div class="card note tight"><p class="small" style="margin:0">When you sign this agreement, you'll also sign a notice cancelling each previous agency. Tim checks it and sends it for you. If a sole agency is still running, talk to Tim first: you could end up owing two commissions.</p></div><div id="priorList"></div><button class="btn link" type="button" id="addPrior">Add another agency</button></div>
@@ -1328,6 +1342,7 @@
     <p class="small">Anyone who has already approached you about buying. I can take over and fold them into the campaign, or you can deal with them yourself for the next 10 working days. <span class="clause">Clause 2.3</span></p>
     <div id="buyers"></div>
     <button class="btn link" type="button" id="addBuyer">Add someone</button>
+    </div></div>
     <div class="err"></div>`;
   };
   function buyerCard(b, i) {
@@ -1355,15 +1370,18 @@
     <h1>Marketing and costs</h1>
     <p class="lede">Separate from commission, and paid through List Now.</p>
     <p class="clause">Page 1, section E and clause 6</p>
+    <div class="wc"><div>
     ${timLater ? `<div class="card note"><h3>Marketing to be agreed later</h3><p class="small" style="margin:0">Sign now and we'll agree your marketing budget together afterwards. Nothing is booked or spent until you approve it in writing.</p></div>` : `
       <div class="card"><div class="prefill">Recommended by Tim</div>${CFG.campaign ? `<h3>${esc(pk.label)}</h3>${campaignHTML(CFG.campaign.snapshot || computeCampaign(CFG.campaign))}` : `<div class="facts" style="margin-bottom:8px"><div class="fact"><div class="k">Package</div><div class="v">${esc(pk.label)}</div></div><div class="fact"><div class="k">Budget, incl GST</div><div class="v money">${money(pk.amt, 2)}</div></div></div>`}
       <p class="small" style="margin:10px 0 0"><a href="https://packages.dunnerstunner.co.nz" target="_blank" rel="noopener">Compare packages and prices</a></p></div>
       <div class="choices">${f.radio('mkt', 'go', 'Go with this', '', 'go')}${f.radio('mkt', 'later', 'Sign now, agree marketing later', 'Nothing is booked or spent until you approve a budget in writing', 'go')}</div>`}
+    </div><div>
     <div class="card" id="mktTable"></div>
     ${CFG.schedule && (CFG.schedule.phases || []).length ? `<h2>Your campaign timeline</h2><p class="small">A guide to what happens when. Dates may move a little with bookings and weather.</p>${scheduleHTML(CFG.schedule)}` : ''}
     ${BUYD.has8(CFG.mdev) ? `<h2>Marketing development</h2><div class="card">${BUYD.schedule8HTML(CFG.mdev, { esc })}</div>` : ''}
     <div class="card note tight"><h3>Paying through List Now</h3><p class="small" style="margin:0">Invoices are issued through List Now, our payment partner. You choose how to settle with them: up front, in instalments, or deducted at settlement. Their terms and eligibility apply.</p></div>
     <div class="card tight"><h3>Rebates and commissions</h3><p class="small" style="margin:0">McGuire Real Estate doesn't receive any rebates, discounts or commissions from these suppliers. <span class="clause">Clause 7.1.1</span></p></div>
+    </div></div>
     <div class="err"></div>`;
   };
   function mktLater() { return pkgOf(CFG).name === 'Later' || ANS.mkt === 'later'; }
@@ -1390,8 +1408,8 @@
     <p class="lede">Read each section and tick it once it makes sense. If something doesn't, text Tim before you tick it.</p>
     <p class="small">The full legal wording is in the agreement itself, and if anything here differs, the agreement applies. <strong id="readCount">${ticked.length} of ${GUIDE.length}</strong> ticked.</p>
     <div class="toolbar">${pdfBtn()}<button class="btn ghost" type="button" data-tickall="guide">Tick all: I've read and understood these</button></div>
-    ${GUIDE.map((g, i) => `<div class="card gcard ${ticked.includes(String(i)) ? 'done' : ''}"><h3>${esc(g[0])}</h3><div class="clause">${esc(g[1])}</div><ul>${g[2].map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-      <label class="choice cb"><input type="checkbox" data-multi="guide" value="${i}" ${ticked.includes(String(i)) ? 'checked' : ''}><span class="mark"></span><span class="ct">I understand this</span></label></div>`).join('')}
+    <div class="wg">${GUIDE.map((g, i) => `<div class="card gcard ${ticked.includes(String(i)) ? 'done' : ''}"><h3>${esc(g[0])}</h3><div class="clause">${esc(g[1])}</div><ul>${g[2].map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+      <label class="choice cb"><input type="checkbox" data-multi="guide" value="${i}" ${ticked.includes(String(i)) ? 'checked' : ''}><span class="mark"></span><span class="ct">I understand this</span></label></div>`).join('')}</div>
     <div class="err"></div>`;
   };
   BIND[6] = () => { wirePdf(A.id); $$('[data-multi="guide"]').forEach(c => c.addEventListener('change', () => { c.closest('.gcard').classList.toggle('done', c.checked); $('#readCount').textContent = `${$$('[data-multi="guide"]:checked').length} of ${GUIDE.length}`; })); wireTickAll(); };
@@ -1410,6 +1428,7 @@
     <h1>Before you sign</h1>
     <p class="lede">The law asks me to do certain things before you sign. Please only tick each one if I've actually done it.</p>
     <p class="clause">Clause 22.1</p>
+    <div class="wc"><div>
     ${set ? `<div class="card" id="lawSet"><h3>Legal advice</h3><p style="margin:0">${set === 'have' ? 'You\'ve had legal advice.' : 'You\'re going ahead without legal advice.'}</p><p class="small" style="margin:8px 0 0">Someone has already signed with that answer, so it can't change here. If you'd like legal advice first, don't sign yet. Ring Tim on <strong>027 562 7207</strong>. <span class="clause">Clause 22.1.1</span></p></div>` : `<div class="card"><h3>Legal advice</h3><p class="small">I recommend you get legal advice before signing, and you're welcome to take your time. <span class="clause">Clause 22.1.1</span></p>
       <div class="choices">${opts.map(([val, t, d]) => `<label class="choice"><input type="radio" name="legal" value="${val}" ${L.choice === val ? 'checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span>${d ? `<span class="cd">${d}</span>` : ''}</span></label>`).join('')}</div>
       <div id="lawWrap" hidden>
@@ -1420,9 +1439,11 @@
         <p class="small">They'll get a read-only link to your agreement and your answers so far. Everything pauses until you've heard back.</p>
         <button class="btn primary" type="button" id="sendLaw" style="width:100%">Send to my lawyer and pause</button>
       </div></div>`}
+    </div><div>
     <div class="card"><div class="toolbar" style="margin:0 0 8px"><button class="btn ghost" type="button" data-tickall="acks">Tick all: these all happened</button></div>
       ${acks.map((a, i) => `<div class="ack"><input type="checkbox" id="ak${i}" data-multi="acks" value="${i}" ${done.includes(String(i)) ? 'checked' : ''}><label for="ak${i}"><span class="what">${esc(a[0])}</span>${a[1] ? `<div class="how">${a[1]}</div>` : ''}</label>${a[2] ? `<div class="ack-more">${a[2]}</div>` : ''}</div>`).join('')}
       <p class="small" style="margin:12px 0 0">If anything above didn't happen, untick it. Text Tim and we'll fix it first.</p></div>
+    </div></div>
     <div class="err"></div>`;
   };
   BIND[7] = () => {
@@ -1512,8 +1533,10 @@
     return `
     <h1>Review and sign</h1>
     <p class="lede">Here's your front page, built from your answers.</p>
+    <div class="wc"><div>
     ${docViewer(`<div class="card" data-dv-page><table class="sum">${rows.map(r => `<tr><td>${r[0] ? `<span class="clause">${r[0]}</span> ` : ''}${r[1]}</td><td style="white-space:normal">${r[2]}</td></tr>`).join('')}</table></div>
     ${priorList(ANS).length ? `<h2>Cancelling your previous agency</h2><p class="small">Signed with the same signature, then checked and sent by Tim.</p>${priorList(ANS).map(x => noticeHTML(A.address, fp.client, x)).join('')}` : ''}`, { id: 'agDv' })}
+    </div><div>
     <h2>Signatures</h2>
     ${P.filter(p => p.legal_name).map(p => {
       const mine = ME && p.id === ME.id;
@@ -1523,6 +1546,7 @@
     }).join('')}
     <p class="small">By signing you agree to the Sole and Exclusive Agency Agreement ${esc(AGREEMENT_VERSION.split('-')[0])}, including the Terms and Conditions, the Property Description and the Verification of Ownership. Tim countersigns once everyone has signed.</p>
     <div class="toolbar">${pdfBtn('Read the full agreement before signing (PDF)')}</div>
+    </div></div>
     <div class="err"></div>`;
   };
   function initPad(id) {
@@ -1612,6 +1636,7 @@ function lawyerForm(id, title, blurb) {
     ${A.cooling_off_until ? `
     <div class="card okc"><h3>Your copy</h3><p class="small" style="margin:0">Everyone who signed is being emailed a copy. You can also come back here any time to see it.</p></div>
 ` : ''}
+    <div${['signed', 'countersigned', 'ended'].includes(A.status) ? ' class="wc"' : ''}><div>
     <h2>What happens next</h2>
     <ol class="steps-list">
       ${[CFG.appr === 'pending' ? ['Tim prepares your written appraisal. Your agreement takes effect when you receive it', 'This week'] : null,
@@ -1622,7 +1647,7 @@ function lawyerForm(id, title, blurb) {
         ['You review the listing before it goes live', 'Before launch']].filter(Boolean).map((s, i) => `<li><span class="n">${i + 1}</span><span>${s[0]}</span><span class="t">${s[1]}</span></li>`).join('')}
     </ol>
     <div class="toolbar">${pdfBtn(A.status === 'signed' || A.status === 'countersigned' ? 'Download your signed agreement (PDF)' : 'Read the full agreement (PDF)')}</div>
-    ${['signed', 'countersigned', 'ended'].includes(A.status) ? '<h2>Send a copy to your lawyer</h2>' + lawyerForm('fwd', 'Forward the signed agreement', 'Your lawyer gets an email with a read-only link to the signed agreement. Tim gets a copy. You can do this as often as you like.') : ''}
+    </div>${['signed', 'countersigned', 'ended'].includes(A.status) ? '<div><h2>Send a copy to your lawyer</h2>' + lawyerForm('fwd', 'Forward the signed agreement', 'Your lawyer gets an email with a read-only link to the signed agreement. Tim gets a copy. You can do this as often as you like.') + '</div>' : ''}</div>
     ${paperworkHTML()}
     ${sharedHTML()}
     ${varDoneHTML()}
@@ -5597,6 +5622,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return `<h1>Property and people</h1>
       <p class="lede">Fill in what you know before the appointment. At the table, check it together and complete the rest.</p>
       ${importCardHTML()}
+      <div class="wc"><div>
       <h2>Property</h2>
       <label class="f" for="tAddr" style="margin-top:0">Address</label><input type="text" id="tAddr" value="${esc(T.ag.address)}" placeholder="Street, suburb, Dunedin">${T.props && !T.id && !T.ag.property_id ? '<div id="tMatches" class="no-print"></div>' : ''}<div id="crAg"></div>
       <div class="row2 stack">${TF.text('c', 'owners', 'Registered owners <span class="opt">(from the title)</span>')}${TF.text('c', 'title', 'Title reference')}</div>
@@ -5620,6 +5646,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>Dates and method</h2>
       <div class="row2 stack">${TF.text('c', 'start', 'Commencement date <span class="opt">(blank = on signing)</span>', { type: 'date' })}${TF.select('c', 'method', 'Method of sale', ['', 'Auction', 'Tender', 'Deadline sale', 'Price by negotiation', 'Fixed price', 'Expressions of interest', 'Timed sale', 'Ballot'], '')}</div>
       ${TF.text('c', 'methodDate', 'Auction, tender, deadline or ballot date and time', { opt: true, ph: 'For example: Thu 26 Nov 2026, 4pm' })}
+      </div><div>
       <h2>The property</h2>
       <div class="card">
         <div class="row2 stack">${TF.select('an', 'pType', 'Type', ['House', 'Townhouse', 'Unit or apartment', 'Lifestyle', 'Section'], 'House')}${TF.text('an', 'pYear', 'Year built <span class="opt">(approx.)</span>', { im: 'numeric' })}</div>
@@ -5641,7 +5668,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${TF.chips('hazards', HAZ, [])}
       ${TF.text('an', 'hazOther', 'Anything else visitors should know?', { opt: true })}
       <h2>Identity checks</h2>
-      ${TF.select('c', 'aml', 'How the sellers are verified', [['Manual', 'Manual: I check ID myself'], 'Halo', 'APLYiD', 'First AML', 'Cloudcheck', 'Dwellhub'], 'Manual')}`;
+      ${TF.select('c', 'aml', 'How the sellers are verified', [['Manual', 'Manual: I check ID myself'], 'Halo', 'APLYiD', 'First AML', 'Cloudcheck', 'Dwellhub'], 'Manual')}
+      </div></div>`;
   }
   // "Use the latest sealed appraisal" (Tim, 28 November 2026: "Just the permalink", then "Make them one"): fills the one field,
   // config.apprUrl (the Appraisal web address, clause 23.1), with the newest sent version's permanent link; that link then prints on the
@@ -5800,6 +5828,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pend = T.c.appr === 'pending';
     return `<h1>Discussion</h1>${impFlagsHTML()}
       <p class="lede">The fee, the extras and the marketing. Agree these together, then fill them in.</p>
+      <div class="wc"><div>
       <h2>Commission</h2><p class="small"><span class="clause">Page 1, section D and clause 5</span></p>
       ${tFeePart()}
       <div class="card tight" style="margin-top:14px"><div class="row2"><div><label class="f" for="tCalc" style="margin-top:0">Try a sale price</label><input type="text" id="tCalc" inputmode="numeric" value="${pend ? '' : num(T.c.ask).toLocaleString('en-NZ')}"></div>
@@ -5818,9 +5847,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>People who have already expressed interest in buying <span class="opt small" style="font-family:var(--body)">(optional)</span></h2>
       <p class="small">Fold them into the campaign, or exclude them for 10 working days. <span class="clause">Clause 2.3</span></p>
       <div id="tBuyers"></div>${ADDER.pill('id="tAddB"', 'Add someone interested in buying')}
+      </div><div>
       <h2>Marketing</h2><p class="small">Paid through List Now; the vendor chooses how to settle. <span class="clause">Page 1, section E and clause 6</span></p>
       <div class="choices two">${TF.radio('c', 'mktMode', 'build', 'Agree the campaign now', '', 'build')}${TF.radio('c', 'mktMode', 'later', 'Agree marketing later', 'Nothing is booked or spent until they approve it in writing', 'build')}</div>
-      <div data-treveal="c:mktMode:build">${T.fromCamp ? '<p class="small" id="tFromCamp">Started from the package you chose in Your campaign. Change anything here: it only changes this agreement.</p>' : ''}<div id="campBox"></div><h2>Campaign schedule</h2><div id="schedBox"></div></div><div id="mdevBox"></div>`;
+      <div data-treveal="c:mktMode:build">${T.fromCamp ? '<p class="small" id="tFromCamp">Started from the package you chose in Your campaign. Change anything here: it only changes this agreement.</p>' : ''}<div id="campBox"></div></div>
+      </div></div>
+      <div data-treveal="c:mktMode:build"><h2>Campaign schedule</h2><div id="schedBox"></div></div><div id="mdevBox"></div>`;
   }
   /* 085: Schedule 8, Marketing Development: the buyers, summary and shared vision agreed in buyer development, copied into the agreement's
      set-up (config.mdev) so it is sealed at signing exactly as the campaign and its schedule are. An agreement without it has no such key at
@@ -5903,31 +5935,37 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div id="tLawWrap" hidden><div class="row2 stack"><div><label class="f">Lawyer's name</label><input type="text" id="tLawN"></div><div><label class="f">Firm <span class="opt">(optional)</span></label><input type="text" id="tLawF"></div></div>
         <label class="f">Lawyer's email</label><input type="email" id="tLawE"><label class="f">Lawyer's phone <span class="opt">(optional)</span></label><input type="tel" id="tLawP" autocomplete="off"><div class="toolbar"><button class="btn primary" type="button" id="tLawGo">Send to lawyer and pause</button></div></div>`,
       cancels = priorList(T.an).length ? `<h2>Cancelling the previous agency</h2><p class="small">Each seller also signs ${priorList(T.an).length > 1 ? 'these notices' : 'this notice'} with the same signature. You check and send ${priorList(T.an).length > 1 ? 'them' : 'it'} from the agreement page.</p>${docViewer(priorList(T.an).map(x => noticeHTML(T.ag.address, fp.client || '(names to come)', x)).join(''), { id: 'tNoticeDv' })}` : '',
-      signers = `${named.length ? named.map(p => p.signed_at ? `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">${nt(p.legal_name)}</h3><span class="signed-badge">✓ Signed ${esc(fmtDT(p.signed_at))}</span>${EMAIL_RE.test(p.email || '') ? '' : `<div data-tcopyrow="${p.id}" style="flex-basis:100%"></div>`}</div>`
+      signers = `<div class="wg">${named.length ? named.map(p => p.signed_at ? `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">${nt(p.legal_name)}</h3><span class="signed-badge">✓ Signed ${esc(fmtDT(p.signed_at))}</span>${EMAIL_RE.test(p.email || '') ? '' : `<div data-tcopyrow="${p.id}" style="flex-basis:100%"></div>`}</div>`
         : `<div class="card tight" data-signer="${p.id || ''}"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px"><h3 style="margin:0">${nt(p.legal_name)}</h3><button class="btn link" type="button" data-clear="${p.id}">Clear</button></div>
           ${priorList(T.an).length ? `<label class="choice cb" style="margin:0 0 10px"><input type="checkbox" data-tnotice="${p.id}"><span class="mark"></span><span><span class="ct">Also sign the notice${priorList(T.an).length > 1 ? 's' : ''} cancelling the agency with ${esc(joinNames(priorList(T.an).map(x => x.agency)))}</span></span></label>` : ''}
           ${T.quick ? QKU.idHTML(p.id, p.legal_name) : idCheckHTML(p.id, p.legal_name)}
           <div class="sig-wrap"><canvas id="pad_${p.id}" aria-label="Signature pad for ${esc(p.legal_name)}"></canvas><div class="sig-line"></div><span class="hint">${esc(callName(p) || p.legal_name)} signs here</span></div>
           ${saveNote(`Save ${callName(p) || p.legal_name}'s signature`)}
-          <div class="toolbar"><button class="btn primary" type="button" data-signnow="${p.id}">Save ${esc(callName(p) || p.legal_name)}'s signature</button></div>${EMAIL_RE.test(p.email || '') ? '' : copyNoteHTML(p.id, p.legal_name)}</div>`).join('') : `<p class="small">${T.quick ? 'Add the owners first.' : 'Add the sellers on page 1 first.'}</p>`}
+          <div class="toolbar"><button class="btn primary" type="button" data-signnow="${p.id}">Save ${esc(callName(p) || p.legal_name)}'s signature</button></div>${EMAIL_RE.test(p.email || '') ? '' : copyNoteHTML(p.id, p.legal_name)}</div>`).join('') : `<p class="small">${T.quick ? 'Add the owners first.' : 'Add the sellers on page 1 first.'}</p>`}</div>
       <p class="small">By signing they agree to the Sole and Exclusive Agency Agreement ${esc(AGREEMENT_VERSION.split('-')[0])}, including the Terms and Conditions, the Property Description and the Verification of Ownership. Each signer is emailed their copy once everyone has signed, which starts the cooling-off period.</p>`,
       paused = parked ? `<div class="card warnc"><h3>Paused for legal advice</h3><p class="small" style="margin:0">Sent to ${esc(L.lawyer || 'their lawyer')}${L.firm ? ', ' + esc(L.firm) : ''}. Once they've heard back, record it below and carry on.</p></div>` : '';
     if (T.quick) return QKU.signHTML({ front, guideRows, ackRows, lawPick, cancels, signers, paused, guides: GUIDE.length, guided: guide.length, acked: acks.length, acks: acksL.length, toSign: named.some(p => !p.signed_at), pdf: pdfBtn('Open the full agreement (PDF)') });
     return `<h1>Signing</h1>
       <p class="lede">Go through the agreement together, record what's been explained, then sign here or send it to their phones.</p>
       ${paused}
+      <div class="wc"><div>
       <h2>Front page</h2>
       ${front}
       <div class="toolbar">${pdfBtn('Open the full agreement (PDF)')}</div>
+      </div><div>
       <h2>The agreement in plain English</h2><p class="small">Tick each section once you've been through it together. <strong id="tGuideCount">${guide.length} of ${GUIDE.length}</strong></p>
       <div class="toolbar" style="margin-top:0"><button class="btn ghost" type="button" data-tickall="guide">Tick all: we've been through these</button></div>
       ${guideRows}
+      </div></div>
+      <div class="wc"><div>
       <h2>Before signing</h2><p class="small">Only tick what has actually happened. <span class="clause">Clause 22.1</span></p>
       <div class="card"><div class="toolbar" style="margin:0 0 8px"><button class="btn ghost" type="button" data-tickall="acks">Tick all: these all happened</button></div>${ackRows}</div>
+      </div><div>
       <h2>Legal advice</h2><p class="small"><span class="clause">Clause 22.1.1</span></p>
       ${lawPick}
       <h2>Identity</h2>
       <div class="card tight"><p class="small" style="margin:0">${manual ? 'You verify each seller yourself. Use the AML file for each person on the agreement page.' : `${esc(T.c.aml)} sends each seller a link to verify on their phone.`} They can sign now; you can't act until everyone is verified.</p></div>
+      </div></div>
       ${cancels}
       <h2>Signatures</h2>
       ${signers}
@@ -6287,24 +6325,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="pf-stage"><span class="pill ${ag.status}">${esc(ag.status)}</span> <span class="small">${nt(ag.ref)} · ${esc(ag.agreement_version)}${fut(ag.cooling_off_until) ? ` · cooling-off ends ${esc(fmtDT(ag.cooling_off_until))}` : ''}</span></p>
       ${sendMsg}
       ${crOpen}
+      <div class="ag-top">
       ${keyTerms}
       ${nextCard}
+      </div>
       <div class="toolbar no-print">${pdfBtn}${pre ? '' : editBtn}${campBtn}${plBtn}${printBtn}</div>
       <div class="pf-jump no-print" role="group" aria-label="Jump to">${chips.map(([k, l]) => `<button class="chip" type="button" data-agjump="${k}">${l}</button>`).join('')}</div>
-      <div class="pfolds">
+      <div class="pfolds ag-two"><div class="pfolds">
         ${fold('people', 'People', people.length ? `${signedN} of ${people.length} signed · ${idN === people.length ? 'ID verified' : `ID ${idN} of ${people.length}`}` : 'None yet', `<div class="pfold-b">${peopleCards}</div>`)}
         ${fold('after', 'After signing', `${aforms.length ? `${aforms.filter(fm => fm.status === 'signed').length} of ${aforms.length} signed` : 'No forms'}${arc.length ? ' · guide received' : ''}`, afterSign && `<div class="pfold-b">${afterSign}</div>`)}
         ${fold('vars', `Variations and extensions ${qm('Change or extend a signed agreement. The vendors sign each variation the way they signed the agreement, and the original stays as it was.')}`, lastVar ? `${n(avars.length, 'variation', 'variations')} · ${VSTATUS[lastVar.status] || lastVar.status}` : 'None', varsHTML && `<div class="pfold-b">${varsHTML}</div>`)}
         ${fold('notices', `Notices to previous agencies ${qm('Signed by the sellers with the agreement. Download each one for your file. Check it, then send it.')}`, unsent ? `${unsent} to send` : 'All sent', notices && `<div class="pfold-b">${notices}</div>`)}
         ${fold('law', 'Lawyer', lawyers[0] ? `${lawyers[0].lawyer_name} · ${lawyers[0].first_opened_at ? `opened ${lawyers[0].open_count}×` : 'not opened yet'}` : 'None yet', lawBody)}
         ${fold('adj', `Your adjustments ${qm('The signed terms are fixed, but you can keep the vendors\' mobiles, the names they go by, and your private notes current.')}`, pnotes ? 'Private notes kept' : 'No private notes', adjBody)}
+        </div><div class="pfolds">
         ${fold('terms', 'Campaign and front page', varied ? 'The terms as signed' : mktText.replace(/<[^>]+>/g, ''), `<div class="pfold-b"><div class="card"><table class="sum">${frontRows}</table></div>${campaignSec}${scheduleSec}</div>`)}
         ${fold('desc', 'Property description', descFact || 'Not given', `<div class="pfold-b">${descGrid}</div>`)}
         ${fold('imp', 'Documents you dropped in', n(impFiles.length, 'file', 'files'), impDocs && `<div class="pfold-b">${impDocs}</div>`)}
         ${fold('sigs', 'Signatures and copies', [n(sigs.length, 'signature', 'signatures'), signedish && mailed.length ? (copyAt ? 'copy emailed' : 'copy not emailed') : partOwed ? 'a copy not emailed' : '', failed ? `${failed} failed` : ''].filter(Boolean).join(' · '), `<div class="pfold-b">${sigsSec}${copySec}${emailsSec}${crDone}</div>`)}
         ${fold('rec', 'Record of events', events.length ? `${events.length} · last: ${events[0].kind.replace(/_/g, ' ')}` : 'None yet', `<div class="pfold-b"><div class="card tight">${recordRows}</div></div>`)}
         ${canEnd ? fold('end', 'End agency', 'Only if it\'s ending', `<div class="pfold-b"><p class="small">For when it has settled, been withdrawn or was cancelled. You choose the reason, then confirm.</p><div class="toolbar">${endBtn}</div><div id="endBox"></div></div>`, 'pf-end no-print') : ''}
-      </div>
+      </div></div>
     </div>`;
       $$('.ag-page .pfold').forEach(f => f.addEventListener('toggle', () => { if (AG_FOLDS.id === id) AG_FOLDS.open[f.open ? 'add' : 'delete'](f.dataset.agfold); }));
       $$('[data-agjump]').forEach(b => b.addEventListener('click', () => pfReveal($('#ag-' + b.dataset.agjump))));
@@ -6683,12 +6724,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (i === 0) h = `<h1>Vendor Declaration</h1><p class="lede">${esc(VD_LEAD)} Your agreement already tells us a lot, so you'll mostly be checking. Your answers save as you go.</p>
       ${VD_INTRO.map(t => `<p class="small">${esc(t)}</p>`).join('')}
       <h2>What your property file says</h2>
-      <div class="card tight">${(W.facts || []).length ? W.facts.map(([k, v]) => `<div class="fact"><div class="k">${esc(k)}</div><div class="v" style="font-weight:400">${esc(v)}</div></div>`).join('') : '<p class="small" style="margin:0">Nothing recorded yet.</p>'}</div>
+      <div class="card tight wf">${(W.facts || []).length ? W.facts.map(([k, v]) => `<div class="fact"><div class="k">${esc(k)}</div><div class="v" style="font-weight:400">${esc(v)}</div></div>`).join('') : '<p class="small" style="margin:0">Nothing recorded yet.</p>'}</div>
       <div class="choices"><label class="choice"><input type="radio" name="vfFile" value="ok" ${W.fileOk === true ? 'checked' : ''}><span class="mark"></span><span class="ct">These are still correct</span></label><label class="choice"><input type="radio" name="vfFile" value="changed" ${W.fileOk === false ? 'checked' : ''}><span class="mark"></span><span class="ct">Something has changed</span></label></div>
       <div id="vfChWrap" ${W.fileOk === false ? '' : 'hidden'}><label class="f" for="vfChanges">What has changed?</label><textarea id="vfChanges">${esc(W.fileChanges || '')}</textarea></div>`;
-    if (i === 1) h = `<h1>${esc(VD_SECTIONS[0][0])}</h1><p class="lede">Answer from your own knowledge. If you're not sure, choose Unknown.</p>${VD_SECTIONS[0][1].map(x => ynuRow(x, W.answers[x.k] || {}, vfPre(x.k))).join('')}`;
-    if (i === 2) h = `<h1>${esc(VD_SECTIONS[1][0])}</h1>${VD_SECTIONS[1][1].map(x => ynuRow(x, W.answers[x.k] || {}, vfPre(x.k))).join('')}
-      <h2>${esc(VD_SECTIONS[2][0])}</h2>${VD_SECTIONS[2][1].map(x => ynuRow(x, W.answers[x.k] || {}, vfPre(x.k))).join('')}
+    if (i === 1) h = `<h1>${esc(VD_SECTIONS[0][0])}</h1><p class="lede">Answer from your own knowledge. If you're not sure, choose Unknown.</p><div class="wg">${VD_SECTIONS[0][1].map(x => ynuRow(x, W.answers[x.k] || {}, vfPre(x.k))).join('')}</div>`;
+    if (i === 2) h = `<h1>${esc(VD_SECTIONS[1][0])}</h1><div class="wg">${VD_SECTIONS[1][1].map(x => ynuRow(x, W.answers[x.k] || {}, vfPre(x.k))).join('')}</div>
+      <h2>${esc(VD_SECTIONS[2][0])}</h2><div class="wg">${VD_SECTIONS[2][1].map(x => ynuRow(x, W.answers[x.k] || {}, vfPre(x.k))).join('')}</div>
       <label class="f" for="vfNotes">Additional Notes: <span class="opt">(optional)</span></label><textarea id="vfNotes">${esc(W.notes || '')}</textarea>
       <h2>Tenants</h2><p class="small">Is the property tenanted, or will it be before settlement?</p>${(W.pre || {}).tenanted === 'inspection' ? inspBadge('tenanted') : ''}
       <div class="choices">${[['now', 'Yes, it\'s tenanted now'], ['will', 'It will be tenanted'], ['no', 'No']].map(([v, l]) => `<label class="choice"><input type="radio" name="vfTen" value="${v}" ${W.tenanted === v ? 'checked' : ''}><span class="mark"></span><span class="ct">${l}</span></label>`).join('')}</div>
@@ -6787,16 +6828,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         return `<div class="hh3t"><label class="f" for="hs-${k}">${esc(q)}${has2 ? ' ' + tag(f2 && !!p2v) : ''}</label><input type="text" id="hs-${k}" data-hs="${k}"${has2 ? ` data-f2="${f2 ? 1 : 0}"` : ''} value="${esc(f2 ? p2v : v)}"></div>`; };
       return `<div class="hh-steps no-print" role="group" aria-label="Steps">${['Checklist', 'Heating', 'Statement'].map((t, i) => `<button type="button" class="chip" data-hstep="${i + 1}">${i + 1} ${t}</button>`).join('')}</div>
         <section data-hpage="1"><h2>Healthy Homes Compliance Checklist <span class="opt small">Step 1 of 3</span></h2><p class="small">${esc(HH_INTRO)}</p>
-          ${HH_CHECK.map(([t, items]) => `<div class="card tight"><h3>${esc(t)}</h3>${items.map(([k, q]) => { const n = (ad.c[k] || {}).n || ''; return `<div class="hhq" data-hk="${k}"><p class="small" style="margin:8px 0 4px;color:var(--ink)">${esc(q)}</p>${pick('hc_' + k, (ad.c[k] || {}).a, YNNA).replace(/<\/div>$/, (n ? '' : '<button class="btn link hh-note" type="button" data-hnote>+ Note</button>') + '</div>')}<input type="text" data-hn placeholder="Notes" value="${esc(n)}" aria-label="Notes"${n ? '' : ' hidden'}></div>`; }).join('')}</div>`).join('')}
+          <div class="wg">${HH_CHECK.map(([t, items]) => `<div class="card tight"><h3>${esc(t)}</h3>${items.map(([k, q]) => { const n = (ad.c[k] || {}).n || ''; return `<div class="hhq" data-hk="${k}"><p class="small" style="margin:8px 0 4px;color:var(--ink)">${esc(q)}</p>${pick('hc_' + k, (ad.c[k] || {}).a, YNNA).replace(/<\/div>$/, (n ? '' : '<button class="btn link hh-note" type="button" data-hnote>+ Note</button>') + '</div>')}<input type="text" data-hn placeholder="Notes" value="${esc(n)}" aria-label="Notes"${n ? '' : ' hidden'}></div>`; }).join('')}</div>`).join('')}</div>
           <div class="row2 stack"><div><label class="f" for="hAss">Assessed by</label><input type="text" id="hAss" value="${esc(ad.assessedBy || '')}"></div><div><label class="f" for="hDate">Date</label><input type="date" id="hDate" value="${esc(ad.assessedOn || isoDay(new Date()))}"></div></div></section>
         <section data-hpage="2" hidden><h2>Heating Assessment Worksheet <span class="opt small">Step 2 of 3</span></h2><p class="small">${esc(HH_WS_INTRO)}</p>
-          <div class="card tight">${HH_WS.map(([k, q, t]) => t === 'yn' ? `<p class="small" style="margin:8px 0 4px;color:var(--ink)">${esc(q)}</p>${pick('hw_' + k, ad.ws[k], YNNA)}` : `<label class="f">${esc(q)}</label><input type="text" data-hw="${k}" value="${esc(ad.ws[k] || '')}">`).join('')}</div>
+          <div class="wc"><div class="card tight">${HH_WS.map(([k, q, t]) => t === 'yn' ? `<p class="small" style="margin:8px 0 4px;color:var(--ink)">${esc(q)}</p>${pick('hw_' + k, ad.ws[k], YNNA)}` : `<label class="f">${esc(q)}</label><input type="text" data-hw="${k}" value="${esc(ad.ws[k] || '')}">`).join('')}</div>
           <div class="card tight"><h3>Result (from official tool/formula)</h3><div class="row2"><div><label class="f" for="hReq">Heating capacity (kW): required</label><input type="text" id="hReq" inputmode="decimal" value="${esc(ad.res.req || '')}"></div><div><label class="f" for="hInst">Installed</label><input type="text" id="hInst" inputmode="decimal" value="${esc(ad.res.inst || '')}"></div></div>
             <p class="small" style="margin:8px 0 4px;color:var(--ink)">Tolerance / top-up allowance applies?</p>${pick('hr_tol', ad.res.tol, YNNA)}<p class="small" style="margin:8px 0 4px;color:var(--ink)">Compliant</p>${pick('hr_comp', ad.res.comp, YNNA)}
-            <p class="small" style="margin:10px 0 0">Tool link: <a href="https://www.tenancy.govt.nz/heating-tool/" target="_blank" rel="noopener">tenancy.govt.nz/heating-tool</a></p></div></section>
+            <p class="small" style="margin:10px 0 0">Tool link: <a href="https://www.tenancy.govt.nz/heating-tool/" target="_blank" rel="noopener">tenancy.govt.nz/heating-tool</a></p></div></div></section>
         <section data-hpage="3" hidden><h2>Compliance Statement: Data Capture <span class="opt small">Step 3 of 3</span></h2><p class="small">${esc(HH_ST_INTRO)}</p>
           <p class="small" id="hFrom2Why">An answer marked "from page 2" follows the worksheet. Type or choose your own and it stays yours; clear it and it follows page 2 again.</p>
-          ${HH_ST.map(([t, items]) => `<div class="card tight"><h3>${esc(t)}</h3>${items.map(st3).join('')}</div>`).join('')}</section>
+          <div class="wg">${HH_ST.map(([t, items]) => `<div class="card tight"><h3>${esc(t)}</h3>${items.map(st3).join('')}</div>`).join('')}</div></section>
         <div class="toolbar"><button class="btn ghost" type="button" id="hSave">Save</button><button class="btn primary" type="button" id="hNext">Next: Heating worksheet</button><button class="btn primary" type="button" id="hReady" hidden>${fm.status === 'ready' ? 'Save, still ready to sign' : 'Ready for the landlord to sign'}</button></div><div class="err" id="hErr"></div>`; };
     const doc = isHH ? hhDoc(ad, ag.address, names) : vdDoc(fm.data || {}, ag.address, names, fs[0] ? fs[0].signed_at : new Date());
     const canSign = fm.status !== 'signed' && (isHH ? fm.status === 'ready' : (fm.data || {}).complete);
@@ -6825,10 +6866,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         : docViewer(docHTML(doc), { id: 'fDv' })}
       ${unchecked && fm.status !== 'signed' ? `<div class="card warnc tight" id="fInspWait"><p class="small" style="margin:0">The vendors need to check the answers you noted at the inspection from their own sign-in before anyone can sign here. You can't confirm your own notes for them.</p><p class="small" style="margin:6px 0 0"><strong>${unchecked} ${unchecked === 1 ? 'answer is' : 'answers are'} still to check.</strong></p></div>` : ''}
       ${canSign && toSign.length && !unchecked ? `<h2>Sign in person</h2><p class="small">${isHH ? 'The landlord' : 'Each vendor'} can sign here on your phone, witnessed by you, or on their own phone from their agreement page.</p>
-        ${toSign.map(p => `<div class="card tight" data-fsigner="${p.id}"><label class="choice cb" style="margin:0 0 8px"><input type="checkbox" data-fok="${p.id}"><span class="mark"></span><span><span class="ct">${nt(p.legal_name)} has checked it${isHH ? '' : ' and makes the Vendor Statement'}</span></span></label>
+        <div class="wg">${toSign.map(p => `<div class="card tight" data-fsigner="${p.id}"><label class="choice cb" style="margin:0 0 8px"><input type="checkbox" data-fok="${p.id}"><span class="mark"></span><span><span class="ct">${nt(p.legal_name)} has checked it${isHH ? '' : ' and makes the Vendor Statement'}</span></span></label>
           <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px"><h3 style="margin:0">${nt(p.legal_name)}</h3><button class="btn link" type="button" data-fclr="${p.id}">Clear</button></div>
           ${idCheckHTML('f' + p.id, p.legal_name)}<div class="sig-wrap"><canvas id="fpad_${p.id}" aria-label="Signature pad for ${esc(p.legal_name)}"></canvas><div class="sig-line"></div><span class="hint">${esc(callName(p) || p.legal_name)} signs here</span></div>${saveNote(`Save ${callName(p) || p.legal_name}'s signature`)}
-          <div class="toolbar"><button class="btn primary" type="button" data-fsign="${p.id}">Save ${esc(callName(p) || p.legal_name)}'s signature</button></div>${EMAIL_RE.test(p.email || '') ? '' : copyNoteHTML('f' + p.id, p.legal_name)}</div>`).join('')}<div class="err" id="fErr"></div>` : ''}
+          <div class="toolbar"><button class="btn primary" type="button" data-fsign="${p.id}">Save ${esc(callName(p) || p.legal_name)}'s signature</button></div>${EMAIL_RE.test(p.email || '') ? '' : copyNoteHTML('f' + p.id, p.legal_name)}</div>`).join('')}</div><div class="err" id="fErr"></div>` : ''}
       ${fs.length ? `<h2>Signatures</h2>${fs.map(s => `<div class="card tight"><div style="font-weight:600">${nt(s.signer_name)}${s.signer_role === 'agent' ? ' <span class="small">(licensee)</span>' : ''}</div><div class="small">${esc(fmtDT(s.signed_at))} · fingerprint ${esc(String(s.snapshot_sha256).slice(0, 16))}…${s.snapshot && s.snapshot.witnessed_by ? ' · witnessed by you' : ''}</div></div>`).join('')}` : ''}
     </div>`;
     dvWire({ id: 'fDv' });
@@ -7630,7 +7671,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h1>${esc(s[1])}</h1>
       <p class="small" data-iseccount="${s[0]}"></p>
       ${INS.offline ? '<div class="card warnc tight"><p class="small" style="margin:0">No signal: showing what this phone has kept. Keep going; it saves when the signal returns.</p></div>' : ''}
-      ${s[2].map(inspItemHTML).join('')}
+      <div class="wg">${s[2].map(inspItemHTML).join('')}</div>
       <div class="card tight iq"><label class="f" for="inote" style="margin-top:0;font-weight:600">Notes for ${esc(s[1].toLowerCase())} <span class="opt">(only you see these)</span></label><textarea id="inote" maxlength="${INSP_MAX}" data-itext="n:${s[0]}">${esc(INS.notes[s[0]] || '')}</textarea></div>
       ${inspPhotosHTML(s[0])}
     </div>`;
@@ -7731,18 +7772,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="small">${nt(INS.row.address || '')}${INS.row.started_at ? ` · started ${esc(fmtDT(INS.row.started_at))}` : ''}</p>
       ${finished ? '' : `<div class="card warnc"><p class="small" style="margin:0">${(INS_STATE[id] || {}).kind === 'auth' ? 'Your sign-in has run out. Every answer is kept on this phone: use Sign in again at the top, then finish.' : (INS_STATE[id] || {}).kind === 'fail' ? 'The last save didn\'t go through. Every answer is kept on this phone. Try again.' : 'Waiting for signal. Every answer is kept on this phone and saves when the signal returns. Finish again then.'}</p><div class="toolbar"><button class="btn primary" type="button" id="insRetry">Try again</button></div></div>`}
       ${INS.resolveNote ? `<div class="card warnc tight" id="insResolveNote"><p class="small" style="margin:0">${esc(INS.resolveNote)}</p></div>` : ''}
-      <div class="card tight">${INSP_SECTIONS.map(s => { const [a, n] = secCount(s); return `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px"><span>${esc(s[1])}</span><span class="small">${a} of ${n}</span></div></div>`; }).join('')}</div>
+      <div class="card tight wf">${INSP_SECTIONS.map(s => { const [a, n] = secCount(s); return `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px"><span>${esc(s[1])}</span><span class="small">${a} of ${n}</span></div></div>`; }).join('')}</div>
       ${conflicts.length ? `<h2>Different from the agreement</h2><p class="small">These weren't put on the property file. Choose which to keep.</p>${conflicts.map(([k, c]) => `<div class="card tight" data-iconflict="${esc(k)}"><h3>${esc(inspLabel(k))}</h3>
           <div class="fact"><div class="k">Agreement ${esc(c.ref || '')}</div><div class="v">${esc(inspVal(k, c.agreement))}</div></div><div class="fact"><div class="k">You noted</div><div class="v">${esc(inspVal(k, c.inspection))}</div></div>
           <div class="toolbar"><button class="btn ghost" type="button" data-iresolve="${esc(k)}" data-use="agreement">Keep the agreement's</button><button class="btn primary" type="button" data-iresolve="${esc(k)}" data-use="inspection">Use mine</button></div></div>`).join('')}` : ''}
       <h2>Where your notes go</h2>
-      <div class="card tight"><h3>Property facts</h3><p class="small" style="margin:0">${nFacts} ${nFacts === 1 ? 'detail is' : 'details are'} on the property file. The questions before we meet and a new agreement's page 1 are filled from it.</p></div>
+      <div class="wg"><div class="card tight"><h3>Property facts</h3><p class="small" style="margin:0">${nFacts} ${nFacts === 1 ? 'detail is' : 'details are'} on the property file. The questions before we meet and a new agreement's page 1 are filled from it.</p></div>
       <div class="card tight" id="insDecl"><h3>Vendor Declaration</h3>
         ${!nDecl ? '<p class="small" style="margin:0">No Vendor Declaration answers noted.</p>'
           : !signedAg ? `<p class="small" style="margin:0">${nDecl} ${nDecl === 1 ? 'answer' : 'answers'} noted. When the vendors start their Vendor Declaration after signing, these are filled in for them, marked as noted by you at this inspection. They check each one before they can sign.</p>`
           : formSigned ? `<p class="small" style="margin:0">The Vendor Declaration for ${esc(signedAg.ref)} has been signed, so your disclosures check can't change it.</p>${diffs.length ? `<p class="small" style="margin:8px 0 4px"><strong>Where your notes differ from what was signed:</strong></p>${diffs.map(([k, v]) => `<div class="fact"><div class="k">${esc(inspLabel(k))}</div><div class="v" style="font-weight:400">Signed: ${esc(inspVal(k, k === 'tenanted' ? { a: (form.data || {}).tenanted } : ((form.data || {}).answers || {})[k]))}<br>You noted: ${esc(inspVal(k, v))}</div></div>`).join('')}` : ''}`
           : `<p class="small" style="margin:0">${nDecl} ${nDecl === 1 ? 'answer' : 'answers'} noted. Agreement ${esc(signedAg.ref)} is signed, so you can send them now. Each one is marked as noted by you, and the vendors confirm or change every one before they can sign.</p><div class="toolbar"><button class="btn primary" type="button" id="insSend" ${finished ? '' : 'disabled'}>Send to the vendors to check and sign</button></div><div id="insSendBox"></div>`}
-      </div>
+      </div></div>
       <div class="toolbar"><button class="btn ghost" type="button" id="insBackWalk">Back to the walk-round</button><button class="btn primary" type="button" id="insProp">Property file</button></div>
     </div>`;
     const rt = $('#insRetry'); if (rt) rt.addEventListener('click', viewInspectionFinish);
@@ -7902,7 +7943,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad"><span class="agent-flag">Only you see this until you issue it</span>
       <h1>Variation ${vr.number}: ${nt(ag.address)}</h1>
       <p class="lede">Tick what's changing. Everything you don't tick stays as signed.</p>
-      ${sec('reviewUntil', 'Extend the agreement', `Move the review date (end of the fixed period). Now: ${esc(dayText(cur.reviewUntil))}`, `
+      <div class="wg">${sec('reviewUntil', 'Extend the agreement', `Move the review date (end of the fixed period). Now: ${esc(dayText(cur.reviewUntil))}`, `
         <div class="toolbar" style="margin:0 0 6px">${[30, 60, 90].map(n => `<button class="btn ghost" type="button" data-vext="${n}">Add ${n} days</button>`).join('')}</div>
         <label class="f" for="vReview">New review date</label><input type="date" id="vReview" value="${esc(ch.reviewUntil || '')}">`)}
       ${sec('commission', 'Change the commission', `Now: ${esc(commText(cur))}`, `
@@ -7916,7 +7957,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${sec('marketing', 'Add marketing', 'Extra marketing on top of the agreed campaign, invoiced through List Now', `
         <label class="f" for="vMktDesc">What it is</label><input type="text" id="vMktDesc" value="${esc((ch.marketing || {}).desc || '')}" placeholder="For example: a further two weeks of social media advertising">
         <label class="f" for="vMktAmt">Cost, including GST</label><input type="text" id="vMktAmt" inputmode="numeric" value="${esc((ch.marketing || {}).amount || '')}">`)}
-      ${sec('other', 'Something else', 'Any other change, in plain words', `<textarea id="vOther" placeholder="Exactly what changes">${esc(ch.other || '')}</textarea>`)}
+      ${sec('other', 'Something else', 'Any other change, in plain words', `<textarea id="vOther" placeholder="Exactly what changes">${esc(ch.other || '')}</textarea>`)}</div>
       <label class="f" for="vReason">Reason <span class="opt">(optional, shown on the variation)</span></label><input type="text" id="vReason" value="${esc(vr.reason || '')}" placeholder="For example: more time to reach the right buyer">
       <div class="err"></div></div>`;
     $$('[data-vk]').forEach(cb => cb.addEventListener('change', () => { $(`[data-vbody="${cb.dataset.vk}"]`).hidden = !cb.checked; }));
@@ -7958,9 +7999,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad"><span class="agent-flag">Check it, then sign as licensee</span>
       <h1>Variation ${vr.number}</h1>
       <p class="lede">To the agency agreement for ${nt(ag.address)} (${nt(ag.ref)}), between McGuire Real Estate and ${nt(joinNames(signers.map(p => p.legal_name)))}.</p>
+      <div class="wc"><div>
       ${docViewer(`<div class="card" data-signed data-dv-page>${varTable(vr.summary)}${vr.reason ? `<p class="small" style="margin:10px 0 0">Reason: <span data-tr-block>${nlEsc(vr.reason)}</span></p>` : ''}</div>`, { id: 'varDv' })}
       <p class="small">All other terms stay exactly as signed. It takes effect once everyone has signed.</p>
       <div class="toolbar"><button class="btn ghost" type="button" id="vPrev">Preview the PDF</button><button class="btn link" type="button" id="vBack">Change something</button></div>
+      </div><div>
       <h2>How will they sign?</h2>
       <div class="choices">
         <label class="choice"><input type="radio" name="vMode" value="in_person" checked><span class="mark"></span><span><span class="ct">Together now, on this device</span><span class="cd">Each person signs here after you've talked it through</span></span></label>
@@ -7969,6 +8012,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>Your signature</h2>
       <div class="card tight"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px"><h3 style="margin:0">Timothy McGuire, for McGuire Real Estate</h3><button class="btn link" type="button" id="vClr">Clear</button></div>
         <div class="sig-wrap"><canvas id="vSigA" aria-label="Your signature"></canvas><div class="sig-line"></div><span class="hint">Sign here</span></div>${saveNote('Save my signature and issue')}</div>
+      </div></div>
       <div class="err"></div></div>`;
     dvWire({ id: 'varDv' }); $('#vSigA').scrollIntoView({ block: 'center' });
     const pad = makePad($('#vSigA'));
@@ -8008,9 +8052,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="lede">Variation ${vr.number} to the agreement for ${nt(ag.address)}. Everything not listed here stays the same.</p>
       ${docViewer(`<div class="card" data-signed data-dv-page>${varTable(vr.summary)}${vr.reason ? `<p class="small" style="margin:10px 0 0">Reason: <span data-tr-block>${nlEsc(vr.reason)}</span></p>` : ''}</div>`, { id: 'varDv' })}
       <div class="toolbar"><button class="btn ghost" type="button" id="vPdf2">Read the variation (PDF)</button></div>
-      ${todo.map(p => `<div class="card tight" data-vp="${p.id}"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px"><h3 style="margin:0">${nt(p.legal_name)}</h3><button class="btn link" type="button" data-vclr="${p.id}">Clear</button></div>
+      <div class="wg">${todo.map(p => `<div class="card tight" data-vp="${p.id}"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px"><h3 style="margin:0">${nt(p.legal_name)}</h3><button class="btn link" type="button" data-vclr="${p.id}">Clear</button></div>
         <label class="choice cb"><input type="checkbox" data-vok="${p.id}"><span class="mark"></span><span><span class="ct">I've read these changes and agree to them</span><span class="cd">I was told I can get legal advice before signing, and given time to do so</span></span></label>
-        ${idCheckHTML('v' + p.id, p.legal_name)}<div class="sig-wrap"><canvas data-vcv="${p.id}" aria-label="Signature of ${esc(p.legal_name)}"></canvas><div class="sig-line"></div><span class="hint">Sign here</span></div>${saveNote('Save signatures')}${EMAIL_RE.test(p.email || '') ? '' : copyNoteHTML('v' + p.id, p.legal_name)}</div>`).join('') || '<p class="small">Everyone has signed.</p>'}
+        ${idCheckHTML('v' + p.id, p.legal_name)}<div class="sig-wrap"><canvas data-vcv="${p.id}" aria-label="Signature of ${esc(p.legal_name)}"></canvas><div class="sig-line"></div><span class="hint">Sign here</span></div>${saveNote('Save signatures')}${EMAIL_RE.test(p.email || '') ? '' : copyNoteHTML('v' + p.id, p.legal_name)}</div>`).join('') || '<p class="small">Everyone has signed.</p>'}</div>
       <div class="err"></div></div>`;
     const pads = {};
     $$('[data-vcv]').forEach(cv => { pads[cv.dataset.vcv] = makePad(cv); });
@@ -8069,14 +8113,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<section class="screen active" data-signed data-signing>
       <h1>Changes to your agency agreement</h1>
       <p class="lede">As we discussed, here's what changes in your agreement for ${nt(A.address)}. Everything else stays exactly as you signed it.</p>
+      <div class="wc"><div>
       ${docViewer(`<div class="card" data-signed data-dv-page><h3>Variation ${vr.number}</h3>${varTable(vr.summary || [])}${vr.reason ? `<p class="small" style="margin:10px 0 0">Reason: <span data-tr-block>${nlEsc(vr.reason)}</span></p>` : ''}</div>`, { id: 'varDv' })}
       <div class="toolbar"><button class="btn ghost" type="button" data-vpdf="${vr.id}">Read the variation (PDF)</button></div>
       <div class="card note tight"><p class="small" style="margin:0">You're welcome to get legal advice before signing, and to take your time. If anything here isn't what we agreed, don't sign. Call or text Tim on 027 562 7207 and he'll fix it.</p></div>
+      </div><div>
       <h2>Sign</h2>
       <div class="card tight">
         <label class="choice cb"><input type="checkbox" id="vOk"><span class="mark"></span><span><span class="ct">I've read these changes and agree to them</span><span class="cd">I know I can get legal advice before signing</span></span></label>
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:8px 0"><h3 style="margin:0">${esc(ME.legal_name)}</h3><button class="btn link" type="button" id="vClr">Clear</button></div>
         <div class="sig-wrap"><canvas id="vSigV" aria-label="Signature pad"></canvas><div class="sig-line"></div><span class="hint">Sign here with your finger or mouse</span></div>${saveNote('Save my signature and sign')}</div>
+      </div></div>
       <div class="err"></div></section>`;
     dvWire({ id: 'varDv' });
     $$('[data-vpdf]').forEach(b => b.addEventListener('click', () => openVarPdf(b.dataset.vpdf)));
@@ -8206,11 +8253,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       1: () => `${plArea('spoke', 'Have you spoken with anyone else about selling?')}${plArea('spokeFeel', 'Was there anything you liked, anything that put you off, or anything that left you wondering?')}`,
       2: () => `${plArea('choose', 'If every agent charged exactly the same, who would you choose?')}${plArea('chooseWhy', 'What\'s behind that choice?')}`,
       3: () => plArea('ideas', 'Are there any other ideas you\'d like built into our plan?'),
-      4: () => `<p class="small" style="margin-top:0">1 = not confident, 5 = very confident</p>${PL_PLAN_ITEMS.map(([k, l]) => `<div class="card tight" data-rate="${k}"><div class="facts" style="grid-template-columns:1fr"><div class="fact" style="border:0;padding-top:0"><div class="k">${l}</div><div class="v">${esc(ap[k] || 'To discuss')}</div></div></div>
-          <div class="rate" role="radiogroup" aria-label="${l}">${[1, 2, 3, 4, 5].map(v => `<label><input type="radio" name="rate_${k}" value="${v}" ${(PLA.conf || {})[k] === v ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div></div>`).join('')}
+      4: () => `<p class="small" style="margin-top:0">1 = not confident, 5 = very confident</p><div class="wg">${PL_PLAN_ITEMS.map(([k, l]) => `<div class="card tight" data-rate="${k}"><div class="facts" style="grid-template-columns:1fr"><div class="fact" style="border:0;padding-top:0"><div class="k">${l}</div><div class="v">${esc(ap[k] || 'To discuss')}</div></div></div>
+          <div class="rate" role="radiogroup" aria-label="${l}">${[1, 2, 3, 4, 5].map(v => `<label><input type="radio" name="rate_${k}" value="${v}" ${(PLA.conf || {})[k] === v ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div></div>`).join('')}</div>
         ${plArea('likeMost', 'What do you like most about the plan so far?')}`,
       5: () => plArea('easyYes', 'What would need to be true for working together to be an easy yes?', 'Nothing is too small. If it\'s on your mind, it\'s worth sorting before we start.'),
-      6: () => `<p>Please list everyone named on the title, so we can all sit down together.</p><div id="plOwners"></div><button class="btn link" type="button" id="plAddO">+ Add another owner</button>
+      6: () => `<p>Please list everyone named on the title, so we can all sit down together.</p><div id="plOwners" class="wg"></div><button class="btn link" type="button" id="plAddO">+ Add another owner</button>
         <h2>Meeting preference</h2><div class="chip-row">${PL_MEET.map(m => `<label class="chip"><input type="checkbox" data-meet value="${esc(m)}" ${(PLA.meet || []).includes(m) ? 'checked' : ''}>${esc(m)}</label>`).join('')}</div>`,
     }[n]();
     main().innerHTML = `<section class="screen active">
@@ -8550,12 +8597,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="card tight"><div class="facts"><div class="fact"><div class="k">Client</div><div class="v">${nt(person.legal_name)}</div></div><div class="fact"><div class="k">Property</div><div class="v">${nt(ag.address)}</div></div><div class="fact"><div class="k">Agreement</div><div class="v">${nt(ag.ref)}</div></div><div class="fact"><div class="k">Status</div><div class="v">${L ? 'Complete' : 'In progress'}</div></div></div></div>
       ${L ? `<div class="card okc tight"><h3>Complete and locked</h3><p class="small" style="margin:0">Signed off by ${esc(file.locked_by)}, ${esc(fmtDT(file.locked_at))}. Changes from here are added as dated notes.${file.retain_until ? ' Keep until ' + esc(fmtDate(file.retain_until)) + '.' : ''}</p></div>` : ''}
       <fieldset ${L ? 'disabled' : ''}>
+      <div class="wc"><div>
       <h2>1. Level of checks</h2>
       ${entity ? '<div class="card warnc tight"><p class="small" style="margin:0">This client isn\'t selling as a plain owner (they\'re a trustee, director, attorney, executor or other representative), so enhanced checks apply. That\'s your rule for everyone selling this way.</p></div>' : ''}
       <div class="choices">${entity ? R('cdd', 'Enhanced', 'Enhanced', 'Required: they\'re selling other than as plain owners') : R('cdd', 'Standard', 'Standard', 'Most private sellers') + R('cdd', 'Enhanced', 'Enhanced', 'Trusts, companies, attorneys, executors, overseas sellers, politically exposed people, or anything unusual') + R('cdd', 'Simplified', 'Simplified', 'Only for listed entities like government departments')}</div>
       <h2>2. Identity</h2>
       <div class="choices">${R('method', 'f2f', 'In person, original ID', 'You meet them and sight the document')}${R('method', 'cert', 'Certified copy', 'Only when meeting in person genuinely isn\'t possible')}${R('method', 'electronic', 'Electronic, through ' + esc(provider || 'a provider'), '')}</div>
       ${idBlock}
+      </div><div>
       <h2>3. Date of birth and address</h2>
       <div class="row2 stack">${T('dob', 'Date of birth', 'date')}${S('addrDoc', 'Address proof', ADDR_DOCS)}</div>
       <div class="row2">${T('addrDate', 'Date on the document', 'date')}<div></div></div>
@@ -8569,6 +8618,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>${r.cdd === 'Enhanced' ? '6' : '5'}. Risk rating</h2>
       <div class="choices two">${['Low', 'Medium', 'High'].map(x => R('risk', x, x, '')).join('')}</div>
       <label class="f" for="m_riskWhy">Why <span class="opt">(optional for low risk)</span></label><input type="text" id="m_riskWhy" data-m="riskWhy" value="${esc(r.riskWhy || '')}">
+      </div></div>
       </fieldset>
       ${L ? `<h2>Add a note</h2><textarea id="amlNote" placeholder="For example: ID renewed, new trustee added"></textarea><button type="button" class="btn ghost" id="addNote" style="margin-top:8px">Add dated note</button>` : ''}
       <h2>Record of changes</h2>
@@ -9961,6 +10011,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${o.related_party ? `<div class="card warnc of-related" role="alert"><h3 style="margin:0 0 4px">Connected to you</h3><p class="small" style="margin:0">The buyer says a purchaser is related to, or connected with, you or McGuire Real Estate. Deal with this before you go any further with the offer.</p></div>` : ''}
       ${o.suspected_spam ? '<div class="card warnc tight of-spamflag"><p class="small" style="margin:0"><strong>Possible spam.</strong> It was sent with the form\'s hidden field filled in, which is usually a robot. You weren\'t emailed about it.</p><div class="toolbar"><button class="btn ghost" type="button" id="ofNotSpam">Not spam: treat it as a real offer</button></div></div>' : ''}
       ${o.needs_date_help ? '<div class="card note tight of-helpflag"><p class="small" style="margin:0">They asked for your help with the dates.</p></div>' : ''}
+      <div class="wc"><div>
       <h2>Dates</h2>
       <div class="card tight"><table class="sum of-dates">${chk.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))} <span class="small">(${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc((OF.condInfo(c.after) || { label: c.after }).label)} is satisfied or waived` : c.notWorking ? 'not a working day' : `${c.days} working days`})</span></td></tr>`).join('')}
         ${chk.lastCondition ? `<tr><td>Unconditional${chk.conditions.some(c => c.latest) ? ' at the latest' : ''}</td><td>${esc(L(chk.confirmation))}</td></tr>` : ''}<tr><td>Settlement</td><td>${chk.settlement ? esc(L(chk.settlement)) : 'Not set'}</td></tr></table>
@@ -9977,12 +10028,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${fixes.length ? `<h2>What they sent</h2><details class="card tight" id="ofOrig" open><summary class="small">The original, unchanged</summary>${ofSummaryHTML(o.submission || {}, ctx, o.as_at)}</details>
         <div class="card tight"><h3 style="margin:0 0 4px">Corrections</h3>${fixes.map(e => `<div class="fact"><div class="k">${esc(fmtDT(e.at))} · ${esc(e.actor)}</div><div class="v" style="font-weight:400">${esc((e.detail || {}).note || '')}</div></div>`).join('')}</div>` : ''}
       <div class="toolbar no-print"><button class="btn primary" type="button" id="ofFix">Correct details</button>${o.doc ? plink(`doc-signer/${o.property_id}/${o.id}`, 'Home and sellers', 'btn ghost') : ''}</div>
+      </div><div>
       ${drH}
       <h2>Withdrawn or lapsed</h2>
       <div class="card tight" id="ofStatus">${off ? `<p class="small" style="margin:0">${o.status === 'withdrawn' ? 'Withdrawn' : 'Lapsed'} at ${esc(fmtDT(o.status_at))}.</p><div class="toolbar"><button class="btn ghost" type="button" id="ofStBack">Mark it current again</button></div>`
         : `<label class="f" for="ofStAt" style="margin-top:0">When</label><input type="datetime-local" id="ofStAt" value="${nowLocal}"><label class="f" for="ofStNote">Note <span class="opt">(optional)</span></label><input type="text" id="ofStNote" maxlength="500">
           <div class="toolbar"><button class="btn ghost" type="button" data-ofst="withdrawn">Withdrawn</button><button class="btn ghost" type="button" data-ofst="lapsed">Lapsed</button></div>`}<div class="err" id="ofStErr" role="alert"></div></div>
       <details class="card tight"><summary class="small">Record (${evs.length})</summary>${evs.map(e => `<div class="fact"><div class="k">${esc(fmtDT(e.at))} · ${esc(e.actor)}</div><div class="v" style="font-weight:400">${esc(OF_EVENT[e.kind] || e.kind)}${e.kind === 'status' ? ': ' + esc((e.detail || {}).to || '') : ''}</div></div>`).join('')}</details>
+      </div></div>
     </div>`;
     $('#ofBackP').addEventListener('click', () => o.doc ? portalNav('doc-signer') : viewProperty(o.property_id));
     $('#ofFix').addEventListener('click', () => viewOfferCorrect(oid));
