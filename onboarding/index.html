@@ -23142,10 +23142,11 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     </div>
     ${warm ? WARMUI.html('a', ANS, { locked: othersSigned() }) : ''}
     ${f.area('pLove', 'In your own words, what will buyers love?', { optional: true, ph: 'Morning sun in the kitchen, the quiet street, the walk to the park...' })}
+    ${warm ? '</div><div>' : ''}
     <h2>What stays with the house</h2><p class="small">Chattels included in the sale. Tap to change.</p>
     ${f.chips('chattels', CHATTELS, CHATTELS_DEFAULT)}
     ${f.text('chatOther', 'Anything else staying or going? <span class="opt">(optional)</span>', { ph: 'For example: garden shed stays, dining light goes with us' })}
-    </div><div>
+    ${warm ? '' : '</div><div>'}
     <h2>Work done on the property</h2><p class="small">Renovations, additions or repairs, especially anything that needed a building consent.</p>
     <div class="choices two">${f.radio('work', 'no', 'None I know of', '', '')}${f.radio('work', 'yes', 'Yes', '', '')}</div>
     <div class="reveal" data-reveal="work=yes">${f.area('workDetail', 'What was done, roughly when, and was it consented?')}</div>
