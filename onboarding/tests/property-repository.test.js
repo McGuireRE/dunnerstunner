@@ -50,7 +50,7 @@ function validate(s, v, at, errs, root) {
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'light', acceptDownloads: true });
   await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
   await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
-  await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+  await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
   await ctx.route('https://packages.dunnerstunner.co.nz/onboarding/**', r => r.fulfill({ contentType: 'text/html', body: html }));
   const p = await ctx.newPage();
   p.on('pageerror', e => errs.push(e.message + ' @ ' + String(e.stack).split('\n').slice(1, 3).join(' ')));

@@ -36,7 +36,7 @@ const SEED = () => ({ properties: [], property_people: [{ id: 'PP1', property_id
     await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
     await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     // the stand-in for DwellHub's approval page: it sends the browser straight back, as DwellHub does after Approve (or No)
     await ctx.route('https://www.dwellhub.nz/**', r => { visits.push(r.request().url());
       const back = PB + 'dwellhub/callback?' + (reply === 'deny' ? 'error=access_denied' : 'code=dhc_RBCODE') + '&state=' + STATE;

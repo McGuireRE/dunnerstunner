@@ -48,7 +48,7 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     // each thumbnail is swapped for a coloured, numbered picture (the number is the digits of the photo's id), so the pictures for Tim look real
     await ctx.addInitScript(`(() => { const C = ${JSON.stringify(COLS)}; const svg = n => 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="' + C[n % C.length] + '"/><rect x="40" y="170" width="320" height="90" fill="rgba(255,255,255,.35)"/><text x="200" y="130" font-size="90" text-anchor="middle" fill="#fff" font-family="sans-serif">' + n + '</text></svg>');
       const fix = () => document.querySelectorAll('.ord-tile img').forEach(i => { const n = +String(i.closest('[data-ord]').dataset.ord).replace(/[^0-9]/g, ''); const u = svg(n); if (i.getAttribute('src') !== u) i.setAttribute('src', u); });

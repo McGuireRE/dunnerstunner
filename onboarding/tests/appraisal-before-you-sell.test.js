@@ -61,7 +61,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
     await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
     // Tim's cherries photo, so the piles draw as the vendor sees them
     await ctx.route(PK + '/onboarding/assets/cherries.webp', r => r.fulfill({ contentType: 'image/webp', headers: { 'Access-Control-Allow-Origin': '*' }, body: fs.readFileSync(path.join(__dirname, '..', 'assets', 'cherries.webp')) }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message));
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|row-level security|Agent only/.test(m.text())) errs.push('console: ' + m.text()); });
     p.on('dialog', d => d.accept());

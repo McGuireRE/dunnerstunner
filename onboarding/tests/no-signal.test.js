@@ -36,7 +36,7 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     await ctx.addInitScript(FAKE_ONLINE);
     // counts the asks for lasting storage (navigator.storage.persist)
     await ctx.addInitScript(() => { try { const s = navigator.storage; if (s && s.persist) { const f = s.persist.bind(s); s.persist = () => { window.__persist = (window.__persist || 0) + 1; return f(); }; } } catch (_) { } });

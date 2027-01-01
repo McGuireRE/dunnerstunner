@@ -19,7 +19,7 @@ const wait = (p, ms) => p.waitForTimeout(ms);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://cdn.jsdelivr.net/npm/pdf*/**', r => r.fulfill({ status: 404, body: '' }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     await ctx.route(PK + '/onboarding/**', r => r.fulfill({ contentType: 'text/html', body: html }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push(`${t} page: ${e.message}`));
     const frame = async name => { const [m, side] = await p.evaluate(() => [document.querySelector('main').getBoundingClientRect().width, document.documentElement.scrollWidth > innerWidth]);

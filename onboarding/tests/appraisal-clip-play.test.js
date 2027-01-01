@@ -58,7 +58,7 @@ const SEED = (bytes) => ({ header_clips: [{ id: CLIP, title: 'RB big aerial', as
     await ctx.route(OB + '**', r => r.fulfill({ contentType: 'text/html', body: html }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
     await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     await ctx.addInitScript(() => { window.__repoBlobs = window.__repoBlobs || {}; window.__repoBlobs['clips/rb-big.mp4'] = new Blob(['RB-not-a-real-clip-0123456789012345678'], { type: 'video/mp4' });
       // the copy made at Send, for a fresh browser (the vendor's) that never saw it made
       window.__repoBlobs['appraisals/11111111-aaaa-4aaa-8aaa-0000000000e1/header/library-0c0c0c0c-1111-4222-8333-0000000000b1.mp4'] = window.__repoBlobs['clips/rb-big.mp4']; });

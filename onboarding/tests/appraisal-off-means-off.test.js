@@ -48,7 +48,7 @@ const CASES = [
     await ctx.route(OB + '**', r => r.fulfill({ contentType: 'text/html', body: html }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
     await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push(C.name + ': page: ' + e.message));
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|row-level security|Agent only|Not found|RB refused/.test(m.text())) errs.push(C.name + ': console: ' + m.text()); });
     const wait = ms => p.waitForTimeout(ms || 600);

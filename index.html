@@ -1804,7 +1804,7 @@ function sheetHead(title, sub) {
     </div>`;
 }
 
-function itemRows(s, bare) {   // bare: what a package holds, with no amounts
+function itemRows(s, bare, all) {   // bare: what a package holds, with no amounts. all: the whole list these are part of, which Digital Exposure's price goes by
   let html = '', last = '';
   CATALOGUE.forEach(sec => sec.items.forEach(i => {
     const mine = i.id === 'lim' && s.lim_own, q = mine ? 1 : s[i.id];
@@ -1814,7 +1814,7 @@ function itemRows(s, bare) {   // bare: what a package holds, with no amounts
       <td>${esc(i.name)}${i.group === 'trademe' ? `<small>${esc(i.desc)}</small>` : ''}</td>
       <td>${mine ? 'Supplied by you' : esc(i.sup)}</td>
       <td class="c">${i.qty ? qtyLabel(i, q) : '1'}</td>
-      ${bare ? '' : `<td class="r">${mine ? '–' : i.poa ? 'On request' : fmt(priceOf(i, s) * q)}</td>`}
+      ${bare ? '' : `<td class="r">${mine ? '–' : i.poa ? 'On request' : fmt(priceOf(i, all || s) * q)}</td>`}
     </tr>`;
   }));
   return `<table>
@@ -1853,7 +1853,7 @@ function buildPackageSheet(key) {
 
 function buildCustomSheet() {
   const { total, saving, cap, items, poa, title, pure } = campaign();
-  if (inPack()) { const held = resolve(base), more = APL.extra(plan()); delete held.lim; return sheetHead(title, PACKAGES[base].tagline) + itemRows(held, true) + (Object.keys(more).length ? '<p class="ps-incl"><b>Added to it</b></p>' + itemRows(more) : '') + `<p class="ps-incl">${INCLUDED_LINE}</p><div class="ps-totals">${packLines(base, more, sel)}</div>` + SIGN; }
+  if (inPack()) { const held = resolve(base), more = APL.extra(plan()); delete held.lim; return sheetHead(title, PACKAGES[base].tagline) + itemRows(held, true) + (Object.keys(more).length ? '<p class="ps-incl"><b>Added to it</b></p>' + itemRows(more, false, sel) : '') + `<p class="ps-incl">${INCLUDED_LINE}</p><div class="ps-totals">${packLines(base, more, sel)}</div>` + SIGN; }
   return sheetHead(title, pure ? PACKAGES[base].tagline : 'A campaign built around your property.') +
     itemRows(sel) +
     `<p class="ps-incl">${INCLUDED_LINE}</p>

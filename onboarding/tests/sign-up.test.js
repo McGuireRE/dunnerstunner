@@ -64,7 +64,7 @@ const STAND = `(() => { const make = window.supabase.createClient, K = 'sgstand'
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' })); await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell })); await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(OB + '**', r => r.fulfill({ contentType: 'text/html', body: html })); await ctx.route(OB + 'portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
     await ctx.route(OB + 'assets/**', r => { const f = path.join(AS, decodeURIComponent(new URL(r.request().url()).pathname.replace('/onboarding/assets/', ''))); return f.startsWith(AS) && fs.existsSync(f) && fs.statSync(f).isFile() ? r.fulfill({ path: f, headers: { 'Access-Control-Allow-Origin': '*' } }) : r.fulfill({ status: 404, body: '' }); });
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message)); p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|row-level security|Agent only/.test(m.text())) errs.push('console: ' + m.text()); }); p.on('dialog', d => d.accept()); return { ctx, p };
   };
   const wait = (p, ms) => p.waitForTimeout(ms || 500), shot = (p, n) => p.screenshot({ path: path.join(__dirname, 'out', `signup_${n}.png`), fullPage: true });

@@ -117,7 +117,7 @@ function sandbox(scope, origin) {
     await ctx.route(PK + '/portal/', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/portal/sw.js', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: swSrc }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', body: '/* stand-in */' }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: '' }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: '' }));
     const p = await ctx.newPage(); return { ctx, p };
   };
   const look = p => p.evaluate(async () => ({ regs: window.__regs, manifest: !!document.querySelector('link[rel="manifest"]'), title: document.title,

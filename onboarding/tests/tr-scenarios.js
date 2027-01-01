@@ -28,7 +28,7 @@ async function setup(b, opts) {
   const ctx = await b.newContext({ viewport: { width: opts.width || 390, height: 844 } });
   await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
   await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
-  await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+  await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
   await ctx.route('https://packages.dunnerstunner.co.nz/onboarding/assets/guides/**', r => { const u = r.request().url(); if (opts.noGuides) return r.fulfill({ status: 404, body: '' }); if (u.endsWith('guides.json')) return r.fulfill({ contentType: 'application/json', body: JSON.stringify(opts.guides || GUIDES) }); if (u.endsWith('.pdf')) return r.fulfill({ contentType: 'application/pdf', body: PDF }); return r.fulfill({ status: 404, body: '' }); });
   await ctx.route('https://packages.dunnerstunner.co.nz/onboarding/**', r => { if (r.request().url().includes('/assets/guides/')) return r.fallback(); return r.fulfill({ contentType: 'text/html', body: html }); });
   const p = await ctx.newPage(); const errs = [];

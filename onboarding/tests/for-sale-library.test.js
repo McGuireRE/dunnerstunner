@@ -66,7 +66,7 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
     await ctx.route(OB + '**', r => r.fulfill({ contentType: 'text/html', body: html }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
     await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     ctx.on('request', r => urls.push(r.url()));
     // the copy: execCommand refused here, so the Clipboard API is used, and what it was given is kept to read
     await ctx.addInitScript(() => { window.__copied = []; document.execCommand = () => false;

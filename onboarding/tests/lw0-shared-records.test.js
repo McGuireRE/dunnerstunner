@@ -20,7 +20,7 @@ const TIM = ['agent-1', 'hello@timmcguire.co.nz'];
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme });
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
-    await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     await ctx.route('https://packages.dunnerstunner.co.nz/onboarding/**', r => r.fulfill({ contentType: 'text/html', body: html }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/Failed to fetch/.test(m.text()) && !(m.text() === 'Object' || /Failed to fetch/.test(m.text()))) errs.push(m.text()); });   // a failed save logs its error object, as it should
     p.on('dialog', d => d.accept());

@@ -64,6 +64,9 @@ const rec = (look, n) => ({ title: 'RB', address: '1 Rb Road, Rbvale', status: '
 let same = 0; for (let l = 1; l <= 20; l++) for (const n of [0, 1, 2, 3]) { const a = NEW.render(rec(l, n), {}), o = OLD.render(rec(l, n), {}); if (a === o && a.includes('11,000') === (n !== 1)) same++; else errs.push(`look ${l}, ${n}: a sent copy changed`); } out.same = same; expect(same === 80 && OLD.LOOK === 20 && NEW.LOOK === 21, 'every copy already sent is as it was, its old prices too: ' + same);
 { const h = NEW.render(rec(21), {}); expect(/data-plan-box/.test(h) && !/class="apv-plans|apv-pdot|plan is shown first/.test(h) && /apv-packs apv-print-only/.test(h), 'from look 21 the open list goes there, and the packages in words only on paper'); }
 
+// ── 4b. the pages ask for the price list by its number, so a kept older one is never used with newer pages ──
+{ const v = s => (s.match(/catalogue\.js\?v=(\d+)/) || [])[1]; expect(+v(read('index.html')) === A.now() && +v(read('onboarding', 'index.html')) === A.now(), 'catalogue.js?v= is the newest list: ' + [v(read('index.html')), v(read('onboarding', 'index.html'))]); }
+
 // ── 5. the migration ──
 { const m = read('onboarding', 'migrations', '132_marketing_list.sql'), u = read('onboarding', 'migrations', '132_marketing_list_undo.sql'); expect(m.includes(`'{content,look}', '${NEW.LOOK}'`) && !/'\{content,look\}', '21'/.test(u.replace(/\$s\$[\s\S]*?\$s\$, \$s\$/g, '')), '132 seals the look the page draws');
   const pr = read('onboarding', 'tests', 'marketing-list-practice.sql'); expect(pr.split(m).length === 4 && pr.split(u).length === 4, 'the practice run holds the migration and the undo as they are now'); expect(!/drop (table|column)|delete from|truncate|disable trigger/i.test(m), 'nothing is dropped'); }

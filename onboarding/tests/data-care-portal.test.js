@@ -38,7 +38,7 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     await ctx.addInitScript(FAKE_ONLINE);
     const p = await ctx.newPage(); const dialogs = [];
     p.on('pageerror', e => errs.push('page: ' + e.message)); p.on('dialog', d => { dialogs.push(d.message()); d.accept(); });

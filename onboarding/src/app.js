@@ -5159,6 +5159,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!T.people.length) T.people = [{ legal_name: '', pref_name: '', email: '', phone: '' }]; }
       else { const o = k[0] === 'c' ? T.c : T.an, n = k.slice(2); if (x == null) delete o[n]; else o[n] = x; } }); }
   const LIM_KEEP = ['c:limOn', 'c:limOwn', 'schedule'];   // who supplies the LIM, taken from Your campaign: saved with the first change he makes here, never by just opening it
+  // before it goes to anyone or is opened as a PDF: with nothing changed here since it opened, that answer isn't on the agreement yet. True when it had to be put there
+  const limSure = () => { const due = !!T.limPut && tAuto() && T.db.config.limOn === undefined; if (due) tKeep(true); return due; };
   function tKeep(send) {
     if (!PORTAL || T.locked) return; const at = {}, L = (a, p) => $$(`[data-${a}]`, main()).forEach(el => { const k = p + el.getAttribute('data-' + a), box = el.matches('[type=radio], [type=checkbox]') ? el.closest('.choices, .chip-row') : el; if (!at[k] && box) at[k] = box; });
     L('c', 'c:'); L('an', 'a:'); L('tmulti', 'a:'); if ($('#campBox')) at.campaign = $('#campBox'); if ($('#schedBox')) at.schedule = $('#schedBox'); if ($('#tBuyers')) at['a:interested'] = $('#tBuyers'); if ($('#tPrior')) at['a:priorAgencies'] = $('#tPrior');
@@ -5314,6 +5316,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function tSaveNow(seal, leaving, n1) {
     const must = q => tSoon(mustNow(q)); if (T.picking) return tErr('The file you chose is opening.');   // it takes this page's place
+    if (seal && T.c.limOn === undefined && !T.people.some(p => p.signed_at)) T.c.limOn = true;   // the short page has no tick for it: who orders the LIM is written on what they sign, as the full page does
     if (!T.ag.address) return tErr('Add the property address first.');
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
     if (!T.id && !T.ag.property_id && T.pick) { const blk = addrPickerBlock(T.pick.state()); if (blk) return tErr(blk); }
@@ -6085,7 +6088,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       rows.forEach(fill); })(); }
     // after a signature is saved, "Move to the next place for me" glides on to the next person still to sign
     if (T.glideNext) { T.glideNext = false; const nx = $('[data-signer]'); if (FV && FV.auto() && nx) setTimeout(() => FV.glide(nx), 60); }
-    if (T.id) wirePdf(T.id); else $$('[data-pdf]').forEach(b => b.addEventListener('click', async () => { tCollect(); if (await tSave()) openPdf(T.id); }));
+    $$('[data-pdf]').forEach(b => b.addEventListener('click', async () => { if (T.id && !limSure()) return openPdf(T.id); tCollect(); if (await tSave()) openPdf(T.id); }));
     const tak = $('#tak1'); if (tak && GUIDES.agency) tak.addEventListener('change', () => { if (tak.checked) T.an._reaAgencyAt = new Date().toISOString(); });
     const tak2 = $('#tak2'); if (tak2 && GUIDES.sale_purchase) tak2.addEventListener('change', () => { if (tak2.checked) T.an._reaSaleAt = new Date().toISOString(); });
     $$('[data-tmulti="guide"]').forEach(cb => cb.addEventListener('change', () => { $('#tGuideCount').textContent = `${$$('[data-tmulti="guide"]:checked').length} of ${GUIDE.length}`; })); wireTickAll();
@@ -6095,7 +6098,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const n = $('#tLawN').value.trim(), fm = $('#tLawF').value.trim(), e = $('#tLawE').value.trim(), ph = $('#tLawP').value.trim();
       if (!n || !EMAIL_RE.test(e)) return tErr('Add the lawyer\'s name and email.');
       if (ph && !LAW_PHONE_RE.test(ph)) return tErr('Check the lawyer\'s phone number (digits, spaces and + only).');
-      tCollect(); { const me = T; if (!(await tSave())) return T === me && tOn() ? undefined : toast('Not sent to the lawyer: you left the page first. Open the agreement and send it again.', 'err', 6000); }
+      tCollect(); limSure(); { const me = T; if (!(await tSave())) return T === me && tOn() ? undefined : toast('Not sent to the lawyer: you left the page first. Open the agreement and send it again.', 'err', 6000); }
       await must(sb.rpc('agent_send_to_lawyer', lawArgs({ a: T.id, l_name: n, l_firm: fm, l_email: e }, ph)));
       const { data, error } = await sb.functions.invoke('notify', { body: { type: 'lawyer', agreement_id: T.id } });
       toast(error || (data && data.ok === false) ? 'Saved, but the lawyer email didn\'t send. Try again from the agreement page.' : 'Sent to ' + n, error || (data && data.ok === false) ? 'err' : 'ok');
@@ -6158,7 +6161,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // who owns it and the property questions are theirs to answer: with any still to come, they start at the page that asks, and go on from there.
       // Once one of them has signed here nothing more is written on it, and the next one opens at Before you sign (loadVendor)
       if (unsigned.length === T.people.filter(p => (p.legal_name || '').trim()).length) T.an._step = agAsks(T.an, T.ag) || (!guideDone ? 6 : (!acksDone || !legal) ? 7 : 9);
-      if (T.limPut && tAuto() && T.db.config.limOn === undefined) tKeep(true);   // nothing changed here since it opened: their answer about the LIM goes on it before they see it
+      limSure();
       { const me = T; if (!(await tSave())) return T === me && tOn() ? undefined : toast('Not sent to their phones: you left the page first. Open the agreement and send it again.', 'err', 6000); }
       if (tHeld(T.ag.status)) { tShow(2); return tErr(T_HELD); }
       if (legal) await tRecordLegal();
@@ -17861,7 +17864,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a plan the vendor built: its items from the shared catalogue (catalogue.js), and its total
   function apPlanLines(plan) {
     const sel = (plan && plan.sel) || {}, I = typeof ITEMS !== 'undefined' ? ITEMS : {};
-    return Object.entries(sel).map(([k, q]) => { const i = I[k]; return { name: i ? (i.group === 'trademe' && i.desc ? 'Trade Me Platinum (' + String(i.desc).replace('Expected sale price ', '') + ')' : i.name) : k, q: +q || 1, qty: !!(i && i.qty) }; });
+    return Object.entries(sel).map(([k, q]) => { const i = I[k]; return { name: i ? (i.group === 'trademe' && i.desc ? 'Trade Me Platinum (' + String(i.desc).replace('Expected sale price ', '') + ')' : i.name) : k === 'lim_own' ? 'LIM report, supplied by them' : k, q: +q || 1, qty: !!(i && i.qty) }; });
   }
   const apPlanText = plan => apPlanLines(plan).map(l => l.name + (l.qty && l.q > 1 ? ' × ' + l.q : '')).join(', ');
   // 070: each person it was sent to (any version, named as the newest copy names them), with how many visits and the latest

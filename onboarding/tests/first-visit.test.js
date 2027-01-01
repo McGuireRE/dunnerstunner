@@ -44,7 +44,7 @@ const expect = (c, m) => { if (!c) errs.push(m); };
     await ctx.route(PK + '/onboarding/**', r => r.fulfill({ contentType: 'text/html', body: html }));
     await ctx.route(PK + '/portal**', r => r.fulfill({ contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', body: bundle }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     const p = await ctx.newPage();
     p.on('pageerror', e => errs.push(tag + ' page: ' + e.message));
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|Failed to fetch/.test(m.text()) && m.text() !== 'Object') errs.push(tag + ' console: ' + m.text()); });

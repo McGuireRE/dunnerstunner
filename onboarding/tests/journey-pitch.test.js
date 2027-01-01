@@ -23,7 +23,7 @@ async function setup(o){
   await ctx.route('https://cdn.jsdelivr.net/**',r=>r.fulfill({contentType:'application/javascript',body:mock}));
   await ctx.route('https://fonts.googleapis.com/**',r=>r.fulfill({contentType:'text/css',body:''}));
   await ctx.route('https://packages.dunnerstunner.co.nz/blank.html',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><title>blank</title>'}));
-  await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js',r=>r.fulfill({contentType:'application/javascript',body:cat}));
+  await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js*',r=>r.fulfill({contentType:'application/javascript',body:cat}));
   await ctx.route('https://packages.dunnerstunner.co.nz/onboarding/**',r=>r.fulfill({contentType:'text/html',body:html}));
   if(o.guides) await ctx.route('https://packages.dunnerstunner.co.nz/onboarding/assets/guides/**',r=>{ const u=r.request().url(); if(u.endsWith('guides.json')) return r.fulfill({contentType:'application/json',body:JSON.stringify(GJ)}); if(/\.pdf$/.test(u)) return r.fulfill({contentType:'application/pdf',body:PDF}); return r.fulfill({status:404,body:''}); });
   const p=await ctx.newPage(); p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>{if(m.type()==='error'&&!/Failed to load resource/.test(m.text()))errs.push(m.text())});

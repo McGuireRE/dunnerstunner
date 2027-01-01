@@ -6,7 +6,7 @@ const mock=fs.readFileSync(require('path').join(__dirname,'mock.js'),'utf8');
 const b=await chromium.launch();const ctx=await b.newContext({viewport:{width:390,height:844},colorScheme:'dark'});
 await ctx.route('https://cdn.jsdelivr.net/**',r=>r.fulfill({contentType:'application/javascript',body:mock}));
 await ctx.route('https://fonts.googleapis.com/**',r=>r.fulfill({contentType:'text/css',body:''}));
-await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js',r=>r.fulfill({contentType:'application/javascript',body:cat}));
+await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js*',r=>r.fulfill({contentType:'application/javascript',body:cat}));
 await ctx.route('https://packages.dunnerstunner.co.nz/onboarding/**',r=>r.fulfill({contentType:'text/html',body:html}));
 let LSTATUS='signed';
 await ctx.route('https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/lawyer-view**',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({agreement:{ref:'MRE-2026-1001',address:'14 Highgate, Maori Hill',status:LSTATUS,agreement_version:'v3.15-26102026',config:{flat:'10000',thr:'250000',pct:'3.95',ask:'900000',appr:'done'},answers:{},signed_at:LSTATUS==='signed'?'2026-11-03T02:00:00Z':null},people:[{legal_name:'Jane Smith',signed_at:LSTATUS==='signed'?'2026-11-03T02:00:00Z':null}],lawyer:{name:'Lee Lawyer'}})}));

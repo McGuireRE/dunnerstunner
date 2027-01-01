@@ -13,7 +13,7 @@ async function setup(guides){
   const ctx=await b.newContext({viewport:{width:390,height:844}});
   await ctx.route('https://cdn.jsdelivr.net/**',r=>r.fulfill({contentType:'application/javascript',body:mock}));
   await ctx.route('https://fonts.googleapis.com/**',r=>r.fulfill({contentType:'text/css',body:''}));
-  await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js',r=>r.fulfill({contentType:'application/javascript',body:cat}));
+  await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js*',r=>r.fulfill({contentType:'application/javascript',body:cat}));
   await ctx.route('https://packages.dunnerstunner.co.nz/onboarding/**',r=>r.fulfill({contentType:'text/html',body:html}));
   if(guides) await ctx.route('https://packages.dunnerstunner.co.nz/onboarding/assets/guides/**',r=>{ const u=r.request().url(); if(u.endsWith('guides.json')) return r.fulfill({contentType:'application/json',body:JSON.stringify(guides)}); if(u.endsWith('.pdf')) return r.fulfill({contentType:'application/pdf',body:PDF}); return r.fulfill({status:404,body:''}); });
   const p=await ctx.newPage(); p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>{if(m.type()==='error'&&!/Failed to load resource/.test(m.text()))errs.push(m.text())});
@@ -91,7 +91,7 @@ const G={agency:{file:'test-agency-guide.pdf',version:'TEST-1',sha256:SHA},sale_
 { const ctx=await b.newContext({viewport:{width:390,height:844}});
   await ctx.route('https://cdn.jsdelivr.net/**',r=>r.fulfill({contentType:'application/javascript',body:mock}));
   await ctx.route('https://fonts.googleapis.com/**',r=>r.fulfill({contentType:'text/css',body:''}));
-  await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js',r=>r.fulfill({contentType:'application/javascript',body:cat}));
+  await ctx.route('https://packages.dunnerstunner.co.nz/catalogue.js*',r=>r.fulfill({contentType:'application/javascript',body:cat}));
   await ctx.route('https://packages.dunnerstunner.co.nz/onboarding/**',r=>{ if(r.request().url().includes('/assets/guides/')) return; return r.fulfill({contentType:'text/html',body:html}); });
   const p=await ctx.newPage();
   await p.goto('https://packages.dunnerstunner.co.nz/onboarding/'); await seed(p,{agreements:[ag('A5')],agreement_people:[person('P5','A5','Kim Lee','kim@example.com','v-kim')]});

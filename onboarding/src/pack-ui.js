@@ -5,7 +5,7 @@
 // From price list 3 (Tim, 2 January 2027) the list opens as "Build your own", with a price on each item, and a package is its own view: what it gets them, with no
 // price on any part, and anything extra added on top. Who supplies the LIM is asked above both. A list from an earlier price list is drawn as it was.
 //   const PK = window.PACKUI(H)
-//     .list(E)        E: { host, plan, packs (the packages offered), book (the price list a package is ticked from), line (said beside the buttons), rec (what
+//     .list(E)        E: { host, plan, packs (the packages offered), book (the price list a package is ticked from), line (said beside the buttons), limFixed (a copy sent before the sellers were asked who supplies the LIM: shown as it was), rec (what
 //                     Tim recommends, when it isn't a whole package), prep (work from "Before you sell"), pics, quotes (Tim's: a box for each price still to
 //                     come), tim (his screens: says when a list holds older prices), bands, extras, clear, ro, price(plan), note(plan, price), foot (html under
 //                     the total), changed(plan, done) }; answers { set(plan), plan() }
@@ -19,7 +19,7 @@
     const SHORT = { rc_bronze: 'Bronze', rc_silver: 'Silver', rc_gold: 'Gold', rc_plat: 'Platinum', m_launch: 'Photos', m_pv: 'Photos and video', m_full: 'Plus social video', s1: '1 week', s2: '2 weeks', s3: '3 weeks', tm_lo: 'Up to $400,000', tm_mid: 'To $1 million', tm_hi: 'Over $1 million' };
     const SECS = { Featured: 'Video and television', 'realestate.co.nz upgrades': 'realestate.co.nz upgrade', 'Trade Me': 'Trade Me' };
     // what a package's total is made of, or what stops a list of their own
-    const sums = (plan, p) => { const k = plan.base; if (!PACKAGES[k]) return p.cap ? `No more than the ${name(p.cap)} package, which has all of this in it.` : ''; const pk = A.packPrice(k, A.bookOf(plan)), lim = A.limOwn(plan) ? 0 : A.unit('lim', plan.sel, A.bookOf(plan)), x = Math.round((p.total - pk - lim) * 100) / 100;
+    const sums = (plan, p) => { const k = plan.base; if (!PACKAGES[k]) { if (!p.cap) return ''; const t = A.price(Object.assign({}, plan, { prep: [], quoted: {} })).total, x = Math.round((p.total - t) * 100) / 100; return x > 0 ? `${cash(t)} for what the ${name(p.cap)} package has in it, plus ${cash(x)} for the rest.` : `No more than the ${name(p.cap)} package, which has all of this in it.`; } const pk = A.packPrice(k, A.bookOf(plan)), lim = A.limOwn(plan) ? 0 : A.unit('lim', plan.sel, A.bookOf(plan)), x = Math.round((p.total - pk - lim) * 100) / 100;
       const L = [lim ? `the LIM ${cash(lim)}` : '', x > 0 ? `extras ${cash(x)}` : ''].filter(Boolean); return L.length ? `${name(k)} ${cash(pk)}, plus ${L.join(' and ')}.` : ''; };
     const why = (plan, p) => A.boxed(plan) ? sums(plan, p) : !PACKAGES[plan.base] ? '' : p.saving > 0 ? A.whole(plan) ? `Includes the ${name(plan.base)} package's saving of ${cash(p.saving)}.` : `Held at the ${name(plan.base)} package's price, plus anything added.` : p.items > 0 && !A.whole(plan) ? `Each item at its own price, which comes to less than ${name(plan.base)}.` : '';
     // how far the page's own bars reach over the list, so the buttons and the total sit clear of them (a menu down the side isn't one)
@@ -43,7 +43,7 @@
       const limRow = i => { const own = A.limOwn(E.plan), b = (k, t, p) => ro && own !== (k === 'own') ? '' : `<button type="button" data-lim="${k}" aria-pressed="${own === (k === 'own')}"${ro ? ' disabled' : ''}>${t}<small>${esc(cash(p))}</small></button>`;
         return `<li class="pk-one" data-item="lim"><span class="apl-t">${esc(i.name)}</span><div class="pk-chips" role="group" aria-label="${esc(i.name)}">${b('tim', 'Tim orders it', A.unit('lim', sel(), book()))}${b('own', E.tim ? 'They\'ll supply it' : 'I\'ll supply it', 0)}</div></li>`; };
       function row(i) {
-        if (i.id === 'lim') return boxed() ? '' : limRow(i);
+        if (i.id === 'lim') return boxed() ? '' : E.limFixed && !A.limOwn(E.plan) ? `<li class="apl-row on" data-item="lim"><label class="apl-l"><input type="checkbox" data-nodirty data-tick="lim" checked disabled>${words(i.name, 'In every campaign', cash(A.unit('lim', sel(), book())))}</label></li>` : limRow(i);
         const held = (inPack() || {})[i.id] || 0, n = (sel()[i.id] || 0) - held; if ((only || ro) && !n) return '';
         if (i.qty) return `<li class="apl-row${n ? ' on' : ''}" data-item="${esc(i.id)}"><div class="apl-l">${words(i.name, cash(A.unit(i.id, sel(), book())) + ' each')}</div>${picBtn(i.id)}<div class="apl-qty"><button type="button" data-step="-1" aria-label="One fewer: ${esc(i.name)}"${ro || !n ? ' disabled' : ''}>−</button><span role="status" aria-label="${esc(plural(n, i.unit[0]))}">${n}</span><button type="button" data-step="1" aria-label="One more: ${esc(i.name)}"${ro || n + held >= i.max ? ' disabled' : ''}>+</button></div></li>`;
         const off = !A.open(sel(), i.id), d = off ? on('rc_plat') ? 'Platinum already includes it' : 'Goes with Bronze, Silver or Gold' : i.group === 'trademe' ? '' : i.desc || '';
@@ -95,8 +95,8 @@
       const go = (p, focus, keep) => { if (!keep) undo = null; E.plan = p; draw(focus); E.changed(p, true); }, soft = p => { E.plan = p; if (undo) { undo = null; put('top', top()); } foot(); E.changed(p, false); };   // typed since: an Undo would take that off too, so it goes
       // a package: its ticks go on in place of what was there. Who supplies the LIM, items he typed in and work from "Before you sell" stay, with their prices
       function swap(k) {
-        const P = E.plan, was = P, over = String(P.override || '').trim(), on = PACKAGES[P.base] && !pure(P); if (!P.base && ticked(P.sel)) mine = P; if ((P.base || '') === k && !on && !over) return;
-        const rec = k && E.rec && E.rec.base === k ? E.rec : null, to = rec ? A.withLim(rec, A.limOwn(P)) : A.withLim(!k && mine ? Object.assign({}, mine, { band: P.band }) : A.start(k, P.band, fromBook), A.limOwn(P)), prep = P.prep || [];
+        const P = E.plan, was = P, over = String(P.override || '').trim(), on = PACKAGES[P.base] && !pure(P); if (!P.base && ticked(P.sel)) mine = P; const rec = k && E.rec && E.rec.base === k ? E.rec : null; if ((P.base || '') === k && !on && !over && (!rec || same(rec, P))) return;   // tapped again with what he recommends on top of it taken off: that goes back on
+        const to = rec ? A.withLim(rec, A.limOwn(P)) : A.withLim(!k && mine ? Object.assign({}, mine, { band: P.band }) : A.start(k, P.band, fromBook), A.limOwn(P)), prep = P.prep || [];
         const quoted = Object.fromEntries(Object.entries(Object.assign({}, P.quoted, to.quoted)).filter(([x]) => prep.includes(x) || to.sel[x])), next = Object.assign({}, P, { book: to.book, base: to.base, sel: to.sel, band: to.band, prep, quoted }, E.extras ? { override: '' } : {});
         Object.keys(refused).forEach(x => { if (!prep.includes(x) && !to.sel[x]) delete refused[x]; }); const shut = at('list').querySelector('[data-more]'); if (shut) shut.open = false;   // another package opens as it is, its extras folded
         undo = on || over ? { plan: was, say: on ? 'What you added came off.' : 'The agreed total came off.' } : null; go(next, `[data-pkg="${k}"]`, true);

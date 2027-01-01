@@ -41,7 +41,7 @@ const until = async (p, f, ms) => { const t = Date.now(); while (Date.now() - t 
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: cors, body: bundle }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     await ctx.route(PK + '/onboarding/assets/**', r => { const f = path.join(ROOT, new URL(r.request().url()).pathname); return fs.existsSync(f) ? r.fulfill({ headers: cors, contentType: /png$/.test(f) ? 'image/png' : 'font/woff2', body: fs.readFileSync(f) }) : r.fulfill({ status: 404, body: '' }); });
     await ctx.route(PK + '/sales-report/share.jpg', r => r.fulfill({ headers: cors, contentType: 'image/jpeg', body: ORIG }));
     await ctx.route(PAGE, r => r.fulfill({ headers: cors, contentType: 'text/html', body: `<meta property="og:image" content="${named ? ADDR + '?v=1' : PAGE + 'share.jpg'}">` }));

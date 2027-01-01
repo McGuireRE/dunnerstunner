@@ -79,7 +79,7 @@ const out = {}, errs = [], expect = (c, m) => { if (!c) errs.push(m); };
   await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
   await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
   await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: cors, body: bundle }));
-  await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+  await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
   await ctx.route(PK + '/sales-report/share.jpg', r => r.fulfill({ headers: cors, contentType: 'image/jpeg', body: ORIG }));
   const p = await ctx.newPage(); let asked = [], stay = false; p.on('pageerror', e => errs.push('page: ' + e.message)); p.on('dialog', d => { asked.push(d.type() + ': ' + d.message()); stay ? d.dismiss() : d.accept(); });
   const wait = ms => p.waitForTimeout(ms || 700), at = () => p.evaluate(() => location.pathname.replace('/portal/', '')), set = (k, v) => p.evaluate(([k, v]) => v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v), [k, v]);

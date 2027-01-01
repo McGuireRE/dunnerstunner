@@ -50,7 +50,7 @@ const SEED = () => { const media = [med('OLD1', AD, C1, 'old1.jpg', 1), med('OLD
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     // the stored pictures, as storage would hand them back: made afresh from what the test listed, on every page load
     await ctx.addInitScript(() => { const spec = JSON.parse(localStorage.getItem('blobSpec') || '{}'), B = window.__repoBlobs = {}, C = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0'];
       Object.entries(spec).forEach(([p, s]) => { if (s.bad) { B[p] = new Blob([new Uint8Array([255, 216, 255, 224, 1, 2, 3])], { type: 'image/jpeg' }); return; }

@@ -41,7 +41,7 @@ const STOPPED = B('old-stop', 'Rbold batch', 'letter', [{ address: '9 Madeup Ave
     await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
     await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     await ctx.addInitScript(FAKE_ONLINE);
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message)); p.asked = []; p.on('dialog', d => { p.asked.push(d.message()); return p.sayNo ? d.dismiss() : d.accept(); });
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|Agent only/.test(m.text())) errs.push('console: ' + m.text()); });

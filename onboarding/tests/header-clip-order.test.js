@@ -40,7 +40,7 @@ const SEED = n => { const clips = [], so = {};
     await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
     await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
-    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    await ctx.route(PK + '/catalogue.js*', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     // each still is swapped for a coloured, numbered picture, so the pictures for Tim look real
     await ctx.addInitScript(`(() => { const C = ${JSON.stringify(COLS)}; const svg = n => 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="' + C[n % C.length] + '"/><text x="200" y="190" font-size="110" text-anchor="middle" fill="#fff" font-family="sans-serif">' + n + '</text></svg>');
       const fix = () => document.querySelectorAll('.ord-tile img').forEach(i => { const n = +String(i.closest('[data-ord]').dataset.ord).slice(-6); const u = svg(n); if (i.getAttribute('src') !== u) i.setAttribute('src', u); });

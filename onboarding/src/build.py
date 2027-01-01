@@ -5,7 +5,7 @@
 #   404.html              the same shell at the root: GitHub Pages serves it for any missing address, so a deep portal
 #                         address such as /portal/properties/<id> opens the portal; any other missing address says "not found"
 # The shell is the same file for portal.dunnerstunner.co.nz (copy it there as index.html and 404.html, with a CNAME).
-import base64, json, os
+import base64, json, os, re
 here = os.path.dirname(os.path.abspath(__file__))
 read = lambda f: open(os.path.join(here, f)).read()
 css, body, js = read('styles.html'), read('body.html'), read('app.js')
@@ -60,6 +60,8 @@ for k, f in [('__LOGO_LIGHT__', 'logo-light.png'), ('__LOGO_DARK__', 'logo-dark.
 # device (localStorage mreTheme), applied before the first paint so there is no flash; no choice: the device's own setting. A blocked
 # store falls back to the device setting. app.js draws and wires the switch itself.
 theme_js = "<script>try{var mt=localStorage.getItem('mreTheme');if(mt==='dark'||mt==='light')document.documentElement.setAttribute('data-theme',mt)}catch(e){}</script>"
+# the price list's number goes on its address, so a phone that kept an older list never adds up a newer one with it
+book = re.search(r'var BOOK = (\d+);', open(os.path.join(here, '..', '..', 'catalogue.js'), encoding='utf-8').read()).group(1)
 html = f'''<!doctype html>
 <html lang="en">
 <head>
@@ -70,7 +72,7 @@ html = f'''<!doctype html>
 {theme_js}
 {css}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="../catalogue.js"></script>
+<script src="../catalogue.js?v={book}"></script>
 </head>
 <body>
 {body}

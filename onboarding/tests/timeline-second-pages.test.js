@@ -31,7 +31,7 @@ let B = null;
     const js = t => ({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: t }), page = t => ({ contentType: 'text/html', body: t });
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill(js(mock))); await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill(page(shell))); await ctx.route(OB + '**', r => r.fulfill(page(html))); await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill(js(bundle)));
-    await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' })); await ctx.route(PK + '/catalogue.js', r => r.fulfill(js(cat)));
+    await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' })); await ctx.route(PK + '/catalogue.js*', r => r.fulfill(js(cat)));
     p = await ctx.newPage(); p.on('pageerror', e => errs.push('page (' + scheme + '): ' + e.message));
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|Failed to fetch|net::ERR|Agent only|[Nn]ot found/.test(m.text())) errs.push('console: ' + m.text().slice(0, 300)); });
     await p.clock.setFixedTime(new Date(T0)); await p.goto(PB); if (keep) await restore(keep);
