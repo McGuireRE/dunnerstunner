@@ -1508,7 +1508,7 @@
       ['D', 'Commission', `${esc(fp.commission)}<br><span class="small">${esc(fp.example)}</span>`], ['E', 'Costs', `${esc(fp.costs)}<br><span class="small">Invoiced through List Now</span>`]];
     if (fp.condition) rows.push(['', 'Condition', esc(fp.condition)]);
     if (priorList(ANS).length) rows.push(['', 'Previous agency', esc(priorText(ANS)) + '<br><span class="small">Cancelled by the notice you sign below</span>']);
-    rows.push(['', 'Property Description', `${esc(ANS.pBed || '?')} bed, ${esc(ANS.pBath || '?')} bath ${esc((ANS.pType || '').toLowerCase())}`], ['', 'Visiting professionals', `McGuire present at every visit, ${esc((ANS.vNotice || 'Same day is fine').toLowerCase())} notice`], ['', 'Legal advice', esc(fp.legal)]);
+    rows.push(['', 'Property Description', `${esc(ANS.pBed || '?')} bed, ${esc(ANS.pBath || '?')} bath ${esc((ANS.pType || '').toLowerCase())}`], ...(window.WARM.has(ANS) ? window.WARM.short(ANS).map(([h, t]) => ['', h, `<span translate="no">${esc(t)}</span>`]) : []), ['', 'Visiting professionals', `McGuire present at every visit, ${esc((ANS.vNotice || 'Same day is fine').toLowerCase())} notice`], ['', 'Legal advice', esc(fp.legal)]);
     return `
     <h1>Review and sign</h1>
     <p class="lede">Here's your front page, built from your answers.</p>

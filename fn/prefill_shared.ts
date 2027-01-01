@@ -717,8 +717,8 @@ export const HOME_FACT_KEYS = ["pType", "living_dining", "pBath", "ensuites", "t
 const WARM_KEY = /^h(Ceil|Under|Walls|Heat|Win)$/;
 export const factWords = (k: string, v: string) => { if (!WARM_KEY.test(k)) return v;
   const t = v.replace(/\. In their words: “[^”]*”/g, "").replace(/; (certificate or invoice|seen it|was told|kind not sure|frames: not sure)(?=;|$)/gi, "").replace(/runs on not sure(; )?/gi, "").replace(/ \(\)/g, "").trim(); return /^(not sure|none|no fixed heating)(;|$)/i.test(t) ? "" : t; };
-// once any of the five is answered, pHeat is the owner's "Anything else?" note, so it stays here
-export const factKeys = (facts: { key?: string; value_id?: unknown }[] | undefined) => (facts || []).some((f) => f && WARM_KEY.test(String(f.key)) && f.value_id) ? HOME_FACT_KEYS.filter((k) => k !== "pHeat") : HOME_FACT_KEYS;
+// once Heating has an answer of its own, pHeat is the owner's "Anything else?" note, so it stays here
+export const factKeys = (facts: { key?: string; value_id?: unknown; source?: string }[] | undefined) => (facts || []).some((f) => f && f.key === "hHeat" && f.value_id && f.source !== "relab") ? HOME_FACT_KEYS.filter((k) => k !== "pHeat") : HOME_FACT_KEYS;
 const isBuyerKey = (k: string) => /^ib_/.test(k) || k === "ideal_for" || /^story_/.test(k);
 // the room wording from Tim's call on each room: FVC.wording in onboarding/src/fv-core.js, case for case
 const ROOM_ONE: Record<string, string> = { study: "study", office: "office", studio: "studio", sleepout: "sleepout", flexible: "flexible room" };

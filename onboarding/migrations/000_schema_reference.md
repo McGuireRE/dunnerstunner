@@ -2915,4 +2915,6 @@ No new table. Rules: `src/asks-core.js`, the same as the database's (`tests/asks
 - Functions: `warm_keys`, `warm_line` (the one line for the export), `fv_warm` (a First visit's taps in the same words as the page: `tests/warm-local.js` compares 4,000 made-up visits). Nobody can call these from outside.
 - Changed: `desc_keys`, `fv_composed_keys`, `fv_compose` (five facts, each with its rooms, in place of the one joined line), `agent_property_export`, and `profile_sync_draft` (none of the five goes onto a draft that isn't asked them).
 - No backfill: a home visited before gets the five when a room or a tap on that visit is next saved.
-- Go-live: this first (the older page takes no notice of it), then every function that builds the agreement's PDF and `doc-prefill`, then the page. Tests: `warm-local.js`, `warm-practice.sql` (made by `warm-rollback.js`), `warm-core.test.js`, `heating-questions.test.js`.
+- Go-live: this first (the older page takes no notice of it), then every function that builds the agreement's PDF and `doc-prefill`, then the page. Tim makes and sends no agreement in between. Once the page is out, look (read only) for any agreement
+  sent or signed after this went on and before the page did: one of those has never shown the questions, so `home_questions` goes to false on it, by its id, and it can be signed as it was sent.
+  Tests: `warm-local.js`, `warm-practice.sql` (made by `warm-rollback.js`), `warm-core.test.js`, `heating-questions.test.js`.

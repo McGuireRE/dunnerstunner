@@ -913,8 +913,8 @@
       v = String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); if (!v || /^(unknown|n\/?a|none|-)$/i.test(v)) return;
       if ((k === 'pFloor' || k === 'pLand') && /^\d+(\.\d+)?$/.test(v)) v = Number(v).toLocaleString('en-NZ') + ' m²';
       out.push({ key: k, label, value: v }); });
-    // 133: once any of the five is answered, pHeat is the owner's "Anything else?" note, not a fact about the home
-    if ((facts || []).some(x => x && /^h(Ceil|Under|Walls|Heat|Win)$/.test(x.key) && x.value_id)) { const i = out.findIndex(x => x.key === 'pHeat'); if (i >= 0) out.splice(i, 1); }
+    // 133: once Heating has an answer of its own, pHeat is the owner's "Anything else?" note, not a fact about the home
+    if ((facts || []).some(x => x && x.key === 'hHeat' && x.value_id && x.source !== 'relab')) { const i = out.findIndex(x => x.key === 'pHeat'); if (i >= 0) out.splice(i, 1); }
     // parking once: the count when there is one, otherwise the description
     return out.some(x => x.key === 'parking_spaces') ? out.filter(x => x.key !== 'pPark') : out;
   }

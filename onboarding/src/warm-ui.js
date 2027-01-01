@@ -40,8 +40,8 @@
     return `<div class="wm-all"><h3>Insulation</h3><div class="card tight">${W.INS.map(p).join('')}</div><h3>Heating</h3><div class="card tight">${p('hHeat')}</div><h3>Windows</h3><div class="card tight">${p('hWin')}</div>
       <label class="f" for="wm_note">Anything else? <span class="opt">(optional)</span></label><input type="text" id="wm_note" data-${mark}="pHeat" value="${esc((an || {}).pHeat || '')}"></div>`;
   }
-  // "c. 2016" is 2016, and nothing has been done yet next year
-  const aYear = x => { const y = (/\d{4}/.exec(x) || [''])[0]; return +y > new Date().getFullYear() ? '' : y; };
+  // "c. 2016" is about 2016. "Before 1978" isn't, so it says nothing (their own words can), and nothing has been done yet next year
+  const aYear = x => { const y = (/^\s*(?:(?:c|ca|circa|about|around|approx|roughly)\b\.?|~)?\s*(\d{4})\s*$/i.exec(x) || ['', ''])[1]; return +y > new Date().getFullYear() ? '' : y; };
   const flip = (a, x, yes) => yes ? (a.includes(x) ? a : a.concat(x)) : a.filter(y => y !== x);
   // one tap or one letter typed: what is kept changes first, then the detail under it is drawn, so whoever listens on the page reads the new answer
   function wireOne(el) {
