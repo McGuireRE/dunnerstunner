@@ -17452,7 +17452,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 119: his fee for these sellers. Not touched, it follows his usual one, and nothing is kept here
     let feeSet = tpl || !S.fee ? null : S.fee;
     let feeUsual = { usual: {}, kicker: {} };
-    const drawFee = f => { const h = $('#apsFee'); if (!h) return; SGU.feeBox(h, { id: 'apsF', fee: f || SGU.plain(feeUsual.usual), usual: feeUsual.usual, kicker: feeUsual.kicker, ranges: apsRanges((rec.fields || {}).ranges), changed: v => { feeSet = v; feeNote(); } }); feeNote(); }, feeNow = () => SGU.filled(feeSet, (rec.fields || {}).ranges) || SGU.plain(feeUsual.usual);
+    const drawFee = f => { const h = $('#apsFee'); if (!h) return; SGU.feeBox(h, { id: 'apsF', fee: f || feeUsual.usual, usual: feeUsual.usual, kicker: feeUsual.kicker, ranges: apsRanges((rec.fields || {}).ranges), changed: v => { feeSet = v; feeNote(); } }); feeNote(); }, feeNow = () => SGU.filled(feeSet, (rec.fields || {}).ranges) || feeUsual.usual;
     const feeNote = () => { const n = $('#apsFeeNote'); if (!n) return; const link = plink('settings/fee', 'your usual fee', 'btn link'); n.innerHTML = feeSet ? `Set for this home. <button type="button" class="btn link" id="apsFeeUsual">Go back to your usual fee</button>` : `This is ${link}. Change anything here and it's for this home only.`;
       const b = $('#apsFeeUsual'); if (b) b.addEventListener('click', async () => { feeSet = null; feeUsual = await SGU.usual(); drawFee(); $('#apsFee').dispatchEvent(new Event('change', { bubbles: true })); }); };
     const feeIn = tpl ? null : SGU.usual().then(u => { feeUsual = u; drawFee(feeNow()); });
