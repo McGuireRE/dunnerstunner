@@ -2159,12 +2159,12 @@ div.apl-l, .apl-l:has(input:disabled) { cursor: default; }
 .pk label.small { display: block; margin: 0 0 6px; }
 .pk [data-always] { margin-top: 18px; }
 .pk .apl-tot { margin: 0 calc(-1 * var(--pk-in)) -18px; bottom: var(--pk-bot, 0px); }
-#campBox .pk { --pk-in: 0px; } #campBox .pk-top, #campBox .pk .apl-tot { background: var(--bg); border-radius: 0; margin-bottom: 0; }
+#campBox .pk { --pk-in: 0px; } #campBox .pk-top, #campBox .pk .apl-tot { background: var(--bg); border-radius: 0; margin-bottom: 0; } #campBox .pk .apl-tot { padding-left: 0; padding-right: 0; }
 .pk button:focus-visible, .pk :is(input, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .apv-doc .apv-packs .apv-card { break-inside: avoid; } .apv-doc .apv-packs h4 { margin: 0 0 4px; }
 @media print { .pk { display: none; } }
 body.pnav-on .apl-tot { bottom: calc(57px + env(safe-area-inset-bottom, 0px)); padding-bottom: 14px; } body.pnav-on .pk .apl-tot { bottom: var(--pk-bot, 57px); }
-body:not(.pnav-on) .apl-tot { padding-right: 66px; }   /* clear of the light and dark button in the corner */
+body:not(.pnav-on) .apl-tot { padding-right: 66px; } @media (max-width: 900px) { body.apv-present .pk .apl-tot { padding-right: 66px; } }   /* clear of the light and dark button in the corner */
 .apl-tot #aplTot .small { display: block; margin: 0; }
 .apl-tot .apv-cp-btn, .apl-tot .btn { margin-top: 8px; }
 .apl-n { font-size: 22px; font-variant-numeric: tabular-nums; }
