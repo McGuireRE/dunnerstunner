@@ -5737,7 +5737,7 @@ function repoRpc(name,a){
     const live=mine.filter(x=>!x.archived_at);
     const out={schema:'mre.property/1',exported_at:new Date().toISOString().replace(/\.\d{3}Z$/,'Z'),source:{system:'dunnerstunner onboarding',agency:'McGuire Real Estate Limited'},
       property:strip({ref:p.id,address:p.address,title_ref:p.title_ref||null,legal_description:p.legal_description||null,land_area_m2:lm?+lm[1]:null,
-        description:strip({type:dsc.pType,year_built:dsc.pYear,bedrooms:dsc.pBed,bathrooms:dsc.pBath,floor_area:dsc.pFloor,land_area:dsc.pLand,construction:dsc.pBuild,parking:dsc.pPark,heating:dsc.pHeat,chattels:dsc.chattels,other_chattels:dsc.chatOther}),
+        description:strip({type:dsc.pType,year_built:dsc.pYear,bedrooms:dsc.pBed,bathrooms:dsc.pBath,floor_area:dsc.pFloor,land_area:dsc.pLand,construction:dsc.pBuild,parking:dsc.pPark,heating:(t=>t?t+(String(dsc.pHeat||'').trim()?'. '+String(dsc.pHeat).trim():''):dsc.pHeat)(WKEYS.filter(k=>String(dsc[k]||'').trim()).map(k=>PROFILE_LABEL[k]+': '+dsc[k]).join('. ')),chattels:dsc.chattels,other_chattels:dsc.chatOther}),
         disclosures:strip({work:ds.work,work_detail:ds.workDetail,weathertightness:ds.wt,weathertightness_detail:ds.wtDetail,meth:ds.meth,meth_detail:ds.methDetail,defects:ds.def,defects_detail:ds.defDetail,hazards:ds.hazards,hazards_other:ds.hazOther}),
         provenance:prov}),
       public_records:recs, items,

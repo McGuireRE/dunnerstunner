@@ -24,7 +24,8 @@ const path = require('path'), fs = require('fs'), vm = require('vm');
     questions: [{ key: 'reason_selling', text: 'What has you thinking about selling?' }, { key: 'client_heart', text: 'Client heart' }],
     visitNotes: ['Lovely people. The roof needs attention soon.'],
     facts: [{ key: 'pType', value: 'House', value_id: 'f1', source: 'tim' }, { key: 'pHeat', value: 'Wood burner', value_id: 'f2', source: 'relab' }, { key: 'owners_relab', value: 'RB Owner Name', value_id: 'f3', source: 'relab' },
-      { key: 'pLand', value: '650', value_id: 'f4', source: 'council' }, { key: 'outlook', value: ['Harbour'], value_id: 'f5', source: 'tim' }, { key: 'pFloor', value: 'unknown', value_id: 'f6', source: 'tim' }],
+      { key: 'pLand', value: '650', value_id: 'f4', source: 'council' }, { key: 'outlook', value: ['Harbour'], value_id: 'f5', source: 'tim' }, { key: 'pFloor', value: 'unknown', value_id: 'f6', source: 'tim' },
+      { key: 'hHeat', value: 'Heat pump (lounge). In their words: “RB-THEIR-WORDS”', value_id: 'f7', source: 'agreement' }, { key: 'hCeil', value: 'Not sure', value_id: 'f8', source: 'agreement' }],
     rooms: [{ base: 'bedroom', tim_class: 'bedroom', position: 1 }, { base: 'bedroom', tim_class: 'bedroom', position: 2 }, { base: 'bedroom', tim_class: 'study', position: 3 }, { base: 'sleepout', tim_class: 'sleepout', position: 4 }, { base: 'bedroom', tim_class: 'bedroom', position: 5, archived: true }] });
   const d = {
     rpc: async (fn, args) => { calls.push([fn, args]); return fn === 'appraisal_draft_save' ? saveAnswer : { data: null, error: { message: 'unexpected ' + fn } }; },
@@ -76,9 +77,9 @@ const path = require('path'), fs = require('fs'), vm = require('vm');
   // ── the advertisement ──
   models = []; logs = []; calls = [];
   modelAnswer = tool('record_ad', { title: 'A home with harbour views', paragraphs: ['Wake to the harbour.', 'Sold as is.'], private_note: 'The roof is tired.' });
-  r = await go('ad', { facts: ['pType', 'pHeat', 'pLand', 'outlook', 'owners_relab', 'pFloor', 'made_up'] }); const qa = JSON.parse(models[0][0].messages[0].content[0].text.replace(/^[^\n]*\n/, ''));
+  r = await go('ad', { facts: ['pType', 'pHeat', 'pLand', 'outlook', 'owners_relab', 'pFloor', 'made_up', 'hHeat', 'hCeil'] }); const qa = JSON.parse(models[0][0].messages[0].content[0].text.replace(/^[^\n]*\n/, ''));
   out.adSent = qa;
-  expect(JSON.stringify(qa.key_details) === JSON.stringify({ pType: 'House', pLand: '650', outlook: 'Harbour' }), 'only ticked key details on the list, never from Relab, never the owners, never unknown: ' + JSON.stringify(qa.key_details));
+  expect(JSON.stringify(qa.key_details) === JSON.stringify({ pType: 'House', pLand: '650', outlook: 'Harbour', hHeat: 'Heat pump (lounge)' }), 'only ticked key details on the list, without the owner\'s own words or a "Not sure" (133), never from Relab, never the owners, never unknown: ' + JSON.stringify(qa.key_details));
   expect(qa.room_wording === '2 bedrooms plus study and sleepout', 'the room wording from Tim\'s calls, taken-off rooms left out: ' + qa.room_wording);
   expect(qa.ideal_buyers && qa.ideal_buyers.summary === 'Buyers who love a garden.' && !JSON.stringify(qa).includes('RB-SECRET-HEART') && !JSON.stringify(qa).includes('Moving north'), 'the ticked buyers summary guides it; nothing they said about themselves');
   expect(/start[s]? with "To"/.test(models[0][0].system) && /Human Rights Act/.test(models[0][0].system) && /contact Tim, today\."/.test(models[0][0].system) && /", now\."/.test(models[0][0].system) && !/call me, Tim|see it for yourself/.test(models[0][0].system) && /never say how to reach him/i.test(models[0][0].system) && /no phone numbers or links/.test(models[0][0].system) && !/and no numbers or links/.test(models[0][0].system), 'the "To..." style, the contact-Tim call to action (today or now, never how to reach him, not the old call-me line) and the fair-wording rules are in the instructions');

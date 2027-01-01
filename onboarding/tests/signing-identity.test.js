@@ -32,7 +32,7 @@ const AGENT = 'agent-identity@example.com';
   await p.fill('#tPeople [data-pk=legal_name]', 'Margaret Anne Smith'); await p.fill('#tPeople [data-pk=email]', 'maggie@example.com');
   await p.click('#tAddP'); await p.fill('#tPeople [data-i="1"] [data-pk=legal_name]', 'Peter Smith');
   await tick('[data-an=titleOk]'); await p.fill('#t_ask', '1150000'); await p.fill('#t_pBed', '5'); await p.fill('#t_pBath', '2');
-  for (const k of ['work', 'wt', 'meth', 'def']) await tick(`input[name=t_an_${k}][value=no]`);
+  for (const k of ['work', 'wt', 'meth', 'def']) await tick(`input[name=t_an_${k}][value=no]`); await require('./warm-kit.js').notSure(p);
   await p.click('#next'); await p.waitForTimeout(400);
   await p.fill('#t_flat', '10000'); await p.fill('#t_pct', '3.5'); await p.click('#next'); await p.waitForTimeout(400);
   await tick('[data-tmulti=guide]'); await tick('[data-tmulti=acks]'); await tick('input[name=tLegal][value=have]');

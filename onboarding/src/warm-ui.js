@@ -31,7 +31,7 @@
   function part(mark, k, an) {
     const raw = typeof (an || {})[k] === 'string' ? an[k] : '', v = W.parse(k, raw) || blank(k), s = sort(k), title = s === 'ins' ? (k === 'hWalls' ? 'Walls' : W.PLACE[k]) : s === 'heat' ? 'Tap all you have' : 'Glazing';
     const list = s === 'ins' ? (k === 'hUnder' ? W.HAVE.concat(W.SLAB) : W.HAVE) : s === 'heat' ? W.HEAT : W.GLASS;
-    return `<div class="wm" data-wm="${k}"><input type="hidden" id="wm_${k}" data-${mark}="${k}" value="${esc(raw)}"><div class="wm-q">${esc(title)}</div>${chips(k, 'a', list, x => s === 'heat' ? v.some(y => y.h === x) : v.a === x, W.LABEL[k], s === 'heat' ? 'checkbox' : 'radio')}<div data-wmore>${more[s](k, v)}</div></div>`;
+    return `<div class="wm" data-wm="${k}"><input type="hidden" id="wm_${k}" data-${mark}="${k}" value="${esc(raw)}"><div class="wm-q">${esc(title)}</div>${chips(k, 'a', list, x => s === 'heat' ? v.some(y => y.h === x) : v.a === x, W.LABEL[k], s === 'heat' ? 'checkbox' : 'radio')}<div data-wmore>${more[s](k, v)}</div>${raw.trim() && !W.parse(k, raw) ? `<p class="small"><span>Written before: </span><span translate="no">${esc(raw)}</span></p>` : ''}</div>`;
   }
   // nothing can change here any more: what it says, as it will be printed
   const read = an => (W.rows(an) || []).map(([h, l]) => `<div class="fact"><div class="k">${esc(h)}</div><div class="v" style="font-weight:400" translate="no">${l.map(esc).join('<br>')}</div></div>`).join('');
