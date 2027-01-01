@@ -5063,7 +5063,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     T = { id, ag, c, an, people, CAMP, fromCamp, SCH, del: [], pads: {}, props, pick: null, brought: !id && (preset || (carry && carry.camp)) ? ag.address || ANY_HOME : '', quick, locked: !half && (!!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at)) };
     if (quick) QKU.start(T);
     // 113: what he typed here that isn't saved yet, from this device
-    T.db = { config: ag.config || {}, answers: ag.answers || {}, address: id ? ag.address : '' }; T.dbPeople = id ? people.filter(p => p.id) : []; T.lawyer = false; T.seen = JSON.parse(JSON.stringify({ config: T.db.config, answers: T.db.answers, address: T.db.address, people: T.dbPeople })); T.two = []; T.auto = {}; tAutoNote(agRaw(T.seen));
+    T.db = { config: ag.config || {}, answers: ag.answers || {}, address: id ? ag.address : '' }; T.dbPeople = id ? people.filter(p => p.id) : []; T.lawyer = false; T.seen = JSON.parse(JSON.stringify({ config: T.db.config, answers: T.db.answers, address: T.db.address, people: T.dbPeople })); T.two = []; T.auto = {}; T.feeHad = ['flat', 'pct', 'aboveAmt', 'pct2', 'min'].some(k => !blankV(T.db.config[k])); tAutoNote(agRaw(T.seen));
     if (PORTAL && id && !T.locked && ag.status === 'draft') { try { T.lawyer = ((await must(sb.from('lawyer_links').select('id').eq('agreement_id', id))) || []).length > 0; } catch (_) { T.lawyer = true; } }
     if (PORTAL && !T.locked) { T.db = JSON.parse(JSON.stringify(T.db)); T.dbPeople = T.dbPeople.map(p => Object.assign({}, p)); if (tAuto()) tPut(KEEP.peek('agr', id) || {}); else if (id) KEEP.hand('agr', 'agl', id);
       // what he typed before choosing the file is kept under it straight away, and wins over what he left on this page before
@@ -5153,8 +5153,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // it and never write it, so nothing here can be laid over what the owners settle. He changes it on the appraisal. Asked when the agreement opens and at each save
   async function tOffers(seal) {
     const was = T.offered, t = T; if (!PORTAL || !T.id || !okId(T.ag.property_id)) return;
-    try { const L = await must(sb.from('signup_offers').select('agreement_id').eq('agreement_id', T.id)), x = (L || []).length ? await SGU.onIt(T.ag.property_id) : null; if (t !== T) return; T.offered = x && x.id === T.id && x.fee.offers ? x.fee : null; if (was || T.offered) await tFeeIn([T.c, (T.db || {}).config, (T.seen || {}).config]);
-      if (T.offered) ['agr', 'agl'].forEach(k => KEEP.forget(k, T.id, window.FEE.KEYS.map(f => 'c:' + f))); } catch (e) { if (was || seal) throw e; }  // a fee typed here before they were offered isn't the fee now. Not known, once it was on: nothing is saved over it
+    try { const L = await must(sb.from('signup_offers').select('agreement_id').eq('agreement_id', T.id)), x = (L || []).length ? await SGU.onIt(T.ag.property_id) : null; if (t !== T) return; T.offBad = false; T.offered =x && x.id === T.id && x.fee.offers ? x.fee : null; if (was || T.offered) await tFeeIn([T.c, (T.db || {}).config, (T.seen || {}).config]);
+      if (T.offered) ['agr', 'agl'].forEach(k => KEEP.forget(k, T.id, window.FEE.KEYS.map(f => 'c:' + f))); } catch (e) { t.offBad = true; if (was || seal) throw e; }  // a fee typed here before they were offered isn't the fee now. Not known, once it was on: nothing is saved over it
   }
   // the fee on the agreement now, put into each of these in place of the one there
   const tFeeAs = (fee, L) => L.forEach(o => { if (o) window.FEE.KEYS.forEach(k => { if ((fee || {})[k] === undefined) delete o[k]; else o[k] = fee[k]; }); });
@@ -5789,13 +5789,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const feeBlank = c => ['whole', 'pct'].includes(aboveType(c)) && !['flat', 'pct', 'aboveAmt', 'thr2', 'pct2', 'min'].some(k => !blankV(c[k])) && (blankV(c.thr) || num(c.thr) === 250000);
   async function tFeeStart() {
     const t = T, box = $('#tFeeBoxes'), draft = () => (T.ag.status || 'draft') === 'draft' && !T.ag.sent_at && !T.locked && !T.offered; if (!box || T.feeDone || !draft() || !feeBlank(T.c)) return;
-    const draw = () => { box.innerHTML = tFeeBoxes(); const s = $('#t_aboveType'); if (s) s.value = aboveType(T.c); }, say = h => { const n = $('#tFeeFrom'); if (n) n.innerHTML = h; };
-    feeReshape(T.c, 'whole'); draw(); let S = {}, bad = false; try { S = await SGU.startFee(T.ag.property_id); } catch (_) { bad = true; }
-    if (T !== t || !box.isConnected || !draft() || T.signing) return; const on = Object.assign({}, T.c); $$('#tFeeBoxes [data-c], #t_aboveType').forEach(i => { on[i.dataset.c] = i.value.trim(); }); if (!feeBlank(on) || aboveType(on) !== 'whole') { T.feeDone = true; return; }   // he got there first
-    if (bad) return say('Your usual fee didn\'t load. Open this page again when you have signal, or type it here.'); T.feeDone = true;
-    if (S.ask) return say(`${S.ask === 'choice' ? 'The appraisal offers a choice of fees.' : 'The fee on the appraisal isn\'t finished.'} ${S.rec.status === 'sent' ? plink(`appraisals/${S.rec.id}`, 'Open "Your fee for them"', 'btn link') : plink(`appraisals/${S.rec.id}/step/1`, 'Open "Your fee for them"', 'btn link')}, or type one here.`);
+    const draw = () => { const a = document.activeElement, was = a && box.contains(a) ? a.id : ''; box.innerHTML = tFeeBoxes(); const s = $('#t_aboveType'), i = was && document.getElementById(was); if (s) s.value = aboveType(T.c); if (i) i.focus({ preventScroll: true }); }, say = h => { const n = $('#tFeeFrom'); if (n) n.innerHTML = h; };
+    feeReshape(T.c, 'whole'); draw(); let S = {}, bad = false; try { [S] = await Promise.all([SGU.startFee(T.ag.property_id), tOffers()]); } catch (_) { bad = true; }
+    if (T !== t || !box.isConnected || T.signing) return; if (T.offered) { tCollect(); return tShow(1); } if (!draft()) return; if (T.offBad) bad = true;   // whether the owners are choosing isn't known: nothing goes in
+    const on =Object.assign({}, T.c); $$('#tFeeBoxes [data-c], #t_aboveType').forEach(i => { on[i.dataset.c] = i.value.trim(); }); if (!feeBlank(on) || aboveType(on) !== 'whole') { T.feeDone = true; return; }   // he got there first
+    if (bad) return say('The fee didn\'t load. Open this page again when you have signal, or type it here.'); T.feeDone = true;
+    // he may have this page open beside the sellers, so nothing here says more than it has to
+    if (S.ask) return say(`Nothing filled in yet. ${S.rec.status === 'sent' ? plink(`appraisals/${S.rec.id}`, 'Open "Your fee for them"', 'btn link') : plink(`appraisals/${S.rec.id}/step/1`, 'Open "Your fee for them"', 'btn link')}, or type one here.`);
     if (!S.fee) return say(`Set ${plink('settings/fee', 'your usual fee', 'btn link')} once, and it fills in here.`);
-    tFeeAs(S.fee, [T.c]); T.feeIn = true; draw(); say('Filled in for you. Change anything you agree differently.'); box.dispatchEvent(new Event('change', { bubbles: true }));
+    tFeeAs(S.fee, [T.c]); T.feeIn = true; window.FEE.KEYS.forEach(k => { delete T.auto['c:' + k]; }); draw(); say(`${S.from === 'appraisal' ? 'Filled in from the appraisal.' : 'Filled in for you.'} Change anything you agree differently.`); box.dispatchEvent(new Event('change', { bubbles: true }));
   }
   function tPage2() {
     const pend = T.c.appr === 'pending';
@@ -5837,7 +5839,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (T === t && !T.locked && !box.isConnected && !$('#mdevBox') && T.c.mdev === undefined && !T.mdevOff && !T.mdevTold && BUYD.agreed(d)) { T.mdevTold = true; toast('Buyer development is agreed for this home. Go back to Marketing if you want it in as Schedule 8.'); }
     if (T !== t || T.locked || !box.isConnected) return;
     const now = BUYD.agreed(d) ? BUYD.schedule8(d) : null; if (BUYD.has8(T.c.mdev)) T.mdevWas = T.c.mdev;   // unticked by mistake, a tick brings the same copy back
-    if (T.c.mdev === undefined && now && !T.mdevOff && (T.ag.status || 'draft') === 'draft' && !T.ag.sent_at && (T.feeIn || !String(T.c.flat || '').trim())) T.c.mdev = now;
+    if (T.c.mdev === undefined && now && !T.mdevOff && (T.ag.status || 'draft') === 'draft' && !T.ag.sent_at && !T.feeHad && (T.feeIn || !String(T.c.flat || '').trim())) T.c.mdev = now;   // T.feeHad: it was opened with a fee on it, whatever its shape, so the discussion has been had
     const draw = (msg, focus) => {
       const m = T.c.mdev, on = BUYD.has8(m), moved = on && d && !BUYD.same(m, now), can = on ? m : now || T.mdevWas;
       if (!can && !(d && BUYD.hasPlan(d))) { box.innerHTML = bad ? `${MDEV_H}<p class="small">Buyer development couldn't be read, so Schedule 8 can't be offered just now. Check you have signal, then open this page again.</p>` : ''; return; }
@@ -17426,7 +17428,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 119: his fee for these sellers. Not touched, it follows his usual one, and nothing is kept here
     let feeSet = tpl || !S.fee ? null : window.FEE.pick(S.fee);
     let feeUsual = { usual: {}, kicker: {} };
-    const drawFee = f => { const h = $('#apsFee'); if (!h) return; SGU.feeBox(h, { id: 'apsF', fee: f || feeUsual.usual, usual: feeUsual.usual, kicker: feeUsual.kicker, ranges: apsRanges((rec.fields || {}).ranges), changed: v => { feeSet = v; feeNote(); } }); feeNote(); }, feeNow = () => SGU.filled(feeSet, (rec.fields || {}).ranges, feeUsual) || feeUsual.usual;
+    const drawFee = f => { const h = $('#apsFee'); if (!h) return; SGU.feeBox(h, { id: 'apsF', fee: f || feeUsual.usual, usual: feeUsual.usual, kicker: feeUsual.kicker, ranges: apsRanges((rec.fields || {}).ranges), changed: v => { feeSet = SGU.unfilled(v, (rec.fields || {}).ranges, feeUsual); feeNote(); } }); feeNote(); }, feeNow = () => SGU.filled(feeSet, (rec.fields || {}).ranges, feeUsual) || feeUsual.usual;
     const feeNote = () => { const n = $('#apsFeeNote'); if (!n) return; const link = plink('settings/fee', 'your usual fee', 'btn link'); n.innerHTML = feeSet ? `Set for this home. <button type="button" class="btn link" id="apsFeeUsual">Go back to your usual fee</button>` : `This is ${link}. Change anything here and it's for this home only.`;
       const b = $('#apsFeeUsual'); if (b) b.addEventListener('click', async () => { feeSet = null; feeUsual = await SGU.usual(); drawFee(); $('#apsFee').dispatchEvent(new Event('change', { bubbles: true })); }); };
     const feeIn = tpl ? null : SGU.usual().then(u => { feeUsual = u; drawFee(feeNow()); });
