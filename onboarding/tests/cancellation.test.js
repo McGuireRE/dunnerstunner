@@ -31,8 +31,8 @@ await as({id:'v-jane',email:'jane@example.com'}); await go();
 const done=(await p.textContent('main')).replace(/\s+/g,' ');
 await p.screenshot({path:require('path').join(__dirname,'out','c1_done.png'),fullPage:true});
 await p.click('#cancelLink'); await p.waitForTimeout(300); const c1=await p.textContent('h1'); await p.screenshot({path:require('path').join(__dirname,'out','c2_request.png'),fullPage:true});
-await p.click('#next'); await p.waitForTimeout(100); const e1=await p.textContent('.err');
-await tick('#crC1,#crC2'); await p.fill('#crWhy','Our plans have changed, we might wait until the new year.');
+// inside the one working day it is a notice, which counts when it is sent: no ticks that say it is only a request
+const e1=await p.isVisible('label:has(#crC1)'); if(c1!=='Cancel your agreement'||e1) errs.push('a notice: '+c1); await p.fill('#crWhy','Our plans have changed, we might wait until the new year.');
 await p.click('#next'); await p.waitForTimeout(300); const c2=await p.textContent('h1'); await p.screenshot({path:require('path').join(__dirname,'out','c3_confirm.png'),fullPage:true});
 await p.click('#next'); await p.waitForTimeout(100); const e2=await p.textContent('.err');
 await tick('#crFinal'); await p.click('#next'); await p.waitForTimeout(400); const c3=await p.textContent('h1'); await p.screenshot({path:require('path').join(__dirname,'out','c4_sent.png')});
@@ -40,7 +40,7 @@ await p.click('#next'); await p.waitForTimeout(300); const doneAfter=(await p.te
 // Tim processes
 await as({id:'agent-1',email:'hello@timmcguire.co.nz'}); await p.setViewportSize({width:1024,height:900}); await go(); await p.click('#navDash'); await p.waitForTimeout(500); await p.click('tr[data-ag="A1"]'); await p.waitForTimeout(500); await p.click('[data-agopen="A1"]'); await p.waitForTimeout(400);
 await p.screenshot({path:require('path').join(__dirname,'out','c5_agent.png'),fullPage:true});
-await p.click('[data-crdo=cancelled]'); await p.waitForTimeout(100); const e3=await p.textContent('[data-cr] .err');
+await p.click('[data-crdo=continuing]'); await p.waitForTimeout(100); const e3=await p.textContent('[data-cr] .err');
 await p.fill('[data-crnotes]','Spoke to Jane 3pm. Plans changed, moving in the new year. Agreed to cancel.'); await p.click('[data-crdo=cancelled]'); await p.waitForTimeout(500);
 const st=await p.evaluate(()=>JSON.parse(localStorage.getItem('mockdb')).agreements[0].status);
 const after=(await p.textContent('main')).replace(/\s+/g,' ').slice(0,400);
