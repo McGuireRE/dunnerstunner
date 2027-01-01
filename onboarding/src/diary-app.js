@@ -195,9 +195,11 @@
     const roll = () => { if (d.when.mode === 'today' && d.when.day && d.when.day !== DY.day(Date.now())) d.when.mode = 'day'; }; roll();
     main().innerHTML = `<div class="view-pad dy-pad" id="dyNew" data-nodirty><div class="p-head dy-top"><h1>New entry</h1><button class="btn link" type="button" id="dyClose">Close</button></div>
       ${st.old ? `<p class="small" id="dyOldSay">You started this ${esc(DY.when(st.old))}. <button class="btn link" type="button" id="dyFresh">Start a new one instead</button></p>` : ''}
+      <div class="wc"><div>
       <label class="f" for="dyWords">What was said or done</label>
       <textarea id="dyWords" rows="6" autocapitalize="sentences" aria-describedby="dyHint">${esc(d.words)}</textarea>
       <p class="small dy-hint" id="dyHint">Type it, or tap the microphone on your keyboard and talk.</p><p class="small rq-err" id="dyKeepErr" role="alert" hidden></p>
+      </div><div>
       <fieldset class="dy-set"><legend class="f">How</legend><div class="chip-row">${DY.HOW.concat(d.how && !DY.HOW.includes(d.how) ? [d.how] : []).map(k => `<label class="chip"><input type="radio" name="dyHow" value="${k}"${d.how === k ? ' checked' : ''}>${esc(DY.how(k))}</label>`).join('')}</div></fieldset>
       <fieldset class="dy-set"><legend class="f">When it happened</legend><div class="chip-row">${[['now', 'Just now'], ['today', 'Earlier today'], ['day', 'Another day']].map(([k, t]) => `<label class="chip"><input type="radio" name="dyWhen" value="${k}"${d.when.mode === k ? ' checked' : ''}>${t}</label>`).join('')}</div>
         <div class="row2 dy-when" id="dyWhenBox"><div id="dyDayBox"><label class="f" for="dyDay">Day</label><input type="date" id="dyDay" min="1990-01-01" value="${esc(d.when.day)}"></div>
@@ -207,6 +209,7 @@
         <div id="dyShots"></div><p class="small rq-err" id="dyShotErr" role="alert"></p>
         <div class="row2 stack" id="dyStepBox"${d.step ? '' : ' hidden'}><div><label class="f" for="dyStepT">What</label><input type="text" id="dyStepT" value="${esc((d.step || {}).title || '')}" placeholder="Send the market report"></div>
         <div><label class="f" for="dyStepD">Which day</label><input type="date" id="dyStepD" min="${DY.day(Date.now())}" value="${esc((d.step || {}).due || '')}"></div></div></fieldset>
+      </div></div>
       <div class="err" id="dyErr" role="alert"></div>
       <button class="btn primary dy-go" type="button" id="dyNext">Next: who and where</button></div>`;
     const keep = () => { dyTouched(d); dyDraftPut(d); const n = $('#dyKeepErr'); if (n) { n.hidden = !d.noStore; if (d.noStore) n.textContent = 'This browser can\'t keep a draft, so finish and save this before you close the page.'; } };
