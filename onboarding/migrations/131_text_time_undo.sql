@@ -5,7 +5,7 @@ do $x$ begin
   if md5(pg_get_functiondef('public.report_texts_weekly(timestamptz)'::regprocedure)) <> '80e8dc3b9620528af923bbfe9bbda5d8'
      or md5(pg_get_functiondef('public.report_text_confirm(text[],text)'::regprocedure)) <> '3fe55644e70a61ad1a06ac0a40de6055'
      or md5(pg_get_functiondef('public.report_text_first(uuid,uuid)'::regprocedure)) <> '60a8ce74a6a9d3cae7cb96dfb833b85c'
-     or md5(pg_get_functiondef('public.report_public_texts(text,text,jsonb)'::regprocedure)) <> 'f059d79b5bcc01da906ab793403291c5'
+     or md5(pg_get_functiondef('public.report_public_texts(text,text,jsonb)'::regprocedure)) <> '80c1ac9d6a1babed77c8775624f8276c'
      or md5(pg_get_functiondef('public.report_texts_state(uuid)'::regprocedure)) <> '8ca430be780ddbf1209af1a262a67f22'
      or md5(pg_get_functiondef('public.report_texts_reply(text,text,text,text,text)'::regprocedure)) <> '7865222979fbc899dec57d1f29db106e'
      or md5(pg_get_functiondef('public.text_log_result(uuid,text,text,boolean)'::regprocedure)) <> 'dc1170d617d0c28c6d653ec59bdcf0ae'

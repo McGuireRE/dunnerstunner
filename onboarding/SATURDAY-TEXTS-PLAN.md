@@ -13,7 +13,7 @@ Tim, by voice, 1 January 2027: once a week at the same time, "maybe about 11 a.m
 
 ## Settled
 - Late library update: whatever is filed by 11am goes; the rest waits for the next Saturday. Nothing is lost and nothing goes later in the day.
-- The day's 200 texts stay. Tim is emailed at 160. Anyone left over goes first the next Saturday.
+- The day's 200 texts stay. Tim is emailed at 160. Anyone left over waits for the next Saturday, first within their hour. 9am still goes before 5pm, so near 200 readers the later hours miss out most: raise the limit before then.
 - Consent words and the STOP words are unchanged.
 
 ## The name
@@ -36,8 +36,8 @@ Moved to Friday 6:41pm NZ time on 1 January 2027 (Tim's yes), so each text has t
 Local: `tests/data-care-build.sh`, `tests/saturday-texts-build.sh`, then both practice files on st0 and st1.
 
 ## Go-live (needs Tim's "put it live"), in this order, not on a Saturday morning
-1. 129, if not yet. 2. 130, then 131. 3. Main (sales-report, sale-texts, front, and the portal: a person's page). 4. The same pages to McGuireRE/portal, and texts/index.html to dunnerstunner-home. 5. The sales-report function pinned to the commit, JWT off as now (Tim's emails, the replies and the page's tap).
-Straight after 131 and until the function is deployed, a reply of "5" is kept but not answered: do 5 promptly.
+1. 129, if not yet. 2. 130, then 131. 3. The sales-report function, pinned to the final commit (already pushed on the branch), JWT off as now. 4. Main (sales-report, sale-texts, front, and the portal: a person's page). 5. The same pages to McGuireRE/portal, and texts/index.html to dunnerstunner-home.
+The function goes before the pages on purpose: the new page with the old function shows times it can't keep. The old pages work with the new function.
 Check: `select schedule from cron.job where jobname = 'report-texts-daily'` says `0,30 0-5,20-23 * * *` (`0,30 22,23 * * *` with 130 alone).
 
 ## Undo
@@ -47,3 +47,5 @@ Check: `select schedule from cron.job where jobname = 'report-texts-daily'` says
 - Someone texted under the old daily rule less than six days before the first Saturday gets nothing that Saturday, and all of it the next.
 - A number that signed up twice: the link opens the right home, but the page behind it lists the suburbs of the one sign-up the link belongs to. Stop texts stops both.
 - A first text the texting company refused is not tried again within two hours, so Saturday's 11:30 doesn't use up one of its three tries.
+- A phone that only typed someone's email sees the time picked through that person's emailed link (the hour only, never the number).
+- An answer ("Done ...") is sent only after a clean read of the replies. After any other, the time is kept and no answer goes.

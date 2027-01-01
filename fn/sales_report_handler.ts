@@ -278,7 +278,7 @@ export function textsCapEmail(limit?: unknown): { subject: string; html: string 
   return {
     subject: "Sales report: the day's texts limit was reached",
     html: box(`<p>The Dunedin Sales Report has sent ${n} texts in the last 24 hours, the most it sends in a day, so no more go out for now.</p>
-<p>New sign-ups for home sale texts are kept, and their first text goes in the morning. Someone asking for texts inside their report sees "Texts are very busy just now. Please try again tomorrow." If some of Saturday's home sale texts were still to go, those people get theirs the next Saturday, ahead of everyone else.</p>
+<p>New sign-ups for home sale texts are kept, and their first text goes in the morning. Someone asking for texts inside their report sees "Texts are very busy just now. Please try again tomorrow." If some of Saturday's home sale texts were still to go, those people get theirs the next Saturday.</p>
 <p>It opens again by itself as the day's texts age. Nothing needs doing. If it keeps happening, ask for the limit to be looked at. This email is sent once a day at most.</p>
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
@@ -560,14 +560,16 @@ export function makeHandler(d: Deps) {
   // day. Each email is sent here through the one sender; when it can't go, its day's mark is let go so the next read tells him.
   const readTextReplies = async () => {
     const now = d.now || (() => Date.now()), t0 = now(), budget = d.repliesBudgetMs ?? REPLIES_BUDGET_MS;
-    const times: string[] = [];   // (131) replies that chose a time, each to be answered once the whole list is read
+    const times = new Map<string, string>();   // (131) numbers that chose a time, each with its newest such reply, to be answered once the whole list is read
     let read = 0, stops = 0, told = 0, waiting = 0, others = 0, pages = 0, starved = false, clean = false, confirmed = 0, partial = false, fault = false;
     while (pages < REPLY_PAGES) {
       if (now() - t0 >= budget) { partial = true; break; }   // (fourth review) out of time before the next page
       pages++;
       const pg = d.texts!.replyPage ? await d.texts!.replyPage() : await d.texts!.replies().then((r) => ({ replies: r, full: r.length >= 100, ok: true }));
       if (pg.ok === false) { fault = true; break; }   // (third review) a fault: nothing known about what waits
-      const list = Array.isArray(pg.replies) ? pg.replies : [];
+      const list = Array.isArray(pg.replies) ? pg.replies.slice() : [];
+      // (131) oldest first, when each says when it came, so the newest of two times is the one kept
+      if (list.every((r) => !isNaN(Date.parse(r.at || "")))) list.sort((a, b) => Date.parse(a.at!) - Date.parse(b.at!));
       read += list.length;
       const done: string[] = [];
       for (const r of list) {
@@ -576,7 +578,7 @@ export function makeHandler(d: Deps) {
         if (error || !data || data.ok !== true) { waiting++; continue; }   // not confirmable: it comes again
         if (data.ours === false) { others++; continue; }
         if (data.again === true) { done.push(r.id); continue; }
-        if (data.time === true) { if (typeof data.log_id === "string") times.push(data.log_id); done.push(r.id); continue; }   // (131) 9, 11, 1, 3 or 5: kept
+        if (data.time === true) { if (typeof data.log_id === "string") times.set(r.from || r.id, data.log_id); done.push(r.id); continue; }   // (131) 9, 11, 1, 3 or 5: kept
         if (data.stop === true && data.tell_tim !== true) { stops++; done.push(r.id); continue; }
         if (data.stop === true && data.matched === true) stops++;
         if (data.tell_tim === true && typeof data.tim_email === "string" && data.tim_email && typeof data.log_id === "string") {
@@ -598,15 +600,6 @@ export function makeHandler(d: Deps) {
       if (!done.length) { starved = true; break; }   // (fourth review) nothing on a full page could be confirmed: the same page would come again
       if (pages >= REPLY_PAGES) starved = true;   // (third review) ten full pages: more wait behind them
     }
-    // (131) the answers, after every STOP read with them (a number that has stopped gets none), while there is time; without one the time is still kept
-    let timed = 0;
-    for (const id of times) {
-      if (now() - t0 >= budget) break;
-      const { data: q } = await rpc("report_text_time_send", { p_log: id });
-      if (q && q.tell_tim === true) await tellTextsCap(q);
-      const sent = q && typeof q.log_id === "string" ? await sendQueued(q, "report_time") : null;
-      if (sent) { timed++; await tellTexts(); }
-    }
     // (third review) the state kept in the database, and Tim told once a day when starved; (fourth review) or when held as stale
     let held: boolean | null = null, toldStarved = false, toldStale = false;
     const st = await rpc("report_texts_replies_state", { p_state: starved ? "starved" : clean ? "clean" : "unread" });
@@ -620,7 +613,17 @@ export function makeHandler(d: Deps) {
       if (!toldStarved) await rpc("report_texts_replies_state", { p_state: "unsent" });
     }
     if (!starved && !clean && st.data && typeof st.data === "object") toldStale = await tellStale(st.data.stale);
-    return { ok: true, read, stops, told, waiting, others, confirmed, pages, starved, clean, partial, fault, held, told_starved: toldStarved, told_stale: toldStale, ...(times.length ? { times: times.length, timed } : {}) };
+    // (131) the answers to those who chose a time. Only after a clean read, whose state is kept above: a STOP that could not be read or kept never has one
+    // sent past it. The time itself is kept either way
+    let timed = 0;
+    if (clean && held === false) for (const id of times.values()) {
+      if (now() - t0 >= budget) break;
+      const { data: q } = await rpc("report_text_time_send", { p_log: id });
+      if (q && q.tell_tim === true) await tellTextsCap(q);
+      const sent = q && typeof q.log_id === "string" ? await sendQueued(q, "report_time") : null;
+      if (sent) { timed++; await tellTexts(); }
+    }
+    return { ok: true, read, stops, told, waiting, others, confirmed, pages, starved, clean, partial, fault, held, told_starved: toldStarved, told_stale: toldStale, ...(times.size ? { times: times.size, timed } : {}) };
   };
   const handle = async (req: Request): Promise<Response> => {
     if (req.method === "OPTIONS") return new Response("ok", { headers: staticCors });

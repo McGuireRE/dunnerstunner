@@ -449,9 +449,11 @@ create or replace function public.report_texts_weekly(p_at timestamptz) returns 
   select extract(isodow from p_at at time zone 'Pacific/Auckland') = 6 and extract(hour from p_at at time zone 'Pacific/Auckland') in (9, 11, 13, 15, 17) $$;
 create function public.report_texts_weekly(p_at timestamptz, p_hour int) returns boolean language sql stable set search_path to 'public' as $$
   select extract(isodow from p_at at time zone 'Pacific/Auckland') = 6 and extract(hour from p_at at time zone 'Pacific/Auckland') = p_hour $$;
--- the hour a number's Saturday text comes: its newest choice, from any of its sign-ups, else 11
+-- the hour a number's Saturday text comes: its newest choice, from any of its sign-ups, else 11. Once the number is checked on one, only checked
+-- ones count, so someone who only typed it never moves its time
 create function public.report_text_hour(p_e164 text) returns int language sql stable security definer set search_path to 'public' as $$
-  select coalesce((select x.text_hour::int from public.report_texts x where x.mobile_e164 = p_e164 and x.kind = 'sold' and x.text_hour is not null order by x.text_hour_at desc nulls last, x.id limit 1), 11) $$;
+  select coalesce((select x.text_hour::int from public.report_texts x where x.mobile_e164 = p_e164 and x.kind = 'sold' and x.text_hour is not null
+    and (x.status = 'checked' or not exists (select 1 from public.report_texts y where y.mobile_e164 = p_e164 and y.kind = 'sold' and y.status = 'checked')) order by x.text_hour_at desc nulls last, x.id limit 1), 11) $$;
 create function public.report_text_hour_say(p_hour int) returns text language sql immutable set search_path to 'public' as $$
   select case when p_hour > 12 then p_hour - 12 || 'pm' else p_hour || 'am' end $$;
 -- the times to reply with: 9, 11, 1, 3 or 5, without the one they have now when p_but names it
@@ -664,7 +666,8 @@ begin
     -- 110: the old number's stop is kept (report_text_page_stopped), with what they had said yes to
     if r.status = 'stopped' and r.checked_at is not null then insert into public.text_log (to_norm, body, purpose, status, created_at) values (r.mobile_e164,
       left('Stopped on their report, which has given another mobile since.' || coalesce(' Said yes ' || to_char(r.consent_at at time zone 'Pacific/Auckland', 'FMDD Mon YYYY, HH24:MI') || ': ' || r.consent_words, ''), 1600), 'page_stop', 'note', r.stopped_at); end if;
-    update public.report_texts set suburb = ent, suburbs = ents, mobile = mo, mobile_e164 = e164, status = case when proven then 'checked' else 'waiting' end, asked_at = now(),   -- (third review) proven
+    update public.report_texts set text_hour = null, text_hour_at = null,   -- 131: a time goes with the number it was chosen for
+      suburb = ent, suburbs = ents, mobile = mo, mobile_e164 = e164, status = case when proven then 'checked' else 'waiting' end, asked_at = now(),   -- (third review) proven
       checked_at = case when proven then now() end, proven_at = null,   -- (third review) proven
       stopped_at = null, stop_how = null, consent_words = w->>'words', consent_at = now(), seen_to = now(), pending_to = null where id = r.id returning * into r;
   elsif owed then
@@ -1026,9 +1029,11 @@ create or replace function public.report_texts_weekly(p_at timestamptz) returns 
   select extract(isodow from p_at at time zone 'Pacific/Auckland') = 6 and extract(hour from p_at at time zone 'Pacific/Auckland') in (9, 11, 13, 15, 17) $$;
 create function public.report_texts_weekly(p_at timestamptz, p_hour int) returns boolean language sql stable set search_path to 'public' as $$
   select extract(isodow from p_at at time zone 'Pacific/Auckland') = 6 and extract(hour from p_at at time zone 'Pacific/Auckland') = p_hour $$;
--- the hour a number's Saturday text comes: its newest choice, from any of its sign-ups, else 11
+-- the hour a number's Saturday text comes: its newest choice, from any of its sign-ups, else 11. Once the number is checked on one, only checked
+-- ones count, so someone who only typed it never moves its time
 create function public.report_text_hour(p_e164 text) returns int language sql stable security definer set search_path to 'public' as $$
-  select coalesce((select x.text_hour::int from public.report_texts x where x.mobile_e164 = p_e164 and x.kind = 'sold' and x.text_hour is not null order by x.text_hour_at desc nulls last, x.id limit 1), 11) $$;
+  select coalesce((select x.text_hour::int from public.report_texts x where x.mobile_e164 = p_e164 and x.kind = 'sold' and x.text_hour is not null
+    and (x.status = 'checked' or not exists (select 1 from public.report_texts y where y.mobile_e164 = p_e164 and y.kind = 'sold' and y.status = 'checked')) order by x.text_hour_at desc nulls last, x.id limit 1), 11) $$;
 create function public.report_text_hour_say(p_hour int) returns text language sql immutable set search_path to 'public' as $$
   select case when p_hour > 12 then p_hour - 12 || 'pm' else p_hour || 'am' end $$;
 -- the times to reply with: 9, 11, 1, 3 or 5, without the one they have now when p_but names it
@@ -1241,7 +1246,8 @@ begin
     -- 110: the old number's stop is kept (report_text_page_stopped), with what they had said yes to
     if r.status = 'stopped' and r.checked_at is not null then insert into public.text_log (to_norm, body, purpose, status, created_at) values (r.mobile_e164,
       left('Stopped on their report, which has given another mobile since.' || coalesce(' Said yes ' || to_char(r.consent_at at time zone 'Pacific/Auckland', 'FMDD Mon YYYY, HH24:MI') || ': ' || r.consent_words, ''), 1600), 'page_stop', 'note', r.stopped_at); end if;
-    update public.report_texts set suburb = ent, suburbs = ents, mobile = mo, mobile_e164 = e164, status = case when proven then 'checked' else 'waiting' end, asked_at = now(),   -- (third review) proven
+    update public.report_texts set text_hour = null, text_hour_at = null,   -- 131: a time goes with the number it was chosen for
+      suburb = ent, suburbs = ents, mobile = mo, mobile_e164 = e164, status = case when proven then 'checked' else 'waiting' end, asked_at = now(),   -- (third review) proven
       checked_at = case when proven then now() end, proven_at = null,   -- (third review) proven
       stopped_at = null, stop_how = null, consent_words = w->>'words', consent_at = now(), seen_to = now(), pending_to = null where id = r.id returning * into r;
   elsif owed then
@@ -1567,7 +1573,7 @@ do $x$ begin
   if md5(pg_get_functiondef('public.report_texts_weekly(timestamptz)'::regprocedure)) <> '80e8dc3b9620528af923bbfe9bbda5d8'
      or md5(pg_get_functiondef('public.report_text_confirm(text[],text)'::regprocedure)) <> '3fe55644e70a61ad1a06ac0a40de6055'
      or md5(pg_get_functiondef('public.report_text_first(uuid,uuid)'::regprocedure)) <> '60a8ce74a6a9d3cae7cb96dfb833b85c'
-     or md5(pg_get_functiondef('public.report_public_texts(text,text,jsonb)'::regprocedure)) <> 'f059d79b5bcc01da906ab793403291c5'
+     or md5(pg_get_functiondef('public.report_public_texts(text,text,jsonb)'::regprocedure)) <> '80c1ac9d6a1babed77c8775624f8276c'
      or md5(pg_get_functiondef('public.report_texts_state(uuid)'::regprocedure)) <> '8ca430be780ddbf1209af1a262a67f22'
      or md5(pg_get_functiondef('public.report_texts_reply(text,text,text,text,text)'::regprocedure)) <> '7865222979fbc899dec57d1f29db106e'
      or md5(pg_get_functiondef('public.text_log_result(uuid,text,text,boolean)'::regprocedure)) <> 'dc1170d617d0c28c6d653ec59bdcf0ae'
@@ -2100,9 +2106,11 @@ create or replace function public.report_texts_weekly(p_at timestamptz) returns 
   select extract(isodow from p_at at time zone 'Pacific/Auckland') = 6 and extract(hour from p_at at time zone 'Pacific/Auckland') in (9, 11, 13, 15, 17) $$;
 create function public.report_texts_weekly(p_at timestamptz, p_hour int) returns boolean language sql stable set search_path to 'public' as $$
   select extract(isodow from p_at at time zone 'Pacific/Auckland') = 6 and extract(hour from p_at at time zone 'Pacific/Auckland') = p_hour $$;
--- the hour a number's Saturday text comes: its newest choice, from any of its sign-ups, else 11
+-- the hour a number's Saturday text comes: its newest choice, from any of its sign-ups, else 11. Once the number is checked on one, only checked
+-- ones count, so someone who only typed it never moves its time
 create function public.report_text_hour(p_e164 text) returns int language sql stable security definer set search_path to 'public' as $$
-  select coalesce((select x.text_hour::int from public.report_texts x where x.mobile_e164 = p_e164 and x.kind = 'sold' and x.text_hour is not null order by x.text_hour_at desc nulls last, x.id limit 1), 11) $$;
+  select coalesce((select x.text_hour::int from public.report_texts x where x.mobile_e164 = p_e164 and x.kind = 'sold' and x.text_hour is not null
+    and (x.status = 'checked' or not exists (select 1 from public.report_texts y where y.mobile_e164 = p_e164 and y.kind = 'sold' and y.status = 'checked')) order by x.text_hour_at desc nulls last, x.id limit 1), 11) $$;
 create function public.report_text_hour_say(p_hour int) returns text language sql immutable set search_path to 'public' as $$
   select case when p_hour > 12 then p_hour - 12 || 'pm' else p_hour || 'am' end $$;
 -- the times to reply with: 9, 11, 1, 3 or 5, without the one they have now when p_but names it
@@ -2315,7 +2323,8 @@ begin
     -- 110: the old number's stop is kept (report_text_page_stopped), with what they had said yes to
     if r.status = 'stopped' and r.checked_at is not null then insert into public.text_log (to_norm, body, purpose, status, created_at) values (r.mobile_e164,
       left('Stopped on their report, which has given another mobile since.' || coalesce(' Said yes ' || to_char(r.consent_at at time zone 'Pacific/Auckland', 'FMDD Mon YYYY, HH24:MI') || ': ' || r.consent_words, ''), 1600), 'page_stop', 'note', r.stopped_at); end if;
-    update public.report_texts set suburb = ent, suburbs = ents, mobile = mo, mobile_e164 = e164, status = case when proven then 'checked' else 'waiting' end, asked_at = now(),   -- (third review) proven
+    update public.report_texts set text_hour = null, text_hour_at = null,   -- 131: a time goes with the number it was chosen for
+      suburb = ent, suburbs = ents, mobile = mo, mobile_e164 = e164, status = case when proven then 'checked' else 'waiting' end, asked_at = now(),   -- (third review) proven
       checked_at = case when proven then now() end, proven_at = null,   -- (third review) proven
       stopped_at = null, stop_how = null, consent_words = w->>'words', consent_at = now(), seen_to = now(), pending_to = null where id = r.id returning * into r;
   elsif owed then
@@ -2676,9 +2685,11 @@ create or replace function public.report_texts_weekly(p_at timestamptz) returns 
   select extract(isodow from p_at at time zone 'Pacific/Auckland') = 6 and extract(hour from p_at at time zone 'Pacific/Auckland') in (9, 11, 13, 15, 17) $$;
 create function public.report_texts_weekly(p_at timestamptz, p_hour int) returns boolean language sql stable set search_path to 'public' as $$
   select extract(isodow from p_at at time zone 'Pacific/Auckland') = 6 and extract(hour from p_at at time zone 'Pacific/Auckland') = p_hour $$;
--- the hour a number's Saturday text comes: its newest choice, from any of its sign-ups, else 11
+-- the hour a number's Saturday text comes: its newest choice, from any of its sign-ups, else 11. Once the number is checked on one, only checked
+-- ones count, so someone who only typed it never moves its time
 create function public.report_text_hour(p_e164 text) returns int language sql stable security definer set search_path to 'public' as $$
-  select coalesce((select x.text_hour::int from public.report_texts x where x.mobile_e164 = p_e164 and x.kind = 'sold' and x.text_hour is not null order by x.text_hour_at desc nulls last, x.id limit 1), 11) $$;
+  select coalesce((select x.text_hour::int from public.report_texts x where x.mobile_e164 = p_e164 and x.kind = 'sold' and x.text_hour is not null
+    and (x.status = 'checked' or not exists (select 1 from public.report_texts y where y.mobile_e164 = p_e164 and y.kind = 'sold' and y.status = 'checked')) order by x.text_hour_at desc nulls last, x.id limit 1), 11) $$;
 create function public.report_text_hour_say(p_hour int) returns text language sql immutable set search_path to 'public' as $$
   select case when p_hour > 12 then p_hour - 12 || 'pm' else p_hour || 'am' end $$;
 -- the times to reply with: 9, 11, 1, 3 or 5, without the one they have now when p_but names it
@@ -2891,7 +2902,8 @@ begin
     -- 110: the old number's stop is kept (report_text_page_stopped), with what they had said yes to
     if r.status = 'stopped' and r.checked_at is not null then insert into public.text_log (to_norm, body, purpose, status, created_at) values (r.mobile_e164,
       left('Stopped on their report, which has given another mobile since.' || coalesce(' Said yes ' || to_char(r.consent_at at time zone 'Pacific/Auckland', 'FMDD Mon YYYY, HH24:MI') || ': ' || r.consent_words, ''), 1600), 'page_stop', 'note', r.stopped_at); end if;
-    update public.report_texts set suburb = ent, suburbs = ents, mobile = mo, mobile_e164 = e164, status = case when proven then 'checked' else 'waiting' end, asked_at = now(),   -- (third review) proven
+    update public.report_texts set text_hour = null, text_hour_at = null,   -- 131: a time goes with the number it was chosen for
+      suburb = ent, suburbs = ents, mobile = mo, mobile_e164 = e164, status = case when proven then 'checked' else 'waiting' end, asked_at = now(),   -- (third review) proven
       checked_at = case when proven then now() end, proven_at = null,   -- (third review) proven
       stopped_at = null, stop_how = null, consent_words = w->>'words', consent_at = now(), seen_to = now(), pending_to = null where id = r.id returning * into r;
   elsif owed then
@@ -3275,9 +3287,11 @@ create or replace function public.report_texts_weekly(p_at timestamptz) returns 
   select extract(isodow from p_at at time zone 'Pacific/Auckland') = 6 and extract(hour from p_at at time zone 'Pacific/Auckland') in (9, 11, 13, 15, 17) $$;
 create function public.report_texts_weekly(p_at timestamptz, p_hour int) returns boolean language sql stable set search_path to 'public' as $$
   select extract(isodow from p_at at time zone 'Pacific/Auckland') = 6 and extract(hour from p_at at time zone 'Pacific/Auckland') = p_hour $$;
--- the hour a number's Saturday text comes: its newest choice, from any of its sign-ups, else 11
+-- the hour a number's Saturday text comes: its newest choice, from any of its sign-ups, else 11. Once the number is checked on one, only checked
+-- ones count, so someone who only typed it never moves its time
 create function public.report_text_hour(p_e164 text) returns int language sql stable security definer set search_path to 'public' as $$
-  select coalesce((select x.text_hour::int from public.report_texts x where x.mobile_e164 = p_e164 and x.kind = 'sold' and x.text_hour is not null order by x.text_hour_at desc nulls last, x.id limit 1), 11) $$;
+  select coalesce((select x.text_hour::int from public.report_texts x where x.mobile_e164 = p_e164 and x.kind = 'sold' and x.text_hour is not null
+    and (x.status = 'checked' or not exists (select 1 from public.report_texts y where y.mobile_e164 = p_e164 and y.kind = 'sold' and y.status = 'checked')) order by x.text_hour_at desc nulls last, x.id limit 1), 11) $$;
 create function public.report_text_hour_say(p_hour int) returns text language sql immutable set search_path to 'public' as $$
   select case when p_hour > 12 then p_hour - 12 || 'pm' else p_hour || 'am' end $$;
 -- the times to reply with: 9, 11, 1, 3 or 5, without the one they have now when p_but names it
@@ -3490,7 +3504,8 @@ begin
     -- 110: the old number's stop is kept (report_text_page_stopped), with what they had said yes to
     if r.status = 'stopped' and r.checked_at is not null then insert into public.text_log (to_norm, body, purpose, status, created_at) values (r.mobile_e164,
       left('Stopped on their report, which has given another mobile since.' || coalesce(' Said yes ' || to_char(r.consent_at at time zone 'Pacific/Auckland', 'FMDD Mon YYYY, HH24:MI') || ': ' || r.consent_words, ''), 1600), 'page_stop', 'note', r.stopped_at); end if;
-    update public.report_texts set suburb = ent, suburbs = ents, mobile = mo, mobile_e164 = e164, status = case when proven then 'checked' else 'waiting' end, asked_at = now(),   -- (third review) proven
+    update public.report_texts set text_hour = null, text_hour_at = null,   -- 131: a time goes with the number it was chosen for
+      suburb = ent, suburbs = ents, mobile = mo, mobile_e164 = e164, status = case when proven then 'checked' else 'waiting' end, asked_at = now(),   -- (third review) proven
       checked_at = case when proven then now() end, proven_at = null,   -- (third review) proven
       stopped_at = null, stop_how = null, consent_words = w->>'words', consent_at = now(), seen_to = now(), pending_to = null where id = r.id returning * into r;
   elsif owed then
@@ -3865,6 +3880,14 @@ end $mm$;$mig$;
     -- two sign-ups, one number: the page's newer choice counts for both
     perform public.report_public_texts('Rdtime3' || repeat('x', 36), '203.0.113.9', '{"hour":"9"}');
     if public.report_text_hour('+64299999220') <> 9 or public.report_texts_state(ids[2])->>'hour' <> '9' then bad := bad || 'THE NEWER CHOICE DIDN''T COUNT; '; else n_ok := n_ok + 1; end if;
+    -- someone on at another time types this number on their own card: nothing tapped, so its time stays; and their own goes with the old number
+    j := public.report_public_texts('Rdtime4' || repeat('x', 36), '203.0.113.9', '{"suburb":"Rdvale","suburbs":["Rdvale"],"mobile":"029 9999 220"}');
+    select q.mobile_e164 || ' ' || q.status || ' ' || coalesce(q.text_hour::text, 'none') into x from public.report_texts q where q.signup_id = ids[4] and q.kind = 'sold';
+    if x is distinct from '+64299999220 waiting none' or public.report_text_hour('+64299999220') <> 9 then bad := bad || 'A TYPED NUMBER: ' || coalesce(x, 'none') || ', ' || public.report_text_hour('+64299999220') || ' ' || left(j::text, 200) || '; '; else n_ok := n_ok + 1; end if;
+    update public.report_texts set text_hour = 17, text_hour_at = clock_timestamp() where signup_id = ids[4];
+    if public.report_text_hour('+64299999220') <> 9 then bad := bad || 'A WAITING ROW MOVED A CHECKED NUMBER''S TIME; '; else n_ok := n_ok + 1; end if;
+    delete from public.text_log where to_norm = '+64299999220' and purpose = 'report_first';
+    update public.report_texts set mobile = '029 9999 240', mobile_e164 = '+64299999240', status = 'checked', checked_at = now(), proven_at = now(), seen_to = now() - interval '8 days' where signup_id = ids[4];
     -- Saturday, hour by hour (the hour is read from a setting here). Chosen: 1 at 11, 2 and 3 at 9, 4 at 5pm
     create or replace function public.report_texts_weekly(p_at timestamptz) returns boolean language sql stable set search_path to 'public' as $q$ select current_setting('t131.hour') <> 'no' $q$;
     create or replace function public.report_texts_weekly(p_at timestamptz, p_hour int) returns boolean language sql stable set search_path to 'public' as $q$ select current_setting('t131.hour') = p_hour::text $q$;

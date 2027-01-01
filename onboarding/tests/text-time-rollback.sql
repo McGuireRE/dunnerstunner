@@ -128,6 +128,14 @@ begin
     -- two sign-ups, one number: the page's newer choice counts for both
     perform public.report_public_texts('Rdtime3' || repeat('x', 36), '203.0.113.9', '{"hour":"9"}');
     if public.report_text_hour('+64299999220') <> 9 or public.report_texts_state(ids[2])->>'hour' <> '9' then bad := bad || 'THE NEWER CHOICE DIDN''T COUNT; '; else n_ok := n_ok + 1; end if;
+    -- someone on at another time types this number on their own card: nothing tapped, so its time stays; and their own goes with the old number
+    j := public.report_public_texts('Rdtime4' || repeat('x', 36), '203.0.113.9', '{"suburb":"Rdvale","suburbs":["Rdvale"],"mobile":"029 9999 220"}');
+    select q.mobile_e164 || ' ' || q.status || ' ' || coalesce(q.text_hour::text, 'none') into x from public.report_texts q where q.signup_id = ids[4] and q.kind = 'sold';
+    if x is distinct from '+64299999220 waiting none' or public.report_text_hour('+64299999220') <> 9 then bad := bad || 'A TYPED NUMBER: ' || coalesce(x, 'none') || ', ' || public.report_text_hour('+64299999220') || ' ' || left(j::text, 200) || '; '; else n_ok := n_ok + 1; end if;
+    update public.report_texts set text_hour = 17, text_hour_at = clock_timestamp() where signup_id = ids[4];
+    if public.report_text_hour('+64299999220') <> 9 then bad := bad || 'A WAITING ROW MOVED A CHECKED NUMBER''S TIME; '; else n_ok := n_ok + 1; end if;
+    delete from public.text_log where to_norm = '+64299999220' and purpose = 'report_first';
+    update public.report_texts set mobile = '029 9999 240', mobile_e164 = '+64299999240', status = 'checked', checked_at = now(), proven_at = now(), seen_to = now() - interval '8 days' where signup_id = ids[4];
     -- Saturday, hour by hour (the hour is read from a setting here). Chosen: 1 at 11, 2 and 3 at 9, 4 at 5pm
     create or replace function public.report_texts_weekly(p_at timestamptz) returns boolean language sql stable set search_path to 'public' as $q$ select current_setting('t131.hour') <> 'no' $q$;
     create or replace function public.report_texts_weekly(p_at timestamptz, p_hour int) returns boolean language sql stable set search_path to 'public' as $q$ select current_setting('t131.hour') = p_hour::text $q$;
