@@ -1,4 +1,5 @@
-import { admin, APP_URL, cors, esc, fmtDT, frontPageTable, json, sendMail, TIM_EMAIL, wrap } from "https://raw.githubusercontent.com/McGuireRE/dunnerstunner/5ed46cee4bf3f96b8650f875cb71a64932c7b0c1/fn/shared.ts";
+// From the same commit as this file, like the PDFs below: pinned to an older one, the front page in the emails fell behind the one on screen.
+import { admin, APP_URL, cors, esc, fmtDT, frontPageTable, json, sendMail, TIM_EMAIL, wrap } from "./shared.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { contactMail, timTo } from "./contact_mail.ts";
 import { listed, mayAsk, sendCopies } from "./agreement_copies.ts";
@@ -162,23 +163,28 @@ Deno.serve(async (req) => {
       const { data: reqs } = await db.from("cancellation_requests").select("*").eq("agreement_id", agreement_id).order("requested_at", { ascending: false }).limit(1);
       const r = reqs?.[0]; if (!r) return json({ ok: true, note: "nothing to send" });
       const first = (n: string) => (n || "").split(" ")[0];
-      await sendMail(db, agreement_id, "cancel_request", { to: TIM_EMAIL, subject: `Request to cancel: ${ag.address} (${r.within_cooling_off ? "within cooling-off" : "after cooling-off"})`,
-        html: wrap(`<p><strong>${esc(r.requested_by)}</strong> has asked to cancel the agency agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}), ${r.within_cooling_off ? "<strong>within the cooling-off period</strong>" : "after the cooling-off period"}.</p>
+      const notice = !!r.acks?.notice && !!r.within_cooling_off;   // the owners weren't asked to talk about selling first, and are in their 5 working days: it counts from when they sent it
+      await sendMail(db, agreement_id, "cancel_request", { to: TIM_EMAIL, subject: `${notice ? "Notice" : "Request"} to cancel: ${ag.address} (${r.within_cooling_off ? "within cooling-off" : "after cooling-off"})`,
+        html: wrap(`<p><strong>${esc(r.requested_by)}</strong> ${notice ? "has given notice to cancel" : "has asked to cancel"} the agency agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}), ${r.within_cooling_off ? "<strong>within the cooling-off period</strong>" : "after the cooling-off period"}.</p>
           <p>Call them on <strong>${esc(r.phone || "their usual number")}</strong>.${r.reasons ? `</p><p>Their reasons: “${esc(r.reasons)}”` : " No reasons given."}</p>
-          <p>Nothing has changed yet. Talk it through, then process the request on the agreement page.</p>
+          <p>${notice ? "They're within their 5 working days, so this counts from when they sent it. Ring them, then cancel it on the agreement page." : "Nothing has changed yet. Talk it through, then process the request on the agreement page."}</p>
           <p><a href="${APP_URL}" style="display:inline-block;background:#D9432C;color:#fff;padding:11px 18px;border-radius:6px;text-decoration:none;font-weight:600">Open the agreement</a></p>`) });
       const person = (people || []).find((p: any) => p.id === r.person_id);
-      if (person?.email) await sendMail(db, agreement_id, "cancel_request_ack", { to: person.email, subject: `Your request about ${ag.address}`,
-        html: wrap(`<p>Kia ora ${esc(first(person.pref_name || person.legal_name))},</p><p>I've received your request to cancel the agency agreement for ${esc(ag.address)}. I'll call you on ${esc(r.phone || "your number")}, usually the same day, so we can talk it through.</p><p>Nothing changes until we've spoken, and you'll get written confirmation of whatever we decide.${r.within_cooling_off ? " Your request was made within your cooling-off period, and that's recorded." : ""}</p>`) }).catch(() => null);
+      if (person?.email) await sendMail(db, agreement_id, "cancel_request_ack", { to: person.email, subject: `Your ${notice ? "notice to cancel," : "request about"} ${ag.address}`,
+        html: wrap(notice ? `<p>Kia ora ${esc(first(person.pref_name || person.legal_name))},</p><p>I've received your notice to cancel the agency agreement for ${esc(ag.address)}. It counts from when you sent it, ${esc(fmtDT(r.requested_at))}.${r.phone ? ` I'll call you on ${esc(r.phone)}, usually the same day.` : ""} You'll get written confirmation.</p>`
+          : `<p>Kia ora ${esc(first(person.pref_name || person.legal_name))},</p><p>I've received your request to cancel the agency agreement for ${esc(ag.address)}. I'll call you on ${esc(r.phone || "your number")}, usually the same day, so we can talk it through.</p><p>Nothing changes until we've spoken, and you'll get written confirmation of whatever we decide.${r.within_cooling_off ? " Your request was made within your cooling-off period, and that's recorded." : ""}</p>`) }).catch(() => null);
       return json({ ok: true });
     }
     if (type === "cancel_processed") {
       const { data: r } = await db.from("cancellation_requests").select("*").eq("id", String(body.request_id || "")).eq("agreement_id", agreement_id).maybeSingle();
       if (!r || r.status !== "processed") return json({ ok: true, note: "nothing to send" });
       const to = (people || []).filter((p: any) => p.email).map((p: any) => p.email);
+      const notice = !!r.acks?.notice && !!r.within_cooling_off;   // theirs by right, from when they sent it: no talk has to have happened, and the day isn't the day Tim recorded it
       const html = r.outcome === "cancelled"
-        ? wrap(`<p>Kia ora ${esc(nameList)},</p><p>Following our conversation, I confirm the Sole and Exclusive Agency Agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}) is cancelled as of ${esc(fmtDT(r.processed_at))}${r.within_cooling_off ? ", within your cooling-off period" : ""}. McGuire Real Estate is no longer acting for you on this property.</p><p>Thank you for talking it through with me. If your plans change in future, I'd be glad to help.</p>`)
-        : wrap(`<p>Kia ora ${esc(nameList)},</p><p>Thanks for talking things through today. As we agreed, your agency agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}) continues as it is, and your request to cancel has been withdrawn.</p><p>If anything else comes up, call or text me any time.</p>`);
+        ? notice
+          ? wrap(`<p>Kia ora ${esc(nameList)},</p><p>I confirm the Sole and Exclusive Agency Agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}) is cancelled by your notice, from when you sent it: ${esc(fmtDT(r.requested_at))}, within your cooling-off period. McGuire Real Estate is no longer acting for you on this property.</p><p>If your plans change in future, I'd be glad to help.</p>`)
+          : wrap(`<p>Kia ora ${esc(nameList)},</p><p>Following our conversation, I confirm the Sole and Exclusive Agency Agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}) is cancelled as of ${esc(fmtDT(r.processed_at))}${r.within_cooling_off ? ", within your cooling-off period" : ""}. McGuire Real Estate is no longer acting for you on this property.</p><p>Thank you for talking it through with me. If your plans change in future, I'd be glad to help.</p>`)
+        : wrap(`<p>Kia ora ${esc(nameList)},</p><p>Thanks for talking things through today. As we agreed, your agency agreement for <strong>${esc(ag.address)}</strong> (${esc(ag.ref)}) continues as it is, and your ${notice ? "notice" : "request"} to cancel has been withdrawn.</p><p>If anything else comes up, call or text me any time.</p>`);
       await sendMail(db, agreement_id, "cancel_processed", { to, bcc: TIM_EMAIL, subject: r.outcome === "cancelled" ? `Confirmation: agency agreement cancelled, ${ag.address}` : `Your agency agreement continues: ${ag.address}`, html });
       return json({ ok: true });
     }

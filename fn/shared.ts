@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 // the fee, worked out and worded in one place: the same file the pages use (119)
 import "../onboarding/src/fee-core.js";
+import "../onboarding/src/cool-core.js";
 
 export const APP_URL = "https://packages.dunnerstunner.co.nz/onboarding/";
 export const TIM_EMAIL = "hello@timmcguire.co.nz";
@@ -56,6 +57,7 @@ export function frontPageTable(ag: any, people: any[]) {
     ["Costs (incl GST)", esc(costs)],
     ["Appraisal", c.appr === "pending" ? "Not yet given. The agreement takes effect on receipt of a written appraisal, and the client may cancel within 2 working days of receiving it, at no cost." : `Given. Asking price or median appraised value ${money(num(c.ask))}`
       + (apprLinkOf(c) ? `<br>Written appraisal: <a href="${esc(apprLinkOf(c))}" style="color:#2B2A28;word-break:break-all">${esc(apprLinkOf(c))}</a>` : "")],
+    ...((globalThis as any).COOL.uninvited(c) ? [["Right to cancel", esc((globalThis as any).COOL.RIGHT)] as [string, string]] : []),
   ];
   return `<table style="border-collapse:collapse;width:100%">${rows.map(([k, v]) => `<tr><td style="padding:8px 10px 8px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">${k}</td><td style="padding:8px 0;border-bottom:1px solid #E4E0DA">${v}</td></tr>`).join("")}</table>`;
 }
