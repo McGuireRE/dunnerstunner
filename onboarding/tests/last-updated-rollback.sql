@@ -92,6 +92,9 @@ __MIGRATION__
   r := public.agent_lead_updates()->'homes'; CHECK('a home that is only a lead is not among the files', not r ? h1::text and not r ? h3::text);
   insert into public.property_events (property_id, at, actor, kind) values (h3, now() - interval '2 days', 'owner@example.com', 'rb'); CHECK('an owner''s doing on a file is not his', not public.agent_lead_updates()->'homes' ? h3::text);
   insert into public.property_events (property_id, at, actor, kind) values (h3, now() - interval '3 days', 'rb-agent@example.com', 'rb'); CHECK('his is, on the home and on its lead', (public.agent_lead_updates()->'homes'->>h3::text)::timestamptz = now() - interval '3 days' and (public.agent_lead_updates()->'leads'->>le::text)::timestamptz = now() - interval '3 days');
+  perform set_config('request.jwt.claims', reader, true); insert into public.agreements (ref, property_id, address, status) values ('RB-137', h3, '9003 Rbway Street, Rbvale', 'draft') returning id into w; delete from public.agreement_events where agreement_id = w; delete from public.lead_worked where id = h3; perform set_config('request.jwt.claims', agent, true);
+  insert into public.agreement_events (agreement_id, at, actor, kind) values (w, now(), 'rb-agent@example.com', 'appraisal_link'); CHECK('the appraisal''s link going into an agreement by itself is not his', (public.agent_lead_updates()->'homes'->>h3::text)::timestamptz = now() - interval '3 days');
+  insert into public.agreement_events (agreement_id, at, actor, kind) values (w, now() - interval '1 day', 'rb-agent@example.com', 'edited'); CHECK('what he does on an agreement is', (public.agent_lead_updates()->'homes'->>h3::text)::timestamptz = now() - interval '1 day');
   update public.properties set legal_description = 'Rb two' where id = h3; CHECK('an edit on the file', (public.agent_lead_updates()->'homes'->>h3::text)::timestamptz = now());
 
   -- LockedOn, by his own import: no stamp, and its lines on a person don't count

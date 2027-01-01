@@ -79,9 +79,10 @@ begin
     union all select u.id, greatest(y.made_at, y.ended_at) from public.property_ties y cross join lateral (values (y.property_id), (y.other_id)) u(id)
     union all select e.property_id, e.at from public.property_events e where e.property_id is not null and lower(e.actor) in (select mail from me)
     union all select e.property_id, e.at from public.appraisal_events e where e.property_id is not null and e.kind <> 'opened' and lower(e.actor) in (select mail from me)
-    union all select a.property_id, e.at from public.agreement_events e join public.agreements a on a.id = e.agreement_id where a.property_id is not null and lower(e.actor) in (select mail from me)
+    union all select a.property_id, e.at from public.agreement_events e join public.agreements a on a.id = e.agreement_id where a.property_id is not null and e.kind <> 'appraisal_link' and lower(e.actor) in (select mail from me)
     union all select v.property_id, v.updated_at from public.appraisal_views v where v.property_id is not null
     union all select i.property_id, i.updated_at from public.property_inspections i),
+  -- (an agreement: never its appraisal's link, which 135 puts in by itself as he opens one, or as a newer version goes, and notes under his name)
   -- (a fact: only one he put in himself. The council lookup runs by itself when he opens a lead's home, and files what it finds under his name)
   -- notes on a place are kept by its address
   placed as materialized (select p.id, public.sales_prop_key(p.address) k from public.properties p where btrim(coalesce(p.address, '')) <> ''),
