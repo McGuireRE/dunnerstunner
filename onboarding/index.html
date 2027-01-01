@@ -17933,7 +17933,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       H.main().innerHTML = `<div class="view-pad qk" id="qkPage">${T.page === 'table' ? tableHTML(T) : H.page3()}<div class="err"></div><div id="tKeepSlot"></div></div>`;
       if (T.page === 'table') tableBind(T); else { H.bind3(); signBind(); } H.reveals(); if (!T.people.some(p => p.signed_at)) H.tKeep();
       const saved = async f => { H.collect(); if (await H.save()) f(); };
-      if (T.page === 'table') { H.actions(true, 'Save and close', 'Next'); H.steer(() => saved(() => { H.saved(); H.agentDetail(T.id); }), async () => { H.collect(); const e = H.validate(0) || H.validate(1) || H.filled(T); if (e) return H.err(Q.missing(e)); saved(() => H.show('sign')); }); }
+      if (T.page === 'table') { H.actions(true, 'Save and close', 'Next'); H.steer(() => { H.collect(); const g = H.feeGap(); if (g) return H.err(g); saved(() => { H.saved(); H.agentDetail(T.id); }); }, async () => { H.collect(); const e = H.validate(0) || H.validate(1) || H.filled(T); if (e) return H.err(Q.missing(e)); saved(() => H.show('sign')); }); }
       else if (T.people.some(p => p.signed_at)) { H.actions(true, '', 'Close'); H.steer(null, () => H.agentDetail(T.id)); }
       else { H.actions(true, 'Back', 'Save and close'); H.steer(() => saved(() => H.show('table')), () => saved(() => { H.saved(); H.agentDetail(T.id); })); }
       H.top();
@@ -26449,7 +26449,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const same = T.page, drawn = T, carry = T.keepPage === same && !T.undone; T.keepPage = same; T.undone = false; const mine = () => T === drawn && T.page === same;
     if (tAuto()) { const read = () => { tCollect(); return agTerms(T.c, T.an, T.CAMP, T.SCH); };
       KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), db()), slot: '#tKeepSlot', area, top, at, read, carry, saved: (v, ks, srv, data) => { if (T === drawn) { T.db = data.row; tSeen(data.row, ks); } },
-        draw: () => { if (!mine()) return; const y = scrollY; tCollect(); tPut(KEEP.held('agr', T.id)); T.feeOpen = null; T.undone = true; tShow(same); scrollTo(0, y); } }); }
+        draw: () => { if (!mine()) return; const y = scrollY; tCollect(); tPut(KEEP.held('agr', T.id)); T.feeOpen = T.feeOn = null; T.undone = true; tShow(same); scrollTo(0, y); } }); }
     { const read = () => { tCollect(); return tHere(); }, was = T.id ? Object.assign({ address: T.db.address || '', people: agPeople(T.dbPeople) }, tAuto() ? {} : db()) : {};
       const put = T.put; T.put = null;
       KEEP.mount({ kind: 'agl', id: tLocalId(), name, path, srv: Object.assign(full(read), was), slot: '#tKeepNone', area, top, at: Object.assign({}, at, { address: '#tAddr', people: '#tPeople' }), read, carry, put, bare: true, draw: () => { } }); }
@@ -26565,6 +26565,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the page takes the agreement as it is now. The ticks made here stay
   function tTake(g, L) {
     const cp = x => JSON.parse(JSON.stringify(x)), kept = {}; ['guide', 'acks', '_step'].forEach(k => { if (T.an[k] !== undefined) kept[k] = T.an[k]; });
+    if (!tSame(window.FEE.pick(T.c), window.FEE.pick(g.config || {}))) T.feeOpen = T.feeOn = null;   // the fee was changed elsewhere: his ticks here were for the one before
     T.c = cp(g.config || {}); T.an = Object.assign(cp(g.answers || {}), kept); T.ag.address = g.address || ''; T.people = cp(L); T.del = []; T.dbPeople = cp(L);
     tLawIs(cp(g.legal || {}), g.status);
     if (T.c.campaign) { T.CAMP = cp(T.c.campaign); delete T.CAMP.snapshot; } if (T.c.schedule) T.SCH = cp(T.c.schedule);
@@ -26746,7 +26747,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!T.id) bar.insertAdjacentHTML('beforeend', '<button class="btn link" type="button" id="tLeave">Leave without saving</button>');
     if (!bar.children.length) return;
     const flag = $('.agent-flag', pad); if (flag) flag.after(bar); else pad.prepend(bar);
-    const sc = $('#tSaveClose'); if (sc) sc.addEventListener('click', async () => { tCollect(); if (!(await tSave())) return; tSaved(); viewAgentDetail(T.id); });
+    const sc = $('#tSaveClose'); if (sc) sc.addEventListener('click', async () => { tCollect(); const g = tFeeGap(T); if (g) return tErr(g); if (!(await tSave())) return; tSaved(); viewAgentDetail(T.id); });
     const lv = $('#tLeave'); if (lv) lv.addEventListener('click', () => {
       if (!confirm('Leave this new agreement without saving it? Nothing typed here is kept.')) return;
       const to = okId(T.ag.property_id) ? `properties/${T.ag.property_id}` : 'processes';
@@ -27103,6 +27104,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const FEE_INC = { two: ['A second rate, above a higher price', ['thr2', 'pct2']], least: ['A minimum fee', ['min']] }, FEE_SAY = { thr2: 'Up to a price of', min: 'Never less than, plus GST' };
   const tFeeBoxes = () => { const t = aboveType(T.c), inc = Object.entries(FEE_INC).filter(([id]) => id !== 'two' || t === 'pct'), out = inc.flatMap(x => x[1][1]), on = ([id, [, ks]]) => (T.feeOpen || {})[id] || ks.some(k => !blankV(T.c[k]));
     const box = ([k, l]) => TF.text('c', k, FEE_SAY[k] || l, { im: 'decimal', ...(k === 'thr' && t !== 'split' ? { d: '250000' } : {}) });
+    T.feeOn = Object.fromEntries(inc.map(x => [x[0], !!on(x)]));
     return `<div class="row2">${FEE_BOXES[t].filter(b => !out.includes(b[0])).map(box).join('')}</div>${inc.map(x => `<div class="sg-offer"><label class="aps-show"><input type="checkbox" id="tFeeInc_${x[0]}" data-fee-inc="${x[0]}" data-nodirty${on(x) ? ' checked' : ''}><span><strong>${x[1][0]}</strong></span></label>${on(x) ? `<div class="row2">${FEE_BOXES[t].filter(b => x[1][1].includes(b[0])).map(box).join('')}</div>` : ''}</div>`).join('')}`; };
   // ticked: its boxes open, the minimum with his usual one in it. Unticked: its figures come off the agreement
   async function tFeeInc(c, calc) {
@@ -27117,7 +27119,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#t_min').value = T.c.min = min; calc(); box.dispatchEvent(new Event('change', { bubbles: true }));
   }
   // ticked with nothing in it: a tick never stands for a term that isn't there
-  const tFeeGap = t => { const o = t.feeOpen || {}, c = t.c, no = k => !(num(c[k]) > 0); return t.offered ? '' : (o.least || !blankV(c.min)) && no('min') ? 'Fill in the minimum fee, or untick it.' : o.two && aboveType(c) === 'pct' && no('thr2') && no('pct2') ? 'Fill in the second rate, or untick it.' : ''; };
+  // T.feeOn is the ticks as the page last drew them, so one that was on when he opened it counts as well. T.feeOpen is only what he has tapped
+  const tFeeGap = t => { const o = t.feeOn || {}, c = t.c, no = k => !(num(c[k]) > 0); return t.offered ? '' : (o.least || !blankV(c.min)) && no('min') ? 'Fill in the minimum fee, or untick it.' : o.two && aboveType(c) === 'pct' && no('thr2') && no('pct2') ? 'Fill in the second rate, or untick it.' : ''; };
   const tFeePart = () => `<div id="tFeeBoxes">${T.offered ? `<p id="tFeeOffered">You've offered ${esc(window.FEE.full(T.offered).replace(/^A/, 'a'))}. ${window.FEE.missing(T.c) ? 'The fee goes on the agreement once they\'ve all chosen the same one.' : `They've all chosen ${esc(window.FEE.words(T.c))}.`} To change it, use "Your fee for them" on the appraisal.</p>` : tFeeBoxes()}</div>${T.offered ? '' : '<p class="small" id="tFeeFrom" role="status"></p>'}
       ${T.offered ? '' : `<details class="sg-fold" id="tFeeHow"><summary>Change how the fee works</summary>${TF.select('c', 'aboveType', 'The fee is', [['whole', 'A percentage of the sale price'], ['none', 'One set amount, at any price'], ['split', 'One percentage up to a price, and another above it'], ['pct', 'A set fee up to a price, plus a percentage above it'], ['amount', 'A set fee up to a price, plus a set amount above it']], 'pct')}</details>`}`;
   const tFeeShape = calc => { if ($('#t_aboveType')) $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; $$('#tFeeBoxes [data-c]').forEach(i => { T.c[i.dataset.c] = i.value.trim(); }); feeReshape(T.c, to); if (T.feeOpen) T.feeOpen.two = false; $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); });
@@ -35416,7 +35419,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     shortDay: t => shortDay(t), longDay: d => apValidWords(d), nzDay: t => nzDayOf(t), now: () => AP_NOW(), addDays: (d, n) => OF.addDays(d, n), plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), portalNav: p => portalNav(p), pickBlock: st => addrPickerBlock(st), clean: () => { JDIRTY = false; }, keep: () => KEEP,
     sentData: id => apSentData(id, true), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), expired: s => apExpired(s), versionUrl: (c, v) => apVersionUrl(c, v), shareLive: n => apShareLive(n), apsKeep: (id, s) => apsKeepSend(id, s, false), agKeep: (id, s) => agKeepSend(id, s), agentLoad: () => mlAgentLoad(), agentDetail: (...a) => viewAgentDetail(...a), given: evs => appraisalGiven(evs), givenPut: (id, d) => appraisalGivenPut(id, d), viewTable: (...a) => viewTable(...a), propsGone: () => propsGoneQuick(), repTabs: on => repTabs(on),
     // the appointment itself (T): its boxes, its checks, its saving, and its signing page's parts
-    TF, ID_PHOTO, chattels: CHATTELS_DEFAULT, front: () => tFront(), feePart: () => tFeePart(), feeShape: f => tFeeShape(f), collect: () => tCollect(), save: () => tSave(), saved: () => tSaved(), show: p => tShow(p), validate: p => tValidate(p), filled: t => tFilled(t), err: m => tErr(m), reveals: () => tReveals(), tKeep: () => tKeep(), page3: () => tPage3(), bind3: () => tBind3(), counterDraw: (b, o) => counterDraw(b, o),
+    TF, ID_PHOTO, chattels: CHATTELS_DEFAULT, front: () => tFront(), feePart: () => tFeePart(), feeShape: f => tFeeShape(f), feeGap: () => tFeeGap(T),collect: () => tCollect(), save: () => tSave(), saved: () => tSaved(), show: p => tShow(p), validate: p => tValidate(p), filled: t => tFilled(t), err: m => tErr(m), reveals: () => tReveals(), tKeep: () => tKeep(), page3: () => tPage3(), bind3: () => tBind3(), counterDraw: (b, o) => counterDraw(b, o),
     steer: (b, n) => { onBack = b; onNext = n; }, at: p => portalAt(p), inPerson: on => { INPERSON_VIEW = on; } });
   // the dunnerstunner reports page (report-links-ui.js; report-links-core.js for the rules): every link to the public report, and its QR codes. It writes nothing itself
   const RLU = window.RLINKSUI({ $, $$, esc, main, top, header, actions, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), fn: SB_URL + '/functions/v1/sales-report', key: SB_KEY, save: (b, n, t) => ngSave(b, n, t), who: (...a) => arWhoPick(...a), begin: (b, id, subs) => arStart(b, 'person', id, 'seller', subs) });
