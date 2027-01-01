@@ -345,7 +345,9 @@ begin
   for s in select x.* from public.report_signups x where x.email is null and x.opened_at is null
       and exists (select 1 from public.report_texts t where t.signup_id = x.id and t.kind = 'sold' and t.status in ('waiting', 'unchecked')
         and coalesce((select g.status from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.purpose = 'report_first' order by g.created_at desc, g.status = 'failed' limit 1), 'failed') = 'failed'
-        and (select count(*) from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%') < 3)
+        and (select count(*) from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%') < 3
+        and not exists (select 1 from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.purpose = 'report_first' and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%'
+          and g.created_at > now() - interval '2 hours'))   -- 130: one refused at 11:00 on a Saturday isn't tried again at 11:30: its three tries are for three mornings
       order by x.created_at, x.id for update of x skip locked loop
     if not pg_try_advisory_xact_lock(hashtext('report-texts:' || s.id::text)) then continue; end if;
     select * into r from public.report_texts t where t.signup_id = s.id and t.kind = 'sold' and t.status in ('waiting', 'unchecked') for update skip locked;
@@ -563,7 +565,9 @@ begin
   for s in select x.* from public.report_signups x where x.email is null and x.opened_at is null
       and exists (select 1 from public.report_texts t where t.signup_id = x.id and t.kind = 'sold' and t.status in ('waiting', 'unchecked')
         and coalesce((select g.status from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.purpose = 'report_first' order by g.created_at desc, g.status = 'failed' limit 1), 'failed') = 'failed'
-        and (select count(*) from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%') < 3)
+        and (select count(*) from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%') < 3
+        and not exists (select 1 from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.purpose = 'report_first' and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%'
+          and g.created_at > now() - interval '2 hours'))   -- 130: one refused at 11:00 on a Saturday isn't tried again at 11:30: its three tries are for three mornings
       order by x.created_at, x.id for update of x skip locked loop
     if not pg_try_advisory_xact_lock(hashtext('report-texts:' || s.id::text)) then continue; end if;
     select * into r from public.report_texts t where t.signup_id = s.id and t.kind = 'sold' and t.status in ('waiting', 'unchecked') for update skip locked;
@@ -636,7 +640,7 @@ do $x$ begin
   if md5(pg_get_functiondef('public.report_text_sales(text[],jsonb,text)'::regprocedure)) <> '04f37dc531eb6ca1ca14955be2f38d94'
      or md5(pg_get_functiondef('public.report_text_confirm(text[],text)'::regprocedure)) <> '7dafc99862f94b345604ca152d841bfe'
      or md5(pg_get_functiondef('public.report_texts_ask()'::regprocedure)) <> '42c52da85246e22c54b3208c9fc736f0'
-     or md5(pg_get_functiondef('public.report_texts_run()'::regprocedure)) <> 'c98189c97be872c0eb149e522c4f9f6c' then
+     or md5(pg_get_functiondef('public.report_texts_run()'::regprocedure)) <> 'dc5175d80407dbac2d6c1e956d5a409d' then
     raise exception 'One of the sale texts'' functions has changed since this was written. Nothing was undone';
   end if;
 end $x$;
@@ -946,7 +950,9 @@ begin
   for s in select x.* from public.report_signups x where x.email is null and x.opened_at is null
       and exists (select 1 from public.report_texts t where t.signup_id = x.id and t.kind = 'sold' and t.status in ('waiting', 'unchecked')
         and coalesce((select g.status from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.purpose = 'report_first' order by g.created_at desc, g.status = 'failed' limit 1), 'failed') = 'failed'
-        and (select count(*) from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%') < 3)
+        and (select count(*) from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%') < 3
+        and not exists (select 1 from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.purpose = 'report_first' and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%'
+          and g.created_at > now() - interval '2 hours'))   -- 130: one refused at 11:00 on a Saturday isn't tried again at 11:30: its three tries are for three mornings
       order by x.created_at, x.id for update of x skip locked loop
     if not pg_try_advisory_xact_lock(hashtext('report-texts:' || s.id::text)) then continue; end if;
     select * into r from public.report_texts t where t.signup_id = s.id and t.kind = 'sold' and t.status in ('waiting', 'unchecked') for update skip locked;
@@ -1179,7 +1185,9 @@ begin
   for s in select x.* from public.report_signups x where x.email is null and x.opened_at is null
       and exists (select 1 from public.report_texts t where t.signup_id = x.id and t.kind = 'sold' and t.status in ('waiting', 'unchecked')
         and coalesce((select g.status from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.purpose = 'report_first' order by g.created_at desc, g.status = 'failed' limit 1), 'failed') = 'failed'
-        and (select count(*) from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%') < 3)
+        and (select count(*) from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%') < 3
+        and not exists (select 1 from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.purpose = 'report_first' and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%'
+          and g.created_at > now() - interval '2 hours'))   -- 130: one refused at 11:00 on a Saturday isn't tried again at 11:30: its three tries are for three mornings
       order by x.created_at, x.id for update of x skip locked loop
     if not pg_try_advisory_xact_lock(hashtext('report-texts:' || s.id::text)) then continue; end if;
     select * into r from public.report_texts t where t.signup_id = s.id and t.kind = 'sold' and t.status in ('waiting', 'unchecked') for update skip locked;
@@ -1432,7 +1440,9 @@ begin
   for s in select x.* from public.report_signups x where x.email is null and x.opened_at is null
       and exists (select 1 from public.report_texts t where t.signup_id = x.id and t.kind = 'sold' and t.status in ('waiting', 'unchecked')
         and coalesce((select g.status from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.purpose = 'report_first' order by g.created_at desc, g.status = 'failed' limit 1), 'failed') = 'failed'
-        and (select count(*) from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%') < 3)
+        and (select count(*) from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%') < 3
+        and not exists (select 1 from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id and g.purpose = 'report_first' and g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%'
+          and g.created_at > now() - interval '2 hours'))   -- 130: one refused at 11:00 on a Saturday isn't tried again at 11:30: its three tries are for three mornings
       order by x.created_at, x.id for update of x skip locked loop
     if not pg_try_advisory_xact_lock(hashtext('report-texts:' || s.id::text)) then continue; end if;
     select * into r from public.report_texts t where t.signup_id = s.id and t.kind = 'sold' and t.status in ('waiting', 'unchecked') for update skip locked;
@@ -1557,6 +1567,19 @@ end $mm$;$mig$;
     if x is distinct from '101,102,103,104,105,106' then bad := bad || 'THE NUMBER WITH TWO SIGN-UPS GOT ' || coalesce(x, 'none') || '; '; else n_ok := n_ok + 1; end if;
     select left(m.address, 3) into x from public.text_log g join public.market_sales m on m.id = g.sale_ids[1] where g.to_norm = '+642999999391' and g.status = 'queued';
     if x is distinct from '101' then bad := bad || 'THE LINK OPENS ' || coalesce(x, 'none') || ', not the latest; '; else n_ok := n_ok + 1; end if;
+    -- a first text refused at 11:00 waits for the next day, one that ran out of time doesn't (report_signups here: no email, never opened)
+    for n in 7 .. 8 loop
+      insert into public.report_signups (first_name, last_name, mobile, mobile_norm, token_hash, via, net_hash, way_in) values ('Rctest', 'Rcfirst', '029 9999 939' || n, public.crm_norm_value('mobile', '029 9999 939' || n), encode(sha256(('rc-week-' || n)::bytea), 'hex'), 'online', repeat('c', 64), 'texts_page') returning id into id1;
+      ids := ids || id1;
+      insert into public.report_texts (signup_id, kind, status, mobile, mobile_e164, suburb, suburbs, consent_words, consent_at, seen_to) values (id1, 'sold', 'waiting', '029 9999 939' || n, '+64299999939' || n, 'Rcvale', array['Rcvale'], 'RC', now(), now()) returning id into id1;
+      insert into public.text_log (to_norm, body, purpose, status, error, ref_kind, ref_id, created_at) values ('+64299999939' || n, 'RC', 'report_first', 'failed', case n when 7 then 'MessageMedia said 400' else 'Not sent: the day''s run ran out of time, so the next run sends it' end, 'report_texts', id1, now() - interval '30 minutes');
+    end loop;
+    j := public.report_texts_run(); select string_agg(right(e->>'to', 1), ',' order by e->>'to') into x from jsonb_array_elements(j->'texts') e where e->>'purpose' = 'report_first';
+    if x is distinct from '8' then bad := bad || 'HALF PAST, FIRST TEXTS WENT TO ' || coalesce(x, 'none') || '; '; else n_ok := n_ok + 1; end if;
+    update public.text_log set created_at = now() - interval '24 hours' where to_norm in ('+642999999397', '+642999999398');
+    j := public.report_texts_run(); select string_agg(right(e->>'to', 1), ',' order by e->>'to') into x from jsonb_array_elements(j->'texts') e where e->>'purpose' = 'report_first';
+    if x is distinct from '7' then bad := bad || 'THE NEXT MORNING, FIRST TEXTS WENT TO ' || coalesce(x, 'none') || '; '; else n_ok := n_ok + 1; end if;
+    delete from public.text_log where to_norm in ('+642999999397', '+642999999398'); update public.report_texts set status = 'stopped', stopped_at = now(), stop_how = 'reply' where mobile_e164 in ('+642999999397', '+642999999398');
     -- the day's limit: nothing goes, no mark moves, and those left are first the next time
     update public.text_log set status = 'failed' where to_norm like '+64299999939_' and status = 'queued';
     update public.report_texts set pending_to = null where signup_id = any (ids);

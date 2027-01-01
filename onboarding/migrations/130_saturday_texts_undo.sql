@@ -5,7 +5,7 @@ do $x$ begin
   if md5(pg_get_functiondef('public.report_text_sales(text[],jsonb,text)'::regprocedure)) <> '04f37dc531eb6ca1ca14955be2f38d94'
      or md5(pg_get_functiondef('public.report_text_confirm(text[],text)'::regprocedure)) <> '7dafc99862f94b345604ca152d841bfe'
      or md5(pg_get_functiondef('public.report_texts_ask()'::regprocedure)) <> '42c52da85246e22c54b3208c9fc736f0'
-     or md5(pg_get_functiondef('public.report_texts_run()'::regprocedure)) <> 'c98189c97be872c0eb149e522c4f9f6c' then
+     or md5(pg_get_functiondef('public.report_texts_run()'::regprocedure)) <> 'dc5175d80407dbac2d6c1e956d5a409d' then
     raise exception 'One of the sale texts'' functions has changed since this was written. Nothing was undone';
   end if;
 end $x$;

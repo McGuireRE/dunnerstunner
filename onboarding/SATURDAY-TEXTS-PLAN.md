@@ -27,8 +27,13 @@ The Sales library update runs Saturday 6:41pm, after the texts. Unless it moves,
 Local: `tests/data-care-build.sh`, `tests/saturday-texts-build.sh`, then the practice file on st0 and st1.
 
 ## Go-live (needs Tim's "put it live"), in this order, not on a Saturday morning
-1. 129, if not yet. 2. 130. 3. Main (sales-report, sale-texts, front). 4. The same pages to McGuireRE/portal, and texts/index.html to dunnerstunner-home. 5. The sales-report function pinned to the commit, JWT off as now (its emails to Tim only).
+1. 129, if not yet. 2. 130. 3. Main (sales-report, sale-texts, front, and the portal: one line on a person's page). 4. The same pages to McGuireRE/portal, and texts/index.html to dunnerstunner-home. 5. The sales-report function pinned to the commit, JWT off as now (its emails to Tim only).
 Check: `select schedule from cron.job where jobname = 'report-texts-daily'` says `0,30 22,23 * * *`.
 
 ## Undo
 `130_saturday_texts_undo.sql` (before 129's), then the pages and the function.
+
+## Known
+- Someone texted under the old daily rule less than six days before the first Saturday gets nothing that Saturday, and all of it the next.
+- A number that signed up twice: the link opens the right home, but the page behind it lists the suburbs of the one sign-up the link belongs to. Stop texts stops both.
+- A first text the texting company refused is not tried again within two hours, so Saturday's 11:30 doesn't use up one of its three tries.

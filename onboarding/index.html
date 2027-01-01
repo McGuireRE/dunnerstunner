@@ -37884,7 +37884,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-rstxstart]').forEach(b => b.addEventListener('click', async () => {
       if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Only if they\'ve asked you to. Tap again to turn their texts back on'; return; }
       const r = rsGone(b, await leadCall(b, 'agent_report_text_start', { p_signup: b.dataset.rstxstart, p_stop: b.dataset.rstxmark || null }, 'Turning on...'));
-      if (r) redraw(r.going === false ? 'Their texts are back on, but none go to anyone while texting is switched off or paused.' : 'Texts are back on. They get one when a sale is next published in their suburbs.'); }));
+      if (r) redraw(r.going === false ? 'Their texts are back on, but none go to anyone while texting is switched off or paused.' : 'Texts are back on. They get one on Saturday at about 11am if there are new sales in their suburbs.'); }));
   }
   // after: what he is shown once something is saved, the page drawn again with this goal still open
   function goalBodyWire(G, whole) {
