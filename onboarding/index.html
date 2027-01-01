@@ -2159,6 +2159,7 @@ div.apl-l, .apl-l:has(input:disabled) { cursor: default; }
 .pk .apl-row:has(.apl-qty) .apl-l { cursor: default; flex-wrap: wrap; gap: 0 12px; } .pk .apl-row:has(.apl-qty) .apl-w { flex: 1 1 100%; } .pk .apl-row:has(.apl-qty) .apl-p { font-size: 14.5px; color: var(--muted); }
 .pk-one { padding: 10px 0; }
 .pk-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 7px; }
+@media (max-width: 480px) { .pk-chips:has(> :nth-child(4):last-child) { grid-template-columns: 1fr 1fr; } }
 .pk-chips button { min-height: 50px; padding: 5px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; line-height: 1.25; cursor: pointer; }
 .pk-chips button[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--accent-soft); font-weight: 600; }
 .pk-desc { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 6px; } .pk-desc .small { margin: 0; }
@@ -16288,7 +16289,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 //                     Tim recommends, when it isn't a whole package), prep (work from "Before you sell"), pics, quotes (Tim's: a box for each price still to
 //                     come), tim (his screens: says when a list holds older prices), bands, extras, clear, ro, price(plan), note(plan, price), foot (html under
 //                     the total), changed(plan, done) }; answers { set(plan), plan() }
-//     .camp(box, camp, o)   the same list over a campaign's own shape (Your campaign, an agreement): o: { compute, lim, changed }
+//     .camp(box, camp, o)   the same list over a campaign's own shape (Your campaign, an agreement): o: { compute, lim, changed, tim }
 //     .why(plan, price)     where the total comes from, in a line
 (function () {
   window.PACKUI = function (H) {
@@ -16297,10 +16298,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const SHORT = { rc_bronze: 'Bronze', rc_silver: 'Silver', rc_gold: 'Gold', rc_plat: 'Platinum', m_launch: 'Photos', m_pv: 'Photos and video', m_full: 'Plus social video', s1: '1 week', s2: '2 weeks', s3: '3 weeks', tm_lo: 'Up to $400,000', tm_mid: 'To $1 million', tm_hi: 'Over $1 million' };
     const SECS = { Featured: 'Video and television', 'realestate.co.nz upgrades': 'realestate.co.nz upgrade', 'Trade Me': 'Trade Me' };
     const why = (plan, p) => !PACKAGES[plan.base] ? '' : p.saving > 0 ? A.whole(plan) ? `Includes the ${name(plan.base)} package's saving of ${cash(p.saving)}.` : `Held at the ${name(plan.base)} package's price, plus anything added.` : p.items > 0 && !A.whole(plan) ? `Each item at its own price, which comes to less than ${name(plan.base)}.` : '';
-    // how far the page's own bars reach over the list, so the buttons and the total sit clear of them
+    // how far the page's own bars reach over the list, so the buttons and the total sit clear of them (a menu down the side isn't one)
     function bars(el) {
       let r = el.parentElement; while (r && r !== document.body && !/auto|scroll/.test(getComputedStyle(r).overflowY)) r = r.parentElement;
-      const at = (q, side) => Math.max(0, ...[...(r || document).querySelectorAll(q)].map(x => { const c = getComputedStyle(x); return /sticky|fixed/.test(c.position) && x.getClientRects().length ? x.offsetHeight + (parseFloat(c[side]) || 0) : 0; }));
+      const at = (q, side) => Math.max(0, ...[...(r || document).querySelectorAll(q)].map(x => { const c = getComputedStyle(x); return /sticky|fixed/.test(c.position) && x.getClientRects().length && x.offsetHeight < innerHeight / 2 ? x.offsetHeight + (parseFloat(c[side]) || 0) : 0; }));
       el.style.setProperty('--pk-top', at('header.top, .apv-top, .bd-top, .cp-over-top', 'top') + 'px'); el.style.setProperty('--pk-bot', at('.actions, .pnav', 'bottom') + 'px');
     }
 
@@ -16393,7 +16394,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const as = p => { const items = Object.assign({}, p.sel), quoted = Object.assign({}, odd, Object.fromEntries(Object.entries(p.quoted || {}).map(([k, v]) => [k, String(v)]))); delete items.lim; Object.keys(quoted).forEach(k => { if (!items[k]) delete quoted[k]; });
         return Object.assign({ pkg: p.base || null, band: p.band, items, extras: p.extras || [], quoted, override: p.override || '' }, p.book ? { book: p.book } : {}); };
       const price = p => { const c = o.compute(as(p)), r = n => Math.round(n * 100) / 100; return !c.lines.length ? { total: 0, items: 0, saving: 0, ask: 0, none: 'Nothing chosen yet.' } : { total: c.overridden ? c.total : r(c.total + o.lim), items: r(c.itemsTotal + o.lim), saving: c.saving, ask: c.lines.filter(l => l.poa).length, over: c.overridden, line: c.total }; };
-      return list({ host: box, plan, packs: Object.keys(PACKAGES), quotes: true, tim: true, bands: true, extras: true, clear: true, refused: odd, price,
+      return list({ host: box, plan, packs: Object.keys(PACKAGES), quotes: true, tim: o.tim !== false, bands: true, extras: true, clear: true, refused: odd, price,
         note: (p, x) => x.over ? `The items come to ${cash(x.items)}. The LIM is on its own line.` : `${why(p, x)} The ${cash(o.lim)} LIM is on its own line, so the marketing line is ${cash(x.line)}.`.trim(),
         changed: (p, done) => { const n = clone(as(p)); if (!n.book) delete camp.book; Object.keys(odd).forEach(k => { if ((p.quoted || {})[k]) delete odd[k]; }); Object.assign(camp, n); if (done && o.changed) o.changed(); } });
     }
@@ -21975,9 +21976,9 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     const cur = Object.keys(camp.items || {}).find(k => ITEMS[k] && ITEMS[k].group === 'trademe');
     if (cur && cur !== band) { delete camp.items[cur]; camp.items[band] = 1; }
   }
-  function campaignEditor(box, camp, onChange) {
+  function campaignEditor(box, camp, onChange, beside) {   // beside: the sellers are looking on, so nothing of his own (an older price list) is said
     if (!HAS_CAT) { box.innerHTML = '<p class="small">The price catalogue could not be loaded. Refresh the page.</p>'; return; }
-    PKU.camp(box, camp, { compute: computeCampaign, lim: LIM_IN_PACKAGE, changed: onChange });
+    PKU.camp(box, camp, { compute: computeCampaign, lim: LIM_IN_PACKAGE, changed: onChange, tim: !beside });
   }
 
   function scheduleEditor(box, sch, getStart) {
@@ -26238,7 +26239,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const recS = (C.ap || {}).setup || {}, recP = !C.o.present && !K.was && !K.wait && (PACKAGES[recS.plan] || recS.planSel) ? APL.recommended(recS.plan, K.pkg.band, recS.planSel) : null;
     if (recP) { body.querySelector('#cpPkg').insertAdjacentHTML('beforebegin', `<div class="toolbar" id="cpRec"><button class="btn ghost" type="button">Start with ${recP.base ? esc(APL.title(recP)) + ', as' : 'what'} the appraisal recommends</button></div>`);
       body.querySelector('#cpRec button').addEventListener('click', () => { body.querySelector('#cpRec').remove(); K.take(APL.toPackage(recP)); cpSave(K); }); }
-    const ed = () => campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => cpSave(K)); K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
+    const ed = () => campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => cpSave(K), C.o.present); K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
   }
   const cpHeldHTML = held => held.length ? `<div class="card cp-warn no-print" id="cpHeldX"><p><strong>Held back from the sellers:</strong> ${held.map(x => `"${esc(x)}"`).join(', ')}. ${held.length === 1 ? 'The name reads' : 'The names read'} like a price or a fee, and they never see those here. Change the name in Marketing package and they'll see it.</p></div>` : '';
   // where the package has got to, on the page if it is open there

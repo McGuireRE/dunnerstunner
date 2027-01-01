@@ -62,7 +62,7 @@ let X;
 
   // ── D. Marketing package ──
   await step(p, 'package'); expect(p.url().endsWith('/campaign/package') && await text(p, '#cpPkgState') === 'Nothing chosen yet.' && /new agreement for this home starts from this package/.test(await text(p, '#cpPkgNote')), 'nothing chosen until he does: ' + p.url());
-  await p.click('#cpPkg [data-pkg="premium"]'); await wait(p, 500); await p.evaluate(() => document.querySelector('#cpPkg details').open = true); await p.evaluate(() => [...document.querySelectorAll('#cpPkg [data-item]')].find(x => !x.checked && !x.disabled).click()); await wait(p, 500);
+  await p.click('#cpPkg [data-pkg="premium"]'); await wait(p, 500); await p.evaluate(() => [...document.querySelectorAll('#cpPkg [data-tick]')].find(x => !x.checked && !x.disabled).click()); await wait(p, 500);
   let k = (await tl(p)).t.campaign_package; expect(k && k.pkg === 'premium' && Object.keys(k.items).length > 3 && await text(p, '#cpPkgState') === 'Saved.', 'saved as he goes: ' + JSON.stringify(k)); await shot(p, '#cpBody', 'package_390_light');
   await p.evaluate(() => localStorage.setItem('mockOffline', '1')); await p.fill('#cbOverride', '7000'); await p.locator('#cbOverride').blur(); await wait(p, 500); expect(/no signal/.test(await text(p, '#cpPkgState')), 'no signal: said, with Try again: ' + await text(p, '#cpPkgState')); await p.evaluate(() => localStorage.removeItem('mockOffline')); await p.click('#cpPkgState button'); await wait(p, 500); k = (await tl(p)).t.campaign_package; expect(k.override === '7000', 'then it saves');
   // a new agreement starts from it; the agreement's own copy is its own

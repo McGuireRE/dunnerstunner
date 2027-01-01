@@ -7,7 +7,7 @@
 //                     Tim recommends, when it isn't a whole package), prep (work from "Before you sell"), pics, quotes (Tim's: a box for each price still to
 //                     come), tim (his screens: says when a list holds older prices), bands, extras, clear, ro, price(plan), note(plan, price), foot (html under
 //                     the total), changed(plan, done) }; answers { set(plan), plan() }
-//     .camp(box, camp, o)   the same list over a campaign's own shape (Your campaign, an agreement): o: { compute, lim, changed }
+//     .camp(box, camp, o)   the same list over a campaign's own shape (Your campaign, an agreement): o: { compute, lim, changed, tim }
 //     .why(plan, price)     where the total comes from, in a line
 (function () {
   window.PACKUI = function (H) {
@@ -16,10 +16,10 @@
     const SHORT = { rc_bronze: 'Bronze', rc_silver: 'Silver', rc_gold: 'Gold', rc_plat: 'Platinum', m_launch: 'Photos', m_pv: 'Photos and video', m_full: 'Plus social video', s1: '1 week', s2: '2 weeks', s3: '3 weeks', tm_lo: 'Up to $400,000', tm_mid: 'To $1 million', tm_hi: 'Over $1 million' };
     const SECS = { Featured: 'Video and television', 'realestate.co.nz upgrades': 'realestate.co.nz upgrade', 'Trade Me': 'Trade Me' };
     const why = (plan, p) => !PACKAGES[plan.base] ? '' : p.saving > 0 ? A.whole(plan) ? `Includes the ${name(plan.base)} package's saving of ${cash(p.saving)}.` : `Held at the ${name(plan.base)} package's price, plus anything added.` : p.items > 0 && !A.whole(plan) ? `Each item at its own price, which comes to less than ${name(plan.base)}.` : '';
-    // how far the page's own bars reach over the list, so the buttons and the total sit clear of them
+    // how far the page's own bars reach over the list, so the buttons and the total sit clear of them (a menu down the side isn't one)
     function bars(el) {
       let r = el.parentElement; while (r && r !== document.body && !/auto|scroll/.test(getComputedStyle(r).overflowY)) r = r.parentElement;
-      const at = (q, side) => Math.max(0, ...[...(r || document).querySelectorAll(q)].map(x => { const c = getComputedStyle(x); return /sticky|fixed/.test(c.position) && x.getClientRects().length ? x.offsetHeight + (parseFloat(c[side]) || 0) : 0; }));
+      const at = (q, side) => Math.max(0, ...[...(r || document).querySelectorAll(q)].map(x => { const c = getComputedStyle(x); return /sticky|fixed/.test(c.position) && x.getClientRects().length && x.offsetHeight < innerHeight / 2 ? x.offsetHeight + (parseFloat(c[side]) || 0) : 0; }));
       el.style.setProperty('--pk-top', at('header.top, .apv-top, .bd-top, .cp-over-top', 'top') + 'px'); el.style.setProperty('--pk-bot', at('.actions, .pnav', 'bottom') + 'px');
     }
 
@@ -27,7 +27,7 @@
       let pics = {}, undo = null, only = false; const refused = Object.assign({}, E.refused), ro = !!E.ro, price = E.price || A.price, sel = () => E.plan.sel, on = id => !!sel()[id], book = () => A.bookOf(E.plan), fromBook = E.book || A.now();
       const bare = p => Object.assign({}, p, { prep: [] }), pure = p => A.pure(bare(p)), quoted = k => (E.plan.quoted || {})[k];
       E.host.innerHTML = `<div class="pk"><div class="pk-top" data-pk="top"></div><p class="small pk-old" data-pk="old" hidden></p><div id="aplList" data-pk="list"></div><div class="apl-tot" data-pk="foot"><div id="aplTot" role="status"></div>${E.foot || ''}</div></div>`;
-      const at = k => E.host.querySelector(`[data-pk="${k}"]`), put = (k, h) => { const e = at(k); if (e.dataset.was !== h) { e.innerHTML = h; e.dataset.was = h; } };
+      const at = k => E.host.querySelector(`[data-pk="${k}"]`), drawn = {}, put = (k, h) => { if (drawn[k] !== h) { at(k).innerHTML = h; drawn[k] = h; } };
       const picBtn = id => { const k = A.PIC_OF[id]; return k && pics[k] ? `<button type="button" class="apl-pic" data-pic="${esc(k)}" aria-label="See an example: ${esc(A.PICS.find(x => x[0] === k)[1])}"><img src="${esc(pics[k])}" alt=""></button>` : ''; };
       const quoteBox = k => E.quotes ? `<label class="apl-q"><span>${k in refused ? 'One amount, please, such as 450' : 'Quote, incl. GST'}</span><input type="text" inputmode="decimal" data-nodirty data-quote="${esc(k)}" maxlength="10" value="${esc(k in refused ? refused[k] : quoted(k) || '')}"${k in refused ? ' aria-invalid="true"' : ''} placeholder="$"></label>` : '';
       const words = (t, d, p) => `<span class="apl-w"><span class="apl-t">${esc(t)}</span>${d ? `<span class="small">${esc(d)}</span>` : ''}</span>${p == null ? '' : `<span class="apl-p">${esc(p)}</span>`}`;
@@ -62,7 +62,7 @@
       function foot() {
         const p = price(E.plan), n = E.note ? E.note(E.plan, p) : why(E.plan, p); E.host.querySelector('#aplTot').innerHTML = p.none ? `<span>${esc(p.none)}</span>` : `<strong class="apl-n">${esc(cash(p.total))}</strong> <span>${p.over ? 'agreed, ' : ''}incl. GST${asks(p)}</span>${n ? `<span class="small">${esc(n)}</span>` : ''}`;
         const t = E.tim && !ro && book() < A.now() ? price(A.today(E.plan)) : null, o = at('old'); o.hidden = !t || t.total === p.total;
-        const h = o.hidden ? '' : `Kept at the prices it was chosen at. At today's prices it would be ${esc(cash(t.total))}. <button type="button" class="pk-l" data-today>Use today's prices</button>`; if (o.dataset.was !== h) { o.innerHTML = h; o.dataset.was = h; }
+        const h = o.hidden ? '' : `Kept at the prices it was chosen at. At today's prices it would be ${esc(cash(t.total))}. <button type="button" class="pk-l" data-today>Use today's prices</button>`; put('old', h);
       }
       function draw(focus) { const a = at('list').querySelector('[data-always]'); if (a) E.allOpen = a.open; put('top', top()); put('list', secs()); foot(); bars(E.host.firstElementChild);
         if (focus) { const f = E.host.querySelector(focus); if (f && !f.disabled) f.focus({ preventScroll: true }); } }
@@ -93,8 +93,8 @@
         if (d.work) { const w = E.prep[+d.work], L = (E.plan.prep || []).filter(x => x !== w); return go(Object.assign({}, E.plan, { prep: t.checked ? E.prep.filter(x => x === w || L.includes(x)) : L }), `[data-work="${d.work}"]`); }
         // typed: its own row only, in place. Drawn again, the tick or box he is on his way to would be lost. "450 to 500" isn't an amount: it stays, and says so
         if (d.quote) { const k = d.quote, g = quoted(k), li = t.closest('li'), bad = !!t.value.trim() && !g; if (bad) refused[k] = t.value; else delete refused[k];
-          li.querySelector('.apl-p').textContent = g ? cash(g) : 'Quote'; t.closest('.apl-q').querySelector('span').textContent = bad ? 'One amount, please, such as 450' : 'Quote, incl. GST'; if (!bad) t.value = g || ''; t[bad ? 'setAttribute' : 'removeAttribute']('aria-invalid', 'true'); delete at('list').dataset.was; E.changed(E.plan, true); return; }
-        if (t.id === 'cbOverride' || d.xname || d.xprice) { typed(t); put('top', top()); delete at('list').dataset.was; E.changed(E.plan, true); }
+          li.querySelector('.apl-p').textContent = g ? cash(g) : 'Quote'; t.closest('.apl-q').querySelector('span').textContent = bad ? 'One amount, please, such as 450' : 'Quote, incl. GST'; if (!bad) t.value = g || ''; t[bad ? 'setAttribute' : 'removeAttribute']('aria-invalid', 'true'); delete drawn.list; E.changed(E.plan, true); return; }
+        if (t.id === 'cbOverride' || d.xname || d.xprice) { typed(t); put('top', top()); delete drawn.list; E.changed(E.plan, true); }
       };
       function typed(t) { const d = t.dataset, v = t.value.trim(); if (t.id === 'cbOverride') return soft(Object.assign({}, E.plan, { override: v })); const n = +(d.xname || d.xprice); soft(Object.assign({}, E.plan, { extras: E.plan.extras.map((x, i) => i === n ? Object.assign({}, x, { [d.xname ? 'name' : 'price']: v }) : x) })); }
       E.host.oninput = e => { const t = e.target, d = t.dataset; if (ro) return; if (t.id === 'cbOverride' || d.xname || d.xprice) return typed(t); if (!d.quote) return;
@@ -112,7 +112,7 @@
       const as = p => { const items = Object.assign({}, p.sel), quoted = Object.assign({}, odd, Object.fromEntries(Object.entries(p.quoted || {}).map(([k, v]) => [k, String(v)]))); delete items.lim; Object.keys(quoted).forEach(k => { if (!items[k]) delete quoted[k]; });
         return Object.assign({ pkg: p.base || null, band: p.band, items, extras: p.extras || [], quoted, override: p.override || '' }, p.book ? { book: p.book } : {}); };
       const price = p => { const c = o.compute(as(p)), r = n => Math.round(n * 100) / 100; return !c.lines.length ? { total: 0, items: 0, saving: 0, ask: 0, none: 'Nothing chosen yet.' } : { total: c.overridden ? c.total : r(c.total + o.lim), items: r(c.itemsTotal + o.lim), saving: c.saving, ask: c.lines.filter(l => l.poa).length, over: c.overridden, line: c.total }; };
-      return list({ host: box, plan, packs: Object.keys(PACKAGES), quotes: true, tim: true, bands: true, extras: true, clear: true, refused: odd, price,
+      return list({ host: box, plan, packs: Object.keys(PACKAGES), quotes: true, tim: o.tim !== false, bands: true, extras: true, clear: true, refused: odd, price,
         note: (p, x) => x.over ? `The items come to ${cash(x.items)}. The LIM is on its own line.` : `${why(p, x)} The ${cash(o.lim)} LIM is on its own line, so the marketing line is ${cash(x.line)}.`.trim(),
         changed: (p, done) => { const n = clone(as(p)); if (!n.book) delete camp.book; Object.keys(odd).forEach(k => { if ((p.quoted || {})[k]) delete odd[k]; }); Object.assign(camp, n); if (done && o.changed) o.changed(); } });
     }

@@ -18,7 +18,7 @@ const is = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) errs.push
     const k = await K.kit(b, errs, { scheme }), p = k.p, expect = (c, m) => { if (!c) errs.push(scheme + ': ' + m); };
     const shot = async n => { await p.evaluate(() => scrollTo(0, 0)); await p.screenshot({ path: `${OUT}steps_${n}_${scheme}.png` }); };
     const fine = async w => { expect(!(await k.side()), 'sideways scroll: ' + w); expect(!/\u2014/.test(await p.evaluate(() => document.getElementById('main').innerText)), w + ': an em dash'); };
-    const pick = (n, v) => p.click(`label:has(input[name="${n}"][value="${v}"])`), next = async ms => { await p.click('#next'); await k.wait(ms || 2600); };
+    const pick = (n, v) => p.click(n === 'apsPlan' ? `#apsPlan [data-pkg="${v}"]` : `label:has(input[name="${n}"][value="${v}"])`), next = async ms => { await p.click('#next'); await k.wait(ms || 2600); };
     const heads = () => p.evaluate(() => [...document.querySelectorAll('#stPage h2')].filter(h => h.offsetParent).map(h => h.textContent.trim())), at = k.where;
     const s = K.seed(); s.property_documents = []; await k.signIn(s); await k.go('appraisals/new/' + ID.P14, 1500);
     // a new appraisal opens at step 1

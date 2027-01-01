@@ -139,7 +139,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   expect(await p.evaluate(() => !document.querySelector('#apsW_closingFeeErr') && !document.querySelector('#apsW_closing').hasAttribute('aria-invalid')), 'the error clears once the fee words are gone');
   // the blurb may talk about fees in words
   await p.fill('#apsCloseBlurb', NEW);
-  await p.evaluate(() => { const r = document.querySelector('input[name="apsPlan"]'); if (r && !document.querySelector('input[name="apsPlan"]:checked')) r.click(); });
+  await p.evaluate(() => { const r = document.querySelector('#apsPlan [data-pkg]'); if (r && !document.querySelector('#apsPlan [aria-pressed="true"][data-pkg], #apsPlan [data-pkg].mix')) r.click(); });
   await click(p, '#apsSave'); await wait(p, 1500);
   d = await db(p); let R = d.appraisal_views[0];
   expect(R.setup.words.price === 'RB What buyers are likely to pay' && R.setup.closer.heading === 'RB When you are ready' && R.setup.note === 'RB a note kept through the error.'

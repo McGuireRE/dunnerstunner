@@ -6,7 +6,7 @@ const errs = [];
   const b = await K.chromium.launch();
   await Promise.all(['light', 'dark'].map(async scheme => {
     const k = await K.kit(b, errs, { scheme }), p = k.p, expect = (c, m) => { if (!c) errs.push(scheme + ': ' + m); };
-    const line = () => k.text('#pKeepLine'), val = s => p.inputValue(s), pick = (n, v) => p.click(`label:has(input[name="${n}"][value="${v}"])`);
+    const line = () => k.text('#pKeepLine'), val = s => p.inputValue(s), pick = (n, v) => p.click(n === 'apsPlan' ? `#apsPlan [data-pkg="${v}"]` : `label:has(input[name="${n}"][value="${v}"])`);
     const fine = async w => { expect(!(await k.side()), 'sideways scroll: ' + w); expect(!/\u2014/.test(await p.evaluate(() => document.getElementById('main').innerText)), w + ': an em dash'); };
     const s = K.seed(); await k.signIn(s); await k.go('', 800); const made = await k.rpc('agent_appraisal_create', { p_property: ID.P14, p_address: null, p_kind: 'standard' }), id = made.data.appraisal_id, at = `appraisals/${id}/setup`;
     const av = async () => (await k.db()).appraisal_views.find(x => x.id === id), type = async (sel, t) => { await p.click(sel); await p.keyboard.press('Control+End'); await p.keyboard.type(t); };

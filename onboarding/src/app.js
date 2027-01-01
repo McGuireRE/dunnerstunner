@@ -475,9 +475,9 @@
     const cur = Object.keys(camp.items || {}).find(k => ITEMS[k] && ITEMS[k].group === 'trademe');
     if (cur && cur !== band) { delete camp.items[cur]; camp.items[band] = 1; }
   }
-  function campaignEditor(box, camp, onChange) {
+  function campaignEditor(box, camp, onChange, beside) {   // beside: the sellers are looking on, so nothing of his own (an older price list) is said
     if (!HAS_CAT) { box.innerHTML = '<p class="small">The price catalogue could not be loaded. Refresh the page.</p>'; return; }
-    PKU.camp(box, camp, { compute: computeCampaign, lim: LIM_IN_PACKAGE, changed: onChange });
+    PKU.camp(box, camp, { compute: computeCampaign, lim: LIM_IN_PACKAGE, changed: onChange, tim: !beside });
   }
 
   function scheduleEditor(box, sch, getStart) {
@@ -4738,7 +4738,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const recS = (C.ap || {}).setup || {}, recP = !C.o.present && !K.was && !K.wait && (PACKAGES[recS.plan] || recS.planSel) ? APL.recommended(recS.plan, K.pkg.band, recS.planSel) : null;
     if (recP) { body.querySelector('#cpPkg').insertAdjacentHTML('beforebegin', `<div class="toolbar" id="cpRec"><button class="btn ghost" type="button">Start with ${recP.base ? esc(APL.title(recP)) + ', as' : 'what'} the appraisal recommends</button></div>`);
       body.querySelector('#cpRec button').addEventListener('click', () => { body.querySelector('#cpRec').remove(); K.take(APL.toPackage(recP)); cpSave(K); }); }
-    const ed = () => campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => cpSave(K)); K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
+    const ed = () => campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => cpSave(K), C.o.present); K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
   }
   const cpHeldHTML = held => held.length ? `<div class="card cp-warn no-print" id="cpHeldX"><p><strong>Held back from the sellers:</strong> ${held.map(x => `"${esc(x)}"`).join(', ')}. ${held.length === 1 ? 'The name reads' : 'The names read'} like a price or a fee, and they never see those here. Change the name in Marketing package and they'll see it.</p></div>` : '';
   // where the package has got to, on the page if it is open there

@@ -2151,6 +2151,7 @@ div.apl-l, .apl-l:has(input:disabled) { cursor: default; }
 .pk .apl-row:has(.apl-qty) .apl-l { cursor: default; flex-wrap: wrap; gap: 0 12px; } .pk .apl-row:has(.apl-qty) .apl-w { flex: 1 1 100%; } .pk .apl-row:has(.apl-qty) .apl-p { font-size: 14.5px; color: var(--muted); }
 .pk-one { padding: 10px 0; }
 .pk-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 7px; }
+@media (max-width: 480px) { .pk-chips:has(> :nth-child(4):last-child) { grid-template-columns: 1fr 1fr; } }
 .pk-chips button { min-height: 50px; padding: 5px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; line-height: 1.25; cursor: pointer; }
 .pk-chips button[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--accent-soft); font-weight: 600; }
 .pk-desc { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 6px; } .pk-desc .small { margin: 0; }

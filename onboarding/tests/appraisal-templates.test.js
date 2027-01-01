@@ -298,7 +298,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   d = await db(p); const nD = d.appraisal_views.filter(v => v.property_id === P1 && v.id !== AV)[0];
   expect(nD && nD.setup.note === 'RB-LATER a later letter.' && nD.setup.template.id === rest0.id, 'a new appraisal takes the template as it is now');
   // written in Rbvale (the rest of Dunedin): no mention of where Tim lives
-  await p.fill('#apsLo0', '500000'); await p.fill('#apsHi0', '540000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"]').click(); });
+  await p.fill('#apsLo0', '500000'); await p.fill('#apsHi0', '540000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"], #apsPlan [data-pkg]').click(); });
   await click(p, '#apsSave'); await wait(p, 1200);
   d = await db(p); const nD2 = d.appraisal_views.find(v => v.id === nD.id);
   expect(nD2.sections.length && !hasDal(nD2), 'Rest of Dunedin in Rbvale: written without the Dalmore line');
@@ -316,7 +316,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   await click(p, '#apsNewAddr'); await wait(p, 1800);
   await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500);
   expect(await p.evaluate(() => document.querySelector('#apsSuburb').value) === 'Dalmore', 'the set-up reads Dalmore from the address');
-  await p.fill('#apsLo0', '700000'); await p.fill('#apsHi0', '760000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"]').click(); });
+  await p.fill('#apsLo0', '700000'); await p.fill('#apsHi0', '760000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"], #apsPlan [data-pkg]').click(); });
   await click(p, '#apsSave'); await wait(p, 1200);
   d = await db(p); const nE = d.appraisal_views.find(v => v.address === 'RB 9 Hilltop Road Dalmore Dunedin');
   expect(nE && nE.setup.template.id === rest0.id && hasDal(nE), 'a Dalmore address with no commas, from Rest of Dunedin: the Dalmore line on the appraisal');

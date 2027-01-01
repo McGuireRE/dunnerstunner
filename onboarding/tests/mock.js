@@ -2754,7 +2754,7 @@ const apRows=v=>Array.isArray(v)?v.filter(Array.isArray).map(r=>r.map(c=>typeof 
 const apObjs=(v,f)=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'&&!Array.isArray(x)).map(f):[];
 const apStripU=o=>{ if(Array.isArray(o)) return o.map(apStripU); if(o&&typeof o==='object'){ const r={}; Object.entries(o).forEach(([k,v])=>{ if(v!==undefined&&v!==null) r[k]=apStripU(v); }); return r; } return o; };
 // 132: price_book (one whole number from 1 to 99) and plan_ticks ({ item: how many }); localStorage mockNo132 = '1': the database before it
-const no132=()=>localStorage.getItem('mockNo132')==='1', apBook=v=>typeof v==='number'&&Number.isInteger(v)&&v>=1&&v<=99?v:null;
+const no132=()=>typeof localStorage!=='undefined'&&localStorage.getItem('mockNo132')==='1', apBook=v=>typeof v==='number'&&Number.isInteger(v)&&v>=1&&v<=99?v:null;
 const apTicks=v=>{ const e=Object.entries(v&&typeof v==='object'&&!Array.isArray(v)?v:{}).filter(([k,n])=>/^[A-Za-z0-9_]{1,40}$/.test(k)&&apBook(n)); return e.length?Object.fromEntries(e):undefined; };
 function apSecClean(s){ if(!s||typeof s!=='object'||Array.isArray(s)) return null; const t=s.type; let o;
   if(['heading','note','byline'].includes(t)) o={text:apS(s.text)}; else if(t==='para') o={text:apS(s.text),cls:apS(s.cls)}; else if(t==='list') o={items:apLines(s.items),ordered:apB(s.ordered)};
