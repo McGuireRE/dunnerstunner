@@ -2982,6 +2982,27 @@ button.ps-row:hover { border-color: var(--accent); }
   body.pnav-on #ldList:has(> #ldPv) > #ldTop { display: contents; } body.pnav-on #ldList:has(> #ldPv) > #ldTop > .ld-tabs { flex: 0 1 auto; order: 1; margin-top: 12px; } body.pnav-on #ldList:has(> #ldPv) > #ldTop > :is(.lt-k, .lt-scroll) { order: 2; }
   body.pnav-on main:has(> #pnPage) { max-width: 1180px; } body:has(main > #pnPage) .p-up-row { max-width: 1180px; }
   body.pnav-on #pnPage { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 28px; align-items: start; } body.pnav-on #pnTop { grid-column: 1 / -1; } body.pnav-on #pnPage .pm-map { height: min(62vh, 620px); } body.pnav-on #pnList { margin-top: 52px; } }
+/* Wide is the normal shape (Tim, 1 January 2027: "i want this change to be site wide"; sellers' and buyers' pages too: "a wider format is fine. a second column is also
+   fine for stuff such as property description data imported"). From 900 px up (a laptop, a monitor, a tablet on its side) every page has the 1180 px frame with nothing to opt
+   in to; under that (phones, a tablet upright) and on paper nothing changes. A page that should stay narrower says so here. In a page's markup, .wc holds a left stack (.wc-l)
+   and a right one (.wc-r): plain blocks one under the other on a phone, side by side here. Words keep a comfortable line, and a signature pad the size it has always had. */
+@media screen and (min-width: 900px) {
+  main, .top-inner, .actions-in, .p-up-row, .tr-note, .tr-help, .off-bar, .cap-sent { max-width: 1180px; }
+  .wc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; align-items: start; }
+  .wc > * { min-width: 0; }
+  .wc > * > :first-child { margin-top: 0; }
+  /* words: about 90 letters a line */
+  :is(.view-pad, .screen, .pfold-b, .card, .in) > :is(p, ul:not([class]), ol:not([class])) { max-width: 760px; }
+  /* boxes and buttons that stand alone on a page don't stretch across it */
+  :is(.view-pad, .screen) > :is(input, select, textarea, .row2, .chip-row) { max-width: 760px; }
+  .card:has(.sig-wrap) { max-width: 608px; }
+  .sig-wrap { max-width: 608px; }
+  .actions-in { justify-content: space-between; } .actions-in .btn.primary { flex: 0 1 380px; margin-left: auto; }
+  /* a message, a sign-in or a code: one short thing in the middle */
+  main:has(> .login-card) { max-width: 640px; }
+  /* the sellers' own copy of an appraisal is as wide as the one Tim presents */
+  main:has(> #apvVendor) { max-width: 920px; }
+}
 /* Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Only Tim's portal pages (body.pnav-on, the portal menu showing),
    only from 900 px up. Phones, tablets upright, vendor and buyer pages, signing, sealed and print pages are untouched. */
 @media (min-width: 900px) {
