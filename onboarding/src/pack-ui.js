@@ -7,7 +7,8 @@
 //                     Tim recommends, when it isn't a whole package), prep (work from "Before you sell"), pics, quotes (Tim's: a box for each price still to
 //                     come), tim (his screens: says when a list holds older prices), bands, extras, clear, ro, price(plan), note(plan, price), foot (html under
 //                     the total), changed(plan, done) }; answers { set(plan), plan() }
-//     .camp(box, camp, o)   the same list over a campaign's own shape (Your campaign, an agreement): o: { compute, lim, changed, tim }
+//     .camp(box, camp, o)   the same list over a campaign's own shape (Your campaign, an agreement): o: { compute, lim, changed, tim, own, setOwn (an agreement
+//                     keeps who supplies the LIM in its costs on signing, not in the campaign: read from there, and told of a change) }
 //     .why(plan, price)     where the total comes from, in a line
 (function () {
   window.PACKUI = function (H) {
@@ -34,11 +35,15 @@
       const picBtn = id => { const k = A.PIC_OF[id]; return k && pics[k] ? `<button type="button" class="apl-pic" data-pic="${esc(k)}" aria-label="See an example: ${esc(A.PICS.find(x => x[0] === k)[1])}"><img src="${esc(pics[k])}" alt=""></button>` : ''; };
       const quoteBox = k => E.quotes ? `<label class="apl-q"><span>${k in refused ? 'One amount, please, such as 450' : 'Quote, incl. GST'}</span><input type="text" inputmode="decimal" data-nodirty data-quote="${esc(k)}" maxlength="10" value="${esc(k in refused ? refused[k] : quoted(k) || '')}"${k in refused ? ' aria-invalid="true"' : ''} placeholder="$"></label>` : '';
       const words = (t, d, p) => `<span class="apl-w"><span class="apl-t">${esc(t)}</span>${d ? `<span class="small">${esc(d)}</span>` : ''}</span>${p == null ? '' : `<span class="apl-p">${esc(p)}</span>`}`;
+      // who supplies the LIM: asked, never just ticked off
+      const limRow = i => { const own = A.limOwn(E.plan), b = (k, t, p) => ro && own !== (k === 'own') ? '' : `<button type="button" data-lim="${k}" aria-pressed="${own === (k === 'own')}"${ro ? ' disabled' : ''}>${t}<small>${esc(cash(p))}</small></button>`;
+        return `<li class="pk-one" data-item="lim"><span class="apl-t">${esc(i.name)}</span><div class="pk-chips" role="group" aria-label="${esc(i.name)}">${b('tim', 'Tim orders it', A.unit('lim', sel(), book()))}${b('own', E.tim ? 'They\'ll supply it' : 'I\'ll supply it', 0)}</div></li>`; };
       function row(i) {
+        if (i.id === 'lim') return limRow(i);
         const n = sel()[i.id] || 0; if ((only || ro) && !n) return '';
         if (i.qty) return `<li class="apl-row${n ? ' on' : ''}" data-item="${esc(i.id)}"><div class="apl-l">${words(i.name, cash(A.unit(i.id, sel(), book())) + ' each')}</div>${picBtn(i.id)}<div class="apl-qty"><button type="button" data-step="-1" aria-label="One fewer: ${esc(i.name)}"${ro || !n ? ' disabled' : ''}>−</button><span role="status" aria-label="${esc(plural(n, i.unit[0]))}">${n}</span><button type="button" data-step="1" aria-label="One more: ${esc(i.name)}"${ro || n >= i.max ? ' disabled' : ''}>+</button></div></li>`;
-        const off = !A.open(sel(), i.id), d = off ? on('rc_plat') ? 'Platinum already includes it' : 'Goes with Bronze, Silver or Gold' : i.required ? 'In every campaign' : i.group === 'trademe' ? '' : i.desc || '';
-        return `<li class="apl-row${n ? ' on' : ''}" data-item="${esc(i.id)}"><label class="apl-l"><input type="checkbox" data-nodirty data-tick="${esc(i.id)}"${n ? ' checked' : ''}${ro || off || i.required ? ' disabled' : ''}>${words(i.name, d, i.poa ? quoted(i.id) ? cash(quoted(i.id)) : 'Quote' : off ? '' : cash(A.unit(i.id, sel(), book())))}</label>${picBtn(i.id)}${i.poa && n ? quoteBox(i.id) : ''}</li>`;
+        const off = !A.open(sel(), i.id), d = off ? on('rc_plat') ? 'Platinum already includes it' : 'Goes with Bronze, Silver or Gold' : i.group === 'trademe' ? '' : i.desc || '';
+        return `<li class="apl-row${n ? ' on' : ''}" data-item="${esc(i.id)}"><label class="apl-l"><input type="checkbox" data-nodirty data-tick="${esc(i.id)}"${n ? ' checked' : ''}${ro || off ? ' disabled' : ''}>${words(i.name, d, i.poa ? quoted(i.id) ? cash(quoted(i.id)) : 'Quote' : off ? '' : cash(A.unit(i.id, sel(), book())))}</label>${picBtn(i.id)}${i.poa && n ? quoteBox(i.id) : ''}</li>`;
       }
       // an either-or group as a row of buttons
       function one(L) {
@@ -57,9 +62,9 @@
         return L.join('') + `<details class="apl-sec"${E.allOpen ? ' open' : ''} data-always><summary><span>Always included, no charge</span></summary><ul class="apl-list">${CATALOGUE[0].items.map(i => `<li>${esc(i.name)}</li>`).join('')}</ul></details>`;
       }
       function top() {
-        const k0 = E.plan.base, mixed = !pure(E.plan) || !!String(E.plan.override || '').trim(), away = E.rec && JSON.stringify(Object.entries(E.rec.sel).sort()) !== JSON.stringify(Object.entries(sel()).sort());
+        const k0 = E.plan.base, mixed = !pure(E.plan) || !!String(E.plan.override || '').trim(), own = A.limOwn(E.plan), away = E.rec && JSON.stringify(Object.entries(A.withLim(E.rec, own).sel).sort()) !== JSON.stringify(Object.entries(sel()).sort());
         const btn = (d, t, x) => `<button type="button" class="pk-l" ${d}${x || ''}>${t}</button>`;
-        return `${E.packs.length ? `<div class="pk-packs" role="group" aria-label="Packages">${E.packs.map(k => { const me = k === k0; return `<button type="button" data-pkg="${k}" aria-pressed="${me && !mixed}"${me && mixed ? ' class="mix"' : ''}>${esc(name(k))}<small>${me && mixed ? 'changed' : esc(cash(A.packTotal(k, band(), me ? book() : fromBook)))}</small></button>`; }).join('')}</div>` : ''}
+        return `${E.packs.length ? `<div class="pk-packs" role="group" aria-label="Packages">${E.packs.map(k => { const me = k === k0; return `<button type="button" data-pkg="${k}" aria-pressed="${me && !mixed}"${me && mixed ? ' class="mix"' : ''}>${esc(name(k))}<small>${me && mixed ? 'changed' : esc(cash(A.packTotal(k, band(), me ? book() : fromBook, own)))}</small></button>`; }).join('')}</div>` : ''}
           ${ro ? '' : `<div class="pk-un"><span role="status">${undo ? `${esc(undo.say)} ${btn('data-undo', 'Undo')}` : away ? btn('data-rec', 'Back to what Tim recommends') : esc(E.line || '')}</span>${E.clear ? btn('data-pkg=""', 'Clear') : ''}${btn('data-only', only ? 'Show everything' : 'Show only ticked', ` aria-pressed="${only}"`)}</div>`}`;
       }
       function foot() {
@@ -70,21 +75,22 @@
       function draw(focus) { const a = at('list').querySelector('[data-always]'); if (a) E.allOpen = a.open; put('top', top()); put('list', secs()); foot(); bars(E.host.firstElementChild);
         if (focus) { const f = E.host.querySelector(focus); if (f && !f.disabled) f.focus({ preventScroll: true }); } }
       const go = (p, focus, keep) => { if (!keep) undo = null; E.plan = p; draw(focus); E.changed(p, true); }, soft = p => { E.plan = p; if (undo) { undo = null; put('top', top()); } foot(); E.changed(p, false); };   // typed since: an Undo would take that off too, so it goes
-      // a package: its ticks go on in place of what was there. Items he typed in and work from "Before you sell" stay, with their prices
+      // a package: its ticks go on in place of what was there. Who supplies the LIM, items he typed in and work from "Before you sell" stay, with their prices
       function pack(k) {
         const P = E.plan, was = P, over = String(P.override || '').trim(), mine = P.base ? !pure(P) : Object.keys(P.sel).length > 1, again = k && k === P.base && !mine && !over;
-        const q = Object.fromEntries(Object.entries(P.quoted || {}).filter(([x]) => (P.prep || []).includes(x))), next = Object.assign({}, P, A.start(k, P.band, fromBook), { prep: P.prep || [], quoted: q }, E.extras ? { override: '' } : {}); Object.keys(refused).forEach(x => { if (!(P.prep || []).includes(x)) delete refused[x]; });
+        const q = Object.fromEntries(Object.entries(P.quoted || {}).filter(([x]) => (P.prep || []).includes(x))), next = Object.assign({}, P, A.start(k, P.band, fromBook, A.limOwn(P)), { prep: P.prep || [], quoted: q }, E.extras ? { override: '' } : {}); Object.keys(refused).forEach(x => { if (!(P.prep || []).includes(x)) delete refused[x]; });
         // whatever it takes the place of can be had back in a tap, and at the prices it was at. The same package again, at the same price, changes nothing
         undo = (again ? price(next).total !== price(P).total : P.base || mine || over) ? { plan: was, say: !k ? 'Everything came off.' : again ? 'Now at today\'s prices.' : `${name(k)} ticked.${mine || over ? ' Your changes came off.' : ''}` } : null; go(next, `[data-pkg="${k}"]`, true);
       }
       E.host.onclick = e => {
         const t = e.target.closest('button'); if (!t) return; const d = t.dataset;
         if (d.pic) { const n = A.PICS.find(x => x[0] === d.pic)[1]; return H.look({ items: [{ src: pics[d.pic], alt: n, caption: `${n}: an example, not your home` }], label: 'An example', opener: t }); }
-        if ('pkg' in d) { if (ro) { E.plan = A.start(d.pkg, E.plan.band, fromBook); return draw(`[data-pkg="${d.pkg}"]`); } return pack(d.pkg); }
+        if ('pkg' in d) { if (ro) { E.plan = A.start(d.pkg, E.plan.band, fromBook, A.limOwn(E.plan)); return draw(`[data-pkg="${d.pkg}"]`); } return pack(d.pkg); }
         if (ro) return;
         if ('undo' in d) { const p = undo.plan; return go(p, `[data-pkg="${p.base || ''}"]`); }
         if ('only' in d) { only = !only; return draw('[data-only]'); }
-        if ('rec' in d) return go(Object.assign({}, E.plan, E.rec, { prep: E.plan.prep || [], quoted: E.plan.quoted }), '[data-only]');
+        if (d.lim) return go(A.withLim(E.plan, d.lim === 'own'), `[data-lim="${d.lim}"]`);
+        if ('rec' in d) return go(Object.assign({}, E.plan, A.withLim(E.rec, A.limOwn(E.plan)), { prep: E.plan.prep || [], quoted: E.plan.quoted }), '[data-only]');
         if ('today' in d) { undo = { plan: E.plan, say: 'Now at today\'s prices.' }; return go(A.today(E.plan), '[data-only]', true); }
         if (d.one) { let p = E.plan; if (d.pick) p = A.set(p, d.pick, 1); else { const x = Object.keys(p.sel).find(k => (ITEMS[k] || {}).group === d.one); if (x) p = A.set(p, x, 0); } return go(d.one === 'trademe' && d.pick ? Object.assign({}, p, { band: d.pick }) : p, `[data-one="${d.one}"][data-pick="${d.pick}"]`); }
         if (d.step) { const id = t.closest('[data-item]').dataset.item, n = (sel()[id] || 0) + +d.step; return go(A.set(E.plan, id, n), `[data-item="${id}"] [data-step="${n ? d.step : 1}"]`); }
@@ -113,13 +119,13 @@
     // own line; the list shows both. One with no book was chosen before 1 January 2027 and is still added up as it was then (compute), until he changes its package
     function camp(box, camp, o) {
       const clone = x => JSON.parse(JSON.stringify(x)), odd = {}, q = {}; Object.entries(camp.quoted || {}).forEach(([k, v]) => { const n = A.amount(v); if (n > 0) q[k] = n; else if (String(v || '').trim()) odd[k] = String(v); });
-      const plan = Object.assign({ base: camp.pkg || null, band: camp.band || 'tm_mid', sel: Object.assign({ lim: 1 }, camp.items), prep: [], quoted: q, extras: clone(camp.extras || []), override: camp.override || '' }, camp.book ? { book: camp.book } : {});
-      const as = p => { const items = Object.assign({}, p.sel), quoted = Object.assign({}, odd, Object.fromEntries(Object.entries(p.quoted || {}).map(([k, v]) => [k, String(v)]))); delete items.lim; Object.keys(quoted).forEach(k => { if (!items[k]) delete quoted[k]; });
+      const plan = Object.assign({ base: camp.pkg || null, band: camp.band || 'tm_mid', sel: A.withLim({ sel: camp.items || {} }, o.own ? o.own() : A.limOwn({ sel: camp.items })).sel, prep: [], quoted: q, extras: clone(camp.extras || []), override: camp.override || '' }, camp.book ? { book: camp.book } : {});
+      const as = p => { const items = Object.assign({}, p.sel), quoted = Object.assign({}, odd, Object.fromEntries(Object.entries(p.quoted || {}).map(([k, v]) => [k, String(v)]))); delete items.lim; if (o.own) delete items.lim_own; Object.keys(quoted).forEach(k => { if (!items[k]) delete quoted[k]; });
         return Object.assign({ pkg: p.base || null, band: p.band, items, extras: p.extras || [], quoted, override: p.override || '' }, p.book ? { book: p.book } : {}); };
-      const price = p => { const c = o.compute(as(p)), r = n => Math.round(n * 100) / 100; return !c.lines.length ? { total: 0, items: 0, saving: 0, ask: 0, none: 'Nothing chosen yet.' } : { total: c.overridden ? c.total : r(c.total + o.lim), items: r(c.itemsTotal + o.lim), saving: c.saving, ask: c.lines.filter(l => l.poa).length, over: c.overridden, line: c.total }; };
+      const price = p => { const c = o.compute(as(p)), r = n => Math.round(n * 100) / 100, lim = A.limOwn(p) ? 0 : o.lim; return !c.lines.length ? { total: 0, items: 0, saving: 0, ask: 0, none: 'Nothing chosen yet.' } : { total: c.overridden ? c.total : r(c.total + lim), items: r(c.itemsTotal + lim), saving: c.saving, ask: c.lines.filter(l => l.poa).length, over: c.overridden, line: c.total }; };
       return list({ host: box, plan, packs: Object.keys(PACKAGES), quotes: true, tim: o.tim !== false, bands: true, extras: true, clear: true, refused: odd, price,
-        note: (p, x) => x.over ? `The items come to ${cash(x.items)}, with the LIM.` : `${why(p, x)} Without the LIM, the marketing line is ${cash(x.line)}.`.trim(),
-        changed: (p, done) => { const n = clone(as(p)); if (!n.book) delete camp.book; Object.keys(odd).forEach(k => { if ((p.quoted || {})[k]) delete odd[k]; }); Object.assign(camp, n); if (done && o.changed) o.changed(); } });
+        note: (p, x) => x.over ? `The items come to ${cash(x.items)}${A.limOwn(p) ? '' : ', with the LIM'}.` : `${why(p, x)}${A.limOwn(p) ? '' : ` Without the LIM, the marketing line is ${cash(x.line)}.`}`.trim(),
+        changed: (p, done) => { const n = clone(as(p)); if (!n.book) delete camp.book; Object.keys(odd).forEach(k => { if ((p.quoted || {})[k]) delete odd[k]; }); Object.assign(camp, n); if (o.setOwn) o.setOwn(A.limOwn(p)); if (done && o.changed) o.changed(); } });
     }
     return { list, camp, why, cash };
   };

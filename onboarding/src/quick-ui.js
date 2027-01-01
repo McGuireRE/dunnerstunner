@@ -230,7 +230,7 @@
       return `<h1>At the table</h1><div class="ttabs" hidden></div><div class="wc"><div><div class="card qk-rows">
           ${row('appr', 'Appraisal', c.appr === 'pending' ? 'Not given yet' : c.apprHow ? 'Given another way' : 'Given', c.apprHow ? esc(Q.howName(c.apprHow)) : esc(window.EVID.words(c)))}
           <div class="qk-row" data-qkrow="fee"><span><span class="small">Your fee</span><strong id="qtFee"></strong><span class="small" id="qtEx"></span></span>${miss || T.offered ? '' : '<button class="btn link" type="button" data-qkchg="fee" aria-expanded="false" aria-label="Change: Your fee">Change</button>'}</div><div id="qtFeeBox"${miss || T.offered || T.qFee ? '' : ' hidden'}>${H.feePart()}</div>
-          ${row('costs', 'Costs on signing', lim || adm ? [lim ? `LIM ${cash(lim)}` : '', adm ? `administration fee ${cash(adm)}` : ''].filter(Boolean).join(', ') : 'None', lim || adm ? 'Including GST' : '')}
+          ${row('costs', 'Costs on signing', lim || adm ? [lim ? `LIM ${cash(lim)}` : '', adm ? `administration fee ${cash(adm)}` : ''].filter(Boolean).join(', ') : 'None', [lim || adm ? 'Including GST' : '', c.limOn === false ? 'They supply the LIM' : ''].filter(Boolean).join('. '))}
           ${row('mkt', 'Marketing', c.mktMode === 'later' ? 'Agree later' : 'Agreed now', '')}
           ${row('prior', 'Another agent', nm(other), '')}
           ${row('how', 'How it came about', c.approach === 'unsolicited' ? 'You approached them, or they only asked for an appraisal' : 'They contacted you about an appraisal and selling', '')}

@@ -18,16 +18,16 @@
     const asks = p => p.ask ? `, plus ${plural(p.ask, 'quote')}` : '';
     const totalHTML = p => `<strong class="apl-n">${esc(cash(p.total))}</strong> <span>incl. GST${asks(p)}</span>`;
     const why = PK.why;
-    const linesOf = plan => CATALOGUE.flatMap(s => s.items).filter(i => plan.sel[i.id]).map(i => itemName(i.id, plan.sel[i.id])).concat(plan.prep || []);
-    const listHTML = plan => `<ul class="apl-list">${linesOf(plan).map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
-    // what changed from one plan to another, in words: { added, out }. A different number of the same thing says both
+    const linesOf = (plan, whose) => CATALOGUE.flatMap(s => s.items).filter(i => plan.sel[i.id]).map(i => itemName(i.id, plan.sel[i.id])).concat(A.limOwn(plan) ? [`LIM report, supplied by ${whose}`] : [], plan.prep || []);
+    const listHTML = plan => `<ul class="apl-list">${linesOf(plan, 'them').map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    // what changed from one plan to another, in words: { added, out, lim: who supplies the LIM now, if that changed }. A different number of the same thing says both
     function changes(from, to) {
-      const added = [], out = [], a = from.sel, b = to.sel, tm = k => /^tm_/.test(k);
-      A.diff(a, b).forEach(d => { if (tm(d.id) && Object.keys(d.now ? a : b).some(tm)) return; if (d.was && d.now) added.push(`${itemName(d.id)}: ${d.now} in place of ${d.was}`); else (d.now ? added : out).push(itemName(d.id, d.now || d.was)); });
+      const added = [], out = [], lim = A.limOwn(from) === A.limOwn(to) ? '' : A.limOwn(to) ? 'own' : 'tim', a = from.sel, b = to.sel, tm = k => /^tm_/.test(k);
+      A.diff(a, b).forEach(d => { if (d.id === 'lim') return; if (tm(d.id) && Object.keys(d.now ? a : b).some(tm)) return; if (d.was && d.now) added.push(`${itemName(d.id)}: ${d.now} in place of ${d.was}`); else (d.now ? added : out).push(itemName(d.id, d.now || d.was)); });
       (to.prep || []).filter(x => !(from.prep || []).includes(x)).forEach(x => added.push(x)); (from.prep || []).filter(x => !(to.prep || []).includes(x)).forEach(x => out.push(x));
-      return { added, out };
+      return { added, out, lim };
     }
-    const changeHTML = (c, who) => (c.added.length ? `<p><strong>${who} added:</strong> ${esc(list(c.added))}.</p>` : '') + (c.out.length ? `<p><strong>${who} took out:</strong> ${esc(list(c.out))}.</p>` : '');
+    const changeHTML = (c, who) => (!c.lim ? '' : `<p>${c.lim === 'tim' ? 'Tim will order' : who === 'Tim' ? 'You\'ll supply' : 'They\'ll supply'} the LIM report.</p>`) + (c.added.length ? `<p><strong>${who} added:</strong> ${esc(list(c.added))}.</p>` : '') + (c.out.length ? `<p><strong>${who} took out:</strong> ${esc(list(c.out))}.</p>` : '');
 
     // ── the draft on this device: what is ticked is never lost to a lost signal, a call or a closed page. Each says which lists it was started from
     // (tag), so one from before a newer list is offered, never put over it, whatever this device's clock says
@@ -38,7 +38,7 @@
     const tagOf = st => [st.mine_id, st.settled_id].map(x => x || '').join('|');
     // a list as it was sent or settled: the total it was given then, though a price in the catalogue has changed since
     const asKept = p => typeof p.total === 'number' ? { total: p.total, ask: +p.on_request || 0 } : A.price(p);
-    const keptLines = p => { const L = linesOf(A.clean(p)), gone = Object.keys(p.sel || {}).filter(k => !ITEMS[k]).length; return L.concat(gone ? [`${plural(gone, 'item')} no longer on the price list`] : []); };
+    const keptLines = p => { const L = linesOf(A.clean(p), 'you'), gone = Object.keys(p.sel || {}).filter(k => !ITEMS[k] && k !== 'lim_own').length; return L.concat(gone ? [`${plural(gone, 'item')} no longer on the price list`] : []); };
     const keptHTML = p => `<ul class="apl-list">${keptLines(p).map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
     // only the work this version of the appraisal lists can be ticked; what else was on a list is named, never dropped without a word
     const usable = (p, prep) => { const keep = (p.prep || []).filter(x => prep.includes(x)), q = Object.assign({}, p.quoted); (p.prep || []).forEach(x => { if (!prep.includes(x)) delete q[x]; }); return Object.assign({}, p, { prep: keep, quoted: q }); };
@@ -204,9 +204,9 @@
       const c = snap.content || {}, shown = +c.look >= 16, secs = c.sections || [], band = A.bandOf((c.fields || {}).ranges), pls = secs.find(s => s.type === 'plans') || {}, bk = pls.book || 1, prep = Array.from(new Set(secs.filter(s => s.type === 'prep').flatMap(s => (s.items || []).map(i => String(i.what || '').trim())).filter(Boolean)));
       const last = sd.plans.find(p => p.email === 'from-tim') || null, L = sd.plans.filter(p => p.email !== 'from-tim').sort((a, b) => a.created_at < b.created_at ? -1 : 1).map(p => ({ id: p.id, who: H.who(snap, p.email), at: p.created_at, plan: A.clean(p.plan, band), raw: p.plan, newer: !!last && p.created_at > last.created_at }));
       const settled = last ? A.clean(last.plan, band) : null, key = 'tim:' + sd.chain, tag = [last].concat(L).map(x => x ? x.id : '').join('|'), had = closed ? null : store.get(key), draft = had && usable(A.clean(had.plan, band), prep), kept = draft && had.tag === tag ? draft : null, late = draft && !kept ? draft : null;
-      let was = tl.campaign_package || null, ed = null; const first = n => String(n).includes('@') ? n : String(n).split(/\s+/)[0], differ = L.length > 1 && L.slice(1).some(x => { const d = changes(L[0].plan, x.plan); return d.added.length || d.out.length; });
+      let was = tl.campaign_package || null, ed = null; const first = n => String(n).includes('@') ? n : String(n).split(/\s+/)[0], differ = L.length > 1 && L.slice(1).some(x => { const d = changes(L[0].plan, x.plan); return d.lim || d.added.length || d.out.length; });
       const has = (p, k) => p.sel[k] || 0, tm = k => /^tm_/.test(k);
-      const diffs = !differ ? [] : Object.keys(ITEMS).filter(k => !tm(k) && new Set(L.map(x => has(x.plan, k))).size > 1).map(k => [ITEMS[k].name, L.map(x => has(x.plan, k) ? ITEMS[k].qty ? String(has(x.plan, k)) : 'Yes' : 'No')])
+      const diffs = !differ ? [] : Object.keys(ITEMS).filter(k => !tm(k) && new Set(L.map(x => has(x.plan, k))).size > 1).map(k => [k === 'lim' ? 'LIM report ordered by you' : ITEMS[k].name, L.map(x => has(x.plan, k) ? ITEMS[k].qty ? String(has(x.plan, k)) : 'Yes' : 'No')])
         .concat(prep.filter(w => new Set(L.map(x => x.plan.prep.includes(w))).size > 1).map(w => [w, L.map(x => x.plan.prep.includes(w) ? 'Yes' : 'No')]));
       const rec = (pls.items || []).find(p => p.rec && PACKAGES[p.key]), recKey = rec ? rec.key : 'premium';
       const moved = was && !(settled && samePack(was, settled)), camp = moved ? A.fromPackage(was, prep) : null, use = p => usable(p, prep);
@@ -215,7 +215,7 @@
       const quotes = moved ? A.packageQuotes(was, prep) : (settled && settled.quoted) || {}, withQuotes = p => { const q = Object.assign({}, quotes, p.quoted); Object.keys(q).forEach(k => { if (!p.sel[k] && !(p.prep || []).includes(k)) delete q[k]; }); return Object.assign({}, p, { quoted: q }); }, carried = (p, from) => from && Object.keys(p.quoted || {}).length > 0;
       // a package chosen before 1 January 2027 is added up as it was then in Your campaign, and by today's rule here: say so when that moves the total
       const campWas = camp ? H.campTotal(was) : 0, campNow = camp ? A.price(camp).total : 0, campMoved = camp && Math.abs(campWas - campNow) >= 0.01;
-      const starts = (late ? [{ label: 'What you were part way through', plan: late }] : []).concat(L.map(x => ({ label: `${first(x.who)}'s list`, plan: withQuotes(use(x.plan)), theirs: true })), settled ? [{ label: 'What you settled', plan: use(settled) }] : [], camp ? [{ label: 'What\'s in Your campaign', plan: camp }] : [], [{ label: `The ${PACKAGES[recKey].name} package`, plan: A.start(recKey, band, bk) }]);
+      const starts = (late ? [{ label: 'What you were part way through', plan: late }] : []).concat(L.map(x => ({ label: `${first(x.who)}'s list`, plan: withQuotes(use(x.plan)), theirs: true })), settled ? [{ label: 'What you settled', plan: use(settled) }] : [], camp ? [{ label: 'What\'s in Your campaign', plan: camp }] : [], [{ label: `The ${PACKAGES[recKey].name} package`, plan: A.start(recKey, band, bk, L.length ? A.limOwn(L[L.length - 1].plan) : A.limOwn(settled || camp)) }]);
       const begin = kept || (late ? null : settled && !L.some(x => x.newer) ? use(settled) : L.length ? differ ? null : withQuotes(use(L[L.length - 1].plan)) : camp || starts[starts.length - 1].plan), other = moved;
       H.main().innerHTML = `<div class="view-pad" id="aplCheck">${flag}<h1>The marketing they chose</h1><p class="lede">${nm(c.address || '')}</p>
         ${closed ? '<div class="card note tight"><p style="margin:0">The agreement has gone to be signed, so the plan is closed. Change the marketing on the agreement.</p></div>' : ''}

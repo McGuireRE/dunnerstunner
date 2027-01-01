@@ -2170,7 +2170,7 @@ div.apl-l, .apl-l:has(input:disabled) { cursor: default; }
 .pk .apl-qty button { border: 0; background: none; color: var(--accent); }
 .pk .apl-qty span { min-width: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 .pk .apl-row:has(.apl-qty) .apl-l { cursor: default; flex-wrap: wrap; gap: 0 12px; } .pk .apl-row:has(.apl-qty) .apl-w { flex: 1 1 100%; } .pk .apl-row:has(.apl-qty) .apl-p { font-size: 14.5px; color: var(--muted); }
-.pk-one { padding: 10px 0; }
+.pk-one { padding: 10px 0; } .pk-one > .apl-t { display: block; margin-bottom: 8px; font-weight: 600; }
 .pk-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 7px; }
 @media (max-width: 480px) { .pk-chips:has(> :nth-child(4):last-child) { grid-template-columns: 1fr 1fr; } }
 .pk-chips button { min-height: 50px; padding: 5px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; line-height: 1.25; cursor: pointer; }
@@ -4939,6 +4939,8 @@ window.I18N_STRINGS = {
     "Marketing to be agreed later",
     "Sign now and we'll agree your marketing budget together afterwards. Nothing is booked or spent until you approve it in writing.",
     "LIM report <1>(ordered by Tim)</1>",
+    "LIM report",
+    "You supply it",
     "Administration fee <1>(identity checks and onboarding)</1>",
     "Marketing",
     "To be agreed",
@@ -5033,6 +5035,7 @@ window.I18N_STRINGS = {
     "List Now sends your invoice, and you choose how to settle it",
     "Soon",
     "Tim countersigns and orders your LIM",
+    "Tim countersigns, and you send him your LIM report",
     "Once everyone has signed",
     "Tim sends a marketing proposal for you to approve",
     "This week",
@@ -6412,7 +6415,7 @@ window.JOURNEY_PITCH = {
     {
      "k": "before-you-sell-and-the-lim",
      "t": "Before you sell and the LIM",
-     "d": "You read the Real Estate Authority's guide to sale and purchase agreements, in the Before you sell section of your online paperwork. A LIM report is part of every campaign, and I order it."
+     "d": "You read the Real Estate Authority's guide to sale and purchase agreements, in the Before you sell section of your online paperwork. A LIM report is part of every campaign. I order it, unless you supply your own."
     },
     {
      "k": "preparing-and-presenting",
@@ -6456,7 +6459,7 @@ window.JOURNEY_PITCH = {
     {
      "k": "i-order-the-lim",
      "t": "I order the LIM",
-     "d": "I order the LIM report, because it is part of every campaign."
+     "d": "I order the LIM report, unless you supply your own."
     },
     {
      "k": "preparing-and-presenting",
@@ -12358,7 +12361,7 @@ window.JOURNEY_MEDIA_HINTS = {
     // look 21 (Tim, 1 January 2027): the list itself is open, with the packages as buttons (pack-ui.js). In print, and if it can't open, the packages in words
     if (OLD_LOOK >= 21) { const P = items.filter(p => p.key !== 'custom' || (p.rec && sec.start)), cost = p => dollars(sec.book && typeof APL !== 'undefined' && APL.packTotal(p.key, APL.bandOf((f || {}).ranges), sec.book) || p.price), own = p => p.rec && sec.start;
       return '<div data-plan-box></div><div class="apv-packs apv-print-only">' + P.map(p => '<div class="apv-card"><h4>' + esc(p.key === 'custom' ? 'Chosen for your home' : p.name) + (own(p) ? '' : ', ' + esc(cost(p)) + ' incl. GST') + '</h4>' + (p.rec ? '<p class="apv-note">Recommended for your home' + (own(p) && p.key !== 'custom' ? ', with changes' : '') + '</p>' : '')
-        + '<p>' + esc((own(p) && typeof APL !== 'undefined' && typeof ITEMS !== 'undefined' ? Object.entries(sec.start).filter(([k]) => k === 'TM' || ITEMS[k]).map(([k, n]) => (k === 'TM' ? 'Trade Me Platinum listing' : ITEMS[k].name) + (n > 1 ? ' × ' + n : '')) : p.items || []).join(', ')) + '</p></div>').join('') + (sec.included ? '<p class="apv-note">' + inline(sec.included) + '</p>' : '') + '</div>'; }
+        + '<p>' + esc((own(p) && typeof APL !== 'undefined' && typeof ITEMS !== 'undefined' ? Object.entries(sec.start).filter(([k]) => k === 'TM' || ITEMS[k]).map(([k, n]) => (k === 'TM' ? 'Trade Me Platinum listing' : ITEMS[k].name) + (n > 1 ? ' × ' + n : '')).concat(sec.start.lim_own ? 'LIM report, supplied by you' : []) : p.items || []).join(', ')) + '</p></div>').join('') + (sec.included ? '<p class="apv-note">' + inline(sec.included) + '</p>' : '') + '</div>'; }
     const cards = items.map(p => '<div class="apv-plan' + (p.rec ? ' apv-rec' : '') + '" data-plan="' + esc(p.key) + '" role="listitem">' + (p.rec ? '<span class="apv-tag">Recommended for your home</span>' : '<span class="apv-pill">Also available</span>')
       + '<h3>' + esc(p.name) + '</h3>' + (p.price ? '<p class="apv-plan-price">' + esc(dollars(p.price)) + '</p><p class="apv-plan-gst">Including GST.' + (p.tagline ? ' ' + inline(p.tagline) : '') + '</p>' : (p.tagline ? '<p class="apv-plan-gst">' + inline(p.tagline) + '</p>' : ''))
       + ((p.items || []).length ? '<ul class="apv-tick">' + p.items.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '')
@@ -16370,6 +16373,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
    A plan: { base: 'digital' | 'premium' | 'elite' | null, band, sel: { item: how many }, prep: [work from "Before you sell"] }.
    The price, one rule on every screen (Tim, 2:58pm 1 January 2027: "never pay more with removal"): the package's price plus anything added, or
    every item at its own price, whichever is less. Something put in place of another of the same kind (Silver, then Gold) adds only the difference.
+   Who supplies the LIM (Tim, 2 January 2027: "make it possible to deselect the LIM. we just need to ask whether they will supply, or leave to me"): sel holds
+   lim (Tim orders it) or lim_own (the sellers supply it), never both, and one from before holds lim. It is their answer about the home, not a change to a
+   package: a package stays itself, at its price less the LIM's own.
    book: which price list it was chosen from (catalogue.js). A list keeps the prices it was chosen at until a package is tapped again. */
 (() => {
   const cat = () => ({ C: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [], I: typeof ITEMS !== 'undefined' ? ITEMS : {}, P: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, D: typeof DX_PRICE !== 'undefined' ? DX_PRICE : {} });
@@ -16381,7 +16387,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   // as Your campaign works it out
   const bandOf = ranges => { const r = (ranges || []).filter(x => x && x.low > 0 && x.high > 0)[0], v = r ? (r.low + r.high) / 2 : 0; return !v ? 'tm_mid' : v <= 400000 ? 'tm_lo' : v <= 1000000 ? 'tm_mid' : 'tm_hi'; };
   const planItems = (key, band) => { const P = cat().P[key], o = {}; if (P) Object.entries(P.items).forEach(([k, q]) => { o[k === 'TM' ? band : k] = q; }); return o; };
-  const start = (key, band, book) => ({ book: book || now(), base: has(cat().P, key) ? key : null, band, sel: Object.assign({ lim: 1 }, planItems(key, band)), prep: [] });
+  // do the sellers supply the LIM, and the same plan with that answer
+  const limOwn = p => +((p && p.sel) || {}).lim_own > 0;
+  const withLim = (p, own) => { const sel = Object.assign(own ? { lim_own: 1 } : { lim: 1 }, p.sel); delete sel[own ? 'lim' : 'lim_own']; return Object.assign({}, p, { sel }); };
+  const start = (key, band, book, own) => withLim({ book: book || now(), base: has(cat().P, key) ? key : null, band, sel: Object.assign({ lim: 1 }, planItems(key, band)), prep: [] }, own);
   // the package he recommends, with his own changes to it where he made any (ticks: every item in it, Trade Me as TM, whose band is the home's)
   const recommended = (key, band, ticks, book) => { const s = start(key, band, book); return ticks && Object.keys(ticks).length ? clean(Object.assign(s, { sel: Object.fromEntries(Object.entries(ticks).map(([k, n]) => [k === 'TM' ? band : k, n])) }), band) : s; };
   const ticksOf = plan => Object.fromEntries(Object.entries(plan.sel).map(([k, n]) => [/^tm_/.test(k) ? 'TM' : k, n]));
@@ -16397,13 +16406,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   }
   // only what the list has now, in its order, so a plan saved before an item was dropped still opens
   function clean(p, band) {
-    const { C, I, P } = cat(), src = (p && p.sel) || {}, sel = { lim: 1 }; C.forEach(s => s.items.forEach(i => { const n = Math.round(+src[i.id]); if (!i.fixed && n > 0) sel[i.id] = Math.min(i.qty ? i.max : 1, n); }));
+    const { C, I, P } = cat(), src = (p && p.sel) || {}, sel = limOwn(p) ? { lim_own: 1 } : { lim: 1 }; C.forEach(s => s.items.forEach(i => { const n = Math.round(+src[i.id]); if (!i.fixed && i.id !== 'lim' && n > 0) sel[i.id] = Math.min(i.qty ? i.max : 1, n); }));
     return { ...(p && p.book ? { book: bookOf(p) } : {}), base: p && has(P, p.base) ? p.base : null, band: p && /^tm_(lo|mid|hi)$/.test(p.band || '') ? p.band : band || 'tm_mid', sel, prep: Array.isArray(p && p.prep) ? p.prep.map(String) : [], quoted: Object.assign({}, p && p.quoted) };
   }
   // what is in one and not the other: [{ id, was, now }]
   function diff(a, b) { const x = a || {}, y = b || {}; return Object.keys(cat().I).filter(k => (x[k] || 0) !== (y[k] || 0)).map(id => ({ id, was: x[id] || 0, now: y[id] || 0 })); }
-  // Trade Me's price band isn't their choice, so a plan counts as whole whichever band it holds
-  const same = sel => Object.fromEntries(Object.entries(sel).map(([k, v]) => [/^tm_/.test(k) ? 'tm' : k, v]));
+  // Trade Me's price band isn't their choice, and who supplies the LIM isn't part of a package, so a plan counts as whole whichever it holds
+  const same = sel => Object.fromEntries(Object.entries(sel).map(([k, v]) => [/^tm_/.test(k) ? 'tm' : k === 'lim_own' ? 'lim' : k, v]));
   const whole = plan => { if (!plan.base) return false; const s = same(plan.sel); return Object.entries(same(planItems(plan.base, plan.band))).every(([k, q]) => (s[k] || 0) >= q); };
   // what each thing costs, an either-or group (the realestate.co.nz upgrade with its Digital Exposure, the media, the social campaign, Trade Me) being one thing
   const things = (sel, book) => { const o = {}; Object.entries(sel).forEach(([id, n]) => { const i = cat().I[id]; if (!i || i.fixed || i.poa) return; const g = id === 'rc_dx' ? 'rc' : i.group || id; o[g] = (o[g] || 0) + unit(id, sel, book) * n; }); return o; };
@@ -16414,13 +16423,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     (plan.prep || []).forEach(w => { if (+q[w] > 0) quotes += +q[w]; else ask++; });
     const own = Object.values(mine).reduce((s, n) => s + n, 0); let best = own;
     if (has(P, plan.base)) { const b = things(planItems(plan.base, Object.keys(plan.sel).find(k => /^tm_/.test(k)) || plan.band), book);
-      best = Math.min(own, packPrice(plan.base, book) + Object.entries(mine).reduce((s, [g, n]) => s + Math.max(0, n - (b[g] || 0)), 0)); }
+      best = Math.min(own, packPrice(plan.base, book) - (limOwn(plan) ? unit('lim', plan.sel, book) : 0) + Object.entries(mine).reduce((s, [g, n]) => s + Math.max(0, n - (b[g] || 0)), 0)); }
     return { total: cents(best + quotes), items: cents(own + quotes), saving: cents(own - best), kept: has(P, plan.base) && cents(best) < cents(own), ask };
   }
   // the same list at today's prices, and whether that would move its total
   const today = plan => Object.assign({}, plan, { book: now() }), stale = plan => bookOf(plan) < now() && price(plan).total !== price(today(plan)).total;
   // what a whole package comes to, as the list adds it up: never more than its items at their own prices
-  const packTotal = (key, band, book) => price(start(key, band || 'tm_mid', book)).total;
+  const packTotal = (key, band, book, own) => price(start(key, band || 'tm_mid', book, own)).total;
   // the price list for a recommendation made at an earlier one and not sent yet: that one while it costs less, else today's
   const held = (plan, was) => { const p = Object.assign({}, plan, { book: was }); return bookOf(p) < now() && price(p).total < price(today(p)).total ? bookOf(p) : now(); };
   const name = id => { const i = cat().I[id]; return !i ? id : i.name; };
@@ -16430,7 +16439,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   function title(plan) { const P = cat().P[plan.base]; return !P ? 'Built item by item' : pure(plan) ? P.name : P.name + ', with changes'; }
   // what the vendor's save sends (vendor_appraisal_plan_save), and the marketing package the campaign and the agreement start from
   const toSave = plan => { const p = price(plan); return { book: bookOf(plan), sel: plan.sel, base: plan.base, band: plan.band, prep: plan.prep || [], total: p.total, on_request: p.ask }; };
-  function toPackage(plan) { const { I, P } = cat(), items = {}; Object.entries(plan.sel).forEach(([k, n]) => { if (k !== 'lim' && I[k]) items[k] = n; });
+  function toPackage(plan) { const { I, P } = cat(), items = {}; Object.entries(plan.sel).forEach(([k, n]) => { if (k !== 'lim' && I[k] || k === 'lim_own') items[k] = n; });
     return { book: bookOf(plan), pkg: has(P, plan.base) ? plan.base : null, band: Object.keys(items).find(k => /^tm_/.test(k)) || plan.band, items, quoted: Object.fromEntries(Object.entries(plan.quoted || {}).filter(([k, v]) => I[k] && I[k].poa && items[k] && +v > 0).map(([k, v]) => [k, String(v)])),
       extras: (plan.prep || []).map(w => ({ name: w.slice(0, 120), price: +(plan.quoted || {})[w] > 0 ? String((plan.quoted || {})[w]) : '' })), override: '' }; }
   // the package one settled before 1 January 2027 was kept as: no number for its price list, and its package's name only while everything was still in it
@@ -16444,7 +16453,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   // work in this appraisal, or a price such as "450 to 500"), so nothing of his is ever dropped without a word
   function fromPackage(k, prep) {
     if (!k || String(k.override || '').trim()) return null; const { I, P } = cat(), X = (k.extras || []).filter(x => x && String(x.name || '').trim()), names = X.map(x => (prep || []).find(w => w.slice(0, 120).trim() === String(x.name).trim()));
-    const items = Object.entries(k.items || {}).filter(([, n]) => +n > 0); if (names.some(n => !n) || items.some(([id]) => !I[id]) || !(items.length + X.length) || X.some(x => unclear(x.price)) || Object.values(k.quoted || {}).some(unclear)) return null;
+    const items = Object.entries(k.items || {}).filter(([, n]) => +n > 0); if (names.some(n => !n) || items.some(([id]) => !I[id] && id !== 'lim_own') || !(items.length + X.length) || X.some(x => unclear(x.price)) || Object.values(k.quoted || {}).some(unclear)) return null;
     return clean({ book: k.book, base: has(P, k.pkg) ? k.pkg : null, band: k.band, sel: Object.assign({ lim: 1 }, Object.fromEntries(items)), prep: names, quoted: packageQuotes(k, prep) });
   }
   // the example picture for each item, one set of 17 (several items can share one); none for a report or a search
@@ -16453,7 +16462,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   const PIC_OF = { photosign: 'photosign', stdsign: 'sign', pointers: 'pointers', brochures: 'brochure', flyers: 'flyer', tm_lo: 'trademe', tm_mid: 'trademe', tm_hi: 'trademe', audience: 'trademe', portals: 'realestate', rc_bronze: 'realestate', rc_silver: 'realestate', rc_gold: 'realestate', rc_plat: 'realestate', rc_dx: 'social',
     s1: 'social', s2: 'social', s3: 'social', star4: 'newspaper', star2: 'newspaper', starfull: 'newspaper', odt8: 'newspaper', odt4: 'newspaper', odt2: 'newspaper', odtfull: 'newspaper', community: 'newspaper', landing: 'webpage', tour3d: 'floorplan', rooms: 'floorplan', x_staging: 'staging', tv: 'tv',
     agentph: 'photos', m_launch: 'photos', x_extra10: 'photos', x_twilight: 'twilight', x_drone: 'drone', x_section: 'drone', m_pv: 'video', m_full: 'video', x_video: 'video', storyvideo: 'video' };
-  const api = { bandOf, planItems, start, recommended, ticksOf, set, open, unit, clean, diff, whole, price, name, title, toSave, toPackage, toPackageOld, now, bookOf, packPrice, packTotal, today, stale, held, pure, fromPackage, packageQuotes, amount, PICS, PIC_OF };
+  const api = { bandOf, planItems, limOwn, withLim, start, recommended, ticksOf, set, open, unit, clean, diff, whole, price, name, title, toSave, toPackage, toPackageOld, now, bookOf, packPrice, packTotal, today, stale, held, pure, fromPackage, packageQuotes, amount, PICS, PIC_OF };
   if (typeof window !== 'undefined') window.APL = api; if (typeof module !== 'undefined') module.exports = api;
 })();
 
@@ -16468,7 +16477,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 //                     Tim recommends, when it isn't a whole package), prep (work from "Before you sell"), pics, quotes (Tim's: a box for each price still to
 //                     come), tim (his screens: says when a list holds older prices), bands, extras, clear, ro, price(plan), note(plan, price), foot (html under
 //                     the total), changed(plan, done) }; answers { set(plan), plan() }
-//     .camp(box, camp, o)   the same list over a campaign's own shape (Your campaign, an agreement): o: { compute, lim, changed, tim }
+//     .camp(box, camp, o)   the same list over a campaign's own shape (Your campaign, an agreement): o: { compute, lim, changed, tim, own, setOwn (an agreement
+//                     keeps who supplies the LIM in its costs on signing, not in the campaign: read from there, and told of a change) }
 //     .why(plan, price)     where the total comes from, in a line
 (function () {
   window.PACKUI = function (H) {
@@ -16495,11 +16505,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const picBtn = id => { const k = A.PIC_OF[id]; return k && pics[k] ? `<button type="button" class="apl-pic" data-pic="${esc(k)}" aria-label="See an example: ${esc(A.PICS.find(x => x[0] === k)[1])}"><img src="${esc(pics[k])}" alt=""></button>` : ''; };
       const quoteBox = k => E.quotes ? `<label class="apl-q"><span>${k in refused ? 'One amount, please, such as 450' : 'Quote, incl. GST'}</span><input type="text" inputmode="decimal" data-nodirty data-quote="${esc(k)}" maxlength="10" value="${esc(k in refused ? refused[k] : quoted(k) || '')}"${k in refused ? ' aria-invalid="true"' : ''} placeholder="$"></label>` : '';
       const words = (t, d, p) => `<span class="apl-w"><span class="apl-t">${esc(t)}</span>${d ? `<span class="small">${esc(d)}</span>` : ''}</span>${p == null ? '' : `<span class="apl-p">${esc(p)}</span>`}`;
+      // who supplies the LIM: asked, never just ticked off
+      const limRow = i => { const own = A.limOwn(E.plan), b = (k, t, p) => ro && own !== (k === 'own') ? '' : `<button type="button" data-lim="${k}" aria-pressed="${own === (k === 'own')}"${ro ? ' disabled' : ''}>${t}<small>${esc(cash(p))}</small></button>`;
+        return `<li class="pk-one" data-item="lim"><span class="apl-t">${esc(i.name)}</span><div class="pk-chips" role="group" aria-label="${esc(i.name)}">${b('tim', 'Tim orders it', A.unit('lim', sel(), book()))}${b('own', E.tim ? 'They\'ll supply it' : 'I\'ll supply it', 0)}</div></li>`; };
       function row(i) {
+        if (i.id === 'lim') return limRow(i);
         const n = sel()[i.id] || 0; if ((only || ro) && !n) return '';
         if (i.qty) return `<li class="apl-row${n ? ' on' : ''}" data-item="${esc(i.id)}"><div class="apl-l">${words(i.name, cash(A.unit(i.id, sel(), book())) + ' each')}</div>${picBtn(i.id)}<div class="apl-qty"><button type="button" data-step="-1" aria-label="One fewer: ${esc(i.name)}"${ro || !n ? ' disabled' : ''}>−</button><span role="status" aria-label="${esc(plural(n, i.unit[0]))}">${n}</span><button type="button" data-step="1" aria-label="One more: ${esc(i.name)}"${ro || n >= i.max ? ' disabled' : ''}>+</button></div></li>`;
-        const off = !A.open(sel(), i.id), d = off ? on('rc_plat') ? 'Platinum already includes it' : 'Goes with Bronze, Silver or Gold' : i.required ? 'In every campaign' : i.group === 'trademe' ? '' : i.desc || '';
-        return `<li class="apl-row${n ? ' on' : ''}" data-item="${esc(i.id)}"><label class="apl-l"><input type="checkbox" data-nodirty data-tick="${esc(i.id)}"${n ? ' checked' : ''}${ro || off || i.required ? ' disabled' : ''}>${words(i.name, d, i.poa ? quoted(i.id) ? cash(quoted(i.id)) : 'Quote' : off ? '' : cash(A.unit(i.id, sel(), book())))}</label>${picBtn(i.id)}${i.poa && n ? quoteBox(i.id) : ''}</li>`;
+        const off = !A.open(sel(), i.id), d = off ? on('rc_plat') ? 'Platinum already includes it' : 'Goes with Bronze, Silver or Gold' : i.group === 'trademe' ? '' : i.desc || '';
+        return `<li class="apl-row${n ? ' on' : ''}" data-item="${esc(i.id)}"><label class="apl-l"><input type="checkbox" data-nodirty data-tick="${esc(i.id)}"${n ? ' checked' : ''}${ro || off ? ' disabled' : ''}>${words(i.name, d, i.poa ? quoted(i.id) ? cash(quoted(i.id)) : 'Quote' : off ? '' : cash(A.unit(i.id, sel(), book())))}</label>${picBtn(i.id)}${i.poa && n ? quoteBox(i.id) : ''}</li>`;
       }
       // an either-or group as a row of buttons
       function one(L) {
@@ -16518,9 +16532,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         return L.join('') + `<details class="apl-sec"${E.allOpen ? ' open' : ''} data-always><summary><span>Always included, no charge</span></summary><ul class="apl-list">${CATALOGUE[0].items.map(i => `<li>${esc(i.name)}</li>`).join('')}</ul></details>`;
       }
       function top() {
-        const k0 = E.plan.base, mixed = !pure(E.plan) || !!String(E.plan.override || '').trim(), away = E.rec && JSON.stringify(Object.entries(E.rec.sel).sort()) !== JSON.stringify(Object.entries(sel()).sort());
+        const k0 = E.plan.base, mixed = !pure(E.plan) || !!String(E.plan.override || '').trim(), own = A.limOwn(E.plan), away = E.rec && JSON.stringify(Object.entries(A.withLim(E.rec, own).sel).sort()) !== JSON.stringify(Object.entries(sel()).sort());
         const btn = (d, t, x) => `<button type="button" class="pk-l" ${d}${x || ''}>${t}</button>`;
-        return `${E.packs.length ? `<div class="pk-packs" role="group" aria-label="Packages">${E.packs.map(k => { const me = k === k0; return `<button type="button" data-pkg="${k}" aria-pressed="${me && !mixed}"${me && mixed ? ' class="mix"' : ''}>${esc(name(k))}<small>${me && mixed ? 'changed' : esc(cash(A.packTotal(k, band(), me ? book() : fromBook)))}</small></button>`; }).join('')}</div>` : ''}
+        return `${E.packs.length ? `<div class="pk-packs" role="group" aria-label="Packages">${E.packs.map(k => { const me = k === k0; return `<button type="button" data-pkg="${k}" aria-pressed="${me && !mixed}"${me && mixed ? ' class="mix"' : ''}>${esc(name(k))}<small>${me && mixed ? 'changed' : esc(cash(A.packTotal(k, band(), me ? book() : fromBook, own)))}</small></button>`; }).join('')}</div>` : ''}
           ${ro ? '' : `<div class="pk-un"><span role="status">${undo ? `${esc(undo.say)} ${btn('data-undo', 'Undo')}` : away ? btn('data-rec', 'Back to what Tim recommends') : esc(E.line || '')}</span>${E.clear ? btn('data-pkg=""', 'Clear') : ''}${btn('data-only', only ? 'Show everything' : 'Show only ticked', ` aria-pressed="${only}"`)}</div>`}`;
       }
       function foot() {
@@ -16531,21 +16545,22 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       function draw(focus) { const a = at('list').querySelector('[data-always]'); if (a) E.allOpen = a.open; put('top', top()); put('list', secs()); foot(); bars(E.host.firstElementChild);
         if (focus) { const f = E.host.querySelector(focus); if (f && !f.disabled) f.focus({ preventScroll: true }); } }
       const go = (p, focus, keep) => { if (!keep) undo = null; E.plan = p; draw(focus); E.changed(p, true); }, soft = p => { E.plan = p; if (undo) { undo = null; put('top', top()); } foot(); E.changed(p, false); };   // typed since: an Undo would take that off too, so it goes
-      // a package: its ticks go on in place of what was there. Items he typed in and work from "Before you sell" stay, with their prices
+      // a package: its ticks go on in place of what was there. Who supplies the LIM, items he typed in and work from "Before you sell" stay, with their prices
       function pack(k) {
         const P = E.plan, was = P, over = String(P.override || '').trim(), mine = P.base ? !pure(P) : Object.keys(P.sel).length > 1, again = k && k === P.base && !mine && !over;
-        const q = Object.fromEntries(Object.entries(P.quoted || {}).filter(([x]) => (P.prep || []).includes(x))), next = Object.assign({}, P, A.start(k, P.band, fromBook), { prep: P.prep || [], quoted: q }, E.extras ? { override: '' } : {}); Object.keys(refused).forEach(x => { if (!(P.prep || []).includes(x)) delete refused[x]; });
+        const q = Object.fromEntries(Object.entries(P.quoted || {}).filter(([x]) => (P.prep || []).includes(x))), next = Object.assign({}, P, A.start(k, P.band, fromBook, A.limOwn(P)), { prep: P.prep || [], quoted: q }, E.extras ? { override: '' } : {}); Object.keys(refused).forEach(x => { if (!(P.prep || []).includes(x)) delete refused[x]; });
         // whatever it takes the place of can be had back in a tap, and at the prices it was at. The same package again, at the same price, changes nothing
         undo = (again ? price(next).total !== price(P).total : P.base || mine || over) ? { plan: was, say: !k ? 'Everything came off.' : again ? 'Now at today\'s prices.' : `${name(k)} ticked.${mine || over ? ' Your changes came off.' : ''}` } : null; go(next, `[data-pkg="${k}"]`, true);
       }
       E.host.onclick = e => {
         const t = e.target.closest('button'); if (!t) return; const d = t.dataset;
         if (d.pic) { const n = A.PICS.find(x => x[0] === d.pic)[1]; return H.look({ items: [{ src: pics[d.pic], alt: n, caption: `${n}: an example, not your home` }], label: 'An example', opener: t }); }
-        if ('pkg' in d) { if (ro) { E.plan = A.start(d.pkg, E.plan.band, fromBook); return draw(`[data-pkg="${d.pkg}"]`); } return pack(d.pkg); }
+        if ('pkg' in d) { if (ro) { E.plan = A.start(d.pkg, E.plan.band, fromBook, A.limOwn(E.plan)); return draw(`[data-pkg="${d.pkg}"]`); } return pack(d.pkg); }
         if (ro) return;
         if ('undo' in d) { const p = undo.plan; return go(p, `[data-pkg="${p.base || ''}"]`); }
         if ('only' in d) { only = !only; return draw('[data-only]'); }
-        if ('rec' in d) return go(Object.assign({}, E.plan, E.rec, { prep: E.plan.prep || [], quoted: E.plan.quoted }), '[data-only]');
+        if (d.lim) return go(A.withLim(E.plan, d.lim === 'own'), `[data-lim="${d.lim}"]`);
+        if ('rec' in d) return go(Object.assign({}, E.plan, A.withLim(E.rec, A.limOwn(E.plan)), { prep: E.plan.prep || [], quoted: E.plan.quoted }), '[data-only]');
         if ('today' in d) { undo = { plan: E.plan, say: 'Now at today\'s prices.' }; return go(A.today(E.plan), '[data-only]', true); }
         if (d.one) { let p = E.plan; if (d.pick) p = A.set(p, d.pick, 1); else { const x = Object.keys(p.sel).find(k => (ITEMS[k] || {}).group === d.one); if (x) p = A.set(p, x, 0); } return go(d.one === 'trademe' && d.pick ? Object.assign({}, p, { band: d.pick }) : p, `[data-one="${d.one}"][data-pick="${d.pick}"]`); }
         if (d.step) { const id = t.closest('[data-item]').dataset.item, n = (sel()[id] || 0) + +d.step; return go(A.set(E.plan, id, n), `[data-item="${id}"] [data-step="${n ? d.step : 1}"]`); }
@@ -16574,13 +16589,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     // own line; the list shows both. One with no book was chosen before 1 January 2027 and is still added up as it was then (compute), until he changes its package
     function camp(box, camp, o) {
       const clone = x => JSON.parse(JSON.stringify(x)), odd = {}, q = {}; Object.entries(camp.quoted || {}).forEach(([k, v]) => { const n = A.amount(v); if (n > 0) q[k] = n; else if (String(v || '').trim()) odd[k] = String(v); });
-      const plan = Object.assign({ base: camp.pkg || null, band: camp.band || 'tm_mid', sel: Object.assign({ lim: 1 }, camp.items), prep: [], quoted: q, extras: clone(camp.extras || []), override: camp.override || '' }, camp.book ? { book: camp.book } : {});
-      const as = p => { const items = Object.assign({}, p.sel), quoted = Object.assign({}, odd, Object.fromEntries(Object.entries(p.quoted || {}).map(([k, v]) => [k, String(v)]))); delete items.lim; Object.keys(quoted).forEach(k => { if (!items[k]) delete quoted[k]; });
+      const plan = Object.assign({ base: camp.pkg || null, band: camp.band || 'tm_mid', sel: A.withLim({ sel: camp.items || {} }, o.own ? o.own() : A.limOwn({ sel: camp.items })).sel, prep: [], quoted: q, extras: clone(camp.extras || []), override: camp.override || '' }, camp.book ? { book: camp.book } : {});
+      const as = p => { const items = Object.assign({}, p.sel), quoted = Object.assign({}, odd, Object.fromEntries(Object.entries(p.quoted || {}).map(([k, v]) => [k, String(v)]))); delete items.lim; if (o.own) delete items.lim_own; Object.keys(quoted).forEach(k => { if (!items[k]) delete quoted[k]; });
         return Object.assign({ pkg: p.base || null, band: p.band, items, extras: p.extras || [], quoted, override: p.override || '' }, p.book ? { book: p.book } : {}); };
-      const price = p => { const c = o.compute(as(p)), r = n => Math.round(n * 100) / 100; return !c.lines.length ? { total: 0, items: 0, saving: 0, ask: 0, none: 'Nothing chosen yet.' } : { total: c.overridden ? c.total : r(c.total + o.lim), items: r(c.itemsTotal + o.lim), saving: c.saving, ask: c.lines.filter(l => l.poa).length, over: c.overridden, line: c.total }; };
+      const price = p => { const c = o.compute(as(p)), r = n => Math.round(n * 100) / 100, lim = A.limOwn(p) ? 0 : o.lim; return !c.lines.length ? { total: 0, items: 0, saving: 0, ask: 0, none: 'Nothing chosen yet.' } : { total: c.overridden ? c.total : r(c.total + lim), items: r(c.itemsTotal + lim), saving: c.saving, ask: c.lines.filter(l => l.poa).length, over: c.overridden, line: c.total }; };
       return list({ host: box, plan, packs: Object.keys(PACKAGES), quotes: true, tim: o.tim !== false, bands: true, extras: true, clear: true, refused: odd, price,
-        note: (p, x) => x.over ? `The items come to ${cash(x.items)}, with the LIM.` : `${why(p, x)} Without the LIM, the marketing line is ${cash(x.line)}.`.trim(),
-        changed: (p, done) => { const n = clone(as(p)); if (!n.book) delete camp.book; Object.keys(odd).forEach(k => { if ((p.quoted || {})[k]) delete odd[k]; }); Object.assign(camp, n); if (done && o.changed) o.changed(); } });
+        note: (p, x) => x.over ? `The items come to ${cash(x.items)}${A.limOwn(p) ? '' : ', with the LIM'}.` : `${why(p, x)}${A.limOwn(p) ? '' : ` Without the LIM, the marketing line is ${cash(x.line)}.`}`.trim(),
+        changed: (p, done) => { const n = clone(as(p)); if (!n.book) delete camp.book; Object.keys(odd).forEach(k => { if ((p.quoted || {})[k]) delete odd[k]; }); Object.assign(camp, n); if (o.setOwn) o.setOwn(A.limOwn(p)); if (done && o.changed) o.changed(); } });
     }
     return { list, camp, why, cash };
   };
@@ -16606,16 +16621,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const asks = p => p.ask ? `, plus ${plural(p.ask, 'quote')}` : '';
     const totalHTML = p => `<strong class="apl-n">${esc(cash(p.total))}</strong> <span>incl. GST${asks(p)}</span>`;
     const why = PK.why;
-    const linesOf = plan => CATALOGUE.flatMap(s => s.items).filter(i => plan.sel[i.id]).map(i => itemName(i.id, plan.sel[i.id])).concat(plan.prep || []);
-    const listHTML = plan => `<ul class="apl-list">${linesOf(plan).map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
-    // what changed from one plan to another, in words: { added, out }. A different number of the same thing says both
+    const linesOf = (plan, whose) => CATALOGUE.flatMap(s => s.items).filter(i => plan.sel[i.id]).map(i => itemName(i.id, plan.sel[i.id])).concat(A.limOwn(plan) ? [`LIM report, supplied by ${whose}`] : [], plan.prep || []);
+    const listHTML = plan => `<ul class="apl-list">${linesOf(plan, 'them').map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    // what changed from one plan to another, in words: { added, out, lim: who supplies the LIM now, if that changed }. A different number of the same thing says both
     function changes(from, to) {
-      const added = [], out = [], a = from.sel, b = to.sel, tm = k => /^tm_/.test(k);
-      A.diff(a, b).forEach(d => { if (tm(d.id) && Object.keys(d.now ? a : b).some(tm)) return; if (d.was && d.now) added.push(`${itemName(d.id)}: ${d.now} in place of ${d.was}`); else (d.now ? added : out).push(itemName(d.id, d.now || d.was)); });
+      const added = [], out = [], lim = A.limOwn(from) === A.limOwn(to) ? '' : A.limOwn(to) ? 'own' : 'tim', a = from.sel, b = to.sel, tm = k => /^tm_/.test(k);
+      A.diff(a, b).forEach(d => { if (d.id === 'lim') return; if (tm(d.id) && Object.keys(d.now ? a : b).some(tm)) return; if (d.was && d.now) added.push(`${itemName(d.id)}: ${d.now} in place of ${d.was}`); else (d.now ? added : out).push(itemName(d.id, d.now || d.was)); });
       (to.prep || []).filter(x => !(from.prep || []).includes(x)).forEach(x => added.push(x)); (from.prep || []).filter(x => !(to.prep || []).includes(x)).forEach(x => out.push(x));
-      return { added, out };
+      return { added, out, lim };
     }
-    const changeHTML = (c, who) => (c.added.length ? `<p><strong>${who} added:</strong> ${esc(list(c.added))}.</p>` : '') + (c.out.length ? `<p><strong>${who} took out:</strong> ${esc(list(c.out))}.</p>` : '');
+    const changeHTML = (c, who) => (!c.lim ? '' : `<p>${c.lim === 'tim' ? 'Tim will order' : who === 'Tim' ? 'You\'ll supply' : 'They\'ll supply'} the LIM report.</p>`) + (c.added.length ? `<p><strong>${who} added:</strong> ${esc(list(c.added))}.</p>` : '') + (c.out.length ? `<p><strong>${who} took out:</strong> ${esc(list(c.out))}.</p>` : '');
 
     // ── the draft on this device: what is ticked is never lost to a lost signal, a call or a closed page. Each says which lists it was started from
     // (tag), so one from before a newer list is offered, never put over it, whatever this device's clock says
@@ -16626,7 +16641,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const tagOf = st => [st.mine_id, st.settled_id].map(x => x || '').join('|');
     // a list as it was sent or settled: the total it was given then, though a price in the catalogue has changed since
     const asKept = p => typeof p.total === 'number' ? { total: p.total, ask: +p.on_request || 0 } : A.price(p);
-    const keptLines = p => { const L = linesOf(A.clean(p)), gone = Object.keys(p.sel || {}).filter(k => !ITEMS[k]).length; return L.concat(gone ? [`${plural(gone, 'item')} no longer on the price list`] : []); };
+    const keptLines = p => { const L = linesOf(A.clean(p), 'you'), gone = Object.keys(p.sel || {}).filter(k => !ITEMS[k] && k !== 'lim_own').length; return L.concat(gone ? [`${plural(gone, 'item')} no longer on the price list`] : []); };
     const keptHTML = p => `<ul class="apl-list">${keptLines(p).map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
     // only the work this version of the appraisal lists can be ticked; what else was on a list is named, never dropped without a word
     const usable = (p, prep) => { const keep = (p.prep || []).filter(x => prep.includes(x)), q = Object.assign({}, p.quoted); (p.prep || []).forEach(x => { if (!prep.includes(x)) delete q[x]; }); return Object.assign({}, p, { prep: keep, quoted: q }); };
@@ -16792,9 +16807,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const c = snap.content || {}, shown = +c.look >= 16, secs = c.sections || [], band = A.bandOf((c.fields || {}).ranges), pls = secs.find(s => s.type === 'plans') || {}, bk = pls.book || 1, prep = Array.from(new Set(secs.filter(s => s.type === 'prep').flatMap(s => (s.items || []).map(i => String(i.what || '').trim())).filter(Boolean)));
       const last = sd.plans.find(p => p.email === 'from-tim') || null, L = sd.plans.filter(p => p.email !== 'from-tim').sort((a, b) => a.created_at < b.created_at ? -1 : 1).map(p => ({ id: p.id, who: H.who(snap, p.email), at: p.created_at, plan: A.clean(p.plan, band), raw: p.plan, newer: !!last && p.created_at > last.created_at }));
       const settled = last ? A.clean(last.plan, band) : null, key = 'tim:' + sd.chain, tag = [last].concat(L).map(x => x ? x.id : '').join('|'), had = closed ? null : store.get(key), draft = had && usable(A.clean(had.plan, band), prep), kept = draft && had.tag === tag ? draft : null, late = draft && !kept ? draft : null;
-      let was = tl.campaign_package || null, ed = null; const first = n => String(n).includes('@') ? n : String(n).split(/\s+/)[0], differ = L.length > 1 && L.slice(1).some(x => { const d = changes(L[0].plan, x.plan); return d.added.length || d.out.length; });
+      let was = tl.campaign_package || null, ed = null; const first = n => String(n).includes('@') ? n : String(n).split(/\s+/)[0], differ = L.length > 1 && L.slice(1).some(x => { const d = changes(L[0].plan, x.plan); return d.lim || d.added.length || d.out.length; });
       const has = (p, k) => p.sel[k] || 0, tm = k => /^tm_/.test(k);
-      const diffs = !differ ? [] : Object.keys(ITEMS).filter(k => !tm(k) && new Set(L.map(x => has(x.plan, k))).size > 1).map(k => [ITEMS[k].name, L.map(x => has(x.plan, k) ? ITEMS[k].qty ? String(has(x.plan, k)) : 'Yes' : 'No')])
+      const diffs = !differ ? [] : Object.keys(ITEMS).filter(k => !tm(k) && new Set(L.map(x => has(x.plan, k))).size > 1).map(k => [k === 'lim' ? 'LIM report ordered by you' : ITEMS[k].name, L.map(x => has(x.plan, k) ? ITEMS[k].qty ? String(has(x.plan, k)) : 'Yes' : 'No')])
         .concat(prep.filter(w => new Set(L.map(x => x.plan.prep.includes(w))).size > 1).map(w => [w, L.map(x => x.plan.prep.includes(w) ? 'Yes' : 'No')]));
       const rec = (pls.items || []).find(p => p.rec && PACKAGES[p.key]), recKey = rec ? rec.key : 'premium';
       const moved = was && !(settled && samePack(was, settled)), camp = moved ? A.fromPackage(was, prep) : null, use = p => usable(p, prep);
@@ -16803,7 +16818,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const quotes = moved ? A.packageQuotes(was, prep) : (settled && settled.quoted) || {}, withQuotes = p => { const q = Object.assign({}, quotes, p.quoted); Object.keys(q).forEach(k => { if (!p.sel[k] && !(p.prep || []).includes(k)) delete q[k]; }); return Object.assign({}, p, { quoted: q }); }, carried = (p, from) => from && Object.keys(p.quoted || {}).length > 0;
       // a package chosen before 1 January 2027 is added up as it was then in Your campaign, and by today's rule here: say so when that moves the total
       const campWas = camp ? H.campTotal(was) : 0, campNow = camp ? A.price(camp).total : 0, campMoved = camp && Math.abs(campWas - campNow) >= 0.01;
-      const starts = (late ? [{ label: 'What you were part way through', plan: late }] : []).concat(L.map(x => ({ label: `${first(x.who)}'s list`, plan: withQuotes(use(x.plan)), theirs: true })), settled ? [{ label: 'What you settled', plan: use(settled) }] : [], camp ? [{ label: 'What\'s in Your campaign', plan: camp }] : [], [{ label: `The ${PACKAGES[recKey].name} package`, plan: A.start(recKey, band, bk) }]);
+      const starts = (late ? [{ label: 'What you were part way through', plan: late }] : []).concat(L.map(x => ({ label: `${first(x.who)}'s list`, plan: withQuotes(use(x.plan)), theirs: true })), settled ? [{ label: 'What you settled', plan: use(settled) }] : [], camp ? [{ label: 'What\'s in Your campaign', plan: camp }] : [], [{ label: `The ${PACKAGES[recKey].name} package`, plan: A.start(recKey, band, bk, L.length ? A.limOwn(L[L.length - 1].plan) : A.limOwn(settled || camp)) }]);
       const begin = kept || (late ? null : settled && !L.some(x => x.newer) ? use(settled) : L.length ? differ ? null : withQuotes(use(L[L.length - 1].plan)) : camp || starts[starts.length - 1].plan), other = moved;
       H.main().innerHTML = `<div class="view-pad" id="aplCheck">${flag}<h1>The marketing they chose</h1><p class="lede">${nm(c.address || '')}</p>
         ${closed ? '<div class="card note tight"><p style="margin:0">The agreement has gone to be signed, so the plan is closed. Change the marketing on the agreement.</p></div>' : ''}
@@ -18344,7 +18359,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       return `<h1>At the table</h1><div class="ttabs" hidden></div><div class="wc"><div><div class="card qk-rows">
           ${row('appr', 'Appraisal', c.appr === 'pending' ? 'Not given yet' : c.apprHow ? 'Given another way' : 'Given', c.apprHow ? esc(Q.howName(c.apprHow)) : esc(window.EVID.words(c)))}
           <div class="qk-row" data-qkrow="fee"><span><span class="small">Your fee</span><strong id="qtFee"></strong><span class="small" id="qtEx"></span></span>${miss || T.offered ? '' : '<button class="btn link" type="button" data-qkchg="fee" aria-expanded="false" aria-label="Change: Your fee">Change</button>'}</div><div id="qtFeeBox"${miss || T.offered || T.qFee ? '' : ' hidden'}>${H.feePart()}</div>
-          ${row('costs', 'Costs on signing', lim || adm ? [lim ? `LIM ${cash(lim)}` : '', adm ? `administration fee ${cash(adm)}` : ''].filter(Boolean).join(', ') : 'None', lim || adm ? 'Including GST' : '')}
+          ${row('costs', 'Costs on signing', lim || adm ? [lim ? `LIM ${cash(lim)}` : '', adm ? `administration fee ${cash(adm)}` : ''].filter(Boolean).join(', ') : 'None', [lim || adm ? 'Including GST' : '', c.limOn === false ? 'They supply the LIM' : ''].filter(Boolean).join('. '))}
           ${row('mkt', 'Marketing', c.mktMode === 'later' ? 'Agree later' : 'Agreed now', '')}
           ${row('prior', 'Another agent', nm(other), '')}
           ${row('how', 'How it came about', c.approach === 'unsolicited' ? 'You approached them, or they only asked for an appraisal' : 'They contacted you about an appraisal and selling', '')}
@@ -22415,7 +22430,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   const LIM_IN_PACKAGE = 425;
   function bandFor(price) { const p = num(price); return !p ? 'tm_mid' : p <= 400000 ? 'tm_lo' : p <= 1000000 ? 'tm_mid' : 'tm_hi'; }
   function pkgItems(key, band) { const out = {}; Object.entries(PACKAGES[key].items).forEach(([k, q]) => { if (k === 'lim') return; out[k === 'TM' ? band : k] = q; }); return out; }
-  function sameItems(a, b) { const ka = Object.keys(a).filter(k => k !== 'lim').sort(), kb = Object.keys(b).filter(k => k !== 'lim').sort(); return ka.length === kb.length && ka.every((k, i) => k === kb[i] && a[k] === b[k]); }
+  function sameItems(a, b) { const no = ['lim', 'lim_own'], ka = Object.keys(a).filter(k => !no.includes(k)).sort(), kb = Object.keys(b).filter(k => !no.includes(k)).sort(); return ka.length === kb.length && ka.every((k, i) => k === kb[i] && a[k] === b[k]); }
   function rcTierOf(items) { return Object.keys(items).find(k => ITEMS[k] && ITEMS[k].group === 'rc'); }
   function itemPrice(i, items, camp) { if (i.id === 'rc_dx') return DX_PRICE[rcTierOf(items)] || 0; if (i.poa) return num((camp.quoted || {})[i.id]); return APL.unit(i.id, items, APL.bookOf(camp)); }   // at the price list it was chosen from (catalogue.js)
   function computeCampaign(camp) {
@@ -22434,7 +22449,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     let saving = 0;
     if (camp.pkg && PACKAGES[camp.pkg]) {
       // 132: one rule on every screen (plan-core.js). A campaign with no price list's number was chosen before 1 January 2027: added up as it was then
-      if (camp.book) saving = APL.price({ base: camp.pkg, band: camp.band || 'tm_mid', book: camp.book, sel: Object.assign({}, items, { lim: 1 }) }).saving;
+      if (camp.book) saving = APL.price(APL.withLim({ base: camp.pkg, band: camp.band || 'tm_mid', book: camp.book, sel: items }, false)).saving;   // the same whoever supplies the LIM, which is never in this line
       else {
         const base = pkgItems(camp.pkg, camp.band || 'tm_mid');
         const full = Object.entries(base).reduce((s, [id, q]) => s + (ITEMS[id] ? itemPrice(ITEMS[id], base, camp) * q : 0), 0);
@@ -22479,13 +22494,13 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
       ${sch.phases.map((p, i) => `<div class="card tight"><div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap"><h3 style="margin:0">${i + 1}. ${esc(p.title)}</h3><span class="small">Commencing ${esc(fmtShort(p.start))}</span></div>
         <ul style="margin:8px 0 0;padding-left:20px">${(p.items || []).filter(Boolean).map(t => `<li class="small" style="color:var(--ink);margin:3px 0">${esc(t)}</li>`).join('')}</ul></div>`).join('')}`;
   }
-  function campaignHTML(cc) {
+  function campaignHTML(cc, cfg) {   // cfg: the agreement it is on, whose LIM may be the sellers' own
     if (!cc.lines.length) return '';
     return `<table class="sum">${cc.lines.map(l => `<tr><td style="white-space:normal">${esc(l.name)}${l.detail ? `<br><span class="small">${esc(l.detail)}</span>` : ''}</td><td class="money">${l.poa ? 'On request' : money(l.amount, 2)}</td></tr>`).join('')}
       ${cc.saving > 0 && !cc.overridden ? `<tr><td>Package saving</td><td class="money">−${money(cc.saving, 2)}</td></tr>` : ''}
       ${cc.overridden ? `<tr><td class="small">Items at full price</td><td class="money small">${money(cc.itemsTotal, 2)}</td></tr>` : ''}
       <tr class="total"><td>${cc.overridden ? 'Agreed campaign total' : cc.pkgMatch ? esc(cc.title) + ' price' : 'Campaign total'}, incl GST</td><td class="money">${money(cc.total, 2)}</td></tr></table>
-      <p class="small" style="margin:10px 0 0">Always included at no charge: ${esc(cc.included.join(', '))}.${cc.pkgMatch ? ` Package price shown without the $${LIM_IN_PACKAGE} LIM, which is listed separately.` : ''}</p>`;
+      <p class="small" style="margin:10px 0 0">Always included at no charge: ${esc(cc.included.join(', '))}.${cc.pkgMatch ? ` Package price shown without the $${LIM_IN_PACKAGE} LIM${cfg && cfg.limOn === false ? '' : ', which is listed separately'}.` : ''}</p>`;
   }
 
   /* ───────── Tim's campaign builder + schedule editor (inside setup) ───────── */
@@ -22494,12 +22509,15 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     const cur = Object.keys(camp.items || {}).find(k => ITEMS[k] && ITEMS[k].group === 'trademe');
     if (cur && cur !== band) { delete camp.items[cur]; camp.items[band] = 1; }
   }
-  function campaignEditor(box, camp, onChange, beside) {   // beside: the sellers are looking on, so nothing of his own (an older price list) is said
-    if (!HAS_CAT) { box.innerHTML = '<p class="small">The price catalogue could not be loaded. Refresh the page.</p>'; return; }
-    PKU.camp(box, camp, { compute: computeCampaign, lim: LIM_IN_PACKAGE, changed: onChange, tim: !beside });
+  function campaignEditor(box, camp, onChange, beside, lim) {   // beside: the sellers are looking on, so nothing of his own (an older price list) is said. lim: { own, setOwn }, where an agreement keeps who supplies the LIM
+    if (!HAS_CAT) { box.innerHTML = '<p class="small">The price catalogue could not be loaded. Refresh the page.</p>'; return null; }
+    return PKU.camp(box, camp, Object.assign({ compute: computeCampaign, lim: LIM_IN_PACKAGE, changed: onChange, tim: !beside }, lim));
   }
+  // an agreement's steps say who gets the LIM. Only the usual words are changed, never what he has typed
+  const LIM_STEP = ['Order the LIM report and arrange a building inspection if needed', 'Check your LIM report, and arrange a building inspection if needed'];
+  const limSteps = (sch, own) => { ((sch && sch.phases) || []).forEach(p => { p.items = (p.items || []).map(t => t === LIM_STEP[own ? 0 : 1] ? LIM_STEP[own ? 1 : 0] : t); }); return sch; };
 
-  function scheduleEditor(box, sch, getStart) {
+  function scheduleEditor(box, sch, getStart, own) {   // own: do the sellers supply the LIM
     const ev = sch.events || (sch.events = []);
     box.innerHTML = `
       <div class="toolbar" style="margin-top:0"><button type="button" class="btn ghost" id="seReset">Fill from template</button></div>
@@ -22510,8 +22528,8 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
       <div class="cb-sec">Phases</div>
       <div class="wg">${(sch.phases || []).map((p, n) => `<div class="card tight"><div class="row2 stack"><div><label class="f" style="margin-top:0">Phase</label><input type="text" value="${esc(p.title)}" data-pt="${n}"></div><div><label class="f" style="margin-top:0">Commencing</label><input type="date" value="${esc(p.start || '')}" data-pd="${n}"></div></div>
         <label class="f">What happens <span class="opt">(one per line)</span></label><textarea data-pi="${n}" rows="${Math.max(3, (p.items || []).length)}">${esc((p.items || []).join('\n'))}</textarea></div>`).join('')}</div>`;
-    const redraw = () => scheduleEditor(box, sch, getStart);
-    $('#seReset', box).addEventListener('click', () => { const d = defaultSchedule(getStart()); sch.phases = d.phases; sch.events = d.events; redraw(); });
+    const redraw = () => scheduleEditor(box, sch, getStart, own);
+    $('#seReset', box).addEventListener('click', () => { const d = limSteps(defaultSchedule(getStart()), !!own && own()); sch.phases = d.phases; sch.events = d.events; redraw(); });
     $('#seAddEv', box).addEventListener('click', () => { ev.push({ date: '', time: '', title: '' }); redraw(); });
     $$('[data-rme]', box).forEach(b => b.addEventListener('click', () => { ev.splice(+b.dataset.rme, 1); redraw(); }));
     $$('[data-evd]', box).forEach(i => i.addEventListener('change', () => { ev[+i.dataset.evd].date = i.value; }));
@@ -22523,8 +22541,8 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   }
 
   function campaignFromPending(p) {
-    const items = {}; Object.entries(p.sel || {}).forEach(([k, q]) => { if (k !== 'lim' && ITEMS[k]) items[k] = q; });
-    const band = p.band || Object.keys(items).find(k => ITEMS[k].group === 'trademe') || 'tm_mid';
+    const items = {}; Object.entries(p.sel || {}).forEach(([k, q]) => { if (k !== 'lim' && ITEMS[k] || k === 'lim_own') items[k] = q; });
+    const band = p.band || Object.keys(items).find(k => (ITEMS[k] || {}).group === 'trademe') || 'tm_mid';
     const pkg = Object.keys(PACKAGES).find(k => sameItems(items, pkgItems(k, band))) || null;
     // the packages page says which package it was built from and at which prices; one handed over by the page before this doesn't, and was at the old ones
     return Object.assign({ pkg: PACKAGES[p.pkg] ? p.pkg : pkg, band, items, extras: [], quoted: {}, override: '' }, p.book ? { book: APL.bookOf(p) } : {});
@@ -23359,7 +23377,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     <p class="clause">Page 1, section E and clause 6</p>
     <div class="wc"><div>
     ${timLater ? `<div class="card note"><h3>Marketing to be agreed later</h3><p class="small" style="margin:0">Sign now and we'll agree your marketing budget together afterwards. Nothing is booked or spent until you approve it in writing.</p></div>` : `
-      <div class="card"><div class="prefill">Recommended by Tim</div>${CFG.campaign ? `<h3>${esc(pk.label)}</h3>${campaignHTML(CFG.campaign.snapshot || computeCampaign(CFG.campaign))}` : `<div class="facts" style="margin-bottom:8px"><div class="fact"><div class="k">Package</div><div class="v">${esc(pk.label)}</div></div><div class="fact"><div class="k">Budget, incl GST</div><div class="v money">${money(pk.amt, 2)}</div></div></div>`}
+      <div class="card"><div class="prefill">Recommended by Tim</div>${CFG.campaign ? `<h3>${esc(pk.label)}</h3>${campaignHTML(CFG.campaign.snapshot || computeCampaign(CFG.campaign), CFG)}` : `<div class="facts" style="margin-bottom:8px"><div class="fact"><div class="k">Package</div><div class="v">${esc(pk.label)}</div></div><div class="fact"><div class="k">Budget, incl GST</div><div class="v money">${money(pk.amt, 2)}</div></div></div>`}
       <p class="small" style="margin:10px 0 0"><a href="https://packages.dunnerstunner.co.nz" target="_blank" rel="noopener">Compare packages and prices</a></p></div>
       <div class="choices">${f.radio('mkt', 'go', 'Go with this', '', 'go')}${f.radio('mkt', 'later', 'Sign now, agree marketing later', 'Nothing is booked or spent until you approve a budget in writing', 'go')}</div>`}
     </div><div>
@@ -23377,7 +23395,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
       if (!othersSigned()) collect();   // only to be read now: looking at it changes nothing
       const later = mktLater(), pk = pkgOf(CFG), amt = later ? 0 : pk.amt;
       const L = limAmt(), AD = adminAmt();
-      $('#mktTable').innerHTML = `<table class="sum">${L ? `<tr><td>LIM report <span class="small">(ordered by Tim)</span></td><td class="money">${money(L, 2)}</td></tr>` : ''}
+      $('#mktTable').innerHTML = `<table class="sum">${L ? `<tr><td>LIM report <span class="small">(ordered by Tim)</span></td><td class="money">${money(L, 2)}</td></tr>` : CFG.limOn === false ? '<tr><td>LIM report</td><td class="money">You supply it</td></tr>' : ''}
         ${AD ? `<tr><td>Administration fee <span class="small">(identity checks and onboarding)</span></td><td class="money">${money(AD, 2)}</td></tr>` : ''}
         <tr><td>${later ? 'Marketing' : esc(pk.label)}</td><td class="money">${later ? 'To be agreed' : money(amt, 2)}</td></tr>
         <tr class="total"><td>${later ? 'Due now, including GST' : 'Total, including GST'}</td><td class="money">${money(L + AD + amt, 2)}</td></tr></table>
@@ -23632,7 +23650,7 @@ function lawyerForm(id, title, blurb) {
     <ol class="steps-list">
       ${[CFG.appr === 'pending' ? ['Tim prepares your written appraisal. Your agreement takes effect when you receive it', 'This week'] : null,
         ['List Now sends your invoice, and you choose how to settle it', 'Soon'],
-        ['Tim countersigns and orders your LIM', 'Once everyone has signed'],
+        [CFG.limOn === false ? 'Tim countersigns, and you send him your LIM report' : 'Tim countersigns and orders your LIM', 'Once everyone has signed'],
         mktLater() ? ['Tim sends a marketing proposal for you to approve', 'This week'] : null,
         ['We book your photographer and agree a shoot date', CFG.appr === 'pending' ? 'After your appraisal' : 'This week'],
         ['You review the listing before it goes live', 'Before launch']].filter(Boolean).map((s, i) => `<li><span class="n">${i + 1}</span><span>${s[0]}</span><span class="t">${s[1]}</span></li>`).join('')}
@@ -26790,12 +26808,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const fresh = k => Object.assign({ pkg: null, band: bandFor(r && r.high ? (num(r.low) + num(r.high)) / 2 || num(r.high) : ''), items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(k || { book: APL.now() })));
     const K = CP_PK[C.pid] ||= { pid: C.pid, tid: C.T.timeline.id, pkg: fresh(k0), was: k0 || null, wait: false, bad: '', held: cpTim(C).extras_held || [] };
     body.innerHTML = `<section class="card"><h2>Marketing package</h2><p class="small" id="cpPkgState" role="status"></p><div id="cpPkg"></div></section>${C.o.present ? '' : '<div id="cpHeld"></div>'}
-      ${C.o.present ? '' : `<p class="small" id="cpPkgNote">${sent ? 'An agreement has already been sent or signed. It doesn\'t change with this.' : 'A new agreement for this home starts from this package, and you can still change it there.'} The agreement lists the $${LIM_IN_PACKAGE} LIM on its own line.</p>${!sent && C.ap && C.ap.status === 'sent' ? `<p class="small" id="cpPkgShown">A change here doesn't reach the sellers' appraisal by itself. ${plink(`appraisals/${C.ap.id}/plan`, 'See what they\'ve been shown', 'btn link')}</p>` : ''}`}`;
+      ${C.o.present ? '' : `<p class="small" id="cpPkgNote">${sent ? 'An agreement has already been sent or signed. It doesn\'t change with this.' : 'A new agreement for this home starts from this package, and you can still change it there.'}<span id="cpPkgLim"${APL.limOwn({ sel: K.pkg.items }) ? ' hidden' : ''}> The agreement lists the $${LIM_IN_PACKAGE} LIM on its own line.</span></p>${!sent && C.ap && C.ap.status === 'sent' ? `<p class="small" id="cpPkgShown">A change here doesn't reach the sellers' appraisal by itself. ${plink(`appraisals/${C.ap.id}/plan`, 'See what they\'ve been shown', 'btn link')}</p>` : ''}`}`;
     // 118: nothing chosen yet, and the appraisal recommends a plan: one tap starts from it
     const recS = APPR.planPick((C.ap || {}).setup), recP = !C.o.present && !K.was && !K.wait && (PACKAGES[recS.plan] || recS.sel) ? APL.recommended(recS.plan, K.pkg.band, recS.sel, APPR.planBook(C.ap)) : null;   // at the prices that appraisal has them at
     if (recP) { body.querySelector('#cpPkg').insertAdjacentHTML('beforebegin', `<div class="toolbar" id="cpRec"><button class="btn ghost" type="button">Start with ${recP.base ? esc(APL.title(recP)) + ', as' : 'what'} the appraisal recommends</button></div>`);
       body.querySelector('#cpRec button').addEventListener('click', () => { body.querySelector('#cpRec').remove(); K.take(APL.toPackage(recP)); cpSave(K); }); }
-    const ed = () => campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => cpSave(K), C.o.present); K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
+    const limNote = () => { const e = body.querySelector('#cpPkgLim'); if (e) e.hidden = APL.limOwn({ sel: K.pkg.items }); };
+    const ed = () => { campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => { limNote(); cpSave(K); }, C.o.present); limNote(); }; K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
   }
   const cpHeldHTML = held => held.length ? `<div class="card cp-warn no-print" id="cpHeldX"><p><strong>Held back from the sellers:</strong> ${held.map(x => `"${esc(x)}"`).join(', ')}. ${held.length === 1 ? 'The name reads' : 'The names read'} like a price or a fee, and they never see those here. Change the name in Marketing package and they'll see it.</p></div>` : '';
   // where the package has got to, on the page if it is open there
@@ -27075,8 +27094,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       else CAMP = campStart(c);
     }
     CAMP ||= { items: {}, extras: [] };
+    // who supplies the LIM: an agreement keeps it in its costs on signing (limOn), so their answer moves there. One made without it, a quick listing, takes the one in Your campaign
+    let limPut = false; if (c.limOn === undefined && (ag.status || 'draft') === 'draft' && !ag.sent_at && !people.some(p => p.signed_at)) { let theirs = APL.limOwn({ sel: CAMP.items });
+      if (!theirs && id && okId(ag.property_id)) { try { theirs = APL.limOwn({ sel: (await campOwn(ag.property_id) || {}).items }); } catch (_) { } } if (theirs) { c.limOn = false; limPut = true; } }
+    if (CAMP.items) delete CAMP.items.lim_own;
     if (!c.mktMode) c.mktMode = String(c.pkg || '').startsWith('Later') ? 'later' : 'build';
-    const SCH = c.schedule ? JSON.parse(JSON.stringify(c.schedule)) : defaultSchedule(c.start || null);
+    const SCH = c.schedule ? JSON.parse(JSON.stringify(c.schedule)) : defaultSchedule(c.start || null); if (limPut) limSteps(SCH, true);
     IMP = null;
     // started without a property file (Processes, or the home page): the files on record, for the shared "Already on file" picker
     let props = null;
@@ -27085,7 +27108,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the quick listing's two pages (quick-ui.js) are this same appointment, laid out short: page is 'table' or 'sign' in place of a number. One owner has signed here and
     // another is still to: opened again, the next one can sign, as they can without leaving the page (the agreement is read again before each signs)
     const quick = typeof page === 'string', half = quick && page === 'sign' && ag.status === 'sent' && people.some(p => p.signed_at) && people.some(p => p.legal_name && !p.signed_at);
-    T = { id, ag, c, an, people, CAMP, fromCamp, SCH, del: [], pads: {}, props, pick: null, brought: !id && (preset || (carry && carry.camp)) ? ag.address || ANY_HOME : '', quick, locked: !half && (!!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at)) };
+    T = { id, ag, c, an, people, CAMP, fromCamp, limPut, SCH, del: [], pads: {}, props, pick: null, brought: !id && (preset || (carry && carry.camp)) ? ag.address || ANY_HOME : '', quick, locked: !half && (!!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at)) };
     T.apprDays = days; const dayOf = () => { const d = days[T.c.apprUrl] || ''; if ((T.c.apprOn || '') !== d) T.c.apprOn = d; }; dayOf();   // (an address of his own, typed before he chose the home's file, has no day)
     if (quick) QKU.start(T);
     // 113: what he typed here that isn't saved yet, from this device
@@ -27160,7 +27183,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // carry: this page drawn again by the page itself, with something put in for him (a document's facts, the appraisal's link): that is a change too
     const same = T.page, drawn = T, carry = T.keepPage === same && !T.undone; T.keepPage = same; T.undone = false; const mine = () => T === drawn && T.page === same;
     if (tAuto()) { const read = () => { tCollect(); return agTerms(T.c, T.an, T.CAMP, T.SCH); };
-      KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), db()), slot: '#tKeepSlot', area, top, at, read, carry, saved: (v, ks, srv, data) => { if (T === drawn) { T.db = data.row; tSeen(data.row, ks); } },
+      KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), db()), slot: '#tKeepSlot', area, top, at, read, carry, put: T.limPut && blankV(T.db.config.limOn) ? ['c:limOn'] : null, saved: (v, ks, srv, data) => { if (T === drawn) { T.db = data.row; tSeen(data.row, ks); } },
         draw: () => { if (!mine()) return; const y = scrollY; tCollect(); tPut(KEEP.held('agr', T.id)); T.feeOpen = T.feeOn = null; T.undone = true; tShow(same); scrollTo(0, y); } }); }
     { const read = () => { tCollect(); return tHere(); }, was = T.id ? Object.assign({ address: T.db.address || '', people: agPeople(T.dbPeople) }, tAuto() ? {} : db()) : {};
       const put = T.put; T.put = null;
@@ -27312,7 +27335,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!T.id && !T.ag.property_id && T.pick) { const blk = addrPickerBlock(T.pick.state()); if (blk) return tErr(blk); }
     // a campaign put together for one home never goes on another's without his yes
     if (!T.id && T.brought && !HAS_CAT) return tErr(NO_CAT);
-    if (!T.id && T.brought && !campFor(T.brought, T.ag.address)) { const yes = confirm(`The campaign here was put together for ${T.brought}. Use it for ${T.ag.address} too? Cancel starts this one from the usual package.`); if (!yes) T.CAMP = campStart(T.c); T.brought = yes ? T.ag.address : ANY_HOME; }
+    if (!T.id && T.brought && !campFor(T.brought, T.ag.address)) { const yes = confirm(`The campaign here was put together for ${T.brought}. Use it for ${T.ag.address} too? Cancel starts this one from the usual package.`); if (!yes) { T.CAMP = campStart(T.c); if (T.limPut) { T.c.limOn = true; limSteps(T.SCH, false); } } T.brought = yes ? T.ag.address : ANY_HOME; }
     const t = T, cp = x => JSON.parse(JSON.stringify(x)), now = () => ({ flat: tFlat(), address: T.ag.address || '', folk: T.people.map(p => ({ p, was: cp(p) })) });
     let row = cp({ address: T.ag.address, config: tConfig(), answers: T.an }), took = null, sent = now(); T.two = []; tTwo(); T.boxes = tRead();
     if (!T.id && T.ag.property_id) row.property_id = T.ag.property_id;
@@ -27810,7 +27833,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         AG_PAIRS.forEach(([s, m, ...rest]) => { if (unused.has(s + m)) return rest.forEach(k => { if (k in carry[s]) out(s, k); });
           if (m in carry[s] && !same(old[s[0] + ':' + m], carry[s][m])) rest.forEach(k => { if (!(k in carry[s]) && blankV(ff[s][k]) && !blankV(old[s[0] + ':' + k])) carry[s][k] = T[s][k] == null ? '' : T[s][k]; }); });
         // the campaign he brought here from the packages page: one put together for another home isn't used, the home's own package wins, and either is said
-        if (made) { if (!campFor(me.brought, pf.p.address)) more.push(`The campaign put together for ${me.brought} isn't used.`); else if (own) { if (me.brought !== ANY_HOME || campMade(T.CAMP)) lost.push('a campaign of your own'); } else carry.camp = T.CAMP; }
+        if (made) { if (!campFor(me.brought, pf.p.address)) more.push(`The campaign put together for ${me.brought} isn't used.`); else if (own) { if (me.brought !== ANY_HOME || campMade(T.CAMP)) lost.push('a campaign of your own'); } else { carry.camp = T.CAMP; if (T.c.limOn === false) carry.camp = Object.assign({}, T.CAMP, { items: Object.assign({}, T.CAMP.items, { lim_own: 1 }) }); } }   // who supplies the LIM goes with it
         // still true after Choose and Save: only a typed value where the file is blank can reach the file
         const adds = ['c', 'an'].some(s => Object.keys(carry[s]).some(k => AG_FILE_KEYS[s].includes(k) && !blankV(carry[s][k]))) || (nobody && typed.some(x => String(x.name || x.email || '').trim()));
         // and what he left on this home's own new agreement before, where what he has typed now takes its place
@@ -27902,7 +27925,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div><div class="small" style="margin-bottom:6px;font-weight:500;color:var(--ink)">Commission</div><div class="big money" id="tCalcOut">–</div><div class="small" id="tCalcGst"></div></div></div>
         <p class="small" style="margin:10px 0 0">Only payable once a sale is unconditional.</p></div>
       <h2>Costs on signing</h2><p class="small">Untick or change either one if you've agreed something different. <span class="clause">Page 1, section E</span></p>
-      <div class="row2"><div style="padding-top:6px">${TF.check('c', 'limOn', 'LIM report', '', true)}</div>${TF.text('c', 'lim', 'Amount, incl GST', { im: 'decimal', d: '425' })}</div>
+      <div class="row2"><div style="padding-top:6px">${TF.check('c', 'limOn', 'LIM report', 'Untick it if they\'ll supply their own', true)}</div>${TF.text('c', 'lim', 'Amount, incl GST', { im: 'decimal', d: '425' })}</div>
       <div class="row2"><div style="padding-top:6px">${TF.check('c', 'adminOn', 'Administration fee', '', true)}</div>${TF.text('c', 'admin', 'Amount, incl GST <span class="opt">($500 plus GST is $575)</span>', { im: 'decimal', d: '575' })}</div>
       <h2>Visiting professionals</h2><p class="small">A McGuire representative is present at every visit, and every professional signs the access form. These are the vendor's choices. <span class="clause">Clause 16.4</span></p>
       <div class="choices">${TF.check('an', 'vQuotes', 'Allow visits to give a buyer a quote', 'For example a builder pricing an extension', true)}${TF.check('an', 'vSales', 'Allow sales assessments', 'Someone assessing the home to sell the buyer a product, such as solar or insulation', false)}${TF.check('an', 'vNotify', 'Tell the vendor before each visit', 'A text with who is coming, when and why', true)}</div>
@@ -27961,8 +27984,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const drawB = () => { $('#tBuyers').innerHTML = buyers.map(buyerCard).join(''); $$('#tBuyers [data-rmb]').forEach(b => b.addEventListener('click', () => { buyers = readB(); buyers.splice(+b.dataset.rmb, 1); drawB(); })); };
     drawB();
     $('#tAddB').addEventListener('click', () => { buyers = readB(); buyers.push({ name: '', phone: '', email: '', exclude: false }); drawB(); });
-    campaignEditor($('#campBox'), T.CAMP, null);
-    scheduleEditor($('#schedBox'), T.SCH, () => T.c.start || null);
+    // who supplies the LIM is one answer, whether he taps it in the list or in the costs on signing
+    const lim = $('[data-c="limOn"]', main()), own = () => !lim.checked, steps = () => scheduleEditor($('#schedBox'), T.SCH, () => T.c.start || null, own);
+    const ed = campaignEditor($('#campBox'), T.CAMP, null, false, { own, setOwn: y => { if (y === own()) return; lim.checked = !y; lim.dispatchEvent(new Event('change', { bubbles: true })); } });
+    lim.addEventListener('change', () => { if (ed && APL.limOwn(ed.plan()) !== own()) ed.set(APL.withLim(ed.plan(), own())); limSteps(T.SCH, own()); steps(); });
+    steps();
     tMdev();
   }
 
@@ -28254,7 +28280,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <tr><td>Marketing</td><td style="white-space:normal">${mktText}${an.pay ? ' · Paying: ' + esc(an.pay) : ''}</td></tr>
         <tr><td>Legal advice</td><td style="white-space:normal">${legalText}</td></tr>
         <tr><td>Listing came about</td><td>${cameText}</td></tr>`;
-    const campaignSec = cfg.campaign ? `<h2>Marketing campaign</h2><div class="card">${campaignHTML(cfg.campaign.snapshot || computeCampaign(cfg.campaign))}</div>` : '';
+    const campaignSec = cfg.campaign ? `<h2>Marketing campaign</h2><div class="card">${campaignHTML(cfg.campaign.snapshot || computeCampaign(cfg.campaign), cfg)}</div>` : '';
     const scheduleSec = (cfg.schedule && (cfg.schedule.phases || []).length ? `<h2>Campaign schedule</h2>${scheduleHTML(cfg.schedule)}` : '')
       + (BUYD.has8(cfg.mdev) ? `<h2>Marketing development</h2><div class="card">${BUYD.schedule8HTML(cfg.mdev, { esc })}</div>` : '');
     // Screen economy (Tim, 3 December 2026): empty rows stop taking a line each; they are named once, on one line
@@ -30781,7 +30807,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${c.appr === 'pending' ? row('Condition', 'Takes effect on receipt of a written appraisal. The client may cancel within 2 working days of receiving it, at no cost.') : ''}
         ${row('Cancellation', c.approach === 'unsolicited' ? 'Unsolicited approach: the client may cancel within 5 working days of receiving a copy.' : 'The client may cancel by 5pm on the first working day after receiving a copy (s130 REAA 2008).')}
       </table></div>
-      ${c.campaign ? `<h2>Marketing campaign (Schedule 6)</h2><div class="card">${campaignHTML(c.campaign.snapshot || { lines: [], included: [] })}</div>` : ''}
+      ${c.campaign ? `<h2>Marketing campaign (Schedule 6)</h2><div class="card">${campaignHTML(c.campaign.snapshot || { lines: [], included: [] }, c)}</div>` : ''}
       ${c.schedule && (c.schedule.phases || []).length ? `<h2>Campaign schedule (Schedule 7)</h2>${scheduleHTML(c.schedule)}` : ''}
       ${BUYD.has8(c.mdev) ? `<h2>Marketing Development (Schedule 8)</h2><div class="card">${BUYD.schedule8HTML(c.mdev, { esc })}</div>` : ''}
       <h2>Property Description and client answers</h2>
@@ -36221,7 +36247,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       blank: b => drBlankBytes(b), file: (p, s) => ngFile(p, s), layers: oid => sgRpc('agent_offer_layers', { p_offer: oid, p_document: null }), layer: (r, st, n, f) => ngLayer(r, st, n, f), offerCall: (f, b) => offerCall(f, b), turn: (g, s) => viewSignTurn(g, s), links: (g, p) => mlPrepareLinks(g, p), mailHTML: (...a) => mlPanelHTML(...a), mailWire: (d, f) => mlWire(d, f), agentLoad: () => mlAgentLoad(), slug: t => ngSlug(t) } });
   // the marketing plan sellers build on page two of their appraisal, Tim's check of it, and the example pictures (plan-ui.js, and plan-core.js for the rules)
   const PLU = window.PLANUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, okId, toast, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, when: t => fmtDT(t), look: o => window.LBX && LBX.open(o), pubUrl: p => sitePublicUrl(p), image: (f, edge) => rqImage(f, edge),
-    rand: () => crypto.randomUUID().replace(/-/g, '').slice(0, 20), sentData: id => apSentData(id, true), campTotal: k => Math.round((computeCampaign(k).total + LIM_IN_PACKAGE) * 100) / 100,who: (snap, em) => apWho(snap, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s),
+    rand: () => crypto.randomUUID().replace(/-/g, '').slice(0, 20), sentData: id => apSentData(id, true), campTotal: k => Math.round((computeCampaign(k).total + (APL.limOwn({ sel: k.items }) ? 0 : LIM_IN_PACKAGE)) * 100) / 100, who: (snap, em) => apWho(snap, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s),
     // an agreement for this round of owners has gone out to be signed (the database's appraisal_plan_closed)
     outForSigning: async pid => { const [ags, ps] = await Promise.all([must(sb.from('agreements').select('id,status,created_at').eq('property_id', pid)), must(sb.from('properties').select('id,cycle_at').eq('id', pid))]), c = ((ps || [])[0] || {}).cycle_at; return (ags || []).some(a => AG_OUT.includes(a.status) && (!c || a.created_at >= c)); } });
   // the same open list on the agreement, Your campaign and the appraisal's set-up (pack-ui.js)
@@ -40376,7 +40402,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!tpl && $('#apsPlan')) { const h = $('#apsPlan'), band = APL.bandOf(parts.map(r => ({ low: num(r.low), high: num(r.high) })));
       if (!HAS_CAT) h.innerHTML = '<p class="small">The price list could not be loaded. Refresh the page.</p>';
       else PKU.list({ host: h, plan: pick0.plan ? APL.recommended(pick0.plan, band, pick0.sel, book0) : APL.start('', band, book0), packs: Object.keys(PK), book: sent ? book0 : APL.now(), hold: !sent, tim: true, clear: true, ro: sent, pics: () => PLU.examplesNow(),
-        changed: p => { const any = Object.keys(p.sel).some(k => k !== 'lim'), plan = p.base || (any ? 'custom' : null); planNow = { plan, planSel: plan ? { plan, book: APL.bookOf(p), sel: p.base && APL.pure(p) ? null : APL.ticksOf(p) } : null }; JDIRTY = true; h.dispatchEvent(new Event('change', { bubbles: true })); } }); }
+        changed: p => { const any = Object.keys(p.sel).some(k => k !== 'lim'), plan = p.base || (any ? 'custom' : null); planNow = { plan, planSel: plan ? { plan, book: APL.bookOf(p), sel: p.base && APL.pure(p) && !APL.limOwn(p) ? null : APL.ticksOf(p) } : null }; JDIRTY = true; h.dispatchEvent(new Event('change', { bubbles: true })); } }); }
     // switching template on an appraisal (one tap): its parts replaced, this appraisal's own kept; written again if it is ready
     $$('input[name="apsTplSw"]').forEach(r => r.addEventListener('change', async () => {
       const t = tpls.find(x => x.id === r.value), msg = $('#apsTplMsg'); if (!t) return;

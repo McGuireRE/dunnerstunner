@@ -445,6 +445,8 @@ window.I18N_STRINGS = {
     "Marketing to be agreed later",
     "Sign now and we'll agree your marketing budget together afterwards. Nothing is booked or spent until you approve it in writing.",
     "LIM report <1>(ordered by Tim)</1>",
+    "LIM report",
+    "You supply it",
     "Administration fee <1>(identity checks and onboarding)</1>",
     "Marketing",
     "To be agreed",
@@ -539,6 +541,7 @@ window.I18N_STRINGS = {
     "List Now sends your invoice, and you choose how to settle it",
     "Soon",
     "Tim countersigns and orders your LIM",
+    "Tim countersigns, and you send him your LIM report",
     "Once everyone has signed",
     "Tim sends a marketing proposal for you to approve",
     "This week",
@@ -1918,7 +1921,7 @@ window.JOURNEY_PITCH = {
     {
      "k": "before-you-sell-and-the-lim",
      "t": "Before you sell and the LIM",
-     "d": "You read the Real Estate Authority's guide to sale and purchase agreements, in the Before you sell section of your online paperwork. A LIM report is part of every campaign, and I order it."
+     "d": "You read the Real Estate Authority's guide to sale and purchase agreements, in the Before you sell section of your online paperwork. A LIM report is part of every campaign. I order it, unless you supply your own."
     },
     {
      "k": "preparing-and-presenting",
@@ -1962,7 +1965,7 @@ window.JOURNEY_PITCH = {
     {
      "k": "i-order-the-lim",
      "t": "I order the LIM",
-     "d": "I order the LIM report, because it is part of every campaign."
+     "d": "I order the LIM report, unless you supply your own."
     },
     {
      "k": "preparing-and-presenting",

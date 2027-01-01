@@ -631,6 +631,10 @@
   .b-row.fixed .b-control svg { opacity: 0.6; }
   .b-row.fixed.on .b-control:disabled { cursor: default; }
 
+  .b-lim { display: flex; gap: 8px; margin-top: 10px; }
+  .b-lim button { flex: 0 1 auto; min-height: 44px; padding: 6px 10px; border: 1px solid rgba(255,255,255,0.25); border-radius: 4px; background: var(--mid); color: var(--light-text); font: 400 16px/1.25 'Barlow', sans-serif; cursor: pointer; }
+  .b-lim button[aria-pressed="true"] { border: 2px solid var(--orange); font-weight: 600; }
+
   .b-stepper {
     display: inline-flex; align-items: center; gap: 0;
     margin-top: 10px;
@@ -1646,13 +1650,13 @@
 <script src="onboarding/src/plan-core.js"></script>
 <script>
 /* Trade Me band used for package sheets: whatever is picked in the builder, else $400k to $1m */
-function tmBand() { return Object.keys(sel).find(k => ITEMS[k].group === 'trademe') || 'tm_mid'; }
+function tmBand() { return Object.keys(sel).find(k => ITEMS[k] && ITEMS[k].group === 'trademe') || 'tm_mid'; }
 function resolve(items) {
   const out = {};
   Object.entries(items).forEach(([k, q]) => { out[k === 'TM' ? tmBand() : k] = q; });
   return out;
 }
-function rcTier(s) { return Object.keys(s).find(k => ITEMS[k].group === 'rc'); }
+function rcTier(s) { return Object.keys(s).find(k => (ITEMS[k] || {}).group === 'rc'); }
 function priceOf(i, s) {
   if (i.id === 'rc_dx') return DX_PRICE[rcTier(s)] || 0;
   return APL.unit(i.id, s, book);
@@ -1664,7 +1668,7 @@ const tick = '<svg width="12" height="10" viewBox="0 0 10 8" fill="none" aria-hi
 const qtyLabel = (i, q) => q + ' ' + (q === 1 ? i.unit[0] : i.unit[1]);
 
 /* ── Builder state ── */
-let sel = { lim: 1 };
+let sel = { lim: 1 };   // or lim_own: they supply the LIM themselves (plan-core.js)
 /* base: the package the list was started from; book: the price list (catalogue.js). The money is onboarding/src/plan-core.js's, the same rule as on every
    screen: never more than the package's price plus what was added, and never more for taking something out.
    AP: a seller here from an appraisal sent before this list: the old prices it was sent with, added up as they always were */
@@ -1675,17 +1679,19 @@ const plan = () => ({ base, band: tmBand(), sel, book });
 function changed() { undo = null; say = ''; renderBuilder(); }
 function toggle(id) {
   const i = ITEMS[id];
+  if (id === 'lim' && !AP) return setLim(!!sel.lim);
   if (i.fixed || i.required) return;
   if (id === 'rc_dx' && !DX_PRICE[rcTier(sel)]) return;
   sel = { ...sel };
   if (sel[id]) { delete sel[id]; }
   else {
-    if (i.group) Object.keys(sel).forEach(k => { if (ITEMS[k].group === i.group) delete sel[k]; });
+    if (i.group) Object.keys(sel).forEach(k => { if (ITEMS[k] && ITEMS[k].group === i.group) delete sel[k]; });
     sel[id] = 1;
   }
   if (!DX_PRICE[rcTier(sel)]) delete sel.rc_dx;
   changed();
 }
+function setLim(own) { sel = APL.withLim(plan(), own).sel; changed(); }
 function step(id, d, ev) {
   ev.stopPropagation();
   const i = ITEMS[id];
@@ -1697,7 +1703,7 @@ function loadPackage(key) {
   const p = plan(), mine = base ? !APL.pure(p) : Object.keys(sel).length > 1;
   undo = (base || mine) && !(key && key === base && !mine) ? { sel, base } : null;   // whatever it takes the place of can be had back
   const band = tmBand();
-  sel = Object.assign({ lim: 1 }, key ? APL.planItems(key, band) : {});
+  sel = APL.start(key, band, book, APL.limOwn(p)).sel;   // who supplies the LIM stays as they answered it
   base = AP ? null : key;
   say = !undo ? '' : key ? PACKAGES[key].name + ' ticked.' + (mine ? ' Your changes came off.' : '') : 'Everything came off.';
   renderBuilder();
@@ -1709,7 +1715,7 @@ function undoPackage() { if (!undo) return; sel = undo.sel; base = undo.base; un
 function totals(s) {
   let total = 0; const poa = [];
   Object.entries(s).forEach(([id, q]) => {
-    const i = ITEMS[id];
+    const i = ITEMS[id]; if (!i) return;
     if (i.poa) poa.push(i); else total += priceOf(i, s) * q;
   });
   return { total: Math.round(total * 100) / 100, poa };
@@ -1727,7 +1733,7 @@ function renderBuilder() {
     <section class="b-section">
       <h3 class="b-section-title">${s.sec}${s.note ? `<small>${s.note}</small>` : ''}</h3>
       ${s.items.map(i => {
-        const on = i.fixed || i.required || !!sel[i.id];
+        const on = i.fixed || !!sel[i.id], lock = i.fixed || (i.required && AP);
         const q = sel[i.id] || 0;
         const ctrlType = i.group ? 'radio' : '';
         const label = i.qty ? `${esc(i.name)}: ${q ? qtyLabel(i, q) : 'none'}` : esc(i.name);
@@ -1736,13 +1742,14 @@ function renderBuilder() {
           : i.id === 'rc_dx' ? (sel.rc_plat ? 'Included in Platinum' : dxOff ? 'Pick a tier first' : fmt(priceOf(i, sel)))
           : (i.qty ? fmt(priceOf(i, sel)) + ' each' : fmt(priceOf(i, sel)));
         return `
-        <div class="b-row ${on ? 'on' : ''} ${i.fixed || i.required ? 'fixed' : ''} ${dxOff ? 'fixed off' : ''}" ${i.fixed || i.required || i.qty ? '' : `onclick="toggle('${i.id}')"`}>
-          <button type="button" class="b-control ${ctrlType}" ${i.fixed ? 'disabled' : ''}
-            ${i.required ? 'disabled' : ''} role="${i.group ? 'radio' : 'checkbox'}" aria-checked="${on}" aria-label="${label}"
+        <div class="b-row ${on ? 'on' : ''} ${lock ? 'fixed' : ''} ${dxOff ? 'fixed off' : ''}" ${lock || i.qty ? '' : `onclick="toggle('${i.id}')"`}>
+          <button type="button" class="b-control ${ctrlType}" ${lock ? 'disabled' : ''}
+            role="${i.group ? 'radio' : 'checkbox'}" aria-checked="${on}" aria-label="${label}"
             onclick="event.stopPropagation(); ${i.qty ? `step('${i.id}', ${q ? -q : 1}, event)` : `toggle('${i.id}')`}">${ctrlType ? '' : tick}</button>
           <div>
             <div class="b-name">${esc(i.name)}</div>
-            ${i.desc || i.sup ? `<div class="b-desc">${i.desc ? esc(i.desc) + '. ' : ''}${esc(i.sup)}</div>` : ''}
+            ${i.id === 'lim' && !AP ? `<div class="b-lim" role="group" aria-label="LIM report" onclick="event.stopPropagation()"><button type="button" aria-pressed="${!!sel.lim}" onclick="setLim(false)">Tim orders it</button><button type="button" aria-pressed="${!sel.lim}" onclick="setLim(true)">I'll supply it</button></div>` : ''}
+            ${(i.desc || i.sup) && (i.id !== 'lim' || AP) ? `<div class="b-desc">${i.desc ? esc(i.desc) + '. ' : ''}${esc(i.sup)}</div>` : ''}
             ${i.qty ? `<div class="b-stepper" onclick="event.stopPropagation()">
                 <button type="button" aria-label="Fewer" onclick="step('${i.id}', -1, event)">−</button>
                 <span aria-live="polite">${q ? qtyLabel(i, q) : 'None'}</span>
@@ -1755,15 +1762,15 @@ function renderBuilder() {
     </section>`).join('');
 
   const order = Object.keys(ITEMS);
-  const chosen = Object.entries(sel).sort((x, y) => order.indexOf(x[0]) - order.indexOf(y[0]));
+  const chosen = Object.entries(sel).filter(([id]) => ITEMS[id]).sort((x, y) => order.indexOf(x[0]) - order.indexOf(y[0]));
   const { total, saving, poa, why } = campaign(), mixed = base && !APL.pure(plan());
-  document.getElementById('b-packs').innerHTML = Object.keys(PACKAGES).map(k => `<button type="button" aria-pressed="${k === base && !mixed}"${k === base && mixed ? ' class="mix"' : ''} onclick="loadPackage('${k}')">${esc(PACKAGES[k].name)}${AP ? '' : `<small>${k === base && mixed ? 'changed' : fmt(APL.packTotal(k, tmBand(), book))}</small>`}</button>`).join('');
+  document.getElementById('b-packs').innerHTML = Object.keys(PACKAGES).map(k => `<button type="button" aria-pressed="${k === base && !mixed}"${k === base && mixed ? ' class="mix"' : ''} onclick="loadPackage('${k}')">${esc(PACKAGES[k].name)}${AP ? '' : `<small>${k === base && mixed ? 'changed' : fmt(APL.packTotal(k, tmBand(), book, APL.limOwn(plan())))}</small>`}</button>`).join('');
   document.getElementById('b-say').textContent = say; document.getElementById('b-undo').hidden = !undo;
   document.getElementById('sum-list').innerHTML = chosen.map(([id, q]) => {
     const i = ITEMS[id];
     const label = i.group === 'trademe' ? 'Trade Me Platinum (' + i.desc.replace('Expected sale price ', '') + ')' : i.name;
     return `<li><span>${esc(label)}${i.qty ? ` × ${q}` : ''}</span><span>${i.poa ? 'On request' : fmt(priceOf(i, sel) * q)}</span></li>`;
-  }).join('') + (saving > 0 ? `<li><span>Package saving</span><span>−${fmt(saving)}</span></li>` : '');
+  }).join('') + (sel.lim_own ? '<li><span>LIM report</span><span>You supply it</span></li>' : '') + (saving > 0 ? `<li><span>Package saving</span><span>−${fmt(saving)}</span></li>` : '');
   document.getElementById('sum-empty').style.display = chosen.length ? 'none' : 'block';
   document.getElementById('sum-total').textContent = fmt(total);
   const quotes = poa.length ? `Plus ${poa.length} item${poa.length > 1 ? 's' : ''} quoted on request.` : '';
@@ -1801,14 +1808,14 @@ function sheetHead(title, sub) {
 function itemRows(s) {
   let html = '', last = '';
   CATALOGUE.forEach(sec => sec.items.forEach(i => {
-    const q = s[i.id];
+    const mine = i.id === 'lim' && s.lim_own, q = mine ? 1 : s[i.id];
     if (!q || i.fixed) return;
     if (sec.sec !== last) { html += `<tr class="sec"><td colspan="4">${sec.sec}</td></tr>`; last = sec.sec; }
     html += `<tr>
       <td>${esc(i.name)}${i.group === 'trademe' ? `<small>${esc(i.desc)}</small>` : ''}</td>
-      <td>${esc(i.sup)}</td>
+      <td>${mine ? 'Supplied by you' : esc(i.sup)}</td>
       <td class="c">${i.qty ? qtyLabel(i, q) : '1'}</td>
-      <td class="r">${i.poa ? 'On request' : fmt(priceOf(i, s) * q)}</td>
+      <td class="r">${mine ? '–' : i.poa ? 'On request' : fmt(priceOf(i, s) * q)}</td>
     </tr>`;
   }));
   return `<table>
