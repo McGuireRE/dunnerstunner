@@ -17019,15 +17019,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       // Unticked, it is nowhere on the agreement or on what they see
       // fig: each shape's figures, kept while the page is open whether it is ticked or not. on: the ones offered. least: the one minimum, for all of them
       const fig = {}, on = new Set(), given = each(o.fee).map(f => Object.assign(withBy(F.pick(f), f.by), { aboveType: f.aboveType || (f.flat || f.thr ? 'pct' : 'whole') })); given.forEach(f => { if (!on.has(f.aboveType)) { on.add(f.aboveType); fig[f.aboveType] = f; } });
-      let least = own ? (given.find(f => f.min) || {}).min || '' : o.least || '', leastOn = !own || n$(least) > 0; const old = given.map(f => f.aboveType).find(t => ['pct', 'amount'].includes(t)), opts = SHAPES.concat(old === 'amount' ? [['amount', 'Set fee, then a set amount above a price']] : [['pct', 'Set fee, then a percentage above a price']]), two = t => t === 'pct' && fig.two; fig.two = !!(fig.pct && (n$(fig.pct.thr2) || fig.pct.pct2));
+      let least = own ? (given.find(f => f.min) || {}).min || '' : o.least || '', leastOn = !own || n$(least) > 0, sure = n$(least) ? least : ''; const old = given.map(f => f.aboveType).find(t => ['pct', 'amount'].includes(t)), opts = SHAPES.concat(old === 'amount' ? [['amount', 'Set fee, then a set amount above a price']] : [['pct', 'Set fee, then a percentage above a price']]), two = t => t === 'pct' && fig.two; fig.two = !!(fig.pct && (n$(fig.pct.thr2) || fig.pct.pct2));
       const id = (t, k) => k === 'min' || !own ? `${o.id}_${k}` : `${o.id}_${t}_${k}`;
       const box = (t, k, label, sf) => `<div><label class="f" for="${id(t, k)}">${label}</label><input type="text" id="${id(t, k)}" data-fee="${k}" data-of="${t}" inputmode="decimal" maxlength="11" autocomplete="off" placeholder="${sf || '$'}" value="${esc((k === 'min' ? least : (fig[t] || {})[k]) || '')}"${o.quiet ? ' data-nodirty' : ''}></div>`;
       const pull = () => host.querySelectorAll('[data-fee]').forEach(i => { if (i.dataset.fee === 'min') least = i.value.trim(); else fig[i.dataset.of][i.dataset.fee] = i.value.trim(); });
       const one = t => { const g = { aboveType: t }; HAS[t].forEach(k => { if (!two(t) && t === 'pct' && (k === 'thr2' || k === 'pct2')) return; g[k] = fig[t][k]; }); g.min = leastOn ? least : ''; return F.pick(g); };
       const all = () => opts.map(x => x[0]).filter(t => on.has(t)).map(one), read = () => { pull(); return F.join(all()); };
-      // what is kept with the appraisal: the same, with by in place of a figure he hasn't typed
-      const kept = () => F.join(all().map(g => { const t = g.aboveType, by = own && FROM[t] && fig[t].by; if (!n$(by)) return g; const k = Object.assign({}, g); delete k[FROM[t]]; return withBy(k, by); }));
-      const comes = () => { pull(); const L = all(), w = host.querySelector('[data-fee-warn]'), see = host.querySelector('[data-fee-see]'), top = R ? R.hi : 0, m = n$(least);
+      // what is kept with the appraisal: the same, with by in place of a figure he hasn't typed. The minimum goes only when he unticks it: with the box emptied, the last
+      // one he had in it stays (sure), so going on to the next step never drops it unseen
+      const kept = () => F.join(all().map(g => own && leastOn && !n$(least) && n$(sure) ? F.pick(Object.assign({}, g, { min: sure })) : g).map(g => { const t = g.aboveType, by = own && FROM[t] && fig[t].by; if (!n$(by)) return g; const k = Object.assign({}, g); delete k[FROM[t]]; return withBy(k, by); }));
+      const comes = () => { pull(); const L = all(), w = host.querySelector('[data-fee-warn]'), see = host.querySelector('[data-fee-see]'), top = R ? R.hi : 0, typed = n$(least), m = typed || (own ? n$(sure) : 0);
         if (w) { const at = !leastOn && R && n$(U.min) ? Math.min(...L.filter(g => !F.missing(g)).map(g => F.at(g, R.lo))) : Infinity, low = leastOn ? m < n$(U.min) : at < n$(U.min); w.hidden = !low;
           w.textContent = !low ? '' : leastOn ? `${m ? `${cash(m)} is under` : 'With no minimum, this can go under'} your usual ${cash(n$(U.min))} minimum. It's for this seller only, and only you see this warning.` : `At ${cash(R.lo)} the fee comes to ${cash(at)}, under your usual ${cash(n$(U.min))} minimum. Tick "Minimum fee" to put it on. Only you see this.`; }
         if (see) see.textContent = L.length === 1 ? 'They see this one fee. Nothing says there were others.' : `They see these ${L.length} and choose one.${opts.length > L.length ? ` They never hear about ${opts.length - L.length === 1 ? 'the other' : 'any other'}.` : ''}`;
@@ -17036,7 +17037,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
           if (miss) { at.innerHTML = `<p class="small">${later ? 'Filled in once your range is in, in step 4.' : has(g) ? `Still to fill in: ${esc(miss)}.` : own ? 'Fill this in to see what it comes to at a few sale prices.' : ''}</p>`; return; }
           const made = t === 'none' && by ? `Filled in for you: ${by}% of ${cash((R.lo + R.hi) / 2)}, the middle of your range.` : own && t === 'none' && fixed() ? n$(g.flat) === n$(fixed()) ? `Filled in for you: ${n$(U.pct)}% of ${cash((R.lo + R.hi) / 2)}, the middle of your range.` : `${n$(U.pct)}% of the middle of your range would be $${fixed()}.` : own && t === 'split' ? [!by && cut() && n$(g.thr) !== n$(cut()) ? `${n$(K.from)}% of your range's bottom would be $${cut()}.` : '', !besideOf(L) && top && n$(U.pct) ? `At your usual ${n$(U.pct)}%, the fee at ${cash(top)} would be ${cash(F.at({ aboveType: 'whole', pct: U.pct, min: g.min }, top))}.` : ''].filter(Boolean).join(' ') : '';
           at.innerHTML = (t === 'split' ? window.FEEG.html(g, R, own, besideOf(L)) : rowsOf(g, o.ranges)) + (!own && F.least(g) ? `<p class="small">${esc(F.least(g))}.</p>` : '') + (made ? `<p class="small" data-fee-made>${esc(made)}</p>` : '') + (own ? `<p class="small">The agreement ${L.length > 1 ? 'would say, if they choose it' : 'says'}: ${esc(F.words(g))}.</p>` : ''); window.FEEG.wire(at); });
-        const ms = host.querySelector('[data-fee-minsay]'); if (ms) ms.textContent = !leastOn ? 'Left out' : m ? 'On the agreement' : 'Fill it in, or untick it';
+        const ms = host.querySelector('[data-fee-minsay]'); if (ms) ms.textContent = !leastOn ? 'Left out' : typed ? 'On the agreement' : m ? `Fill it in, or untick it. Until then it stays at ${cash(m)}` : 'Fill it in, or untick it';
         const lt = host.querySelector('[data-fee-term]'); if (lt) lt.textContent = m ? `Its own term in the agreement: ${F.least({ min: least })}.` : ''; };
       const rate2 = t => `<div class="row2">${box(t, 'thr2', 'Up to')}${box(t, 'pct2', 'Then, percentage above that', '%')}</div>`;
       const boxes = t => `${t === 'whole' ? box(t, 'pct', 'Percentage of the sale price', '%') : t === 'none' ? box(t, 'flat', 'One set amount') : t === 'split' ? `<div class="sg-k">${box(t, 'pct', 'First, percentage', '%')}${box(t, 'thr', 'Up to')}</div><div class="sg-k">${box(t, 'pct2', 'Then, percentage', '%')}<strong data-fee-over></strong></div>` : `<div class="row2">${box(t, 'flat', 'Fee')}${box(t, 'thr', 'For a price up to')}</div>${t === 'amount' ? box(t, 'aboveAmt', 'Then, above that price, a further') : box(t, 'pct', 'Then, percentage of the part above that', '%')}${two(t) && !own ? rate2(t) : ''}`}
@@ -17047,13 +17048,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
           <div class="sg-offer"><label class="aps-show"><input type="checkbox" data-fee-minon${leastOn ? ' checked' : ''}${o.quiet ? ' data-nodirty' : ''}><span><strong>Minimum fee</strong><span class="small" data-fee-minsay></span></span></label>${leastOn ? `${box('', 'min', 'Never less than')}<p class="small" data-fee-term></p>` : ''}</div><p class="card note tight" data-fee-warn role="status" hidden></p>` : [...on].map(boxes).join('')}</div>`;
         const told = () => { if (o.changed) o.changed(kept()); };
         host.querySelectorAll('[data-fee]').forEach(i => i.addEventListener('input', () => { if (i.dataset.fee === FROM[i.dataset.of]) delete fig[i.dataset.of].by; comes(); told(); }));
+        host.querySelectorAll('[data-fee="min"]').forEach(i => i.addEventListener('change', () => { if (n$(i.value)) sure = i.value.trim(); }));
         const turn = to => { draw(to); told(); host.dispatchEvent(new Event('change', { bubbles: true })); };
         host.querySelectorAll('[data-fee-do]').forEach(b => b.addEventListener('click', () => { pull(); fig.two = b.dataset.feeDo === 'two'; turn(fig.two ? 'thr2' : 'pct'); }));
         host.querySelectorAll('[data-fee-on]').forEach(c => c.addEventListener('change', e => { e.stopPropagation(); const t = c.dataset.feeOn; pull();
           if (!c.checked && on.size === 1) { c.checked = true; host.querySelector('[data-fee-see]').textContent = 'Keep at least one. Tick another first, then take this one off.'; return; }
           if (c.checked) { on.add(t); fig[t] = fig[t] || auto(t); } else on.delete(t); turn(); const n = host.querySelector(`[data-fee-on="${t}"]`); if (n) n.focus({ preventScroll: true }); }));
         const tc = host.querySelector('[data-fee-two]'); if (tc) tc.addEventListener('change', e => { e.stopPropagation(); pull(); fig.two = tc.checked; turn(fig.two ? 'thr2' : ''); if (!fig.two) { const n = host.querySelector('[data-fee-two]'); if (n) n.focus({ preventScroll: true }); } });
-        const lc = host.querySelector('[data-fee-minon]'); if (lc && own) lc.addEventListener('change', e => { e.stopPropagation(); pull(); leastOn = lc.checked; if (leastOn && !n$(least)) least = U.min || ''; turn(); const n = host.querySelector('[data-fee-minon]'); if (n) n.focus({ preventScroll: true }); });
+        const lc = host.querySelector('[data-fee-minon]'); if (lc && own) lc.addEventListener('change', e => { e.stopPropagation(); pull(); leastOn = lc.checked; if (leastOn && !n$(least)) least = U.min || ''; if (n$(least)) sure = least; turn(); const n = host.querySelector('[data-fee-minon]'); if (n) n.focus({ preventScroll: true }); });
         comes(); if (focus) { const i = host.querySelector(`[data-fee="${focus}"]`); if (i) i.focus(); }
       };
       // ticked with nothing in it: a tick never stands for a term that isn't there
@@ -17296,7 +17298,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     /* ── his card on a sent appraisal ── */
     async function card(host, rec, sd) {
       const snap = sd.snaps[0], live = () => host.isConnected; if (!snap || !H.okId(rec.property_id) || H.withdrawn(sd, snap)) { host.remove(); return; }
-      let X, opens, U, bad = null; try { [X, opens, U] = await Promise.all([agreementOf(rec.property_id), H.must(sb.from('signup_opens').select('*').eq('chain_id', sd.chain).is('ended_at', null)), usual()]); } catch (e) { bad = e; } if (!live()) return;
+      let X, opens, U, bad = null; try { [X, opens, U] = await Promise.all([agreementOf(rec.property_id), H.must(sb.from('signup_opens').select('*').eq('chain_id', sd.chain).is('ended_at', null)), usual().then(u => { if (u.bad) throw new Error('Failed to fetch'); return u; })]); } catch (e) { bad = e; } if (!live()) return;   // without his usual figures, what he types here could go on with no minimum and nothing said
       const head = '<h2>The last page: fee and agreement</h2>';
       if (bad) { host.innerHTML = `${head}<p class="small">${H.netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t load. Open the page again.'}</p>`; return; }
       const { ag, people, offer } = X, asks = []; sd.evs.filter(e => e.kind === 'fee_asked').forEach(e => { if (!asks.some(a => a.actor === e.actor)) asks.push(e); }); const offered = (em, at) => sd.evs.find(e => e.kind === 'fee_offered' && (e.detail || {}).to === em && e.at > at);
@@ -26992,7 +26994,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const src = el.hasAttribute('data-c') ? 'c' : 'an', k = el.getAttribute('data-' + src), tgt = src === 'c' ? T.c : T.an; if (src === 'c' && T.offered && window.FEE.KEYS.includes(k)) return;   // the owners are choosing: a fee box drawn before that is no fee
       if (el.type === 'radio') { if (el.checked) tgt[k] = el.value; }
       else if (el.type === 'checkbox') tgt[k] = el.checked;
-      else tgt[k] = el.value.trim();
+      else tgt[k] = el.id === 't_min' ? tFeeMin(el) : el.value.trim();
     });
     const multi = {}; let any = false;
     $$('[data-tmulti]', root).forEach(el => { any = true; (multi[el.dataset.tmulti] ||= []); if (el.checked) multi[el.dataset.tmulti].push(el.value); });
@@ -27699,12 +27701,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // "tick to include at my discretion", "i want the fee to be unambiguous and clear")
   const FEE_INC = { two: ['A second rate, above a higher price', ['thr2', 'pct2']], least: ['A minimum fee', ['min']] }, FEE_SAY = { thr2: 'Up to a price of', min: 'Never less than, plus GST' };
   const tFeeBoxes = () => { const t = aboveType(T.c), inc = Object.entries(FEE_INC).filter(([id]) => id !== 'two' || t === 'pct'), out = inc.flatMap(x => x[1][1]), on = ([id, [, ks]]) => (T.feeOpen || {})[id] || ks.some(k => !blankV(T.c[k]));
+    T.feeSure = num(T.c.min) > 0 ? T.c.min : '';
     const box = ([k, l]) => TF.text('c', k, FEE_SAY[k] || l, { im: 'decimal', ...(k === 'thr' && t !== 'split' ? { d: '250000' } : {}) });
     T.feeOn = Object.fromEntries(inc.map(x => [x[0], !!on(x)]));
     return `<div class="row2">${FEE_BOXES[t].filter(b => !out.includes(b[0])).map(box).join('')}</div>${inc.map(x => `<div class="sg-offer"><label class="aps-show"><input type="checkbox" id="tFeeInc_${x[0]}" data-fee-inc="${x[0]}" data-nodirty${on(x) ? ' checked' : ''}><span><strong>${x[1][0]}</strong></span></label>${on(x) ? `<div class="row2">${FEE_BOXES[t].filter(b => x[1][1].includes(b[0])).map(box).join('')}</div>` : ''}</div>`).join('')}`; };
+  // the minimum goes only when he unticks it. With its box emptied the last one he had in it stays (T.feeSure), so leaving the page never drops it unseen, and tFeeGap
+  // still stops him going on until he fills it in or unticks it
+  const tFeeMin = el => el.value.trim() || T.feeSure || '', tFeeTake = box => $$('[data-c]', box).forEach(i => { T.c[i.dataset.c] = i.id === 't_min' ? tFeeMin(i) : i.value.trim(); });
   // ticked: its boxes open, the minimum with his usual one in it. Unticked: its figures come off the agreement
   async function tFeeInc(c, calc) {
-    const t = T, id = c.dataset.feeInc, yes = c.checked, box = $('#tFeeBoxes'), ks = FEE_INC[id][1], take = () => $$('[data-c]', box).forEach(i => { T.c[i.dataset.c] = i.value.trim(); }), draw = to => { box.innerHTML = tFeeBoxes(); calc(); const i = document.getElementById(to); if (i) i.focus({ preventScroll: true }); };
+    const t = T, id = c.dataset.feeInc, yes = c.checked, box = $('#tFeeBoxes'), ks = FEE_INC[id][1], take = () => tFeeTake(box), draw = to => { box.innerHTML = tFeeBoxes(); calc(); const i = document.getElementById(to); if (i) i.focus({ preventScroll: true }); };
     take(); (T.feeOpen = T.feeOpen || {})[id] = yes; if (!yes) ks.forEach(k => { delete T.c[k]; }); draw(yes ? 't_' + ks[0] : c.id);
     if (yes && id === 'least') await tFeeLeast(calc); if (T === t && box.isConnected) box.dispatchEvent(new Event('change', { bubbles: true }));
   }
@@ -27716,11 +27722,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // ticked with nothing in it: a tick never stands for a term that isn't there
   // T.feeOn is the ticks as the page last drew them, so one that was on when he opened it counts as well. T.feeOpen is only what he has tapped
-  const tFeeGap = t => { const o = t.feeOn || {}, c = t.c, no = k => !(num(c[k]) > 0); return t.offered ? '' : (o.least || !blankV(c.min)) && no('min') ? 'Fill in the minimum fee, or untick it.' : o.two && aboveType(c) === 'pct' && no('thr2') && no('pct2') ? 'Fill in the second rate, or untick it.' : ''; };
+  const tFeeGap = t => { const o = t.feeOn || {}, c = t.c, no = k => !(num(c[k]) > 0); return t.offered ? '' : (o.least || !blankV(c.min)) && (no('min') || (t === T && $('#t_min') && blankV($('#t_min').value))) ? 'Fill in the minimum fee, or untick it.' : o.two && aboveType(c) === 'pct' && no('thr2') && no('pct2') ? 'Fill in the second rate, or untick it.' : ''; };
   const tFeePart = () => `<div id="tFeeBoxes">${T.offered ? `<p id="tFeeOffered">You've offered ${esc(window.FEE.full(T.offered).replace(/^A/, 'a'))}. ${window.FEE.missing(T.c) ? 'The fee goes on the agreement once they\'ve all chosen the same one.' : `They've all chosen ${esc(window.FEE.words(T.c))}.`} To change it, use "Your fee for them" on the appraisal.</p>` : tFeeBoxes()}</div>${T.offered ? '' : '<p class="small" id="tFeeFrom" role="status"></p>'}
       ${T.offered ? '' : `<details class="sg-fold" id="tFeeHow"><summary>Change how the fee works</summary>${TF.select('c', 'aboveType', 'The fee is', [['whole', 'A percentage of the sale price'], ['none', 'One set amount, at any price'], ['split', 'One percentage up to a price, and another above it'], ['pct', 'A set fee up to a price, plus a percentage above it'], ['amount', 'A set fee up to a price, plus a set amount above it']], 'pct')}</details>`}`;
-  const tFeeShape = calc => { if ($('#t_aboveType')) $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; $$('#tFeeBoxes [data-c]').forEach(i => { T.c[i.dataset.c] = i.value.trim(); }); feeReshape(T.c, to); if (T.feeOpen) T.feeOpen.two = false; $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); });
-    const box = $('#tFeeBoxes'); if (box) box.addEventListener('change', e => { if (e.target.dataset.feeInc) { e.stopPropagation(); tFeeInc(e.target, calc); } }); setTimeout(() => tFeeLeast(calc), 0); };
+  const tFeeShape = calc => { if ($('#t_aboveType')) $('#t_aboveType').addEventListener('change', e => { const to = e.target.value; tFeeTake($('#tFeeBoxes')); feeReshape(T.c, to); if (T.feeOpen) T.feeOpen.two = false; $('#tFeeBoxes').innerHTML = tFeeBoxes(); calc(); });
+    const box = $('#tFeeBoxes'); if (box) box.addEventListener('change', e => { if (e.target.id === 't_min' && num(e.target.value) > 0) T.feeSure = e.target.value.trim(); if (e.target.dataset.feeInc) { e.stopPropagation(); tFeeInc(e.target, calc); } }); setTimeout(() => tFeeLeast(calc), 0); };
   // a draft with no fee on it starts as a percentage of the whole price, and fills in from the home's appraisal, or else his usual fee (Tim, 1:40pm and 1:41pm,
   // 1 January 2027). A set price of 250,000 alone is what a blank one used to start with, so it isn't a fee. It goes in once, as if he had typed it, so it saves
   // and can be undone like anything else here. Never over a figure of his, and never on one that is sent, signed or being chosen from
@@ -40190,7 +40196,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 119: his fee for these sellers. Not touched, it follows his usual one, and nothing is kept here
     let feeSet = tpl || !S.fee ? null : S.fee;
     let feeUsual = { usual: {}, kicker: {} };
-    const drawFee = f => { const h = $('#apsFee'); if (!h) return; SGU.feeBox(h, { id: 'apsF', fee: f || feeUsual.usual, usual: feeUsual.usual, kicker: feeUsual.kicker, ranges: apsRanges((rec.fields || {}).ranges), changed: v => { feeSet = v; feeNote(); } }); feeNote(); }, feeNow = () => SGU.filled(feeSet, (rec.fields || {}).ranges) || feeUsual.usual;
+    // his usual fee not read: nothing is drawn to type over, or what he typed would be kept as this home's fee without the minimum he never saw
+    const drawFee = f => { const h = $('#apsFee'); if (!h) return; if (feeUsual.bad) { h.innerHTML = `<p class="small" id="apsFeeLost">Your usual fee didn't load. <button type="button" class="btn link" id="apsFeeAgain">Try again</button></p>`; const n = $('#apsFeeNote'); if (n) n.textContent = ''; $('#apsFeeAgain').addEventListener('click', async e => { e.target.disabled = true; feeUsual = await SGU.usual(); drawFee(feeNow()); }); return; } SGU.feeBox(h, { id: 'apsF', fee: f || feeUsual.usual, usual: feeUsual.usual, kicker: feeUsual.kicker, ranges: apsRanges((rec.fields || {}).ranges), changed: v => { feeSet = v; feeNote(); } }); feeNote(); }, feeNow = () => SGU.filled(feeSet, (rec.fields || {}).ranges) || feeUsual.usual;
     const feeNote = () => { const n = $('#apsFeeNote'); if (!n) return; const link = plink('settings/fee', 'your usual fee', 'btn link'); n.innerHTML = feeSet ? `Set for this home. <button type="button" class="btn link" id="apsFeeUsual">Go back to your usual fee</button>` : `This is ${link}. Change anything here and it's for this home only.`;
       const b = $('#apsFeeUsual'); if (b) b.addEventListener('click', async () => { feeSet = null; feeUsual = await SGU.usual(); drawFee(); $('#apsFee').dispatchEvent(new Event('change', { bubbles: true })); }); };
     const feeIn = tpl ? null : SGU.usual().then(u => { feeUsual = u; drawFee(feeNow()); });
