@@ -10,7 +10,7 @@ const K = require('./campaign-seed.js'), ASK = require('../src/asks-core.js'); c
     expect(ASK.needed({ mode: 'must' }, {}) && !ASK.needed({ mode: 'skip' }, {}) && !ASK.needed({ mode: 'must' }, { must: false }) && ASK.needed({ mode: 'skip' }, { must: true }), 'a question\'s own word comes first, the appraisal\'s old one otherwise'); }
 
   { const S = ASK.clean({ qs: ASK.STANDARD().map(x => Object.assign(x, { must: x.key === 'pri_goal' || x.key === 'pri_o_fair' })) }), F = ASK.face(S, true), G = { price: { skipped: ['pri_goal', 'pri_hand'] } }, w = (F, G) => ASK.waiting(F, 'price', {}, G).map(x => x.key).join(), q = k => S.qs.find(x => x.key === k);
-    expect(w(F, G) === 'pri_goal,pri_cover,pri_close' && w(Object.assign({ look: true }, F), G) === 'pri_cover,pri_close', 'skipped, then made required: asked again: ' + w(F, G)); expect(ASK.leadsTo(S, q('pri_spoke')).length === 1 && ASK.leadsTo(S, q('pri_met_all')).length === 1 && !ASK.leadsTo(S, q('pri_goal')).length, 'what is never reached if one is skipped'); }
+    expect(w(F, G) === 'pri_goal,pri_cover,pri_close' && w(Object.assign({ look: true }, F), G) === 'pri_cover,pri_close', 'skipped, then made required: asked again: ' + w(F, G)); expect(ASK.leadsTo(S, q('pri_spoke')).length === 1 && ASK.leadsTo(S, q('pri_met_all')).length === 1 && !ASK.leadsTo(S, q('pri_goal')).length && !ASK.leadsTo({ qs: S.qs.map(x => x.key === 'pri_met_all' ? Object.assign({}, x, { known: { pick: ASK.STILL, note: '' } }) : x) }, q('pri_spoke')).length, 'what is never reached if one is skipped'); }
 
   const A = await X.mk(390), p = A.p; await signIn(p, TIM, K.SEED()); await K.ready(p); const seed = await db(p);
   // ── his defaults ──

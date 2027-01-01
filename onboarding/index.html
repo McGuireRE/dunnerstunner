@@ -17129,7 +17129,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   // one skipped before he made it required is asked again. Not in his own look at it, where he can go on without answering (F.look)
   const waiting = (F, gate, A, G) => live(F, gate, A, G).filter(q => !q.keep && !(A || {})[q.key] && !(skipped(G, gate, q.key) && (F.look || !needed(F, q))));
   // the required questions that are never reached if this one is skipped: those after a Yes to it, and the separate page
-  const leadsTo = (S, q) => S.qs.filter(x => x.must === true && !x.off && !x.known && (x.when === q.key || (x.gate === 'others' && ['pri_spoke', 'pri_met_all'].includes(q.key))));
+  const leadsTo = (S, q) => { const met = S.qs.find(x => x.key === 'pri_met_all'), asks = !met.off && !met.known; return S.qs.filter(x => x.must === true && !x.off && !x.known && (x.when === q.key || (asks && x.gate === 'others' && ['pri_spoke', 'pri_met_all'].includes(q.key)))); };
   // the first gate still closed on the way to a page, or '' when the way is open. The fee's own (who's here, ready to sign) is the page's to ask each time
   // An appraisal without one of those pages asks its questions before the next page it does have
   const ORDER = [['price', 'price'], ['campaign', '2']];
