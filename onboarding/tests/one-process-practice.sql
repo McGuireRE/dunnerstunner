@@ -148,7 +148,8 @@ begin
 
   select coalesce(nullif(lower(btrim(o.email)), ''), nullif(btrim(o.pref_name), ''), btrim(o.phone)) said into x from public.property_people o where o.property_id = pid and o.role = 'owner' and btrim(o.legal_name) = ''
     and btrim(coalesce(o.email, '') || coalesce(o.pref_name, '') || coalesce(o.phone, '')) <> ''
-    and not exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and btrim(p.legal_name) <> '' and btrim(o.email) <> '' and lower(btrim(p.email)) = lower(btrim(o.email))) order by o.position, o.created_at limit 1;
+    and not exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and btrim(p.legal_name) <> '' and btrim(o.email) <> '' and lower(btrim(p.email)) = lower(btrim(o.email))
+      and not exists (select 1 from public.property_people q where q.property_id = pid and q.role = 'owner' and btrim(q.legal_name) <> '' and lower(btrim(q.email)) = lower(btrim(o.email)))) order by o.position, o.created_at limit 1;
   if found then raise exception 'Add the full legal name for % on the home''s page first', x.said using detail = 'property ' || pid::text; end if;
   select coalesce(max(p.position), 0) into pos from public.agreement_people p where p.agreement_id = ag.id;
   for x in select o.legal_name, o.pref_name, lower(btrim(o.email)) email, o.phone from public.property_people o where o.property_id = pid and o.role = 'owner' and btrim(o.legal_name) <> '' order by o.position, o.created_at loop
@@ -159,7 +160,7 @@ begin
     if m.id = any(taken) then raise exception '% is on this home''s file twice. Check the owners', btrim(x.legal_name) using detail = 'property ' || pid::text; end if;
     if m.id is null then pos := pos + 1; n := 1;
       insert into public.agreement_people (agreement_id, position, legal_name, pref_name, email, phone) values (ag.id, pos, btrim(x.legal_name), x.pref_name, x.email, x.phone) returning * into m; end if;
-    if btrim(m.legal_name) = '' then n := 1; update public.agreement_people set legal_name = btrim(x.legal_name) where id = m.id; end if;
+    if btrim(m.legal_name) = '' then n := 1; update public.agreement_people set legal_name = btrim(x.legal_name), pref_name = coalesce(nullif(btrim(x.pref_name), ''), pref_name), phone = coalesce(nullif(btrim(x.phone), ''), phone) where id = m.id; end if;
     taken := taken || m.id;
   end loop;
 
@@ -306,8 +307,11 @@ grant execute on function public.agent_home_start(uuid, uuid, text, boolean, jso
   -- already on the draft by email alone: never left without a name, because only people with one are asked to sign
   insert into public.agreement_people (agreement_id, position, legal_name, email) values (ag, 3, '', 'rb-noname@example.com'); insert into public.property_people (property_id, position, legal_name, email) select p2, 8, '', 'rb-noname@example.com' where not exists (select 1 from public.property_people where property_id = p2 and email = 'rb-noname@example.com');
   update public.property_people set role = 'owner' where property_id = p2 and email = 'rb-noname@example.com'; begin execute  format('select public.agent_home_agree(%L)', a2); bad := bad || E'\n' || upper('no name in either place') || ' WAS ALLOWED'; exception when others then if position('full legal name for rb-noname@example.com' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no name in either place') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
-  update public.property_people set legal_name = 'Noa Rbpair' where property_id = p2 and email = 'rb-noname@example.com'; perform public.agent_home_agree(a2);
+  update public.agreement_people set pref_name = 'Old', phone = '021 000 001' where agreement_id = ag and position = 3;
+  update public.property_people set legal_name = 'Noa Rbpair', pref_name = 'Noa', phone = '021 000 002' where property_id = p2 and email = 'rb-noname@example.com'; perform public.agent_home_agree(a2);
   if coalesce(( (select string_agg(legal_name, '|' order by position) from public.agreement_people where agreement_id = ag) = 'Jo Alex Rbpair|Lee Rbpair|Noa Rbpair' and (select count(*) from public.property_people where property_id = p2 and email = 'rb-noname@example.com') = 1), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('named since on the home''s file: the name goes on the agreement'); end if;
+  if coalesce(( (select pref_name || phone from public.property_people where property_id = p2 and email = 'rb-noname@example.com') = 'Noa021 000 002' and (select pref_name || phone from public.agreement_people where agreement_id = ag and position = 3) = 'Noa021 000 002'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and what the file calls them, and their phone, are as they were'); end if;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email) values (p2, 9, '', 'Sol', 'rb-pair@example.com'); begin execute  format('select public.agent_home_agree(%L)', a2); bad := bad || E'\n' || upper('no name, and the email of one who is on it') || ' WAS ALLOWED'; exception when others then if position('full legal name for rb-pair@example.com' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no name, and the email of one who is on it') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
 
 
   -- ── sent with its questions taken off: it goes saying nothing is asked ──

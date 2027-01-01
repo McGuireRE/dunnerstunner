@@ -12869,7 +12869,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // the copy they are sent), and the mockup listing and reviews. The first thing added to one from before leaves the header it has where it is
   function putExtras(s, list) {
     const first = isBasic(s) && !isShort(s) && (s.header !== 'own' || !!(s.headerOpt || {}).asset), on = EXTRA_KEYS.filter(k => (list || []).includes(k) || (k === 'head' && first)), had = extrasOf(s).includes('head'), o = Object.assign({}, s, { extras: on });
-    if (!on.includes('head')) o.header = 'own'; else if (!had) o.header = (s.headerOpt || {}).asset && !(s.headerOpt || {}).clip ? 'own' : 'claude';
+    if (!on.includes('head')) o.header = 'own'; else if (first) o.header = s.header || 'claude'; else if (!had) o.header = (s.headerOpt || {}).asset && !(s.headerOpt || {}).clip ? 'own' : 'claude';
     o.home = Object.assign({}, s.home, { on: on.includes('home') }); o.reviews = Object.assign({}, s.reviews, { on: on.includes('rev') }); return o;
   }
   // the other way: the mockup listing or the reviews switched on or off on their own screen

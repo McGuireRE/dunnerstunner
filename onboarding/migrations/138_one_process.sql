@@ -156,7 +156,8 @@ begin
   -- name yet, and two who share an email or a name, are said, and nothing is made
   select coalesce(nullif(lower(btrim(o.email)), ''), nullif(btrim(o.pref_name), ''), btrim(o.phone)) said into x from public.property_people o where o.property_id = pid and o.role = 'owner' and btrim(o.legal_name) = ''
     and btrim(coalesce(o.email, '') || coalesce(o.pref_name, '') || coalesce(o.phone, '')) <> ''
-    and not exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and btrim(p.legal_name) <> '' and btrim(o.email) <> '' and lower(btrim(p.email)) = lower(btrim(o.email))) order by o.position, o.created_at limit 1;
+    and not exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and btrim(p.legal_name) <> '' and btrim(o.email) <> '' and lower(btrim(p.email)) = lower(btrim(o.email))
+      and not exists (select 1 from public.property_people q where q.property_id = pid and q.role = 'owner' and btrim(q.legal_name) <> '' and lower(btrim(q.email)) = lower(btrim(o.email)))) order by o.position, o.created_at limit 1;
   if found then raise exception 'Add the full legal name for % on the home''s page first', x.said using detail = 'property ' || pid::text; end if;
   select coalesce(max(p.position), 0) into pos from public.agreement_people p where p.agreement_id = ag.id;
   for x in select o.legal_name, o.pref_name, lower(btrim(o.email)) email, o.phone from public.property_people o where o.property_id = pid and o.role = 'owner' and btrim(o.legal_name) <> '' order by o.position, o.created_at loop
@@ -167,8 +168,9 @@ begin
     if m.id = any(taken) then raise exception '% is on this home''s file twice. Check the owners', btrim(x.legal_name) using detail = 'property ' || pid::text; end if;
     if m.id is null then pos := pos + 1; n := 1;
       insert into public.agreement_people (agreement_id, position, legal_name, pref_name, email, phone) values (ag.id, pos, btrim(x.legal_name), x.pref_name, x.email, x.phone) returning * into m; end if;
-    -- on the agreement by email alone, with no name yet: nobody without one is asked to sign, so it goes on now
-    if btrim(m.legal_name) = '' then n := 1; update public.agreement_people set legal_name = btrim(x.legal_name) where id = m.id; end if;
+    -- on the agreement by email alone, with no name yet: nobody without one is asked to sign, so it goes on now. With what the
+    -- file calls them and their phone, which would otherwise be written over by the draft's older ones
+    if btrim(m.legal_name) = '' then n := 1; update public.agreement_people set legal_name = btrim(x.legal_name), pref_name = coalesce(nullif(btrim(x.pref_name), ''), pref_name), phone = coalesce(nullif(btrim(x.phone), ''), phone) where id = m.id; end if;
     taken := taken || m.id;
   end loop;
 

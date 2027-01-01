@@ -143,8 +143,11 @@ __MIGRATION__
   -- already on the draft by email alone: never left without a name, because only people with one are asked to sign
   insert into public.agreement_people (agreement_id, position, legal_name, email) values (ag, 3, '', 'rb-noname@example.com'); insert into public.property_people (property_id, position, legal_name, email) select p2, 8, '', 'rb-noname@example.com' where not exists (select 1 from public.property_people where property_id = p2 and email = 'rb-noname@example.com');
   update public.property_people set role = 'owner' where property_id = p2 and email = 'rb-noname@example.com'; REFUSED('no name in either place', format('select public.agent_home_agree(%L)', a2), 'full legal name for rb-noname@example.com');
-  update public.property_people set legal_name = 'Noa Rbpair' where property_id = p2 and email = 'rb-noname@example.com'; perform public.agent_home_agree(a2);
+  update public.agreement_people set pref_name = 'Old', phone = '021 000 001' where agreement_id = ag and position = 3;
+  update public.property_people set legal_name = 'Noa Rbpair', pref_name = 'Noa', phone = '021 000 002' where property_id = p2 and email = 'rb-noname@example.com'; perform public.agent_home_agree(a2);
   CHECK('named since on the home''s file: the name goes on the agreement', (select string_agg(legal_name, '|' order by position) from public.agreement_people where agreement_id = ag) = 'Jo Alex Rbpair|Lee Rbpair|Noa Rbpair' and (select count(*) from public.property_people where property_id = p2 and email = 'rb-noname@example.com') = 1);
+  CHECK('and what the file calls them, and their phone, are as they were', (select pref_name || phone from public.property_people where property_id = p2 and email = 'rb-noname@example.com') = 'Noa021 000 002' and (select pref_name || phone from public.agreement_people where agreement_id = ag and position = 3) = 'Noa021 000 002');
+  insert into public.property_people (property_id, position, legal_name, pref_name, email) values (p2, 9, '', 'Sol', 'rb-pair@example.com'); REFUSED('no name, and the email of one who is on it', format('select public.agent_home_agree(%L)', a2), 'full legal name for rb-pair@example.com');
 
 
   -- ── sent with its questions taken off: it goes saying nothing is asked ──
