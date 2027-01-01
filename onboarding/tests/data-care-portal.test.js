@@ -160,14 +160,12 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     await p.click('#insNew'); await p.waitForSelector('#main .insp', { timeout: 8000 });
     // a new appraisal the same way; a refusal that is not about signal stays
     await nav(p, 'appraisals/new', 1500);
-    await set(p, 'mockRpcError', JSON.stringify({ name: 'agent_appraisal_create', message: 'Failed to fetch' }));
-    await p.fill('#apsAddr', '7 Sample Terrace, Dunedin'); await p.click('#apsNewAddr'); await wait(p, 900);
-    expect(/^No signal\./.test(await text(p, '#bn-apsNewAddr')), '10: a new appraisal says no signal: ' + await text(p, '#bn-apsNewAddr'));
-    await set(p, 'mockRpcError', null); await signalBack(p);
-    expect((await text(p, '#bn-apsNewAddr')) === '' && !(await p.isDisabled('#apsNewAddr')), '10: its line gone too');
-    await set(p, 'mockRpcError', JSON.stringify({ name: 'agent_appraisal_create', message: 'A refusal of another kind' }));
-    await p.click('#apsNewAddr'); await wait(p, 900); await signalBack(p);
-    expect((await text(p, '#bn-apsNewAddr')) === 'A refusal of another kind', '10: any other refusal stays where it is: ' + await text(p, '#bn-apsNewAddr'));
+    await set(p, 'mockRpcError', JSON.stringify({ name: 'agent_home_start', message: 'Failed to fetch' }));
+    await p.fill('#qlAddr', '7 Sample Terrace, Dunedin'); await p.fill('#qlN0', 'Jo Sample'); await p.click('#qlNext'); await wait(p, 900);
+    expect(/no signal/.test(await text(p, '#bn-qlNext')) && /kept here/.test(await text(p, '#bn-qlNext')) && !(await p.isDisabled('#qlNext')), '10: a new appraisal says no signal, and what he typed stays: ' + await text(p, '#bn-qlNext'));
+    await set(p, 'mockRpcError', JSON.stringify({ name: 'agent_home_start', message: 'A refusal of another kind' }));
+    await p.click('#qlNext'); await wait(p, 900); await signalBack(p);
+    expect((await text(p, '#bn-qlNext')) === 'A refusal of another kind.' && (await p.inputValue('#qlAddr')) === '7 Sample Terrace, Dunedin', '10: any other refusal stays where it is: ' + await text(p, '#bn-qlNext'));
     // the sign-in page
     await set(p, 'mockRpcError', null); await p.evaluate(() => localStorage.removeItem('mocksession')); await set(p, 'fakeOffline', '1'); await go(p, '', 1500);
     await p.fill('#loginEmail', 'someone@example.com'); await p.click('#loginBtn'); await wait(p, 300);

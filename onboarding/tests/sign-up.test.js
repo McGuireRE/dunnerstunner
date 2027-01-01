@@ -103,7 +103,7 @@ const STAND = `(() => { const make = window.supabase.createClient, K = 'sgstand'
   await p.click('#apsFeeUsual'); await wait(p, 2500); expect(!(await db(p)).appraisal_views[0].setup.fee && await p.inputValue('#apsF_whole_pct') === '3' && !(await p.$('#apsF_split_thr')), 'back to his usual one'); await shape('split'); await p.fill('#apsF_split_thr', '600,000'); await p.fill('#apsF_split_pct2', '10'); await p.check('#apsFee [data-fee-minon]'); await p.fill('#apsF_min', '4,000'); await wait(p, 2500);
 
   // ── 6a. presenting before it's sent ──
-  await go(p, PB + `appraisals/${AV}/present`, 2500); await last(p); await has(p, '[data-signup-box]', /At a glance.*Tim talks this through with you first\. Show the fee.*Nobody can agree until the fee is here/, 'the last page while he presents');
+  await go(p, PB + `appraisals/${AV}/present`, 2500); await last(p); await has(p, '[data-signup-box]', /At a glance.*Tim talks this through with you first\. Proceed to quote.*Nobody can agree until the fee is here/, 'the last page while he presents');
   expect(!(await p.$('[data-signup-box] [data-fee]')) && !/\$600,000|\$4,000/.test(await txt(p, '[data-signup-box]')), 'no figure of his shows until he taps'); await side(p, 'presenting');
 
   // sent to both
@@ -183,7 +183,7 @@ const STAND = `(() => { const make = window.supabase.createClient, K = 'sgstand'
   // one set amount chosen before its range is in, with no minimum: still the fee he chose, never his usual one in its place
   await edit(p, `const a = d.agreements[0], v = d.appraisal_views[0]; localStorage.setItem('viewwas', JSON.stringify([v.setup.fee, v.fields.ranges])); ['flat', 'thr', 'pct', 'pct2', 'min', 'aboveType'].forEach(k => delete a.config[k]); v.setup.fee = { aboveType: 'none', by: '3' }; delete v.fields.ranges;`);
   await go(p, PB + 'appraisals/' + AV, 3000); expect(await p.isChecked('#apSignup [data-fee-on="none"]') && !(await p.isChecked('#apSignup [data-fee-on="whole"]')), 'the set amount stays chosen'); await edit(p, `const v = d.appraisal_views[0]; [v.setup.fee, v.fields.ranges] = JSON.parse(localStorage.getItem('viewwas')); d.agreements[0].config = JSON.parse(localStorage.getItem('cfgwas'));`);
-  // ── 6c. "Show the fee", and typing it instead ──
+  // ── 6c. "Proceed to quote", and typing it instead ──
   // a shape and a minimum already on the agreement come first, over step 7's, and the minimum is said before it goes on
   await edit(p, 'd.opens = [];', 'sgstand'); await edit(p, `const a = d.agreements[0]; window.__c = JSON.stringify(a.config); localStorage.setItem('cfgwas', window.__c); a.status = 'draft'; d.agreement_people.forEach(x => { x.signed_at = null; }); ['flat', 'thr', 'pct', 'pct2'].forEach(k => delete a.config[k]); a.config.aboveType = 'whole'; a.config.min = '7,000';`);
   await p.evaluate(() => sessionStorage.clear()); await go(p, PB + `appraisals/${AV}/present`, 2500); await last(p); await p.click('[data-sg-show]'); await wait(p); expect(await p.$('#sgp_pct') && !(await p.$('#sgp_thr')) && !/7,000/.test(await txt(p, '[data-signup-box]')), 'its own shape, empty'); await p.fill('#sgp_pct', '2'); await has(p, '[data-sg-feebox]', /never less than \$7,000/, 'its minimum is said with the dollars');

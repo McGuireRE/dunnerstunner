@@ -222,7 +222,7 @@ const out = {}; const errs = [];
 
   // ── 3b. Home takes Processes (4 December 2026): the seven live steps as pills under Start, in listing order, each with its number and question mark ──
   process.stderr.write('step 3b\n');
-  const STEPS = [['First visit', 'processes/first-visit', 'homeFirst'], ['Appraisal report', 'appraisals/new', 'homeReport'], ['Questions before we meet', 'processes/appraisal', 'homeBegin'], ['Disclosures check', 'processes/inspection', 'homeInspect'],
+  const STEPS = [['First visit', 'processes/first-visit', 'homeFirst'], ['Appraise or list a home', 'appraisals/new', 'homeReport'], ['Questions before we meet', 'processes/appraisal', 'homeBegin'], ['Disclosures check', 'processes/inspection', 'homeInspect'],
     ["Let's agree", 'processes/agreement', 'homeAgree'], ['Forms', 'processes/forms', 'homeForms'], ['Draft an offer', 'processes/offer', 'homeOffer']];
   out.homeSteps = {};
   for (const scheme of ['light', 'dark']) {

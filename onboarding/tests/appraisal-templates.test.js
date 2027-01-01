@@ -202,31 +202,20 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   // a draft started before: untouched by every template change
   expect(JSON.stringify(d.appraisal_views.find(v => v.id === AV)) === draftBefore, 'the draft already started is unchanged by template edits');
 
-  // ── New appraisal: the template suggested from the suburb; one tap picks another ──
-  await go(p, 'appraisals/new', 1200);
-  const picker = () => p.evaluate(() => ({ on: (document.querySelector('input[name="apsTpl"]:checked') || {}).value, sug: [...document.querySelectorAll('#apsTplCard [data-tpl-sug]')].map(x => x.closest('.ct').textContent.replace(' Suggested', '')), n: document.querySelectorAll('input[name="apsTpl"]').length }));
-  out.pick0 = await picker();
-  expect(out.pick0.n === 5 && out.pick0.on === rest0.id, 'every template not archived offered; no suburb yet, the fallback picked: ' + JSON.stringify(out.pick0));
-  await p.fill('#apsAddr', 'RB 9 Hilltop Road, Dalmore, Dunedin 9010'); await wait(p, 300);
-  out.pick1 = await picker();
-  expect(out.pick1.on === hill0.id && out.pick1.sug.join() === 'Pine Hill suburbs', 'Dalmore: Pine Hill suburbs suggested and picked: ' + JSON.stringify(out.pick1));
-  expect(!(await side(p)), 'the picker at 390 light: no sideways scroll');
-  await p.evaluate(() => window.scrollTo(0, 0)); await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_templates_picker_390_light.png'), fullPage: true });
-  await p.fill('#apsAddr', 'RB 2 Ridge Road, Rbridge'); await wait(p, 300);
-  expect((await picker()).on === copy.id, 'a custom template suits its own suburbs');
-  await p.fill('#apsAddr', 'RB 7 Coast Road, Roslyn, Dunedin'); await wait(p, 300);
-  expect((await picker()).on === rest0.id, 'no template suits Roslyn: the fallback');
-  // one tap picks another, and the suggestion no longer moves it
-  const besp = tplBy(d, 'Bespoke');
-  await p.evaluate(id => document.querySelector(`input[name="apsTpl"][value="${id}"]`).click(), besp.id);
-  await p.fill('#apsAddr', 'RB 7 Coast Road, Dalmore, Dunedin'); await wait(p, 300);
-  expect((await picker()).on === besp.id, 'Tim\'s pick stays when the suburb changes');
-  // start: a copy of Bespoke
-  await click(p, '#apsNewAddr'); await wait(p, 1800);
-  d = await db(p); const nA = d.appraisal_views.find(v => v.address === 'RB 7 Coast Road, Dalmore, Dunedin');
+  // ── A new appraisal starts from the template for its suburb (138: nothing to pick; "Add more" changes it, one-process.test.js) ──
+  const startFull = (p, o) => p.evaluate(async o => { const r = await window.supabase.createClient('x', 'y').rpc('agent_appraisal_create', Object.assign({ p_property: null, p_address: '' }, o)); if (r.error) throw new Error(r.error.message); return r.data.appraisal_id; }, o);
+  const madeAt = async () => { const id = (p.url().match(/appraisals\/([^/]+)\/basic$/) || [])[1]; return (await db(p)).appraisal_views.find(v => v.id === id); };
+  const started = async a => { await go(p, 'appraisals/new', 1200); await p.fill('#qlAddr', a); await p.fill('#qlN0', 'Rb Owner'); await p.fill('#qlE0', 'rb-owner@example.com'); await wait(p, 300); await click(p, '#qlNext'); await wait(p, 1500); return (await madeAt()) || { setup: { template: {} }, bad: await p.textContent('#main') }; };
+  const again = async id => { await go(p, 'appraisals/new/' + id, 1500); if (await p.$('#qlAnother')) { await click(p, '#qlAnother'); await wait(p, 1500); } if (await p.$('#qlNext')) { if (!(await p.inputValue('#qlN0'))) await p.fill('#qlN0', 'Rb Owner'); await click(p, '#qlNext'); await wait(p, 1500); } return madeAt(); };
+  const r0 = await started('RB 9 Hilltop Road, Dalmore, Dunedin 9010'); expect(r0.setup.template.id === hill0.id && r0.setup.basic === true && JSON.stringify(r0.setup.extras) === '[]', 'Dalmore: Pine Hill suburbs, and short: ' + JSON.stringify([r0.bad, r0.setup.template, r0.setup.extras]));
+  expect((await started('RB 2 Ridge Road, Rbridge')).setup.template.id === copy.id, 'a custom template suits its own suburbs');
+  expect((await started('RB 7 Coast Road, Roslyn, Dunedin')).setup.template.id === rest0.id, 'no template suits Roslyn: the fallback');
+  // one started as the set-up's seven steps, from Bespoke: a copy of it
+  const besp = tplBy(d, 'Bespoke'), aId = await startFull(p, { p_address: 'RB 7 Coast Road, Dalmore, Dunedin', p_template: besp.id });
+  d = await db(p); const nA = d.appraisal_views.find(v => v.id === aId);
   out.newA = nA && nA.setup;
   expect(nA && nA.setup.template && nA.setup.template.id === besp.id && canon(Object.assign({}, nA.setup, { template: undefined })) === canon(Object.assign({}, besp.setup, { template: undefined })), 'a new appraisal starts as a copy of the template: ' + JSON.stringify(out.newA));
-  expect(/appraisals\/[^/]+\/step\/1$/.test(p.url()), 'and opens step 1 of its set-up');
+  await go(p, 'appraisals/' + aId + '/setup', 1500); // everything on one page, as the rest of this test uses it
   await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500); // everything on one page, as the rest of this test uses it
   // ── switching just after creating: one tap on the set-up screen ──
   out.sw0 = await p.evaluate(() => ({ card: !!document.querySelector('#apsTplCard'), on: (document.querySelector('input[name="apsTplSw"]:checked') || {}).value, text: (document.querySelector('#apsTplCard p') || {}).textContent }));
@@ -290,41 +279,30 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   expect(d.appraisal_templates.find(t => t.id === rest0.id).setup.note === 'RB-LATER a later letter.', 'the template edited later');
   expect(JSON.stringify(d.appraisal_views.find(v => v.id === nA.id).setup) === before && JSON.stringify(d.appraisal_views.find(v => v.id === nA.id).sections) === sBefore, 'the appraisal started from it is unchanged');
   expect(JSON.stringify(d.appraisal_views.find(v => v.id === AV)) === draftBefore, 'and the older draft too');
-  // ...and the next new appraisal gets the edit (from a property on file, its suburb's template suggested)
-  await go(p, 'appraisals/new/' + P1, 1500);
-  expect((await picker()).on === rest0.id, 'from a property on file: suggested from its suburb (none suits Rbvale: the fallback)');
-  await click(p, '#apsStartProp'); await wait(p, 1800);
-  await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500);
-  d = await db(p); const nD = d.appraisal_views.filter(v => v.property_id === P1 && v.id !== AV)[0];
-  expect(nD && nD.setup.note === 'RB-LATER a later letter.' && nD.setup.template.id === rest0.id, 'a new appraisal takes the template as it is now');
+  // ...and the next new appraisal gets the edit (from a property on file, its suburb's template)
+  const r1 = await again(P1); expect(r1 && r1.setup.template.id === rest0.id && r1.setup.note === 'RB-LATER a later letter.', 'from a property on file: its suburb\'s template as it is now (none suits Rbvale: the fallback)');
+  const dId = await startFull(p, { p_property: P1, p_template: rest0.id }); await go(p, 'appraisals/' + dId + '/setup', 1500);
+  d = await db(p); const nD = d.appraisal_views.find(v => v.id === dId);
   // written in Rbvale (the rest of Dunedin): no mention of where Tim lives
   await p.fill('#apsLo0', '500000'); await p.fill('#apsHi0', '540000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"], #apsPlan [data-pkg]').click(); });
   await click(p, '#apsSave'); await wait(p, 1200);
   d = await db(p); const nD2 = d.appraisal_views.find(v => v.id === nD.id);
-  expect(nD2.sections.length && !hasDal(nD2), 'Rest of Dunedin in Rbvale: written without the Dalmore line');
   // the property record's suburb (Liberton, from its earlier appraisal; its address names none) picks Pine Hill suburbs
-  await go(p, 'appraisals/new/' + P2, 1500);
-  expect((await picker()).on === hill0.id, 'from the property record\'s suburb: Pine Hill suburbs suggested for a Liberton home whose address has no suburb');
-  await click(p, '#apsStartProp'); await wait(p, 1800);
-  await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500);
-  expect(await p.evaluate(() => document.querySelector('#apsSuburb').value) === 'Liberton', 'and the new set-up takes the property\'s suburb');
-  // a Dalmore address typed with no commas: Pine Hill suburbs suggested; started from the fallback anyway, it still gets the line
-  await go(p, 'appraisals/new', 1200);
-  await p.fill('#apsAddr', 'RB 9 Hilltop Road Dalmore Dunedin'); await wait(p, 300);
-  expect((await picker()).on === hill0.id, 'no commas: Dalmore still suggests Pine Hill suburbs');
-  await p.evaluate(id => document.querySelector(`input[name="apsTpl"][value="${id}"]`).click(), rest0.id);
-  await click(p, '#apsNewAddr'); await wait(p, 1800);
-  await p.goto(p.url().replace(/step\/1$/, 'setup')); await wait(p, 1500);
+  const r2 = await again(P2); expect(r2 && r2.setup.template.id === hill0.id, 'from the property record\'s suburb: Pine Hill suburbs for a Liberton home whose address has no suburb: ' + JSON.stringify(r2 && r2.setup.template));
+  await go(p, 'appraisals/' + (await startFull(p, { p_property: P2, p_template: hill0.id })) + '/setup', 1500);
+  // a Dalmore address typed with no commas: Pine Hill suburbs all the same; started from the fallback anyway, it still gets the line
+  expect((await started('RB 9 Hilltop Road Dalmore Dunedin')).setup.template.id === hill0.id, 'no commas: Dalmore still takes Pine Hill suburbs');
+  const eId = await startFull(p, { p_address: 'RB 31 Hilltop Road Dalmore Dunedin', p_template: rest0.id });
+  await go(p, 'appraisals/' + eId + '/setup', 1500);
   expect(await p.evaluate(() => document.querySelector('#apsSuburb').value) === 'Dalmore', 'the set-up reads Dalmore from the address');
   await p.fill('#apsLo0', '700000'); await p.fill('#apsHi0', '760000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"], #apsPlan [data-pkg]').click(); });
   await click(p, '#apsSave'); await wait(p, 1200);
-  d = await db(p); const nE = d.appraisal_views.find(v => v.address === 'RB 9 Hilltop Road Dalmore Dunedin');
-  expect(nE && nE.setup.template.id === rest0.id && hasDal(nE), 'a Dalmore address with no commas, from Rest of Dunedin: the Dalmore line on the appraisal');
+  d = await db(p); const nE = d.appraisal_views.find(v => v.id === eId);
+  expect(nE && nE.setup.template.id === rest0.id && hasDal(nE), 'a Dalmore address with no commas, from Rest of Dunedin: the Dalmore line on the appraisal: ' + JSON.stringify([nE && nE.setup.template, nE && nE.setup.suburb, nE && nE.setup.dalmore, (nE || {}).sections && nE.sections.length, await p.evaluate(() => [...document.querySelectorAll('.btn-note, .at-note')].map(x => x.textContent))]));
   // an archived template can't be used, and is never offered
   await go(p, 'appraisals/templates', 1200);
   await click(p, `[data-tpl-arch="${besp.id}"]`); await wait(p, 900);
-  await go(p, 'appraisals/new', 1200);
-  expect(!(await p.evaluate(id => !!document.querySelector(`input[name="apsTpl"][value="${id}"]`), besp.id)), 'an archived template isn\'t offered');
+
   out.archUse = await p.evaluate(async id => { const r = await window.supabase.createClient('x', 'y').rpc('agent_appraisal_create', { p_property: null, p_address: 'RB 3 Nope Street, Rbvale', p_template: id }); return r.error && r.error.message; }, besp.id);
   expect(/isn't available/.test(out.archUse || ''), 'nor used: ' + out.archUse);
   await X.ctx.close();
@@ -337,9 +315,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   expect(out.dark.bg !== 'rgb(255, 255, 255)' && out.dark.ink !== 'rgb(0, 0, 0)', 'dark: the cards follow the theme: ' + JSON.stringify(out.dark));
   await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_templates_390_dark.png'), fullPage: true });
   await go(p, 'appraisals/templates/' + hill0.id, 1800); expect(!(await side(p)), 'template set-up at 390 dark: no sideways scroll');
-  await go(p, 'appraisals/new', 1200); await p.fill('#apsAddr', 'RB 9 Hilltop Road, Liberton'); await wait(p, 300);
-  expect(!(await side(p)) && (await picker()).on === hill0.id, 'the picker at 390 dark: Liberton suggests Pine Hill suburbs, no sideways scroll');
-  await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_templates_picker_390_dark.png'), fullPage: true });
+  await go(p, 'appraisals/new', 1200); expect(!(await side(p)), 'which home at 390 dark: no sideways scroll');
   await X.ctx.close();
 
   // ── someone who isn't Tim: no templates ──

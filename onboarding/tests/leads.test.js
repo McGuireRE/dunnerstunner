@@ -251,15 +251,15 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await p.click('[data-ldstart="ap"]'); await wait(p, 200);
   expect(/Start an appraisal report\? This makes it a property file\./.test(await txt(p, '#ldStartQ')), 'starting an appraisal asks first');
   await p.click('#ldStartGo'); await wait(p, 1200);
-  expect(/from your lead/.test(await txt(p, '#apsNew')), 'New appraisal from a lead says so');
-  await p.click('#apsStartProp'); await wait(p, 1500);
+  expect((await p.inputValue('#qlAddr')) === '4 Example Road, Kenmure, Dunedin', 'the home from his lead is there already');
+  await p.fill('#qlN0', 'Jo Sample'); await p.click('#qlNext'); await wait(p, 1500);
   d = await db(p); expect((d.appraisal_views || []).some(v => v.property_id === L4.property_id) && d.properties.find(x => x.id === L4.property_id).profile_only === false && !!d.leads.find(l => l.id === L4.id).became_file_at, 'the appraisal makes the lead\'s property the file');
   await go(p, 'leads/new'); await p.fill('#ldPlace', '5 Example Road, Kenmure, Dunedin'); await p.click('#ldSave'); await wait(p, 1200);
   d = await db(p); const L5 = d.leads.find(l => l.place === '5 Example Road, Kenmure, Dunedin');
-  await go(p, 'appraisals/new', 1200); await p.fill('#apsAddr', '5 Example Road, Kenmure'); await p.dispatchEvent('#apsAddr', 'input'); await wait(p, 400);
-  expect(/On your leads/.test(await txt(p, '#apsMatches')), 'New appraisal\'s picker: "On your leads"');
-  await p.click(`[data-aps-prop="${L5.property_id}"]`); await wait(p, 1500);
-  const nextBtn = await p.$('#apsStartProp'); if (nextBtn) { await nextBtn.click(); await wait(p, 1500); }
+  await go(p, 'appraisals/new', 1200); await p.fill('#qlAddr', '5 Example Road, Kenmure'); await p.dispatchEvent('#qlAddr', 'input'); await wait(p, 400);
+  expect(/On your leads/.test(await txt(p, '#qlMatch')), 'New appraisal\'s picker: "On your leads"');
+  await p.click(`[data-ql-prop="${L5.property_id}"]`); await wait(p, 1500);
+  await p.fill('#qlN0', 'Jo Sample'); await p.click('#qlNext'); await wait(p, 1500);
   d = await db(p); expect((d.appraisal_views || []).some(v => v.property_id === L5.property_id) && d.properties.find(x => x.id === L5.property_id).profile_only === false && d.properties.length === seed().properties.length + 5, 'through the picker: the same record becomes the file, nothing copied');
 
   // ── 9b. After the review: names not known, the person to connect with replaced, matching at capture, a Removed file's address,

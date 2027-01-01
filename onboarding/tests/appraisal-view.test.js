@@ -67,7 +67,7 @@ const SAMPLE = {
   let A = await mk(390, 'light'), p = A.p;
   await signIn(p, 'agent-test@example.com'); await p.goto(PB); await wait(p);
   out.homeLink = await p.$$eval('#pHome a[data-plink="appraisals/new"]', a => a.length);
-  expect(out.homeLink === 1, 'Home has an Appraisal report start link');
+  expect(out.homeLink === 2, 'Home: its own button, and the same one under Start');
   // the Documents tile (Reports until 30 December 2026) in the portal menu, beside Home, Properties, People and Leads (059: Leads takes the Processes place), all fitting at 390 px
   out.tile = await p.evaluate(() => { const n = document.getElementById('pNav'), as = Array.from(n.querySelectorAll('a'));
     return { names: as.map(a => a.textContent).join('|'), fit: as.every(a => a.scrollWidth <= a.clientWidth + 1 && a.getBoundingClientRect().right <= innerWidth + 0.5), shown: !n.hidden }; });

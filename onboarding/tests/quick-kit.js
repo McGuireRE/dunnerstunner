@@ -35,7 +35,8 @@ async function quick(b, errs, o) {
   // from Home to the short appraisal, typing one owner's details
   Q.list = async (o2) => { o2 = o2 || {}; await k.go('', 900); Q.taps = 0; await Q.tap('#phList a'); await p.waitForSelector('#qlAddr'); await k.wait(300); await p.fill('#qlAddr', o2.address || P.NEW); await p.fill('#qlN0', o2.name || 'Alex Rbtest Sample'); if (o2.email !== '') await p.fill('#qlE0', o2.email || 'alex@example.com'); await Q.tap('#qlNext'); if (!o2.stay) { await Q.at(/\/appraisals\/[^/]+\/basic$/); await p.waitForSelector('#qaPage'); await p.waitForFunction(() => /Backed by|No recent/.test(document.querySelector('#qaN').textContent)); } };
   Q.range = async (a, z) => { await p.fill('#qaLow', a || '600000'); await p.fill('#qaHigh', z || '660000'); };
-  Q.table = async () => { if (await p.locator('#qtWarm:not([open]) > summary').count()) await Q.tap('#qtWarm > summary'); await Q.tap('.choice:has([data-an="titleOk"])'); for (const q of ['work', 'wt', 'meth', 'def']) await Q.choose(`[data-an="${q}"][value="no"]`); await require('./warm-kit.js').notSure(p); Q.taps += 5; };   // 133: one tap each for insulation, heating and windows
+  Q.quote = async () => { if (await p.locator('#qtQuote').isVisible()) await Q.tap('#qtQuote'); };
+  Q.table = async () => { await Q.quote(); if (await p.locator('#qtWarm:not([open]) > summary').count()) await Q.tap('#qtWarm > summary'); await Q.tap('.choice:has([data-an="titleOk"])'); for (const q of ['work', 'wt', 'meth', 'def']) await Q.choose(`[data-an="${q}"][value="no"]`); await require('./warm-kit.js').notSure(p); Q.taps += 5; };   // 133: one tap each for insulation, heating and windows
   Q.errText = () => p.evaluate(() => [...document.querySelectorAll('#main .err, .at-note, .btn-note')].map(e => e.textContent).filter(Boolean).join(' | '));
   return Q;
 }

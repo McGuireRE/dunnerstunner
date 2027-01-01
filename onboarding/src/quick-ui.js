@@ -41,7 +41,7 @@
     async function list(pid) {
       if (!pid) return form({}); const seq = H.seq(); wait(START); const p = await one('properties', pid); if (seq !== H.seq()) return; if (!p) return H.missing();
       const [f, rows, off] = await Promise.all([fileOf(pid), H.must(sb.from('appraisal_views').select('id,title,status,updated_at,setup').eq('property_id', pid).order('updated_at', { ascending: false })), H.shelf()]); if (seq !== H.seq()) return;
-      const mine = (rows || []).filter(r => r.status !== 'archived' && !off.has(r.id)); if (mine.length) return have(p, mine);
+      const mine = (rows || []).filter(r => r.status !== 'archived' && !off.has(r.id)); if (mine.length) return have(p, mine, f);
       return f.own ? straight({ key: crypto.randomUUID(), pid, address: p.address || '' }) : form({ pid, address: p.address || '', people: f.L });
     }
     // nothing to ask: the home and its owners are on file
@@ -51,11 +51,12 @@
       $('#qlAgain').addEventListener('click', e => { e.currentTarget.disabled = true; straight(o); }); H.top();
     }
     // a home with appraisals already: carry on with one, or start another
-    function have(p, mine) {
+    function have(p, mine, f) {
       const sent = mine.find(r => r.status === 'sent'), to = r => r.status === 'sent' || !(r.setup || {}).v ? '' : A.isBasic(r.setup) ? '/basic' : '/steps';
       H.header(START, '', 0); H.main().innerHTML = `<div class="view-pad qk" id="qlHave"><h1 translate="no">${esc(p.address || 'This home')}</h1><ul class="qk-ags" id="apsMine">${mine.map(r => `<li>${H.plink(`appraisals/${r.id}${to(r)}`, `<span><strong translate="no">${esc(r.title || 'Appraisal')}</strong><span class="small">${r.status === 'sent' ? 'Sent' : 'Not given yet'}, updated ${esc(dayOf(r.updated_at))}</span></span><span class="qk-st${r.status === 'sent' ? '' : ' hot'}">${r.status === 'sent' ? 'Open' : 'Carry on'}</span>`, 'qk-ag')}</li>`).join('')}</ul>
         <div class="toolbar">${sent ? H.plink(`appraisals/${sent.id}/agree`, 'On to the agreement', 'btn primary') : ''}<button class="btn ${sent ? 'ghost' : 'primary'}" type="button" id="qlAnother">Start another appraisal</button></div></div>`;
-      const b = $('#qlAnother'), key = crypto.randomUUID(); b.addEventListener('click', async () => { b.disabled = true; H.atBtn(b, 'Starting...', 'busy'); const r = await begin({ key, pid: p.id, address: p.address || '', another: true });
+      const b = $('#qlAnother'), key = crypto.randomUUID(); b.addEventListener('click', async () => { if (!f.own) return form({ pid: p.id, address: p.address || '', people: f.L, another: true });   // no owner on file yet: that is asked first
+        b.disabled = true; H.atBtn(b, 'Starting...', 'busy'); const r = await begin({ key, pid: p.id, address: p.address || '', another: true });
         if (r.error || !r.data) { b.disabled = false; return H.atBtn(b, notYet(r.error), 'err'); } if (b.isConnected) go(`appraisals/${r.data.appraisal_id}/basic`, true); }); H.top();
     }
     // from: the home he came from, when its file has no owner yet. What he has typed here already comes first
@@ -91,7 +92,7 @@
         const w = Q.people(pull()); if (w.bad) return says(w.bad, $(`#ql${/email/i.test(w.bad) ? 'E' : 'N'}${Math.max(0, w.at)}`));
         // the same home and people keep the same key, so a tap whose answer was lost, or a second tap, is answered with what the first one made
         const sig = JSON.stringify([S.pid, a, !!st.differ, w.people]); if (!S.key || S.sig !== sig) { S.key = crypto.randomUUID(); S.sig = sig; } page.dispatchEvent(new Event('change'));
-        btn.disabled = true; $('#qlSays').innerHTML = ''; H.atBtn(btn, 'Starting...', 'busy'); const r = await begin({ key: S.key, pid: S.pid, address: a, differ: st.differ, people: w.people });
+        btn.disabled = true; $('#qlSays').innerHTML = ''; H.atBtn(btn, 'Starting...', 'busy'); const r = await begin({ key: S.key, pid: S.pid, address: a, differ: st.differ, people: w.people, another: !!from.another && S.pid === from.pid });
         if (r.error || !r.data) { btn.disabled = false; H.atBtn(btn, notYet(r.error, true), 'err'); if (here()) $('#qlSays').innerHTML = fixLink(r.error, S.pid); return; }
         KEEP().drop('qlist', slot); if (here()) go(`appraisals/${r.data.appraisal_id}/basic`, true); });
       H.top();
@@ -203,7 +204,7 @@
         <div class="card" id="qaRange"><div class="ct qk-h">Your range</div><div class="row2"><div><label class="f" for="qaLow">From</label><input type="text" inputmode="numeric" id="qaLow" maxlength="14" autocomplete="off" value="${esc(fig(r0.low))}"></div><div><label class="f" for="qaHigh">To</label><input type="text" inputmode="numeric" id="qaHigh" maxlength="14" autocomplete="off" value="${esc(fig(r0.high))}"></div></div>${rest.length ? `<p class="small" id="qaRest"><span translate="no">${esc(rest.map(r => `${r.option || 'Another'}: ${rangeSaid([r]) || 'no range yet'}`).join('. '))}.</span> ${H.plink(`appraisals/${rec.id}/add/price`, 'Change', 'btn link')}</p>` : ''}</div>
         <div class="card" id="qaSales"><div class="ct qk-h" id="qaN" role="status"></div><div id="qaList" role="group" aria-labelledby="qaN"></div><div id="qaMore"></div><div id="qaNoneBox" hidden><label class="f" for="qaNone">Why there are no comparable sales</label><textarea id="qaNone" rows="3" maxlength="1000">${esc(S.noSales || '')}</textarea></div><p class="small" id="qaFacts" hidden></p></div>
         <div class="choices" id="qaSaw">${[['person', 'I\'ve inspected it in person'], ['video', 'I\'ve inspected it via video link']].map(([k, t]) => `<label class="choice"><input type="radio" name="qaSaw" value="${k}"${S.inspected === k ? ' checked' : ''}><span class="mark"></span><span><span class="ct">${t}</span></span></label>`).join('')}</div></div>
-        ${H.plink(`appraisals/${rec.id}/add`, `<span>Add more</span><span class="small">${extras.length ? `${extras.length} added` : 'Marketing, how it sells, your note and more'}</span>`, 'btn primary qk-lead')}
+        ${H.plink(`appraisals/${rec.id}/add`, `<span>Add more</span><span class="small">${extras.length ? `${extras.length} added` : 'Marketing, how it sells, your note and more'}</span>`, 'btn ghost qk-lead')}
         ${up ? '' : otherHTML(P)}${gaveHTML(P)}
         ${no.length ?`<p class="small" data-qagive>${nm(Q.names(no))} ${no.length > 1 ? 'have' : 'has'} no email. Give ${to.length ? 'theirs' : 'it'} another way.</p>` : ''}
         ${up ? '<label class="f" for="qaChg">What\'s changed <span class="opt">(optional)</span></label><textarea id="qaChg" rows="3" maxlength="1500"></textarea>' : ''}
@@ -277,7 +278,7 @@
       if (rec.status === 'sent' || !(rec.setup || {}).v || !A.isBasic(rec.setup)) return go(`appraisals/${id}/basic`, true); drawMore({ rec, tpls: L || [] });
     }
     const packsHTML = S => { if (typeof PACKAGES === 'undefined') return ''; const p = A.planPick(S), off = (S.plansOff || []).map(String), L = Object.keys(PACKAGES).filter(k => k === p.plan || !off.includes(k)), own = p.plan === 'custom' ? 'You recommend a list of your own.' : p.sel && PACKAGES[p.plan] ? `You recommend ${PACKAGES[p.plan].name}, with changes.` : '';
-      return `<div class="pk-packs pk-four" role="group" aria-label="The marketing you recommend">${L.map(k => `<button type="button" data-qxpk="${esc(k)}" aria-pressed="${k === p.plan && !p.sel}">${esc(PACKAGES[k].name)}<small>${esc(cash(window.APL.button(k)))}</small></button>`).join('')}</div>${own ? `<p class="small">${esc(own)}</p>` : ''}`; };
+      return `<div class="pk-packs${L.length > 3 ? ' pk-four' : ''}" role="group" aria-label="The marketing you recommend">${L.map(k => `<button type="button" data-qxpk="${esc(k)}" aria-pressed="${k === p.plan && !p.sel}">${esc(PACKAGES[k].name)}<small>${esc(cash(window.APL.button(k)))}</small></button>`).join('')}</div>${own ? `<p class="small">${esc(own)}</p>` : ''}`; };
     function drawMore(M, at) {
       const { rec } = M, id = rec.id, S = rec.setup || {}, on = A.extrasOf(S), to = k => `appraisals/${id}/add/${k}`, tpl = S.template || {}, usual = A.usualExtras(S, (M.tpls.find(t => t.id === tpl.id) || {}).setup), all = on.length > 0 && usual.every(k => on.includes(k));
       const fee = S.fee && /\d/.test(JSON.stringify(S.fee)) ? F.missing(S.fee) ? 'Not finished' : 'Set for them' : 'Your usual';   // never the figures: he may have this page open beside them

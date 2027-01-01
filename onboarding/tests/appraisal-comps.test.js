@@ -397,29 +397,26 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   await p.goto(page('AV1')); await wait(p, 700);
   expect(!!(await p.$('#cmpHand a[data-plink="appraisals/AV1"]')) && !(await p.$('#cmpAdd')), 'the hand-loaded record has no comparables screen');
 
-  // ── 11. Near-duplicate addresses on New appraisal: the same property offered and held back; a possible match offered only; two
+  // ── 11. Near-duplicate addresses on "Which home?" (138): the same property offered and held back; a possible match offered only; two
   // different streets kept apart; "It's a different property" files it anyway, recorded ──
-  await p.goto(PB + 'appraisals/new'); await wait(p, 700);
-  await p.fill('#apsAddr', '12 Sample Rd Liberton'); await wait(p, 200);
-  out.near = await p.evaluate(() => ({ match: (document.querySelector('[data-aps-prop="P1"]') || {}).className || '', disabled: document.getElementById('apsNewAddr').disabled, differ: !!document.getElementById('apsDiffer'), lead: document.querySelector('#apsMatches p').textContent }));
-  expect(/primary/.test(out.near.match) && out.near.disabled && out.near.differ && /^Already on file/.test(out.near.lead) && /looks like one on file/.test((await note(p, 'apsNewAddr')) || ''), 'Rd for Road, no commas, no postcode: the property on file is offered, with "It\'s a different property": ' + JSON.stringify(out.near));
-  await p.fill('#apsAddr', '12 Sample Road,, Liberton,'); await wait(p, 200);
-  expect(await p.$eval('#apsNewAddr', e => e.disabled), 'extra commas: still the property on file');
-  await p.fill('#apsAddr', '12 Sample Road'); await wait(p, 200);
-  out.maybe = await p.evaluate(() => ({ match: (document.querySelector('[data-aps-prop="P1"]') || {}).className || 'none', disabled: document.getElementById('apsNewAddr').disabled, differ: !!document.getElementById('apsDiffer'), lead: (document.querySelector('#apsMatches p') || {}).textContent || '', tag: /possible match/.test(document.querySelector('#apsMatches').textContent) }));
-  expect(/ghost/.test(out.maybe.match) && !out.maybe.disabled && !out.maybe.differ && /^Possibly on file/.test(out.maybe.lead) && out.maybe.tag, 'no suburb: only a possible match, offered but not blocking: ' + JSON.stringify(out.maybe));
-  await p.fill('#apsAddr', '12 Sample Street, Liberton'); await wait(p, 200);
-  out.street = await p.evaluate(() => ({ match: (document.querySelector('[data-aps-prop="P1"]') || {}).className || 'none', disabled: document.getElementById('apsNewAddr').disabled }));
-  expect(!/primary/.test(out.street.match) && !out.street.disabled, 'a different street (Street, not Road) is not taken for it: ' + JSON.stringify(out.street));
+  await p.goto(PB + 'appraisals/new'); await wait(p, 700); await p.fill('#qlN0', 'Robin Sample'); await p.fill('#qlE0', 'robin@example.com');
+  const near = async a => { await p.fill('#qlAddr', a); await wait(p, 250); return p.evaluate(() => ({ match: (document.querySelector('#qlMatch [data-ql-prop="P1"]') || {}).className || 'none', differ: !!document.getElementById('qlDiffer'), lead: (document.querySelector('#qlMatch p') || {}).textContent || '', tag: /possible match/.test(document.querySelector('#qlMatch').textContent) })); };
+  out.near = await near('12 Sample Rd Liberton'); await p.click('#qlNext'); await wait(p, 400);
+  expect(/primary/.test(out.near.match) && out.near.differ && /^Already on file/.test(out.near.lead) && /looks like one on file/.test((await note(p, 'qlNext')) || '') && /\/appraisals\/new$/.test(p.url()), 'Rd for Road, no commas, no postcode: the property on file is offered, with "It\'s a different property": ' + JSON.stringify([out.near, await note(p, 'qlNext')]));
+  out.commas = await near('12 Sample Road,, Liberton,'); expect(/primary/.test(out.commas.match) && out.commas.differ, 'extra commas: still the property on file');
+  out.maybe = await near('12 Sample Road');
+  expect(/ghost/.test(out.maybe.match) && !out.maybe.differ && /^Possibly on file/.test(out.maybe.lead) && out.maybe.tag, 'no suburb: only a possible match, offered but not blocking: ' + JSON.stringify(out.maybe));
+  out.street = await near('12 Sample Street, Liberton');
+  expect(!/primary/.test(out.street.match) && !out.street.differ, 'a different street (Street, not Road) is not taken for it: ' + JSON.stringify(out.street));
   out.rpcNear = await p.evaluate(async () => { const c = window.supabase.createClient('x', 'y'); const a = await c.rpc('agent_appraisal_create', { p_property: null, p_address: '12 Sample Rd, Liberton', p_kind: 'standard' }); const b2 = await c.rpc('agent_appraisal_create', { p_property: null, p_address: '12 Sample Street, Liberton', p_kind: 'standard' }); return [a.error && a.error.message, b2.error ? b2.error.message : b2.data.created_property]; });
   expect(out.rpcNear[0] === 'That address is already on file as "12 Sample Road, Liberton, Dunedin 9010". Choose it from the list, or choose "It\'s a different property"' && out.rpcNear[1] === true, 'the database refuses the near-duplicate, naming the property, and files the other street: ' + JSON.stringify(out.rpcNear));
   // Tim says it is a different property: a new file and its appraisal, the choice recorded
-  await p.fill('#apsAddr', '12 Sample Rd, Liberton 9010'); await wait(p, 200); await p.click('#apsDiffer'); await wait(p, 900);
+  await near('12 Sample Rd, Liberton 9010'); await p.click('#qlDiffer'); await wait(p, 200); await p.click('#qlNext'); await wait(p, 1200);
   dd = await db(p); const np = dd.properties.find(x => x.address === '12 Sample Rd, Liberton 9010'), ev = (dd.property_events || []).find(e => e.kind === 'filed_as_different');
-  expect(np && dd.appraisal_views.some(v => v.property_id === np.id) && ev && ev.property_id === np.id && ev.detail.like[0].id === 'P1' && ev.actor === 'agent-test@example.com' && /\/step\/1$/.test(await p.evaluate(() => location.pathname)), 'It\'s a different property: a new file and its set-up, recorded: ' + JSON.stringify(ev));
-  await p.goto(PB + 'appraisals/new'); await wait(p, 700);
-  await p.fill('#apsAddr', '12 Sample Rd, Liberton'); await wait(p, 200); await p.click('[data-aps-prop="P1"]'); await wait(p, 900);
-  dd = await db(p); expect(dd.appraisal_views.some(v => v.property_id === 'P1'), 'choosing it starts the appraisal on the property on file');
+  expect(np && dd.appraisal_views.some(v => v.property_id === np.id) && ev && ev.property_id === np.id && ev.detail.like[0].id === 'P1' && ev.actor === 'agent-test@example.com' && /\/basic$/.test(await p.evaluate(() => location.pathname)), 'It\'s a different property: a new file and its appraisal, recorded: ' + JSON.stringify(ev));
+  await p.goto(PB + 'appraisals/new'); await wait(p, 700); const had1 = dd.appraisal_views.filter(v => v.property_id === 'P1').length;
+  await near('12 Sample Rd, Liberton'); await p.click('#qlMatch [data-ql-prop="P1"]'); await wait(p, 900); if (!(await p.inputValue('#qlN0'))) await p.fill('#qlN0', 'Robin Sample'); if (!(await p.inputValue('#qlE0'))) await p.fill('#qlE0', 'robin@example.com'); await p.click('#qlNext'); await wait(p, 1200);
+  dd = await db(p); expect(dd.appraisal_views.filter(v => v.property_id === 'P1').length === had1 + 1, 'choosing it starts the appraisal on the property on file: ' + await note(p, 'qlNext'));
   await X.ctx.close();
 
   // ── 12. A vendor sees none of it ──

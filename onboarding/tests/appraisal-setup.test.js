@@ -92,28 +92,27 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
     steps: Array.from(d.querySelectorAll('.apv-weeks li')).map(x => x.textContent), ways: Array.from(d.querySelectorAll('[data-ways] input')).map(x => x.value + (x.checked ? '*' : '')), mcs: Array.from(d.querySelectorAll('details.apv-mc')).map(x => [x.dataset.method, x.open, x.classList.contains('apv-rec')]),
     plans: Array.from(d.querySelectorAll('[data-plan-box] [data-pkg]')).filter(x => x.dataset.pkg).map(x => [x.dataset.pkg, x.getAttribute('aria-pressed') === 'true']), ticked: d.querySelectorAll('[data-plan-box] [data-tick]:checked').length, back: !!d.querySelector('[data-plan-box] [data-rec]'), panel: (d.querySelector('.apv-panel') || {}).textContent || '' }; });
 
+  // one started as the set-up's seven steps, as those before 138 were
+  const startFull = (p, o) => p.evaluate(async o => { const r = await window.supabase.createClient('x', 'y').rpc('agent_appraisal_create', Object.assign({ p_property: null, p_address: '' }, o)); if (r.error) throw new Error(r.error.message); return r.data.appraisal_id; }, o);
   // ── 1. Ways in: the Appraisals list, the Processes tile, a property file ──
   let A = await mk(390, 'light'), p = A.p;
   await signIn(p, 'agent-test@example.com'); await p.goto(PB + 'appraisals'); await wait(p);
   expect(!!(await p.$('#apvNewRow a[data-plink="appraisals/new"]')), 'the Appraisals list has New appraisal');
   await p.click('#apvNewRow a'); await wait(p);
-  out.newPath = await at(p); expect(out.newPath === '/portal/appraisals/new' && !!(await p.$('#apsAddr')), 'New appraisal opens the chooser: ' + out.newPath);
+  out.newPath = await at(p); expect(out.newPath === '/portal/appraisals/new' && !!(await p.$('#qlAddr')), 'New appraisal opens "Which home?": ' + out.newPath);
   out.newUp = await p.evaluate(() => { const u = document.getElementById('pUpRow'); return u && !u.hidden ? document.getElementById('pUp').dataset.plink : null; });
   expect(out.newUp === 'appraisals', 'its up link goes to Appraisals: ' + out.newUp);
-  expect(!(await side(p)), 'chooser: no sideways scroll at 390 light'); await shot(p, 'new_390_light');
+  expect(!(await side(p)), 'which home: no sideways scroll at 390 light'); await shot(p, 'new_390_light');
   await p.goto(PB + 'processes'); await wait(p);
   // 059: the Processes address opens Home; the step is one of Home's Start pills
   out.tile = await p.evaluate(() => { const t = document.querySelector('#pStart [data-step="homeReport"] a'); return t ? [t.tagName, t.querySelector('.ph-nm').textContent, !!t.closest('.soon')] : null; });
-  expect(out.tile && out.tile[0] === 'A' && out.tile[1] === 'Appraisal report' && !out.tile[2], 'Home: the Appraisal report step is live: ' + JSON.stringify(out.tile));
-  await p.click('[data-phtile="start"]'); await p.click('#pStart [data-step="homeReport"] a'); await wait(p); expect((await at(p)) === '/portal/appraisals/new', 'the step opens New appraisal');
+  expect(out.tile && out.tile[0] === 'A' && out.tile[1] === 'Appraise or list a home' && !out.tile[2], 'Home: one button for an appraisal or a listing: ' + JSON.stringify(out.tile));
+  await p.click('[data-phtile="start"]'); await p.click('#pStart [data-step="homeReport"] a'); await wait(p); expect((await at(p)) === '/portal/appraisals/new', 'the step opens "Which home?"');
   await p.goto(PB + 'properties/P1'); await wait(p, 900);
   expect(!!(await p.$('#apsTile a[data-plink="appraisals/new/P1"]')), 'the property file has an Appraisal report entry');
-  await p.click('#pf-apr > summary'); await p.click('#apsTile a[data-plink="appraisals/new/P1"]'); await wait(p);
-  out.fromProp = { at: await at(p), lede: await p.textContent('#apsNew .lede') };
-  expect(out.fromProp.at === '/portal/appraisals/new/P1' && /12 Sample Road, Liberton/.test(out.fromProp.lede), 'opened for that property: ' + JSON.stringify(out.fromProp));
 
-  // ── 2. From a property on file ──
-  await p.click('#apsStartProp'); await wait(p, 900);
+  // ── 2. The seven steps, for one started that way ──
+  await p.goto(PB + 'appraisals/' + (await startFull(p, { p_property: 'P1' })) + '/step/1'); await wait(p, 900);
   out.setupAt = await at(p);
   let d = await db(p); const fromProp = d.appraisal_views.find(r => r.property_id === 'P1');
   expect(fromProp && out.setupAt === '/portal/appraisals/' + fromProp.id + '/step/1', 'started from the property, step 1 of its set-up opens: ' + out.setupAt);
@@ -250,39 +249,23 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(out.printBtn[0] === 1 && out.printBtn[1], 'Print: every method open, then the print dialog: ' + out.printBtn);
   await A.ctx.close();
 
-  // ── 7. From an address: a new property file; an address on file is chosen, never filed twice; the council lookup ──
+  // ── 7. From an address: a new property file; an address on file is chosen, never filed twice ──
   A = await mk(390, 'light'); p = A.p;
-  await signIn(p, 'agent-test@example.com'); await p.goto(PB + 'appraisals/new'); await wait(p);
-  await p.fill('#apsAddr', '12 Sample Road, Liberton, Dunedin 9010'); await wait(p, 200);
-  out.onFile = await p.evaluate(() => ({ match: !!document.querySelector('[data-aps-prop="P1"]'), disabled: document.getElementById('apsNewAddr').disabled, note: (document.getElementById('bn-apsNewAddr') || {}).textContent || '' }));
-  expect(out.onFile.match && out.onFile.disabled, 'an address already on file is offered to choose, and the new one is held back: ' + JSON.stringify(out.onFile));
-  await wait(p, 200); out.onFileNote = await note(p, 'apsNewAddr');
-  expect(/already on file/.test(out.onFileNote || ''), 'and it says so under the button: ' + out.onFileNote);
-  await p.fill('#apsAddr', '44 Invented Crescent, Mornington, Dunedin'); await wait(p, 200);
-  await p.click('#apsNewAddr'); await wait(p, 900);
+  await signIn(p, 'agent-test@example.com'); await p.goto(PB + 'appraisals/new'); await wait(p); await p.fill('#qlN0', 'Jo Sample');
+  await p.fill('#qlAddr', '12 Sample Road, Liberton, Dunedin 9010'); await wait(p, 200); await p.click('#qlNext'); await wait(p, 400);
+  out.onFile = await p.evaluate(() => !!document.querySelector('#qlMatch [data-ql-prop="P1"]')); out.onFileNote = await note(p, 'qlNext');
+  expect(out.onFile && /already on file/.test(out.onFileNote || '') && (await db(p)).properties.length === 2, 'an address already on file is offered to choose, and nothing is filed: ' + out.onFileNote);
+  await p.fill('#qlAddr', '44 Invented Crescent, Mornington, Dunedin'); await wait(p, 200);
+  await p.click('#qlNext'); await wait(p, 1200);
   d = await db(p); const np = d.properties.find(x => x.address === '44 Invented Crescent, Mornington, Dunedin'); const na = np && d.appraisal_views.find(x => x.property_id === np.id);
-  expect(np && na && (await at(p)) === '/portal/appraisals/' + na.id + '/step/1' && d.properties.length === 3, 'from an address: a new property file and step 1: ' + (await at(p)));
-  await p.goto(PB + 'appraisals/' + na.id + '/setup'); await wait(p, 900);
-  expect((await p.inputValue('#apsSuburb')) === 'Mornington' && (await p.inputValue('#apsFor')) === '' && !(await p.$eval('#apsLinkWrap', e => e.hidden)), 'suburb from the address; nobody to prefill; the suburb link offered');
-  // the council lookup: start the appraisal and use the ticked values, in one go
-  await p.goto(PB + 'appraisals/new'); await wait(p);
-  await p.fill('#apsAddr', '20 Thames Street, Oamaru'); await p.press('#apsAddr', 'Tab'); await wait(p, 800);
-  const useBtn = '#crAps [data-cr-use]';
-  out.crLabel = await p.evaluate(s => { const b = document.querySelector(s); return b ? b.textContent.trim() : null; }, useBtn);
-  expect(out.crLabel === 'Start the appraisal and use these', 'the lookup offers to start the appraisal and use its values: ' + out.crLabel);
-  if (out.crLabel) {
-    for (const k of ['title_ref', 'land_area']) { const t = await p.$(`#crAps [data-cr-tick="${k}"]`); if (t) await t.check(); }
-    await p.click(useBtn); await wait(p, 1000);
-    d = await db(p); const cp = d.properties.find(x => x.address === '20 Thames Street, Oamaru'); const ca = cp && d.appraisal_views.find(x => x.property_id === cp.id);
-    expect(cp && ca && cp.title_ref && (await at(p)) === '/portal/appraisals/' + ca.id + '/step/1' && d.appraisal_views.filter(x => x.property_id === cp.id).length === 1, 'lookup: one appraisal, the values on its new file, step 1 open: ' + (await at(p)));
-  }
+  expect(np && na && (await at(p)) === '/portal/appraisals/' + na.id + '/basic' && d.properties.length === 3 && d.property_people.some(x => x.property_id === np.id && x.legal_name === 'Jo Sample') && (na.setup.extras || []).length === 0, 'from an address: a new property file, its owner and its short appraisal: ' + JSON.stringify([await at(p), na && na.setup]));
   await A.ctx.close();
 
-  // ── 8. Dark mode at 390: the chooser, the set-up, the appraisal and the presentation ──
+  // ── 8. Dark mode at 390: which home, the set-up, the appraisal and the presentation ──
   A = await mk(390, 'dark'); p = A.p;
   const seedDark = SEED(); seedDark.appraisal_views.push({ id: 'AVS', property_id: 'P1', title: '12 Sample Road: Market Appraisal', address: '12 Sample Road, Liberton, Dunedin 9010', prepared_for: '', prepared_on: null, status: 'draft', created_by: 'agent-test@example.com', created_at: now, updated_at: now, setup: { v: 1 }, kind: 'standard', private_notes: '', sections: [], fields: {} });
   await signIn(p, 'agent-test@example.com', seedDark);
-  await p.goto(PB + 'appraisals/new'); await wait(p, 800); expect(!(await side(p)), 'chooser: no sideways scroll at 390 dark'); await shot(p, 'new_390_dark');
+  await p.goto(PB + 'appraisals/new'); await wait(p, 800); expect(!(await side(p)), 'which home: no sideways scroll at 390 dark'); await shot(p, 'new_390_dark');
   await p.goto(PB + 'appraisals/AVS/setup'); await wait(p, 800);
   out.darkSetup = await p.evaluate(() => getComputedStyle(document.body).backgroundColor);
   expect(out.darkSetup === 'rgb(24, 23, 22)' && !(await side(p)), 'set-up: dark, no sideways scroll at 390: ' + out.darkSetup); await shot(p, 'setup_390_dark');
@@ -316,7 +299,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   await signIn(p, 'vendor@example.com', seedDark);
   for (const a of ['appraisals/AVS/setup', 'appraisals/new', 'appraisals/new/P1', 'appraisals/AVS/present']) {
     await p.goto(PB + a); await wait(p, 800);
-    const v = await p.evaluate(() => ({ doc: !!document.querySelector('#apvDoc, #apsPage, #apsNew'), text: document.querySelector('#main') ? document.querySelector('#main').innerText : '' }));
+    const v = await p.evaluate(() => ({ doc: !!document.querySelector('#apvDoc, #apsPage, #qlPage, #qaPage, #qlHave'), text: document.querySelector('#main') ? document.querySelector('#main').innerText : '' }));
     expect(!v.doc && !v.text.includes('Sample Road'), 'a vendor does not see ' + a);
   }
   const vCreate = await p.evaluate(async () => { const r = await window.supabase.createClient('x', 'y').rpc('agent_appraisal_create', { p_property: null, p_address: '1 Vendor Street, Testville' }); return r.error && r.error.message; }).catch(e => 'threw ' + e.message);

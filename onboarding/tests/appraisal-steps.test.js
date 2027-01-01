@@ -20,9 +20,9 @@ const is = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) errs.push
     const fine = async w => { expect(!(await k.side()), 'sideways scroll: ' + w); expect(!/\u2014/.test(await p.evaluate(() => document.getElementById('main').innerText)), w + ': an em dash'); };
     const pick = (n, v) => p.click(n === 'apsPlan' ? `#apsPlan [data-pkg="${v}"]` : `label:has(input[name="${n}"][value="${v}"])`), next = async ms => { await p.click('#next'); await k.wait(ms || 2600); };
     const heads = () => p.evaluate(() => [...document.querySelectorAll('#stPage h2')].filter(h => h.offsetParent).map(h => h.textContent.trim())), at = k.where;
-    const s = K.seed(); s.property_documents = []; await k.signIn(s); await k.go('appraisals/new/' + ID.P14, 1500);
-    // a new appraisal opens at step 1
-    await p.click('#apsStartProp'); await k.wait(3000); const id = ((await at()).match(/^appraisals\/([^/]+)\/step\/1$/) || [])[1]; expect(!!id, 'starts at step 1: ' + await at()); const av = async () => (await k.db()).appraisal_views.find(x => x.id === id);
+    const s = K.seed(); s.property_documents = []; await k.signIn(s); await k.go('', 800);
+    // one started as seven steps, as those before 138 were, opens at step 1
+    await k.go('appraisals/' + (await p.evaluate(async h => (await window.supabase.createClient('x', 'y').rpc('agent_appraisal_create', { p_property: h, p_address: '' })).data.appraisal_id, ID.P14)) + '/step/1', 3000); const id = ((await at()).match(/^appraisals\/([^/]+)\/step\/1$/) || [])[1]; expect(!!id, 'starts at step 1: ' + await at()); const av = async () => (await k.db()).appraisal_views.find(x => x.id === id);
     { const h = await heads(); expect(h[0] === 'Your fee for them' && h.includes('The home') && h.includes('Who it\'s for') && h.includes('Header photo or video') && !h.includes('Your range') && !h.includes('Header image or video') && !h.includes('What I heard from you'), 'step 1 shows only its own: ' + h.join(' | ')); }
     expect(await p.locator('#pNav').isHidden() && await p.locator('#next').isVisible(), 'its own bar at the foot'); await fine('step 1'); await shot('1');
     // it can't be ticked without who it's for; he can leave it
