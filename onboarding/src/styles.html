@@ -356,7 +356,7 @@ hr.soft { border: none; border-top: 1px solid var(--line); margin: 24px 0; }
 .ichip input:checked + span { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent) inset; }
 .ichip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* 133: insulation, heating and windows */
-.wm-all > h3 { margin: 18px 0 8px; }
+.wm-all > div > h3 { margin: 18px 0 8px; }
 .wm + .wm { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
 .wm-q { font-weight: 600; margin-bottom: 8px; }
 .wm .ichip { min-height: 44px; } .wm .ichip span { padding: 8px 12px; }
@@ -3045,6 +3045,9 @@ button.ps-row:hover { border-color: var(--accent); }
   #ofForm > :is(h1, p), #drLib > p { max-width: 760px; } #ofForm > .toolbar, #drLib > :is(.toolbar, .agent-flag) { justify-self: start; }
   .dy-go { max-width: 380px; } .dy-go + .dy-mid { text-align: left; } .dy-two { max-width: 760px; } #dyAcc .btn.primary { max-width: 380px; }
   .wg > .card:only-child { max-width: 760px; grid-column: 1 / -1; width: 100%; }
+  /* the quick listing: insulation and windows on the left, heating beside them */
+  .wm-two > .wm-all { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 32px; align-items: start; }
+  .wm-two > .wm-all > * { min-width: 0; grid-column: 1; } .wm-two > .wm-all > .wm-heat { grid-column: 2; grid-row: 1 / span 3; }
   .wf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; }
   .ag-top, .ag-two { column-gap: 16px; }
   .ag-top { align-items: stretch; }
