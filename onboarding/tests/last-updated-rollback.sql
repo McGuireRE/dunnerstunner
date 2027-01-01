@@ -108,6 +108,7 @@ __MIGRATION__
     else insert into public.crm_tasks (title, source, property_id) values ('Rb', 'diary', h2); delete from public.lead_worked where id = h2; CHECK('a job on the home with no lead', public.agent_lead_updates()->'leads' ? lb::text); delete from public.crm_tasks where property_id = h2 and lead_id is null; end if;
     delete from public.lead_worked where id in (lb, h2); CHECK('and with that gone it is not: ' || k, not public.agent_lead_updates()->'leads' ? lb::text);
   end loop;
+  insert into public.property_fact_values (property_id, key, value, source, recorded_by) values (h1, 'cv', '1', 'council', 'rb-agent@example.com'); CHECK('what the council lookup files by itself is not his', (public.agent_lead_updates()->'leads'->>la::text)::timestamptz < now());
   insert into public.property_fact_values (property_id, key, value, source, recorded_by) values (h1, 'cv', '1', 'tim', 'rb-agent@example.com'); CHECK('a fact about the home', (public.agent_lead_updates()->'leads'->>la::text)::timestamptz >= now());
   insert into public.claude_filings (at, kind, state, words, print, tags, settled_at, settled_by) values (now() - interval '20 days', 'ask', 'done', 'Rb', gen_random_uuid()::text, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', lb)), now() - interval '1 hour', 'tim');
   CHECK('what Claude asked goes by the day he said yes', (public.agent_lead_updates()->'leads'->>lb::text)::timestamptz = now() - interval '1 hour');

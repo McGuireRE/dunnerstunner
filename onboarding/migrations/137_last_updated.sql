@@ -74,7 +74,7 @@ begin
     union all select (t->>'id')::uuid, greatest(f.at, case when f.state = 'done' then f.settled_at end) from public.claude_filings f cross join lateral jsonb_array_elements(f.tags) t where f.state in ('in', 'done')
     union all select coalesce(t.lead_id, t.property_id, t.contact_id), greatest(t.created_at, t.done_at) from public.crm_tasks t where coalesce(t.lead_id, t.property_id, t.contact_id) is not null and t.source in ('lead', 'diary')
     union all select t.property_id, greatest(case when lower(s.created_by) in (select mail from me) then s.created_at end, case when lower(s.done_by) in (select mail from me) then s.done_at end) from public.timeline_steps s join public.property_timelines t on t.id = s.timeline_id
-    union all select v.property_id, v.recorded_at from public.property_fact_values v where lower(v.recorded_by) in (select mail from me)
+    union all select v.property_id, v.recorded_at from public.property_fact_values v where v.source = 'tim' and lower(v.recorded_by) in (select mail from me)
     union all select v.property_id, greatest(case when lower(v.chosen_by) in (select mail from me) then v.chosen_at end, case when lower(v.ticked_by) in (select mail from me) then v.ticked_at end) from public.property_profile v
     union all select u.id, greatest(y.made_at, y.ended_at) from public.property_ties y cross join lateral (values (y.property_id), (y.other_id)) u(id)
     union all select e.property_id, e.at from public.property_events e where e.property_id is not null and lower(e.actor) in (select mail from me)
@@ -82,6 +82,7 @@ begin
     union all select a.property_id, e.at from public.agreement_events e join public.agreements a on a.id = e.agreement_id where a.property_id is not null and lower(e.actor) in (select mail from me)
     union all select v.property_id, v.updated_at from public.appraisal_views v where v.property_id is not null
     union all select i.property_id, i.updated_at from public.property_inspections i),
+  -- (a fact: only one he put in himself. The council lookup runs by itself when he opens a lead's home, and files what it finds under his name)
   -- notes on a place are kept by its address
   placed as materialized (select p.id, public.sales_prop_key(p.address) k from public.properties p where btrim(coalesce(p.address, '')) <> ''),
   done as materialized (select q.id, max(q.at) at from (select id, at from did union all select placed.id, greatest(n.created_at, n.updated_at, n.removed_at) from public.property_notes n join placed on placed.k = n.prop_key) q where q.at is not null group by q.id),
