@@ -21,6 +21,8 @@ function expand(text) {
   }
   return out + text.slice(i);
 }
+module.exports = { M, expand };   // tests/required-rollback.js (134) uses the same shorthands
+if (require.main !== module) return;
 const sql = fs.readFileSync(path.join(__dirname, 'asks-rollback.sql'), 'utf8'), at = sql.indexOf('do $t$');
 const m127 = `  if position('''look'', 18,' in (select prosrc from pg_proc where oid = 'public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure)) > 0 then execute $m127$${M('127_page_endings.sql')}$m127$; end if;`, undo = `execute $u128$${M('128_appraisal_questions_undo.sql')}$u128$;`;
 process.stdout.write(sql.slice(0, at) + expand(sql.slice(at)).replace('__M127__', () => m127).replace('__MIGRATION__', () => M('128_appraisal_questions.sql')).replace(/__UNDO__/g, () => undo));
