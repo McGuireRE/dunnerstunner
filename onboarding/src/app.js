@@ -1564,7 +1564,8 @@
     const snapshot = { agreement_version: AGREEMENT_VERSION, agreement_ref: A.ref, address: A.address || '', legal_choice: (A.legal || {}).choice || '', front_page: frontPage(), config: CFG, answers: ANS, people: P.map(p => ({ legal_name: p.legal_name, email: p.email })), signer: { name: ME.legal_name, email: SESSION.user.email }, notices: noticeSnapshot(A.address, frontPage().client, ANS), signed_at_client: new Date().toISOString() };
     Object.assign(snapshot, await signExtras(A.id, ANS));
     let res; try { res = await must(sb.rpc('vendor_sign', { a: A.id, p_image_path: path, p_snapshot: snapshot, p_user_agent: navigator.userAgent })); }
-    catch (e) { if (!agMoved(e)) throw e; if (await stillSame()) { showStep(9); err(e.message); } return false; }   // changed while that was saving: shown as it is now, and nothing is signed
+    catch (e) { const t = agTicks(ANS); if (!agMoved(e)) { if (t === LAST) throw e; showStep(t); err(e.message); return false; }   // something still to tick: the page it is on
+      if (await stillSame()) { showStep(9); err(e.message); } return false; }   // changed while that was saving: shown as it is now, and nothing is signed
     await sigSaved($('#sig0'), 'Signature saved', 'You\'ve signed the agreement');
     // their copy: their own while others are still to sign, everyone's once they all have (fn/agreement_copies.ts works out which)
     if (res && res.remaining === 0) { const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'signed', agreement_id: A.id } }); if (fe) console.warn('copy email', fe); } else if (res) copiesGo(A.id);
@@ -1629,7 +1630,7 @@ function lawyerForm(id, title, blurb) {
     ${paperworkHTML()}
     ${sharedHTML()}
     ${varDoneHTML()}
-    ${A.cooling_off_until && ['signed', 'countersigned'].includes(A.status) ? `<p class="small" style="margin-top:28px;color:var(--muted)">${CR && CR.status !== 'processed' ? (CR.acks || {}).notice ? `Your notice to cancel is with Tim (sent ${esc(fmtDT(CR.requested_at))}). You'll get written confirmation.` : `A request to cancel this agreement is with Tim (sent ${esc(fmtDT(CR.requested_at))}). He'll call you to talk it through.` : `Your cooling-off period ${new Date() <= new Date(A.cooling_off_until) ? 'ends' : 'ended'} ${unsol ? 'at the end of ' : '5pm, '}${esc(fmtDate(A.cooling_off_until))}. If you need to change or cancel this agreement, <a href="#" id="cancelLink">start here</a>.`}</p>` : ''}`;
+    ${A.cooling_off_until && ['signed', 'countersigned'].includes(A.status) ? `<p class="small" style="margin-top:28px;color:var(--muted)">${CR && CR.status !== 'processed' ? isNotice(CR) ? `Your notice to cancel is with Tim (sent ${esc(fmtDT(CR.requested_at))}). You'll get written confirmation.` : `A request to cancel this agreement is with Tim (sent ${esc(fmtDT(CR.requested_at))}). He'll call you to talk it through.` : `Your cooling-off period ${new Date() <= new Date(A.cooling_off_until) ? 'ends' : 'ended'} ${unsol ? 'at the end of ' : '5pm, '}${esc(fmtDate(A.cooling_off_until))}. If you need to change or cancel this agreement, <a href="#" id="cancelLink">start here</a>.`}</p>` : ''}`;
   };
   let CR = null;
   async function loadCancelReq() { try { const rows = await must(sb.from('cancellation_requests').select('*').eq('agreement_id', A.id).order('requested_at', { ascending: false }).limit(1)); CR = rows[0] || null; } catch (_) { CR = null; } }
@@ -1664,6 +1665,7 @@ function lawyerForm(id, title, blurb) {
   }
   // the owners weren't asked to talk about selling first, and their five working days aren't up: what they send is a notice, not a request (Fair Trading Act 1986, s 36M)
   const cancelNow = () => COOL.uninvited(CFG) && !!A.cooling_off_until && new Date() <= new Date(A.cooling_off_until);
+  const isNotice = r => !!(r.acks || {}).notice && !!r.within_cooling_off;   // one that arrived: the database says whether it was in time
   function viewCancelConfirm(why, phone) {
     const now_ = cancelNow(); header('Changing or cancelling', '', 100);
     main().innerHTML = `<section class="screen active">
@@ -1676,6 +1678,7 @@ function lawyerForm(id, title, blurb) {
     onBack = () => viewCancelRequest();
     onNext = async () => {
       if (!$('#crFinal').checked) return err(now_ ? 'Tick the box to send your notice.' : 'Tick the box to send your request.');
+      if (now_ && !cancelNow()) { viewCancelRequest(); $('#crWhy').value = why; if (phone) $('#crPhone').value = phone; return err('Your 5 working days ended while this page was open. You can still ask Tim to cancel it, here.'); }
       await must(sb.rpc('vendor_request_cancellation', { a: A.id, p_reasons: why, p_phone: phone, p_acks: { confirm: true, ...(now_ ? { notice: true } : { request_only: true, not_under_pressure: true }), signed_in_as: SESSION.user.email }, p_user_agent: navigator.userAgent }));
       const { error: fe } = await sb.functions.invoke('notify', { body: { type: 'cancel_request', agreement_id: A.id } }); if (fe) console.warn('cancel email', fe);
       await loadCancelReq();
@@ -5154,7 +5157,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     for (let n = 0; n < 4; n++) {
       const row = await must(sb.from('agreements').select('*').eq('id', id).single()); if (row.status !== 'draft') return { error: { message: 'This agreement has been sent, so it changes only when you save it.' } };
       const raw = agRaw(row), stale = keepStale(raw, s); if (stale) return { data: { ok: false, stale } };
-      const m = Object.assign({}, raw, s.p), c = {}, an = {}; Object.keys(m).forEach(k => { if (m[k] != null) { if (k.startsWith('c:')) c[k.slice(2)] = m[k]; else if (k.startsWith('a:')) an[k.slice(2)] = m[k]; } });
+      const m = Object.assign({}, raw, s.p), c = {}, an = {}; COOL.ticks(m, raw, Object.assign({ 'c:approach': m['c:approach'] }, s.p)); Object.keys(m).forEach(k => { if (m[k] != null) { if (k.startsWith('c:')) c[k.slice(2)] = m[k]; else if (k.startsWith('a:')) an[k.slice(2)] = m[k]; } });
       const r = await sb.rpc('agent_agreement_keep', { p_id: id, p_seen: row.updated_at, p_config: agConfig(c, m.campaign || { items: {}, extras: [] }, m.schedule), p_answers: an });
       if (r.error) return r; if (!r.data) return { error: { message: 'try again.' } }; if (r.data.moved) continue;
       const now = agRaw(r.data.row); return { data: { ok: true, now: Object.fromEntries(Object.keys(s.p).map(k => [k, now[k] === undefined ? null : now[k]])), row: r.data.row } };
@@ -6138,12 +6141,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const printBtn = '<button class="btn ghost" type="button" id="printBtn">Print this page</button>';
     const canEnd = ['signed', 'countersigned', 'sent', 'parked'].includes(ag.status) || ag.status === 'draft' && people.some(p => p.signed_at);   // 119: a draft one owner has agreed to by tapping can only be ended, not changed
     const endBtn = canEnd ? '<button class="btn ghost" type="button" id="endBtn">End agency</button>' : '';
-    const crOpen = creqs.filter(r => r.status !== 'processed').map(r => `<div class="card warnc no-print" data-cr="${r.id}"><h3>${(r.acks || {}).notice ? 'Notice' : 'Request'} to cancel from ${esc(r.requested_by)}</h3>
+    const crOpen = creqs.filter(r => r.status !== 'processed').map(r => `<div class="card warnc no-print" data-cr="${r.id}"><h3>${isNotice(r) ? 'Notice' : 'Request'} to cancel from ${esc(r.requested_by)}</h3>
         <p class="small">Sent ${esc(fmtDT(r.requested_at))}, ${r.within_cooling_off ? '<strong>within the cooling-off period</strong>' : 'after the cooling-off period'}. Call them on <strong>${esc(r.phone || 'their usual number')}</strong>.${r.reasons ? `<br>Their reasons: “${esc(r.reasons)}”` : '<br>No reasons given.'}</p>
-        <p class="small">${(r.acks || {}).notice ? 'They\'re within their 5 working days, so this counts from when they sent it. Ring them, then cancel it here.' : 'Talk it through first. If it was a misunderstanding and they\'re happy to continue, record that. If they still want to cancel, process it and they\'ll get written confirmation.'}</p>
+        <p class="small">${isNotice(r) ? 'They\'re within their 5 working days, so this counts from when they sent it. Ring them, then cancel it here.' : 'Talk it through first. If it was a misunderstanding and they\'re happy to continue, record that. If they still want to cancel, process it and they\'ll get written confirmation.'}</p>
         <label class="f">Notes from the conversation</label><textarea data-crnotes="${r.id}" placeholder="Who you spoke to, when, what was agreed"></textarea>
         <div class="toolbar"><button class="btn primary" type="button" data-crdo="cancelled" data-crid="${r.id}">Cancel the agreement</button><button class="btn ghost" type="button" data-crdo="continuing" data-crid="${r.id}">They're continuing</button></div><div class="err"></div></div>`).join('');
-    const crDone = creqs.filter(r => r.status === 'processed').map(r => `<div class="card tight"><div class="small"><strong>Cancellation request</strong> from ${esc(r.requested_by)}, ${esc(fmtDT(r.requested_at))}${r.within_cooling_off ? ' (within cooling-off)' : ''}: ${r.outcome === 'cancelled' ? 'agreement cancelled' : 'continuing'} ${esc(fmtDT(r.processed_at))}.${r.reasons ? ' Reasons: ' + esc(r.reasons) + '.' : ''}${crNote(r) ? ' Notes: ' + esc(crNote(r)) : ''}</div></div>`).join('');
+    const crDone = creqs.filter(r => r.status === 'processed').map(r => `<div class="card tight"><div class="small"><strong>${isNotice(r) ? 'Notice to cancel' : 'Cancellation request'}</strong> from ${esc(r.requested_by)}, ${esc(fmtDT(r.requested_at))}${r.within_cooling_off ? ' (within cooling-off)' : ''}: ${r.outcome === 'cancelled' ? 'agreement cancelled' : 'continuing'} ${esc(fmtDT(r.processed_at))}.${r.reasons ? ' Reasons: ' + esc(r.reasons) + '.' : ''}${crNote(r) ? ' Notes: ' + esc(crNote(r)) : ''}</div></div>`).join('');
     const lawFwd = ['signed', 'countersigned', 'ended'].includes(ag.status) ? `<div class="no-print">${lawyerForm('afwd', 'Forward the signed agreement to a lawyer', 'Yours or anyone\'s. They get a read-only link for 90 days, and you get a copy of the email.')}</div>` : '';
     const coolCard = ag.cooling_off_until ? `<div class="card tight"><div class="facts"><div class="fact"><div class="k">All signed</div><div class="v">${esc(fmtDT(ag.signed_at))}</div></div><div class="fact"><div class="k">Cooling-off ends</div><div class="v">${esc(fmtDT(ag.cooling_off_until))}</div></div></div></div>` : '';
     const adjCard = !pre ? `<div class="card no-print" data-kpfor="Your adjustments"><h3>Your adjustments</h3><p class="small">The signed terms are fixed, but you can keep these current.</p>
