@@ -1,0 +1,99 @@
+-- 135: the written appraisal goes into the agency agreement as evidence (Tim, 1 January 2027: "if this appraisal turns into an AA. add the hyperlink",
+-- "it gets inserted into the signed AA. it is evidence", "only ever locked if an appraisal with it in is signed").
+-- Since 037 an agreement can hold the permanent link of a sent appraisal (config.apprUrl, clause 23.1), put there by a tap, on a draft only. Now:
+--   1. it goes in by itself when Tim opens a draft agreement for a home he has sent an appraisal for;
+--   2. beside it is the day that version was sent (config.apprOn, a New Zealand day, always worked out here), so the signed agreement says which one and when;
+--   3. until someone signs, sending a newer version moves the link on to it, on an agreement already out to be signed too. Whoever has it open is asked to
+--      read it again before signing (126, and 119's own check);
+--   4. the first signature fixes it for good, as it fixes the rest of the terms (guard_signed_agreement, not changed here).
+-- An agreement someone has signed is never touched: it keeps the link it has, or none. Who can open an appraisal doesn't change.
+-- Goes live BEFORE the page. Undo: 135_appraisal_evidence_undo.sql.
+
+set local lock_timeout = '5s';   -- never queue behind a long piece of work, with signers queuing behind this
+
+-- the permanent link of one sent version, and the day it was sent
+create or replace function public.appraisal_link_of(p_chain uuid, p_version int) returns text language sql immutable set search_path = public as $$
+  select 'https://packages.dunnerstunner.co.nz/onboarding/?appraisal=' || p_chain::text || '&v=' || p_version::text $$;
+create or replace function public.appraisal_link_on(p_link text) returns text language sql stable security definer set search_path = public as $$
+  select to_char(s.sent_at at time zone 'Pacific/Auckland', 'YYYY-MM-DD') from public.appraisal_snapshots s
+   where coalesce(p_link, '') ~ '^https://packages\.dunnerstunner\.co\.nz/onboarding/\?appraisal=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}&v=[1-9][0-9]{0,3}$'
+     and s.chain_id = (substring(p_link from 'appraisal=([0-9a-f-]{36})'))::uuid and s.version = (substring(p_link from '&v=([0-9]+)$'))::int $$;
+
+-- 037's guard, with two things more: the day beside the link, and a link that may move on to a newer version of the same appraisal until someone signs
+create or replace function public.guard_agreement_appr_link() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare nv jsonb := coalesce(new.config, '{}'::jsonb)->'apprUrl'; ov jsonb := case when tg_op = 'UPDATE' then coalesce(old.config, '{}'::jsonb)->'apprUrl' end;
+  signed boolean := tg_op = 'UPDATE' and exists (select 1 from public.agreement_people where agreement_id = new.id and signed_at is not null); dy text; moves boolean := false;
+begin
+  if jsonb_typeof(nv) is distinct from 'string' or not public.appraisal_link_like(nv #>> '{}') then   -- free text, as today: no day of ours beside it
+    if not signed and coalesce(new.config->>'apprOn', '') <> '' then new.config := new.config - 'apprOn'; end if;
+    return new;
+  end if;
+  if nv is not distinct from ov then
+    -- the same link: rechecked only when the agreement's property moves (it must still be a version sent for the new property)
+    if tg_op = 'UPDATE' and new.property_id is distinct from old.property_id and not public.agreement_appr_link_ok(nv #>> '{}', new.property_id) then
+      raise exception 'That isn''t the permanent link of an appraisal sent for this property. Use "Use the latest sealed appraisal", or type a different address';
+    end if;
+  else
+    -- 135: out to be signed, and nobody has: on to a newer version of the same appraisal, and nowhere else
+    moves := tg_op = 'UPDATE' and not signed and old.status in ('sent', 'parked') and new.status = old.status and public.appraisal_link_on(ov #>> '{}') is not null
+      and split_part(ov #>> '{}', '&v=', 1) = split_part(nv #>> '{}', '&v=', 1) and public.appraisal_link_on(nv #>> '{}') is not null and split_part(nv #>> '{}', '&v=', 2)::int > split_part(ov #>> '{}', '&v=', 2)::int;
+    if tg_op = 'UPDATE' and not moves and (old.status <> 'draft' or new.status <> 'draft' or signed) then
+      raise exception 'An appraisal link can only be added on a draft agreement that hasn''t been sent or signed';
+    end if;
+    if tg_op = 'INSERT' and new.status <> 'draft' then raise exception 'An appraisal link can only be added on a draft agreement'; end if;
+    if not public.agreement_appr_link_ok(nv #>> '{}', new.property_id) then
+      raise exception 'That isn''t the permanent link of an appraisal sent for this property. Use "Use the latest sealed appraisal", or type a different address';
+    end if;
+  end if;
+  -- the day it was sent is never typed: worked out here each time, until someone signs
+  if not signed then dy := public.appraisal_link_on(nv #>> '{}');
+    if new.config->>'apprOn' is distinct from dy then new.config := case when dy is null then new.config - 'apprOn' else new.config || jsonb_build_object('apprOn', dy) end; end if; end if;
+  return new;
+end $$;
+
+-- the appraisal a new agreement for this home goes with: the newest one sent to these owners, never one withdrawn, put away, or from an earlier sale of the home
+create or replace function public.agreement_appraisal_for(p_property uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  select case when public.is_agent() then (
+    select jsonb_build_object('link', public.appraisal_link_of(s.chain_id, s.version), 'on', to_char(s.sent_at at time zone 'Pacific/Auckland', 'YYYY-MM-DD'), 'version', s.version)
+      from public.appraisal_snapshots s where s.property_id = p_property and s.sealed_at is not null and public.timeline_in_cycle(p_property, s.sent_at) and not public.appraisal_withdrawn(s.id)
+       and not exists (select 1 from public.record_shelf h where h.kind = 'appraisal' and h.record_id = s.appraisal_id) order by s.sent_at desc, s.version desc limit 1) end $$;
+
+-- put on a draft when Tim opens it, before the page reads it. The agreement as it is then, or null when there was nothing to do. Never over an address he typed,
+-- never when he has said the appraisal was given another way or is still to come, and never once anyone else can see it or has signed
+create or replace function public.agent_agreement_appraisal(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare g public.agreements; u text; x jsonb; s public.appraisal_snapshots;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into g from public.agreements where id = p_id for no key update;
+  if g.id is null or g.status <> 'draft' or exists (select 1 from public.agreement_people where agreement_id = g.id and signed_at is not null) or exists (select 1 from public.lawyer_links where agreement_id = g.id)
+     or coalesce(g.config->>'appr', 'done') = 'pending' or coalesce(g.config->>'apprHow', '') <> '' then return null; end if;
+  u := btrim(coalesce(g.config->>'apprUrl', ''));
+  if u = '' then x := public.agreement_appraisal_for(g.property_id);
+  elsif public.appraisal_link_on(u) is not null then   -- ours already: the newest version of that same appraisal, and its day if it has none
+    select * into s from public.appraisal_snapshots v where v.chain_id = (substring(u from 'appraisal=([0-9a-f-]{36})'))::uuid and v.property_id = g.property_id and not public.appraisal_withdrawn(v.id) order by v.version desc limit 1;
+    if s.id is not null then x := jsonb_build_object('link', public.appraisal_link_of(s.chain_id, s.version), 'on', public.appraisal_link_on(public.appraisal_link_of(s.chain_id, s.version)), 'version', s.version); end if;
+  end if;
+  if x is null or (x->>'link' = u and g.config->>'apprOn' is not distinct from x->>'on') then return null; end if;
+  update public.agreements set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('appr', 'done', 'apprUrl', x->'link', 'apprOn', x->'on') where id = g.id returning * into g;
+  perform public.log_event(g.id, coalesce(auth.jwt()->>'email', 'agent'), 'appraisal_link', jsonb_build_object('now', 'version ' || (x->>'version')));
+  return to_jsonb(g);
+end $$;
+
+-- a newer version is sent: every agreement for that home that names an earlier version of it, and that nobody has signed, names this one. Agreements are held one
+-- at a time in the order of their ids, after the appraisal itself, as withdrawing one does; someone signing at this moment is waited for, and then counts
+create or replace function public.appraisal_link_follows() returns trigger language plpgsql security definer set search_path = public as $$
+declare a record; l text := public.appraisal_link_of(new.chain_id, new.version);
+begin
+  for a in select g.id, g.config->>'apprUrl' as was from public.agreements g where g.property_id = new.property_id and g.status in ('draft', 'sent', 'parked') and coalesce(g.config->>'appr', '') <> 'pending'
+      and split_part(g.config->>'apprUrl', '&v=', 1) = split_part(l, '&v=', 1) and public.appraisal_link_on(g.config->>'apprUrl') is not null order by g.id for no key update loop
+    if exists (select 1 from public.agreement_people p where p.agreement_id = a.id and p.signed_at is not null) then continue; end if;
+    update public.agreements set config = config || jsonb_build_object('apprUrl', l) where id = a.id;
+    perform public.log_event(a.id, coalesce(auth.jwt()->>'email', 'agent'), 'appraisal_link', jsonb_build_object('now', 'version ' || new.version, 'was', 'before that, version ' || split_part(a.was, '&v=', 2)));
+  end loop;
+  return new;
+end $$;
+create trigger appraisal_snapshots_follow after insert on public.appraisal_snapshots for each row execute function public.appraisal_link_follows();
+
+revoke all on function public.appraisal_link_of(uuid, int), public.appraisal_link_on(text), public.agreement_appraisal_for(uuid), public.agent_agreement_appraisal(uuid), public.appraisal_link_follows() from public, anon, authenticated;
+grant execute on function public.agreement_appraisal_for(uuid), public.agent_agreement_appraisal(uuid) to authenticated;

@@ -881,6 +881,8 @@ window.I18N_STRINGS = {
     "LIM {amount}, marketing to be agreed (including GST)<br/><1>Invoiced through List Now</1>",
     "Condition",
     "Takes effect on receipt of a written appraisal. The client may cancel within 2 working days of receiving it, at no cost.",
+    "Written appraisal",
+    "Version {n}, sent {date}",
     "Your right to cancel",
     "By law you can cancel this agreement within 5 working days after you receive your copy, for any reason. Tell us in writing, in person or by phone: Tim McGuire, 027 562 7207, tim@mcguire.co.nz.",
     "McGuire present at every visit, 48 hours notice"

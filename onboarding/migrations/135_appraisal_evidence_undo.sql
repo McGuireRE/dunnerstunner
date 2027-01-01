@@ -1,0 +1,31 @@
+-- Takes 135 off again, and puts 037's guard back as it was. The page before this one goes back first (today's asks for two functions that go with this).
+-- Nothing on an agreement is changed: a link already there stays, signed or not, and the day beside it (config.apprOn) means nothing to the older page or PDF.
+set local lock_timeout = '5s';
+drop trigger appraisal_snapshots_follow on public.appraisal_snapshots;
+drop function public.appraisal_link_follows();
+drop function public.agent_agreement_appraisal(uuid);
+drop function public.agreement_appraisal_for(uuid);
+create or replace function public.guard_agreement_appr_link() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare nv jsonb := coalesce(new.config, '{}'::jsonb)->'apprUrl'; ov jsonb := case when tg_op = 'UPDATE' then coalesce(old.config, '{}'::jsonb)->'apprUrl' end;
+begin
+  if jsonb_typeof(nv) is distinct from 'string' or not public.appraisal_link_like(nv #>> '{}') then return new; end if;   -- free text, as today
+  if nv is not distinct from ov then
+    -- the same link: rechecked only when the agreement's property moves (it must still be a version sent for the new property)
+    if tg_op = 'UPDATE' and new.property_id is distinct from old.property_id and not public.agreement_appr_link_ok(nv #>> '{}', new.property_id) then
+      raise exception 'That isn''t the permanent link of an appraisal sent for this property. Use "Use the latest sealed appraisal", or type a different address';
+    end if;
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and (old.status <> 'draft' or new.status <> 'draft'
+      or exists (select 1 from public.agreement_people where agreement_id = old.id and signed_at is not null)) then
+    raise exception 'An appraisal link can only be added on a draft agreement that hasn''t been sent or signed';
+  end if;
+  if tg_op = 'INSERT' and new.status <> 'draft' then raise exception 'An appraisal link can only be added on a draft agreement'; end if;
+  if not public.agreement_appr_link_ok(nv #>> '{}', new.property_id) then
+    raise exception 'That isn''t the permanent link of an appraisal sent for this property. Use "Use the latest sealed appraisal", or type a different address';
+  end if;
+  return new;
+end $$;
+drop function public.appraisal_link_on(text);
+drop function public.appraisal_link_of(uuid, int);

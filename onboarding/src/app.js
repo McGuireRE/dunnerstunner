@@ -1498,13 +1498,14 @@
       costs: [limAmt() ? 'LIM ' + money(limAmt()) : '', adminAmt() ? 'administration fee ' + money(adminAmt()) : '', 'marketing ' + (later ? 'to be agreed' : money(pk.amt))].filter(Boolean).join(', ') + ' (including GST)',
       condition: pending ? 'Takes effect on receipt of a written appraisal. The client may cancel within 2 working days of receiving it, at no cost.' : '',
       legal: (A.legal || {}).choice === 'have' ? 'Received' : 'Chose to go ahead without it',
-      ...(COOL.right(CFG) ? { cancel: COOL.right(CFG) } : {}),
+      ...(COOL.right(CFG) ? { cancel: COOL.right(CFG) } : {}), ...(EVID.full(CFG) ? { appraisal: EVID.full(CFG) } : {}),
     };
   }
   SCREENS[9] = () => {
     const fp = frontPage();
     const rows = [['A', 'Client', `${esc(fp.client)}<br><span class="small">GST registered: ${esc(fp.gst)}</span>`], ['B', 'Property', esc(fp.property)], ['C', 'Starts', esc(fp.starts)], ['C', 'Review date', esc(fp.review)],
       ['D', 'Commission', `${esc(fp.commission)}<br><span class="small">${esc(fp.example)}</span>`], ['E', 'Costs', `${esc(fp.costs)}<br><span class="small">Invoiced through List Now</span>`]];
+    if (fp.appraisal) rows.push(['', 'Written appraisal', apGiven(CFG)]);
     if (fp.condition) rows.push(['', 'Condition', esc(fp.condition)]);
     if (fp.cancel) rows.push(['', 'Your right to cancel', esc(fp.cancel)]);
     if (priorList(ANS).length) rows.push(['', 'Previous agency', esc(priorText(ANS)) + '<br><span class="small">Cancelled by the notice you sign below</span>']);
@@ -5009,9 +5010,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const NO_CAT = 'The price list could not be loaded, so your campaign can\'t be used yet. Refresh the page and try again.';   // never put on an agreement unpriced
   async function viewTable(id, preset, page, fromProp, carry) {
     let ag = { address: '', status: 'draft', config: { appr: 'done', ask: '', flat: '', thr: '250000', pct: '', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {} };
-    let people = [];
+    let people = []; const days = {};   // the day each of our appraisal links was sent, as far as this page knows
     if (id) {
-      ag = await must(sb.from('agreements').select('*').eq('id', id).single());
+      // 135: an appraisal he has sent for this home goes into a draft before the page reads it. It does nothing to one that is out, signed, or given another way
+      if (PORTAL) { try { await sb.rpc('agent_agreement_appraisal', { p_id: id }); } catch (_) { } }
+      ag = await must(sb.from('agreements').select('*').eq('id', id).single()); if (ag.config && ag.config.apprOn) days[ag.config.apprUrl] = ag.config.apprOn;
 
       people = await must(sb.from('agreement_people').select('*').eq('agreement_id', id).order('position'));
     }
@@ -5028,6 +5031,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       Object.assign(ag.config, { title: fp.title_ref || '', owners: fp.owners_on_title || '' });
       ag.answers = Object.assign({}, fp.description || {}, fp.disclosures || {}, fp.ownership || {});
       const fl = propFlags(fromProp.docs || []); if (fl.length) ag.config.import = { files: (fromProp.docs || []).map(d => ({ name: d.name, path: d.path })), sources: {}, flags: fl };
+      if (PORTAL) { const x = await tApprFor(fp.id); if (x) { days[x.link] = x.on; Object.assign(ag.config, { apprUrl: x.link, apprOn: x.on }); } }   // 135
       const pp = (fromProp.people || []).filter(x => x.legal_name || x.email);
       if (pp.length) people = pp.map(x => ({ legal_name: x.legal_name, pref_name: x.pref_name, email: x.email, phone: x.phone }));
     }
@@ -5063,6 +5067,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // another is still to: opened again, the next one can sign, as they can without leaving the page (the agreement is read again before each signs)
     const quick = typeof page === 'string', half = quick && page === 'sign' && ag.status === 'sent' && people.some(p => p.signed_at) && people.some(p => p.legal_name && !p.signed_at);
     T = { id, ag, c, an, people, CAMP, fromCamp, SCH, del: [], pads: {}, props, pick: null, brought: !id && (preset || (carry && carry.camp)) ? ag.address || ANY_HOME : '', quick, locked: !half && (!!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at)) };
+    T.apprDays = days; const dayOf = () => { const d = days[T.c.apprUrl] || ''; if ((T.c.apprOn || '') !== d) T.c.apprOn = d; }; dayOf();   // (an address of his own, typed before he chose the home's file, has no day)
     if (quick) QKU.start(T);
     // 113: what he typed here that isn't saved yet, from this device
     T.db = { config: ag.config || {}, answers: ag.answers || {}, address: id ? ag.address : '' }; T.dbPeople = id ? people.filter(p => p.id) : []; T.lawyer = false; T.seen = JSON.parse(JSON.stringify({ config: T.db.config, answers: T.db.answers, address: T.db.address, people: T.dbPeople })); T.two = []; T.auto = {}; tAutoNote(agRaw(T.seen));
@@ -5078,7 +5083,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const gone = (T.put || []).concat(!id && HAS_CAT && (T.fromCamp || !(had.brought || campMade(had.campaign))) ? ['campaign', 'brought'] : []).filter(k => k in had);
       gone.forEach(k => { delete had[k]; }); if (gone.length) KEEP.forget('agl', tLocalId(), gone);   // (what is put here in their place is kept as the page is drawn)
       if (id) tBegan(had);
-      tPut(had); if (!id && had.campaign && !had.brought) T.brought = 'an earlier home';   // kept before whose it was was noted: the address here may be another home's
+      tPut(had); if ('c:apprUrl' in had) { if (had['c:apprOn']) days[had['c:apprUrl']] = had['c:apprOn']; dayOf(); } if (!id && had.campaign && !had.brought) T.brought = 'an earlier home';   // kept before whose it was was noted: the address here may be another home's
       // the price for the example sets the Trade Me listing, as it does when it is typed on this page
       if (!id && HAS_CAT && !blankV(T.c.ask)) setBand(T.CAMP, bandFor(T.c.ask)); }
     if (id) { const seq = PORTAL ? NAV_SEQ : 0; await tOffers(); if (PORTAL && seq !== NAV_SEQ) return; }   // a new agreement has nothing on offer: it is drawn at once, with no wait
@@ -5089,13 +5094,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tErr(msg) { if (msg && T && T.quick) msg = window.QL.missing(msg);   /* 122: words that fit the short page, which has no page 1 */ const e = $('.err', main()); if (e) { e.textContent = msg || ''; if (msg) e.scrollIntoView({ block: 'center' }); } return false; }
 
   function tCollect() {
-    const root = main();
+    const root = main(), url0 = T.c.apprUrl || '';
     $$('[data-c],[data-an]', root).forEach(el => {
       const src = el.hasAttribute('data-c') ? 'c' : 'an', k = el.getAttribute('data-' + src), tgt = src === 'c' ? T.c : T.an; if (src === 'c' && T.offered && window.FEE.KEYS.includes(k)) return;   // the owners are choosing: a fee box drawn before that is no fee
       if (el.type === 'radio') { if (el.checked) tgt[k] = el.value; }
       else if (el.type === 'checkbox') tgt[k] = el.checked;
       else tgt[k] = el.value.trim();
     });
+    // 135: the day beside one of our appraisal links belongs to that link: another address in the box has its own day, or none (the database works out the same)
+    if ((T.c.apprUrl || '') !== url0) T.c.apprOn = (T.apprDays || {})[T.c.apprUrl] || '';
     const multi = {}; let any = false;
     $$('[data-tmulti]', root).forEach(el => { any = true; (multi[el.dataset.tmulti] ||= []); if (el.checked) multi[el.dataset.tmulti].push(el.value); });
     if (any) Object.assign(T.an, multi);
@@ -5606,12 +5613,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="row2"><div><div class="f">GST registered for this sale?</div><div class="choices two">${TF.radio('an', 'gst', 'no', 'No', '', 'no')}${TF.radio('an', 'gst', 'yes', 'Yes', '', 'no')}</div></div><div data-treveal="an:gst:yes">${TF.text('an', 'gstNo', 'GST number', { im: 'numeric' })}</div></div>
       <div class="choices" style="margin-top:12px">${TF.check('an', 'titleOk', 'Ownership confirmed', 'They\'re the registered owners or authorised to sell, and no one else has an interest (such as a mortgagee sale, estate or relationship property claim). Clause 9.1.1')}</div>
       <h2>How this listing came about</h2>
-      <div class="choices">${TF.radio('c', 'approach', 'invited', 'The vendor contacted me', 'Cooling-off ends 5pm on the first working day after they get their copy', 'invited')}${TF.radio('c', 'approach', 'unsolicited', 'I approached them first', 'Unsolicited: 5 working days, and it needn\'t be in writing', 'invited')}</div>
+      <div class="choices">${TF.radio('c', 'approach', 'invited', 'The vendor contacted me about an appraisal and selling', 'Cooling-off ends 5pm on the first working day after they get their copy', 'invited')}${TF.radio('c', 'approach', 'unsolicited', 'I approached them offering an appraisal/assessment', 'Unsolicited: 5 working days, and it needn\'t be in writing. Choose this too if they only asked for an appraisal.', 'invited')}</div>
       <h2>Appraisal</h2>
       <div class="choices">${TF.radio('c', 'appr', 'done', 'Written appraisal given', '', 'done')}${TF.radio('c', 'appr', 'pending', 'Not yet', 'The agreement becomes conditional on them receiving your written appraisal', 'done')}</div>
       <div data-treveal="c:appr:done"><div class="row2 stack">${TF.text('c', 'ask', 'Price for the commission example', { im: 'numeric' })}${TF.select('c', 'askBasis', 'Based on', [['asking', 'Client\'s asking price'], ['median', 'Median appraised value']], 'asking')}</div>
-        ${TF.text('c', 'apprUrl', 'Appraisal web address <span class="opt">(clause 23.1, optional)</span>', { type: 'url', ph: 'Leave blank if given in writing' })}</div>
-      ${tApprLinkHTML()}
+        ${tApprLinkHTML()}</div>
       ${tApprDraft() && T.ag.property_id ? '<div id="tApSug" class="no-print"></div>' : ''}
       <h2>Dates and method</h2>
       <div class="row2 stack">${TF.text('c', 'start', 'Commencement date <span class="opt">(blank = on signing)</span>', { type: 'date' })}${TF.select('c', 'method', 'Method of sale', ['', 'Auction', 'Tender', 'Deadline sale', 'Price by negotiation', 'Fixed price', 'Expressions of interest', 'Timed sale', 'Ballot'], '')}</div>
@@ -5644,14 +5650,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // links on anything else, or one that isn't a sent version of this property. Anything else typed in the field is kept as before.
   const tApprDraft = () => (T.ag.status || 'draft') === 'draft' && !T.people.some(x => x.signed_at);
   // the front page shows apprUrl only when it is our permanent link (fn/shared.ts and fn/pdf.ts APPR_LINK_RE)
-  const AP_PERMA_RE = /^https:\/\/packages\.dunnerstunner\.co\.nz\/onboarding\/\?appraisal=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}&v=[1-9][0-9]{0,3}$/;
-  const apPerma = c => c && c.appr !== 'pending' && typeof c.apprUrl === 'string' && AP_PERMA_RE.test(c.apprUrl) ? c.apprUrl : '';
+  const apPerma = c => window.EVID.link(c);
+  // "Version 2, sent 3 January 2027" as a link to that version, or '' (135). Where: the front page they sign from, and Tim's own pages
+  const apGiven = c => window.EVID.words(c) ? `<a href="${esc(window.EVID.link(c))}" target="_blank" rel="noopener">${esc(window.EVID.words(c))}</a>` : '';
+  // 135 (Tim, 1 January 2027: "if this appraisal turns into an AA. add the hyperlink"): a sent appraisal goes in by itself, so what shows first is which one it is. The box for
+  // its address is underneath, for an appraisal given any other way
+  const tApprIn = c => `<p style="margin:0"><strong>${apGiven(c)}</strong></p><p class="small" style="margin:4px 0 0">${tApprFixed() ? 'In this agreement, as evidence of what they were given.' : 'Goes into the agreement as evidence. It follows the newest version you send, and is fixed once someone signs.'}</p>`, tApprFixed = () => T.locked || T.people.some(x => x.signed_at);
   function tApprLinkHTML() {
-    if (!tApprDraft()) return '';
-    return `<div class="toolbar" id="tApprTools" style="margin-top:6px"><button class="btn ghost" type="button" id="tApprUse">Use the latest sealed appraisal</button></div>
-      <p class="small" style="margin-top:2px">Puts the permanent link of the newest appraisal you sent for this property in the appraisal web address. It prints on the front page and in clause 23.1.</p>`;
+    const on = !!apGiven(T.c);
+    return `<div class="card okc tight" id="tApprIn"${on ? '' : ' hidden'}>${on ? tApprIn(T.c) : ''}</div>
+      <details class="sg-fold" id="tApprAlt"${on ? '' : ' open'}><summary>${on ? 'Use a different one' : 'Link to the appraisal, if there is one'}</summary>${TF.text('c', 'apprUrl', 'Appraisal web address <span class="opt">(clause 23.1, optional)</span>', { type: 'url', ph: 'Leave blank if given in writing' })}
+      ${tApprDraft() ? `<div class="toolbar" id="tApprTools" style="margin-top:6px"><button class="btn ghost" type="button" id="tApprUse">Use the latest sealed appraisal</button></div>` : ''}</details>`;
   }
+  // the box takes the link of one he sent, with the day beside it, as if he had typed it: so it saves as anything typed does
+  function tApprPut(x) { const b = $('#t_apprUrl'), y = $('[data-c="appr"][value="done"]'); (T.apprDays ||= {})[x.link] = x.on; if (y && !y.checked) { y.checked = true; y.dispatchEvent(new Event('change', { bubbles: true })); } b.value = x.link; ['input', 'change'].forEach(n => b.dispatchEvent(new Event(n, { bubbles: true }))); }
   function tApprLinkBind() {
+    const box = $('#t_apprUrl'), card = $('#tApprIn');
+    if (box) box.addEventListener('input', () => { tCollect(); const on = !!apGiven(T.c); card.hidden = !on; card.innerHTML = on ? tApprIn(T.c) : ''; });
+    // "Not yet" and then given after all: the one he has sent goes in, as it does when the page opens
+    $$('[data-c="appr"][value="done"]').forEach(r => r.addEventListener('change', async () => { if (!tApprDraft() || T.locked || !okId(T.ag.property_id) || box.value.trim() || T.c.apprHow) return; const x = await tApprFor(T.ag.property_id); if (x && box.isConnected && r.checked && !box.value.trim()) tApprPut(x); }));
     const use = $('#tApprUse'); if (use) use.addEventListener('click', async () => {
       if (!T.ag.property_id) { atBtn(use, 'Save the agreement on its property file first, then try again.', 'err'); return; }
       use.disabled = true; atBtn(use, 'Finding it...', 'busy');
@@ -5659,10 +5676,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       let s = null, bad = null; try { s = await apLatestSent(T.ag.property_id); } catch (e) { bad = e; }
       use.disabled = false;
       if (!s || s.allArchived) { atBtn(use, bad ? 'Not found: check you have signal, then try again.' : s && s.withdrawn ? 'You have withdrawn the appraisal you sent for this property. Send an updated version to use it here.' : s ? 'The appraisals sent for this property are all archived. Bring one back from Appraisals to use it here.' : 'No appraisal has been sent for this property yet.', 'err'); return; }
-      tCollect(); T.c.apprUrl = apVersionUrl(s.chain_id, s.version); T.c.appr = 'done'; tShow(0);
+      tApprPut({ link: apVersionUrl(s.chain_id, s.version), on: nzDayOf(s.sent_at) });
       const u = $('#tApprUse'); if (u) atBtn(u, `Version ${s.version}, sent ${fmtDate(s.sent_at)}. It's kept when you save the agreement.`, 'ok');
     });
   }
+  // the appraisal an agreement for this home goes with: { link, on, version }, or null when there is none or it couldn't be asked (the button above says why)
+  async function tApprFor(pid) { try { const { data, error } = await sb.rpc('agreement_appraisal_for', { p_property: pid }); return error || !data || !window.EVID.RE.test(data.link) ? null : data; } catch (_) { return null; } }
   // Page 1 suggestions (Tim, 4 December 2026): the latest sealed appraisal's method, range and proposed start, offered to tap, never
   // filled by themselves (this is a contract). Only on a draft nobody has signed; a row goes once the box holds that value. The commission
   // example takes one figure, so each range offers its middle (to the nearest thousand) with "Median appraised value" as the basis.
@@ -5694,13 +5713,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a campaign someone put together, and not the one every new agreement starts from (which only follows the price)
   const campMade = c => !!c && HAS_CAT && !(c.pkg === 'premium' && computeCampaign(c).pkgMatch && !c.override);
   // what an answer on page 1 is called when it is named back to him
-  const AG_SAYS = { ask: 'Price for the commission example', askBasis: 'What that price is based on', apprUrl: 'Appraisal web address', appr: 'Whether the appraisal has been given', approach: 'How the listing came about', start: 'Commencement date', method: 'Method of sale', methodDate: 'Method of sale\'s date and time', gst: 'GST registration', gstNo: 'GST number', titleOk: 'Ownership confirmed', aml: 'How the sellers are verified', pLove: 'What buyers will love', chattels: 'Chattels', chatOther: 'Other chattels', hazards: 'Hazards', hazOther: 'Other hazards' };
+  const AG_SAYS = { ask: 'Price for the commission example', askBasis: 'What that price is based on', apprUrl: 'Appraisal web address', apprOn: 'The day the appraisal was sent', appr: 'Whether the appraisal has been given', approach: 'How the listing came about', start: 'Commencement date', method: 'Method of sale', methodDate: 'Method of sale\'s date and time', gst: 'GST registration', gstNo: 'GST number', titleOk: 'Ownership confirmed', aml: 'How the sellers are verified', pLove: 'What buyers will love', chattels: 'Chattels', chatOther: 'Other chattels', hazards: 'Hazards', hazOther: 'Other hazards' };
   // an answer with its value, for a message back to him; one of a few set answers is named without it
   const tSays = (k, v) => typedWords(IMP_LABELS[k] || AG_SAYS[k] || 'an answer', /^(yes|no|done|pending|invited|unsolicited|asking|median)$/.test(v) ? '' : k === 'start' ? fmtShort(v) : v).replace(/^gst/, 'GST');
   const tWho = x => { const more = [x.email, x.phone].filter(Boolean).join(', '); return x.legal_name ? x.legal_name + (more ? ` (${more})` : '') : more; };
   // answers that mean nothing apart (a price and what it is based on): one is never put beside another from a different day
   // the first is what the rest hang on: a new one lets go of the older rest, and one that isn't used takes its own rest with it
-  const AG_PAIRS = [['c', 'ask', 'askBasis', 'appr'], ['c', 'apprUrl', 'appr'], ['c', 'appr', 'apprUrl'],['c', 'method', 'methodDate'], ['an', 'gst', 'gstNo'], ['an', 'capacity', 'entity'], ...['work', 'wt', 'meth', 'def'].map(k => ['an', k, k + 'Detail'])];
+  const AG_PAIRS = [['c', 'ask', 'askBasis', 'appr'], ['c', 'apprUrl', 'apprOn', 'appr'], ['c', 'appr', 'apprUrl', 'apprOn'], ['c', 'method', 'methodDate'], ['an', 'gst', 'gstNo'], ['an', 'capacity', 'entity'], ...['work', 'wt', 'meth', 'def'].map(k => ['an', k, k + 'Detail'])];
   // the older words on a home's new agreement (old, from this device) that what he brings to it replaces: named, for him to say yes to
   function tOver(old, carry) {
     const same = window.KEEPC.same, out = [];
@@ -5875,7 +5894,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       costs: [limAmt(c) ? 'LIM ' + money(limAmt(c)) : '', adminAmt(c) ? 'administration fee ' + money(adminAmt(c)) : '', 'marketing ' + (later ? 'to be agreed' : money(pk.amt))].filter(Boolean).join(', ') + ' (including GST)',
       condition: pend ? 'Takes effect on receipt of a written appraisal. The client may cancel within 2 working days of receiving it, at no cost.' : '',
       legal: legal === 'have' ? 'Received' : legal === 'waive' ? 'Chose to go ahead without it' : 'Not recorded yet',
-      ...(COOL.right(c) ? { cancel: COOL.right(c) } : {}),
+      ...(COOL.right(c) ? { cancel: COOL.right(c) } : {}), ...(EVID.full(c) ? { appraisal: EVID.full(c) } : {}),
     };
   }
   function tPage3() {
@@ -5884,6 +5903,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const guide = ta('guide', []), acks = ta('acks', []), acksL = acksList(T.c);
     const rows = [['A', 'Client', `${esc(fp.client || '(names to come)')}<br><span class="small">GST registered: ${esc(fp.gst)}</span>`], ['B', 'Property', esc(fp.property)], ['C', 'Starts', esc(fp.starts)], ['C', 'Review date', esc(fp.review)],
       ['D', 'Commission', `${esc(fp.commission)}<br><span class="small">${esc(fp.example)}</span>`], ['E', 'Costs', `${esc(fp.costs)}<br><span class="small">Invoiced through List Now</span>`]];
+    if (fp.appraisal) rows.push(['', 'Written appraisal', apGiven(T.c)]);
     if (fp.condition) rows.push(['', 'Condition', esc(fp.condition)]);
     if (fp.cancel) rows.push(['', 'Your right to cancel', esc(fp.cancel)]);
     const named = T.people.filter(p => (p.legal_name || '').trim());
@@ -6126,11 +6146,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div style="min-width:0"><div style="font-weight:600">${esc(p.legal_name || '(name to come)')}${p.pref_name ? ` <span class="small">(${esc(p.pref_name)})</span>` : ''}</div><div class="small">${esc(p.email)} ${p.phone ? '· ' + esc(p.phone) : ''}</div>
         <span class="status ${p.signed_at ? 'done' : 'pending'}">${p.signed_at ? 'Signed ' + esc(fmtDT(p.signed_at)) : 'Not signed'}</span> <span class="status ${p.id_verified_at ? 'done' : 'pending'}">${p.id_verified_at ? 'ID verified' : af ? 'AML in progress' : 'AML not started'}</span></div>
         <button class="btn ghost no-print" type="button" data-aml="${p.id}">AML file</button></div>`; }).join('') || '<p class="small">No people yet.</p>';
-    const apprText = cfg.appr === 'pending' ? 'Not yet given: conditional' : 'Given, asking ' + money(num(cfg.ask)) + (apPerma(cfg) ? `<br><span class="small" translate="no" style="overflow-wrap:anywhere">${esc(apPerma(cfg))}</span>` : '');
+    const apprText = cfg.appr === 'pending' ? 'Not yet given: conditional' : 'Given, asking ' + money(num(cfg.ask)) + (apGiven(cfg) ? `<br><span class="small">${apGiven(cfg)}</span>` : apPerma(cfg) ? `<br><span class="small" translate="no" style="overflow-wrap:anywhere">${esc(apPerma(cfg))}</span>` : '');
     const costsText = [limAmt(cfg) ? 'LIM ' + money(limAmt(cfg)) : 'No LIM', adminAmt(cfg) ? 'admin fee ' + money(adminAmt(cfg)) : 'no admin fee'].join(', ');
     const mktText = an.mkt === 'later' || pkgOf(cfg).name === 'Later' ? 'To be agreed' : esc(pkgOf(cfg).label) + ' ' + money(pkgOf(cfg).amt);
     const legalText = esc((ag.legal || {}).choice === 'have' ? 'Received' : (ag.legal || {}).choice === 'waive' ? 'Went ahead without' : (ag.legal || {}).status === 'sent' ? 'With lawyer' : 'Not answered yet');
-    const cameText = cfg.approach === 'unsolicited' ? 'You approached them (unsolicited)' : 'They contacted you';
+    // "They contacted you" stays for both the older answer and today's: what was ticked before never read "and selling"
+    const cameText = cfg.approach === 'unsolicited' ? 'You approached them, or they only asked for an appraisal' : 'They contacted you';
     const frontRows = `<tr><td>Commission</td><td style="white-space:normal">${esc(ag.status === 'draft' && window.FEE.missing(cfg) ? 'Not filled in yet' : commText(cfg))}</td></tr>
         <tr><td>Appraisal</td><td style="white-space:normal">${apprText}</td></tr>
         <tr><td>Costs on signing</td><td style="white-space:normal">${costsText}</td></tr>
@@ -8639,7 +8660,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${row('B. Property', esc(ag.address) + (c.owners ? `<br><span class="small">Registered owners: ${esc(c.owners)}${c.title ? ' · ' + esc(c.title) : ''}</span>` : ''))}
         ${row('C. Commencement', c.appr === 'pending' ? 'On receipt of written appraisal' : esc(c.start ? fmtDate(c.start) : 'On signing') + '. Review date 90 days after commencement')}
         ${row('D. Commission', esc(commText(c)) + (c.appr === 'pending' ? '' : `<br><span class="small">At ${money(num(c.ask))}: ${money(r2(commission(c, num(c.ask))))} plus GST</span>`))}
-        ${apPerma(c) ? row('Written appraisal', `<span translate="no" style="overflow-wrap:anywhere">${esc(apPerma(c))}</span>`) : ''}
+        ${apPerma(c) ? row('Written appraisal', `${EVID.words(c) ? esc(EVID.words(c)) + '<br>' : ''}<span translate="no" style="overflow-wrap:anywhere">${esc(apPerma(c))}</span>`) : ''}
         ${row('E. Costs on signing', [limAmt(c) ? 'LIM ' + money(limAmt(c)) : '', adminAmt(c) ? 'administration fee ' + money(adminAmt(c)) : '', 'marketing ' + (later ? 'to be agreed' : esc(pk.label) + ' ' + money(pk.amt))].filter(Boolean).join(', ') + ' (including GST)')}
         ${c.method ? row('Method of sale', esc(c.method)) : ''}
         ${c.appr === 'pending' ? row('Condition', 'Takes effect on receipt of a written appraisal. The client may cancel within 2 working days of receiving it, at no cost.') : ''}
@@ -14066,7 +14087,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 122: the quick listing (quick-ui.js; quick-core.js for the rules): List a home, the basic appraisal, the appointment's two short pages, and the list of agreements
   const QKU = window.QUICKUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, toast, atBtn, fmtDT, sendBad: apSendBad, sendNow: apSendNow, sendMail: apSendMail, shareMail: apShareMail, crFetch, apsRaw, apsPut, addrPicker, markLeadProps, portalPF, setAddr, portalOpen, limAmt, adminAmt, siteReady: () => siteReady(), site: () => SITE,
     shortDay: t => shortDay(t), longDay: d => apValidWords(d), nzDay: t => nzDayOf(t), now: () => AP_NOW(), addDays: (d, n) => OF.addDays(d, n), plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, missing: () => viewPortalMissing(), portalNav: p => portalNav(p), pickBlock: st => addrPickerBlock(st), clean: () => { JDIRTY = false; }, keep: () => KEEP,
-    sentData: id => apSentData(id, true), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), expired: s => apExpired(s), versionUrl: (c, v) => apVersionUrl(c, v), shareLive: n => apShareLive(n), apsKeep: (id, s) => apsKeepSend(id, s, false), agKeep: (id, s) => agKeepSend(id, s), agentLoad: () => mlAgentLoad(), agentDetail: (...a) => viewAgentDetail(...a), given: evs => appraisalGiven(evs), givenPut: (id, d) => appraisalGivenPut(id, d), viewTable: (...a) => viewTable(...a), propsGone: () => propsGoneQuick(), repTabs: on => repTabs(on),
+    sentData: id => apSentData(id, true), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s), expired: s => apExpired(s), versionUrl: (c, v) => apVersionUrl(c, v), outNote: (...a) => apOutNote(...a), shareLive: n => apShareLive(n), apsKeep: (id, s) => apsKeepSend(id, s, false), agKeep: (id, s) => agKeepSend(id, s), agentLoad: () => mlAgentLoad(), agentDetail: (...a) => viewAgentDetail(...a), given: evs => appraisalGiven(evs), givenPut: (id, d) => appraisalGivenPut(id, d), viewTable: (...a) => viewTable(...a), propsGone: () => propsGoneQuick(), repTabs: on => repTabs(on),
     // the appointment itself (T): its boxes, its checks, its saving, and its signing page's parts
     TF, ID_PHOTO, chattels: CHATTELS_DEFAULT, front: () => tFront(), feePart: () => tFeePart(), feeShape: f => tFeeShape(f), collect: () => tCollect(), save: () => tSave(), saved: () => tSaved(), show: p => tShow(p), validate: p => tValidate(p), filled: t => tFilled(t), err: m => tErr(m), reveals: () => tReveals(), tKeep: () => tKeep(), page3: () => tPage3(), bind3: () => tBind3(), counterDraw: (b, o) => counterDraw(b, o),
     steer: (b, n) => { onBack = b; onNext = n; }, at: p => portalAt(p), inPerson: on => { INPERSON_VIEW = on; } });
@@ -17865,6 +17886,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return { data, mail: await apSendMail(data.mail_id) };
   }
 
+  // 135: an agreement out to be signed names the version just sent by itself, but the price its commission example uses is a term of it, so that is never changed for him:
+  // said here when it was the middle of a range and no longer is. '' when there is nothing to say, or it couldn't be read
+  async function apOutNote(rec, chain, version) {
+    try {
+      if (!okId(rec.property_id) || !(version > 1)) return '';
+      const url = apVersionUrl(chain, version), mids = ((rec.fields || {}).ranges || []).map(r => window.QL.mid(r.low, r.high)).filter(Boolean);
+      const g = ((await must(sb.from('agreements').select('id,status,config').eq('property_id', rec.property_id))) || []).find(x => ['sent', 'parked'].includes(x.status) && (x.config || {}).apprUrl === url && x.config.askBasis === 'median'); if (!g || !mids.length || mids.includes(String(num(g.config.ask)))) return '';
+      return `<p class="small" id="apOutNote" style="margin:6px 0 0">The agreement they're still to sign names this version now. The price in its commission example is still ${money(num(g.config.ask))}. ${plink(`properties/${rec.property_id}/agreement/${g.id}/edit/1`, 'Check it', 'btn link')}</p>`;
+    } catch (_) { return ''; }
+  }
+
   // the Send page: who it goes to (the property's owners and contacts with an email, and the contact of its open Questions before we
   // meet), the email in Tim's voice for him to read and change, and Send. Once sent, the appraisal never changes.
   async function viewAppraisalSend(id) {
@@ -17973,10 +18005,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const { data, bad, mail: r } = await apSendNow(rec, { to, sub, body, day, chg, shares: shs.map(x => x.dataset.apsendshare) });
       if (bad) { sb_.disabled = false; atBtn(sb_, bad, 'err'); return; }
       const sm = data.share_mail_ids && data.share_mail_ids.length ? await apShareMail(data.share_mail_ids) : null;   // 092
-      const lo = (data.left_out || []);
+      const lo = (data.left_out || []), out = await apOutNote(rec, data.chain_id, data.version);
       $('#apSendDone').innerHTML = `<div class="card ${r.ok ? 'okc' : 'warnc'} tight" id="apSentNote"><p style="margin:0"><strong>${r.ok ? `Sent: version ${esc(data.version)}` : `Saved as sent (version ${esc(data.version)}), but the email didn't go`}</strong></p><p class="small" style="margin:6px 0 0">${esc(r.msg)}</p>
         ${sm ? `<p class="small" style="margin:6px 0 0" id="apSentShares">${sm.ok ? `${data.share_mail_ids.length === 1 ? 'The person' : 'The people'} it is shared with can open it too, and ${data.share_mail_ids.length === 1 ? 'has' : 'have'} been emailed.` : 'The email to a person it is shared with didn\'t go. Send it again from the appraisal.'}</p>` : ''}
-        ${lo.length ? `<p class="small" style="margin:6px 0 0">Left out of their copy: ${lo.map(x => esc(apLeftWhat(x)) + ' (' + esc(x.why || '') + ')').join('; ')}.</p>` : ''}
+        ${lo.length ? `<p class="small" style="margin:6px 0 0">Left out of their copy: ${lo.map(x => esc(apLeftWhat(x)) + ' (' + esc(x.why || '') + ')').join('; ')}.</p>` : ''}${out}
         <div class="toolbar">${r.ok ? '' : `<button class="btn primary" type="button" id="apSendAgain" ${r.maybe ? 'disabled' : ''}>Send the email again</button>`}${plink(`appraisals/${rec.id}`, 'Back to the appraisal', 'btn ghost')}</div></div>`;
       atBtn(sb_, r.ok ? 'Sent.' : 'Saved as sent. The email didn\'t go: see below.', r.ok ? 'ok' : 'err');
       const again = $('#apSendAgain'); if (again) again.addEventListener('click', async () => { again.disabled = true; atBtn(again, 'Sending...', 'busy'); const r2 = await apSendMail(data.mail_id); atBtn(again, r2.msg, r2.ok ? 'ok' : 'err'); if (!r2.ok && !r2.maybe) again.disabled = false; });

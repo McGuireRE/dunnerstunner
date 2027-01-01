@@ -300,7 +300,7 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     out[scheme + 'Used'] = [await p.inputValue('#t_method'), await p.inputValue('#t_ask'), await p.inputValue('#t_askBasis'), await p.inputValue('#t_start')];
     expect(out[scheme + 'Used'].join('|') === 'Deadline sale|605000|median|2027-02-14', L + 'tapping uses each: ' + out[scheme + 'Used'].join('|'));
     expect((await p.$$eval('#tApSug [data-apsug]', n => n.map(x => x.dataset.apsug))).join() === 'ask0', L + 'a used one goes; the other range stays offered');
-    expect(JSON.stringify((await db(p)).agreements.find(x => x.id === 'A2').config) === JSON.stringify(seed().agreements[0].config), L + 'nothing saved until Tim saves');
+    { const { apprUrl, apprOn, ...c } = (await db(p)).agreements.find(x => x.id === 'A2').config; expect(JSON.stringify(c) === JSON.stringify(seed().agreements[0].config) && apprUrl === PERMA, L + 'nothing saved until Tim saves, but for the appraisal he sent, which goes in by itself (135)'); }
     await p.click('#back'); await wait(p, 1500);
     const c2 = (await db(p)).agreements.find(x => x.id === 'A2').config;
     expect(c2.method === 'Deadline sale' && c2.ask === '605000' && c2.askBasis === 'median' && c2.start === '2027-02-14', L + 'and Save keeps them');
@@ -326,7 +326,7 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     expect(/all archived/.test(out[scheme + 'ArchivedNote']) && (await p.inputValue('#t_apprUrl')) === '', L + 'all archived is said plainly: ' + out[scheme + 'ArchivedNote']);
     // the clause 23.1 button uses the same rule: the archived newer copy is skipped
     await go(p, 'properties/P1/agreement/A2/edit', 1800);
-    await p.click('#tApprUse'); await wait(p, 900);
+    await p.click('#tApprAlt summary'); await p.fill('#t_apprUrl', ''); await p.click('#tApprUse'); await wait(p, 900);
     expect((await p.inputValue('#t_apprUrl')) === PERMA, L + '"Use the latest sealed appraisal" skips an archived appraisal: ' + await p.inputValue('#t_apprUrl'));
 
     // ── 9. Offers: chattels buyers see ──

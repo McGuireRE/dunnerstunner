@@ -1,7 +1,8 @@
-import { PDFDocument, rgb, PDFFont, PDFPage, setCharacterSpacing, setWordSpacing, setCharacterSqueeze, setTextRise } from "npm:pdf-lib@1.17.1";
+import { PDFDocument, PDFString, rgb, PDFFont, PDFPage, setCharacterSpacing, setWordSpacing, setCharacterSqueeze, setTextRise } from "npm:pdf-lib@1.17.1";
 import fontkit from "npm:@pdf-lib/fontkit@1.1.1";
 import "../onboarding/src/fee-core.js";
 import "../onboarding/src/cool-core.js";
+import "../onboarding/src/evid-core.js";
 
 // Builds the full agency agreement: Tim's v3.15 template with page 1 filled in and boxes ticked,
 // all standard terms, then schedules and an execution record with signatures.
@@ -16,7 +17,7 @@ export const APPR_LINK_RE = /^https:\/\/packages\.dunnerstunner\.co\.nz\/onboard
 const tapped = (s: any) => !s.image_path && !!s.snapshot?.tap && s.snapshot?.signing_method === "Agreed by tapping";
 const nzDT = (d: string | Date) => new Date(d).toLocaleString("en-NZ", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Pacific/Auckland" });
 
-const COOL = (globalThis as any).COOL;
+const COOL = (globalThis as any).COOL, EVID = (globalThis as any).EVID;
 // the Vendor Guide's cooling-off line when the client didn't ask Tim to talk about selling
 const FIVE_DAYS = "Cooling-off: by law, you can cancel within 5 working days after you receive your copy of the agreement, no questions asked. Tell us in writing, in person or by phone.";
 
@@ -123,6 +124,7 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
     if (maxW) { while (size > 6 && font.widthOfTextAtSize(s, size) > maxW) size -= 0.25; if (font.widthOfTextAtSize(s, size) > maxW) { while (s.length > 3 && font.widthOfTextAtSize(s + "…", size) > maxW) s = s.slice(0, -1); s += "…"; } }
     p.drawText(s, { x, y: H - top, size, font, color });
   };
+  const tap = (p: PDFPage, x0: number, top: number, x1: number, bottom: number, url: string) => p.node.addAnnot(doc.context.register(doc.context.obj({ Type: "Annot", Subtype: "Link", Rect: [x0, H - bottom, x1, H - top], Border: [0, 0, 0], A: { Type: "Action", S: "URI", URI: PDFString.of(url) } })));
   const tick = (p: PDFPage, x: number, top: number, h = 12) => p.drawText("✓", { x: x + 0.3, y: H - top - h + 2.2, size: h * 0.82, font: B, color: INK });
   const white = (p: PDFPage, x0: number, top: number, x1: number, bottom: number) => p.drawRectangle({ x: x0, y: H - bottom, width: x1 - x0, height: bottom - top, color: rgb(1, 1, 1) });
   const strike = (p: PDFPage, x0: number, x1: number, top: number) => p.drawLine({ start: { x: x0, y: H - top }, end: { x: x1, y: H - top }, thickness: 0.9, color: RED });
@@ -182,9 +184,10 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
   const apprLink = !pending && typeof c.apprUrl === "string" && APPR_LINK_RE.test(c.apprUrl) ? c.apprUrl : "";
   if (apprLink) {
     const q = apprLink.indexOf("?");
-    txt(p1, "Written appraisal (permanent link):", 318, 421, 7.5, B, INK);
+    txt(p1, EVID.words(c) ? `Written appraisal, ${EVID.words(c).replace("Version", "version")}:` : "Written appraisal (permanent link):", 318, 421, 7.5, B, INK, 222);
     txt(p1, apprLink.slice(0, q), 318, 440, 7.5, F, INK);
     txt(p1, apprLink.slice(q), 318, 459, 7.5, F, INK);
+    if (EVID.words(c)) tap(p1, 318, 411, 540, 463, apprLink);   // 135: a tap opens it. An agreement from before that has no day beside its link, and prints as it always has
   }
   // E. costs
   const limOn = c.limOn !== false, lim = c.lim === undefined || c.lim === "" ? 425 : num(c.lim);
@@ -264,6 +267,8 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
 
   /* ── Page 7: clause 23.1 appraisal ── */
   txt(pg(6), c.apprUrl || (pending ? "To be provided before the agency commences" : "Provided to the Client in writing"), 112, 792.5, 8, F, INK, 370);
+
+  if (apprLink && EVID.words(c)) { tap(pg(6), 112, 783, 482, 796, apprLink); txt(pg(6), EVID.words(c), 112, 804.5, 6.5, F, INK, 370); }
 
   /* ── Schedules ── */
   const S = new Sched(doc, F, B, ag);
