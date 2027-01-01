@@ -4,8 +4,9 @@
 // (tests/people-time-practice.sql is this output kept in the repository: rebuild it after any change to 121 or to people-time-rollback.sql). It raises at the
 // end, so nothing is kept. (Named .js, not .test.js, so run-all.js doesn't run it.)
 // Two shorthands, one to a statement: CHECK('label', condition); and REFUSED('label', a statement as text, 'words it must be refused with');
-const fs = require('fs'), path = require('path');
-const mig = fs.readFileSync(path.join(__dirname, '..', 'migrations', '121_people_timelines.sql'), 'utf8').split('\n').filter(l => !/^\s*--/.test(l)).join('\n').trim();
+// Another migration's test can use it too: node .../people-time-rollback.js 137_last_updated.sql last-updated-rollback.sql
+const fs = require('fs'), path = require('path'), [MIG = '121_people_timelines.sql', SQL = 'people-time-rollback.sql'] = process.argv.slice(2);
+const bare = f => fs.readFileSync(path.join(__dirname, '..', 'migrations', f), 'utf8').split('\n').filter(l => !/^\s*--/.test(l)).join('\n').trim(), mig = bare(MIG);
 if (mig.includes('$t$')) throw new Error('tag clash $t$');
 function expand(text) {
   const re = /(^|\s)(CHECK|REFUSED)\(/g; let out = '', i = 0, m;
@@ -22,5 +23,5 @@ function expand(text) {
   }
   return out + text.slice(i);
 }
-const sql = fs.readFileSync(path.join(__dirname, 'people-time-rollback.sql'), 'utf8'), at = sql.indexOf('do $t$');
-process.stdout.write(sql.slice(0, at) + expand(sql.slice(at)).replace('__MIGRATION__', () => mig));
+const sql = fs.readFileSync(path.join(__dirname, SQL), 'utf8'), at = sql.indexOf('do $t$');
+process.stdout.write(sql.slice(0, at) + expand(sql.slice(at)).replace('__MIGRATION__', () => mig).replace('__UNDO__', () => bare(MIG.replace('.sql', '_undo.sql'))));

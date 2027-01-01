@@ -2953,3 +2953,12 @@ No table or column. Goes on BEFORE the page, never after: the new page on the ol
 ## 134: each question on an appraisal is required or can be skipped (built 1 January 2027, NOT applied; needs 128). Undo: 134_required_questions_undo.sql, after the older page is back and before 128's
 No table, column or row. Changed: `ask_set` and `ask_face` learn `must` (true or false) on each question. A set without it takes its old `mode`. Goes on before the page; then Tim's devices are reloaded, as a tab still on the older page saves without his choices.
 Tests: `asks-local.js`, `required-practice.sql` (made by `required-rollback.js`).
+
+## 137: when a lead was last updated (built 1 January 2027, NOT applied; needs 121, nothing from 122 to 136). Undo: 137_last_updated_undo.sql
+- For Leads, Arrange by "Last updated, newest" and "oldest". Updated = something done on it by Tim, or filed for him by Claude. Never an automatic change, so never `leads.updated_at`, which `touch_updated` moves for everything.
+- `agent_lead_updates()`: `{leads: {<lead id>: time}, homes: {<property id>: time}}` (homes: the property files). Reads what already keeps its own day and writer: entries (the day written down), changes to a person, notes on a place, photos and files,
+  Claude's filings (in or done), first visits, appraisals, and property, appraisal and agreement events where he was the one acting. So it is right for what was done before 137 too, as far as that was kept.
+- `lead_worked (id, at)`: a stamp for what keeps no day of its own. Written only by the trigger `lead_worked_on()` on `leads`, `crm_tasks`, `crm_profiles`, `lead_people`, `properties` and `property_timelines`, and only when `is_agent()`. A save that changed nothing, and the sales report's own follow-up steps, don't count. RLS on, no policy, no grants.
+  No foreign key, on purpose: `claude_seen` (111) and `double_strangers` (097) read every table that points at a lead. It never waits for a lock.
+- A new table about leads that keeps its own day and writer: add it to the read in `agent_lead_updates`. One that doesn't: give it the trigger.
+- Without 137 the page doesn't offer the two choices. Tests: `last-updated.test.js`; `last-updated-practice.sql` (made by `people-time-rollback.js 137_last_updated.sql last-updated-rollback.sql`).

@@ -14241,7 +14241,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     stage: k => (STAGES.find(s => s[0] === k) || ['', ''])[1], quiet: () => PUI.quiet(), link: (p, h, c) => plink(p, h, c), openLetters: q => { PR.q = q; PR.found = null; },
     openSales: q => { SL_FILTER = { q, group: '', from: '', to: '', min: '', max: '', type: '', page: 0 }; } });
   // off (107) keeps the kinds tapped off, so its chips read the other way round
-  const tfOn = (st, k, v) => k === 'off' ? !st.off.includes(v) : Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
+  // 137: with an order by a day chosen (Arrange by), the chart's own two orders are both off
+  const tfOn = (st, k, v) => k === 'off' ? !st.off.includes(v) : k === 'order' ? st.order === v && !TL.dated(st.by) :Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
   const tfChip = (st, k, v, text, n, more) => `<button class="chip lt-chip" type="button" data-tf="${k}" data-v="${esc(v)}" aria-pressed="${tfOn(st, k, v)}"${more || ''}>${text}${n == null ? '' : ` <span class="small">${n}</span>`}</button>`;
   const tfPick = (st, k, list) => list.map(([v, t]) => tfChip(st, k, v, esc(t))).join('');
   const tfRow = (label, inner) => `<div class="lt-frow" role="group" aria-label="${esc(label)}"><span class="lt-fk">${esc(label)}</span><div class="lt-fv">${inner}</div></div>`;
@@ -14268,7 +14269,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const f = $('[data-tffilter]', box), n = TL.panelOn(P.st, P.none).length; if (f) { f.classList.toggle('on', n > 0); f.setAttribute('aria-label', n ? 'Filter, changed' : 'Filter'); }   // 101: not on the page while Buyer-safe is on
       if (was && !a.isConnected) { const b = $$('[data-tf]', box).find(x => x.dataset.tf === was[0] && x.dataset.v === was[1]); if (b) b.focus({ preventScroll: true }); } };
     box.addEventListener('click', e => { const t = s => { const b = e.target.closest(s); return b && box.contains(b) ? b : null; }; let b;
-      if ((b = t('[data-tf]'))) { const k = b.dataset.tf, v = b.dataset.v, now = P.st[k];
+      if ((b = t('[data-tf]'))) { const k = b.dataset.tf, v = b.dataset.v, now = P.st[k]; if (k === 'order' && TL.dated(P.st.by)) set('by', P.none().by);   // 137
         set(k, Array.isArray(now) ? (!v ? [] : now.includes(v) ? now.filter(x => x !== v) : now.concat(v)) : now === v && !['view', 'rows', 'order'].includes(k) ? P.none()[k] : v); return done(); }
       if ((b = t('[data-tfx]'))) { const k = b.dataset.tfx, now = P.st[k]; set(k, Array.isArray(now) ? now.filter(x => x !== b.dataset.v) : P.none()[k]); return done(true); }
       if (t('[data-tfclear]')) { const { view, rows, order } = P.st; Object.assign(P.st, P.none()); if (view) Object.assign(P.st, { view, rows, order }); P.q(''); const s = $('[data-tfq]', box); if (s) s.value = ''; return done(true); }
@@ -14334,11 +14335,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the tile's last line says what the tiles are arranged by
   function leadByHTML(c, by) {
     const l = c.main, say = (t, cls) => `<span class="lt-by${cls ? ' ' + cls : ''}">${t}</span>`;
-    if (l.became_file_at && by !== 'new' && by !== 'old') return say('Now a property file');
-    if (!TL.isOpen(l) && by !== 'new' && by !== 'old') return say(`Closed ${l.closed_at ? esc(shortDay(l.closed_at)) : ''} · ${esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}`);
+    if (l.became_file_at && !TL.dated(by)) return say('Now a property file');
+    if (!TL.isOpen(l) && !TL.dated(by)) return say(`Closed ${l.closed_at ? esc(shortDay(l.closed_at)) : ''} · ${esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}`);
     if (by === 'tasks') { const t = TL.tileTasks(c.goals); return say(t.open ? `${t.open} task${t.open === 1 ? '' : 's'} to do${t.late ? `, ${t.late} overdue` : ''}` : 'No tasks to do', t.late ? 'late' : ''); }
     if (by === 'touch') return say(l.last_touch ? 'Last in touch ' + esc(shortDay(l.last_touch)) : 'Not in touch yet');
-    if (by === 'new' || by === 'old') return say('Added ' + esc(shortDay(l.created_at)));
+    if (TL.dated(by)) return say(`${TL.dateWord([l], by)} ${esc(shortDay(TL.dateOf([l], by)))}`);
     if (by === 'golive') return say(leadLiveSay(l) || 'Buying, so no go-live');
     if (by === 'suburb') return say(esc(LEADS.ctx.suburbs(l)[0] || 'Suburb not known'));
     const s = l.step, d = s && nzDayOf(s.due_at), t = nzDayOf(Date.now());
@@ -14391,11 +14392,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 108: the timelines are asked for now, but waited for only when what he looks at needs them: Timeline, or Tiles or List arranged by Likely
     // go-live. TX: undefined while they are on their way, null on a database without them, false when they didn't load
     let TX, folkSeen = false; const wantsTime = () => st.view === 'timeline' || st.by === 'golive' && (st.view === 'tiles' || st.view === 'list'), timeP = PT.load();
-    const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined, dncLoad()]); TX = early;
+    // 137: when each was last updated. null on a database without it, so it isn't offered; false when it didn't load
+    const updGet = async () => { try { const { data, error } = await sb.rpc('agent_lead_updates'); return error ? (/PGRST202|42883/.test(error.code || '') || /schema cache|does not exist/i.test(error.message || '') ? null : false) : data && data.leads ? data : null; } catch (_) { return false; } };
+    const [all0, rsFollow, rsWait, PX, early, , UP] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined, dncLoad(), updGet()]); TX = early;
     if (!$('#main .loading')) return;
     // 107: the property files at Appraisal or Coming to market sit with the leads. Without 107, Leads is only the leads
     // 105: Leads is the people and homes that carry the Lead tag (Tim, 25 December 2026), so an open goal of someone connected isn't here
     const all1 = PX ? PUI.join(all0, PX) : all0, all = LTAG.listed(all1, new Set(all1.filter(l => l.home).map(l => l.home))); if (!PX) { st.off = []; if (st.view === 'map' || st.view === 'suburbs') st.view = 'tiles'; }
+    const byUpd = () => st.by === 'upd' || st.by === 'updold'; if (UP === null && byUpd()) st.by = 'due'; if (UP) all1.forEach(l => { l.worked = (l.home ? (UP.homes || {})[l.home] : UP.leads[l.id]) || null; });   // 137
     // 108: the Timeline view, and Likely go-live to arrange by. Offered from the start, so nothing moves when the timelines arrive. On a database
     // without them, neither is
     let timed = !!PX; const timeIs = x => { TX = x; timed = !!PX && x !== null; if (x && timed) PT.goLives(all, x); if (!timed) { if (st.view === 'timeline') st.view = 'tiles'; if (st.by === 'golive') st.by = 'due'; } }; timeIs(TX);
@@ -14416,7 +14420,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const L = LEADS = { st, all, rsBy, rsTyped, tl: TX, docs: null, fresh: new Map(), q: q0, moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
     const only = part => Object.assign(TL.leadNone(), part), any = only({ show: 'all' }), keepOf = s => all.filter(l => TL.leadFits(l, s, L.ctx));   // without the search words (L.ctx.q stays empty)
     const tilesOf = (s, keep) => { const shows = only({ show: s.show }); return TL.leadTiles(all, keep || keepOf(s), TL.leadOrder(s.by, L.ctx), l => TL.leadFits(l, shows, {})); };
-    const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>${st.by === 'golive' && l.pk ? `<span class="small ld-live">${leadLiveSay(l)}</span>` : ''}`;
+    const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>${st.by === 'golive' && l.pk ? `<span class="small ld-live">${leadLiveSay(l)}</span>` : ''}${byUpd() ? `<span class="small ld-upd">${TL.dateWord([l], st.by)} ${esc(shortDay(TL.dateOf([l], st.by)))}</span>` : ''}`;
     const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : '', e = rsTypedHTML(rsTyped.get(l.id)); return (t ? `<span class="small ld-lives">${t}</span>` : '') + (e ? `<span class="small ld-lives ld-typed">${e}</span>` : ''); };
     // Lead photos part 1: the picture slot first, then the goal's lines as they were
     const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink(leadPath(l), `<strong translate="no">${l.home ? homeWhose(l) : esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${isRS(l) ? `${livesLine(l)}<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${leadWith(l.people, l.contact_id)}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
@@ -14425,7 +14429,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the closed ones, and those now property files, as their one-line rows (Show: Closed or All, in the List view)
     const closedRow = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink(leadPath(l), `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${dncTag(l.contact_id)}${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`;
     main().innerHTML = `<div class="view-pad" id="ldList"><div id="ldHd">${head}${tileFindHTML('ld', 'Search names, places, notes', st, q0)}</div>${PX ? '<div id="ldPv" class="no-print"></div>' : ''}
-      <div id="ldMiss">${dncMiss()}</div><div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn', 'btn ghost')}</p>` : ''}</div>`;
+      <div id="ldMiss">${dncMiss()}</div><div id="ldTop"></div><div id="ldUpMiss"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn', 'btn ghost')}</p>` : ''}</div>`;
     const box = $('#ldList');
     // 107: the map and the suburbs draw into the same place as the tiles. While Buyer-safe is on, all that could name anyone (the search and
     // its words, the filters, the sources, the captures) is taken out of the page in both, and comes back as it was when it is off. Going between
@@ -14461,7 +14465,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const drawPanel = () => { panelAt.innerHTML = `<div class="p-head"><h2>Filter</h2><button class="btn ghost" type="button" data-tfdone>Done</button></div>
       ${tfRow('Show', tfPick(st, 'show', [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']]))}${tfRow('Starts from', tfPick(st, 'start', [['', 'Any']].concat(TL.STARTS)))}${tfRow('Tipped off by', tfPick(st, 'signs', [['', 'Any sign']].concat(TL.SIGNS)))}
       ${tfRow('Still to find', tfPick(st, 'todo', TL.TODO))}${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Tags', tfTags(st, all.flatMap(l => (l.tags || []).map(t => t.name))))}
-      ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY.filter(x => timed || x[0] !== 'golive')))}`; };
+      ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY.filter(x => (timed || x[0] !== 'golive') && (UP !== null || !/^upd/.test(x[0])))))}`; };
     const drawOut = (shown, typed) => { placeLater(); if (!inTime()) at = null; if (inMap()) return mapOut(shown); if (map) { PUI.stop(); PUI.safeOn(); map = null; veil(false); capPaint(); } mapHush(); if (TX) folkSeen = TX.tracks !== null;
       if (shown.folk) return PEO.draw($('#ldOut'), { st, D: TX, place: at, rows: shown.folk.rows, dnc: shown.folk.dnc, stepped, empty: st.tab === 'buyer' ? 'Buyers are not on this chart.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() ? 'No people match.' : 'Nobody here yet. Capture a lead with + New.' });
       if (inTime() && TX && TX.tracks === undefined && st.rows === 'people') return PT.draw($('#ldOut'), { D: undefined, top: PEO.top(st) });
@@ -14484,11 +14488,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const stepped = (l, step) => { if (LEADS !== L || !box.isConnected) return; const td = nzDayOf(Date.now()), old = l.step && l.step.id;
       // a home's tile shows the sooner of this and a job of its own
       all1.filter(x => x.id === l.id || x.lead === l.id || x.home && !x.lead && x.home === l.property_id).forEach(x => { const ids = [...new Set((x.task_ids || []).concat(step.id || []))], late = (x.task_late_ids || []).filter(y => y !== step.id).concat(nzDayOf(step.due_at) < td ? step.id : []), own = x !== l && x.step && ![old, step.id].includes(x.step.id) && x.step.due_at && Date.parse(x.step.due_at) < Date.parse(step.due_at);
-        Object.assign(x, { step: own ? x.step : step, task_ids: ids, tasks_open: ids.length, task_late_ids: late, tasks_overdue: late.length }); }); draw();
+        Object.assign(x, { worked: new Date().toISOString(), step: own ? x.step : step, task_ids: ids, tasks_open: ids.length, task_late_ids: late, tasks_overdue: late.length }); }); draw();
       // a home with other jobs open may have one sooner than a step just moved later: which it is, is read
       if (all1.some(x => x.home && x.home === l.property_id && x.tasks_open > 1)) PUI.load().then(X => { const h = X && X.homes.find(k => k.property_id === l.property_id), r = h && all1.find(x => x.home === h.property_id); if (!r || LEADS !== L || !box.isConnected) return; ['step', 'tasks_open', 'tasks_overdue', 'task_ids', 'task_late_ids'].forEach(k => { r[k] = h[k] == null && k === 'step' ? null : h[k]; }); if (!inTime() && !inMap()) draw(); });
       PT.load().then(async x => { if (x) await x.tracksIn; if (!x || LEADS !== L || !box.isConnected) return; if (!x.tracks) x.tracks = TX && TX.tracks; TX = L.tl = x; PT.goLives(all, x); if (inTime() && !inFolk()) draw(); }); };
-    const draw = (panel, typed) => { if (!timed) timeIs(TX); if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
+    // 137: it didn't load, and he is looking at something arranged by it
+    const updMiss = () => { const at = $('#ldUpMiss'), on = UP === false && byUpd() && !inMap(); if (!at || on === !!at.firstChild) return; at.innerHTML = on ? '<div class="card note tight"><p class="small" style="margin:0" role="status">When each was last updated didn\'t load, so they are by the day they were added. Check you have signal, then try again.</p><div class="toolbar"><button type="button" class="btn ghost" data-upagain>Try again</button></div></div>' : ''; if (on) $('[data-upagain]', at).addEventListener('click', () => viewLeads()); };
+    const draw = (panel, typed) => { if (!timed) timeIs(TX); updMiss(); if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
     const docsIn = async () => { const [by, byC, circles] = await Promise.all([leadPicsLoad([...new Set(all.concat(timed ? sellers : []).map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.concat(timed ? sellers : []).flatMap(leadCids))], 'contact_id'), PFU.circles()]);   // 121: and those only on Timeline's People, for "Still to find: Photo"
       if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC, circles }; if (st.view === 'tiles' || st.todo.length) draw(); if (map && map.pics) map.pics(); };   // the List view reads its own small pictures
     tileWire({ box, st, none: TL.leadNone, key: 'mreLeadsView', q: v => { L.q = v; }, draw });
@@ -14522,6 +14528,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // 063: on a buyer's goal ('c:<person>') the photo is filed with the person to connect with first
       const r = await rqAdd(files, pid.startsWith('c:') ? { cid: pid.slice(2), kind: 'Photo' } : { pid, kind: 'Photo' }), it = r && r.keys.length ? RQ.items.get(r.keys[0]) : null, th = it ? rqThumb(it) : '';
       if (th) L.fresh.set(pid, th);   // stays on the tile while he searches and filters
+      if (r && r.added) all1.forEach(l => { if (leadOwnKey(l) === pid) l.worked = new Date().toISOString(); });   // 137: a photo is something done on it
       if (!box.isConnected) return;   // a tile a search has taken out of the list is put back later, so it is painted too
       if (th) slot.outerHTML = `<img class="${slot.classList.contains('lt-cam') ? 'lt-img' : 'ld-pic'}" data-ldpic="${esc(pid)}" src="${esc(th)}" alt="">`; else { slot.classList.remove('busy'); if (r && r.added) { if (st.view === 'tiles') docsIn(); else leadPicsPaint(); } }
       if (r && r.added && navigator.onLine === false) toast('Kept on this phone. It sends by itself when the signal returns.');

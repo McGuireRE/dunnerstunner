@@ -11224,7 +11224,7 @@ window.JOURNEY_MEDIA_HINTS = {
   'use strict';
   const BOXES = 'input:not([type="hidden"]):not([type="file"]), textarea, select, [contenteditable="true"]';
   const PAGE_SAVE = /\b(save|done|send|confirm|finish|publish)\b/i, PART_SAVE = /\b(save|done|send|confirm|finish|publish|add|create|make|keep|use|record|update|mark|apply|approve|accept|ok|yes)\b/i;
-  const READS = /_(get|list|read|near|needs|status|usage|cached|library|medians|months|signups|runs|brief|doubles|reports|suburbs|for)$|^(is_agent|agent_leads|agent_people|agent_doubles|agent_people_cards|agent_pipeline|agent_home_timelines|agent_lead_tracks|agent_home_ties|agent_lockedon|agent_lockedon_check|agent_lockedon_mark|agent_tags|agent_met_about|agent_met_doubts|agent_met_tidy|agent_home_profile|agent_home_cards|agent_person_reach|agent_profile_kept|agent_profile_pics|agent_profile_circles|agent_claude_home|agent_claude_about|agent_claude_state)$/;
+  const READS = /_(get|list|read|near|needs|status|usage|cached|library|medians|months|signups|runs|brief|doubles|reports|suburbs|for)$|^(is_agent|agent_leads|agent_people|agent_doubles|agent_people_cards|agent_pipeline|agent_home_timelines|agent_lead_tracks|agent_lead_updates|agent_home_ties|agent_lockedon|agent_lockedon_check|agent_lockedon_mark|agent_tags|agent_met_about|agent_met_doubts|agent_met_tidy|agent_home_profile|agent_home_cards|agent_person_reach|agent_profile_kept|agent_profile_pics|agent_profile_circles|agent_claude_home|agent_claude_about|agent_claude_state)$/;
   const READ_FNS = /^(doc-prefill|appraisal-fetch|property-lookup)$/;   // these read, look up or draft: nothing is saved by them
   const DRAFTS = /^(write_clause|draft)$/;   // nor by these, asked of a function that does other things too
   const TABLE = 'table';
@@ -14583,7 +14583,7 @@ window.JOURNEY_MEDIA_HINTS = {
   const HOWS = [['enquired', 'Enquired'], ['open_home', 'Open home'], ['viewing', 'Private viewing']];
   const ADDED = [['', 'Any time'], ['week', 'This week'], ['month', 'This month'], ['3m', 'Last 3 months'], ['pick', 'Pick dates']];
   const TODO = [['owner', 'Owner'], ['address', 'Address'], ['photo', 'Photo']];
-  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['golive', 'Likely go-live'], ['closed', 'Date closed']];   // golive needs 108
+  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['upd', 'Last updated, newest'], ['updold', 'Last updated, oldest'], ['suburb', 'Suburb'], ['golive', 'Likely go-live'], ['closed', 'Date closed']];   // golive needs 108, upd and updold 137
   const PEOPLE_BY = [['name', 'Name'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['interest', 'Latest interest']];
   const word = (list, k) => (list.find(x => x[0] === k) || ['', ''])[1];
 
@@ -14640,12 +14640,20 @@ window.JOURNEY_MEDIA_HINTS = {
 
   const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   const newest = (a, b) => cmp(b.created_at || '', a.created_at || '');
+  // 137: the orders by a day, which Timeline's People follows too. worked: when Tim, or Claude for him, last did something on it (agent_lead_updates); not there when
+  // nothing has been done since it was added. dateOf: the day a tile or a row goes by, for the goals on it
+  const DATED = ['new', 'old', 'upd', 'updold'], dated = by => DATED.includes(by), workedAt = l => Date.parse(l.worked || '') > Date.parse(l.created_at || '') ? l.worked : l.created_at || '', at = t => Date.parse(t) || 0;
+  const dateOf = (goals, by) => { const l = goals.map(by === 'upd' || by === 'updold' ? workedAt : g => g.created_at || '').filter(Boolean).sort((a, b) => at(a) - at(b)); return (by === 'old' ? l[0] : l[l.length - 1]) || ''; };
+  const dateWord = (goals, by) => (by === 'upd' || by === 'updold') && goals.some(l => workedAt(l) !== (l.created_at || '') && workedAt(l) === dateOf(goals, by)) ? 'Updated' : 'Added';
+  const byUpd = (a, b) => at(workedAt(b)) - at(workedAt(a)) || newest(a, b);
   function leadOrder(by, ctx) { const sub = l => (ctx && ctx.suburbs && ctx.suburbs(l)[0]) || '~';
     const due = (a, b) => (a.step ? 0 : 1) - (b.step ? 0 : 1) || (a.step && b.step ? cmp(a.step.due_at, b.step.due_at) : 0) || newest(a, b);
     return { due, tasks: (a, b) => (b.tasks_open || 0) - (a.tasks_open || 0) || (b.tasks_overdue || 0) - (a.tasks_overdue || 0) || due(a, b),
       // never in touch counts from the day it was added
       touch: (a, b) => cmp(a.last_touch || a.created_at || '', b.last_touch || b.created_at || '') || due(a, b),
-      new: newest, old: (a, b) => -newest(a, b), suburb: (a, b) => cmp(sub(a), sub(b)) || due(a, b),
+      new: newest, old: (a, b) => -newest(a, b), upd: byUpd,
+      // within a tile the one updated last still comes first, so someone rung today is never at the top as the longest left alone
+      updold: Object.assign((a, b) => -byUpd(a, b), { within: byUpd }), suburb: (a, b) => cmp(sub(a), sub(b)) || due(a, b),
       // the start of Campaign (l.golive, TLC.goLive), soonest first; a home with no date, and a buyer, last
       golive: (a, b) => cmp((a.golive || {}).day || '~', (b.golive || {}).day || '~') || due(a, b), closed: (a, b) => cmp(b.closed_at || b.became_file_at || '', a.closed_at || a.became_file_at || '') || due(a, b) }[by] || due; }
 
@@ -14655,7 +14663,7 @@ window.JOURNEY_MEDIA_HINTS = {
       // 107: a property file is a tile of its own, never folded into a person's
     keep.forEach(l => { const k = key(l); let c = by.get(k); if (!c) { c = { key: k, cid: l.at ? l.at.cid : (!l.home && l.contact_id) || null, name: l.at ? l.at.name : l.name, rel: l.at ? l.at.rel : l.relationship, goals: [], more: 0 }; by.set(k, c); out.push(c); } c.goals.push(l); });
     all.forEach(l => { const c = by.get(key(l)); if (c && (!scope || scope(l))) (c.all ||= []).push(l); });   // read once, however many tiles there are
-    out.forEach(c => { c.goals.sort((a, b) => (isOpen(a) ? 0 : 1) - (isOpen(b) ? 0 : 1) || order(a, b)); c.main = c.goals[0]; c.all ||= []; c.more = Math.max(0, c.all.length - 1); });
+    out.forEach(c => { c.goals.sort((a, b) => (isOpen(a) ? 0 : 1) - (isOpen(b) ? 0 : 1) || (order.within || order)(a, b)); c.main = c.goals[0]; c.all ||= []; c.more = Math.max(0, c.all.length - 1); });
     return out.sort((a, b) => order(a.main, b.main)); }
   // the tasks on a tile, each counted once however many of its goals it shows on
   const tileTasks = goals => ({ open: new Set(goals.flatMap(g => g.task_ids || [])).size, late: new Set(goals.flatMap(g => g.task_late_ids || [])).size });
@@ -14703,7 +14711,7 @@ window.JOURNEY_MEDIA_HINTS = {
   const tagClean = v => String(v || '').replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, '').normalize('NFC').replace(/[\s\u0085]+/g, ' ').trim();
   const tagFold = v => tagClean(v).toLowerCase();
 
-  window.TILES = { SOURCES, SIGNS, STARTS, HOWS, ADDED, TODO, LEAD_BY, PEOPLE_BY, word, leadNone, peopleNone, readBack, panelOn, hasAddress, startOf, isReport, sourceOf, isOpen, findIn, addedIn, homeIs, leadFits, leadOrder, leadTiles, tileTasks,
+  window.TILES = { SOURCES, SIGNS, STARTS, HOWS, ADDED, TODO, LEAD_BY, PEOPLE_BY, word, leadNone, peopleNone, readBack, panelOn, hasAddress, startOf, isReport, sourceOf, isOpen, findIn, addedIn, homeIs, leadFits, dated, dateOf, dateWord, leadOrder, leadTiles, tileTasks,
     peopleFits, peopleAll, interestOf, peopleOrder, initials, suggest, toSuggest, tagClean, tagFold };
 })();
 
@@ -21115,7 +21123,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 // stages (TLC.STAGES) are not touched. The page: people-time.js.
 //   PTC.rows(goals, o)      goals: the leads as the page has them, open selling ones. o { today, tracks (agent_lead_tracks' leads), dnc(id), homePk(goal),
 //                           nzDay(time) }. Gives { rows, dnc }: a row a person (or a home nobody is on), and the rows left out as do not contact
-//   PTC.groups(rows, by, today)   by 'urgency' or 'progress': [[heading, rows]], the empty ones left out
+//   PTC.groups(rows, by, today)   by 'urgency' or 'progress': [[heading, rows]], the empty ones left out. by a day (TILES.dated, 137): one group, in that order
 //   PTC.beyond(goal, track, homePk)   its home is at Appraisal or further on, so Property has it
 //   PTC.span(rows, today)   the days the chart covers
 (function () {
@@ -21155,7 +21163,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const all = [...by].map(([key, x]) => row(key, x.p, x.ls, o)); dnc = all.filter(r => r.cid && o.dnc(r.cid)); return { rows: all.filter(r => !dnc.includes(r)), dnc }; }
 
   const quiet = r => r.last || r.noted, cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-  function groups(rs, by, today) { const soon = (a, b) => cmp(a.next ? a.next.day : '~', b.next ? b.next.day : '~') || cmp(quiet(a), quiet(b)), week = C.add(today, 6);
+  function groups(rs, by, today) { if (window.TILES && window.TILES.dated(by)) { const T = window.TILES, k = r => Date.parse(T.dateOf(r.goals, by)) || 0, up = by === 'old' || by === 'updold' ? 1 : -1; return rs.length ? [[T.word(T.LEAD_BY, by), rs.slice().sort((a, b) => up * (k(a) - k(b)))]] : []; }
+    const soon = (a, b) => cmp(a.next ? a.next.day : '~', b.next ? b.next.day : '~') || cmp(quiet(a), quiet(b)), week = C.add(today, 6);
     const g = by === 'progress' ? [4, 3, 2, 1].map(k => [STEPS[k], rs.filter(r => r.step === k).sort(soon)])
       : [['Overdue', rs.filter(r => r.next && r.next.day < today).sort(soon)], ['Due this week', rs.filter(r => r.next && r.next.day >= today && r.next.day <= week).sort(soon)], ['No next step', rs.filter(r => !r.next).sort((a, b) => cmp(quiet(a), quiet(b)))], ['Coming up', rs.filter(r => r.next && r.next.day > week).sort(soon)]];
     return g.filter(x => x[1].length); }
@@ -21185,20 +21194,22 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const homeOf = l => H.tileAddr(l.address || l.place) || 'Address not known yet', nameOf = r => r.cid ? r.name : homeOf(r.goal);
     const legend = `<p class="small ht-key" aria-hidden="true">${[1, 2, 3, 4].map(k => `<span><i class="pe-b s${k}"></i>${R.STEPS[k]}</span>`).join('')}<span><i class="tlg-mark made"></i>You got in touch</span><span><i class="tlg-mark task"></i>Next step</span><span><i class="tlg-mark late"></i>Overdue</span><span><i class="pe-fu"></i>Follow-up due (4 to 6 weeks)</span><span><i class="pe-when"></i>When they want to sell</span><span><i class="ht-now"></i>Today</span></p>`;
     // the switch, and the order beside it on People. H.tfChip: kept with the other choices of the Leads page
-    const chips = (st, k, list, label) => `<span class="ht-zoom" role="group" aria-label="${label}">${list.map(([v, t]) => H.tfChip(st, k, v, t)).join('')}</span>`;
-    const top = (st, people) => `<div class="pe-ctl">${chips(st, 'rows', [['people', 'People'], ['property', 'Property']], 'What each row is')}${people ? `<span class="pe-ord"><span class="small" aria-hidden="true">Order</span>${chips(st, 'order', [['urgency', 'Urgency'], ['progress', 'Progress']], 'Order')}</span>` : ''}</div>`;
+    const chips = (st, k, list, label) => `<span class="ht-zoom" role="group" aria-label="${label}">${list.map(([v, t, own]) => H.tfChip(st, own || k, v, t)).join('')}</span>`;
+    // 137: with an order by a day chosen in Arrange by, the chart goes by it, and its chip sits with the chart's own two. Tapping either of those goes back to it
+    const top = (st, people) => `<div class="pe-ctl">${chips(st, 'rows', [['people', 'People'], ['property', 'Property']], 'What each row is')}${people ? `<span class="pe-ord"><span class="small" aria-hidden="true">Order</span>${chips(st, 'order', [['urgency', 'Urgency'], ['progress', 'Progress']].concat(TL.dated(st.by) ? [[st.by, TL.word(TL.LEAD_BY, st.by), 'by']] : []), 'Order')}</span>` : ''}</div>`;
 
     // o: { st, D (PT.load), rows, dnc (how many are left out), empty, place, stepped(goal, step) }
     function draw(host, o) {
-      const td = o.D.today, by = o.st.order, wide = PT.wide(), left = o.dnc ? `<p class="small pe-dnc">${o.dnc === 1 ? '1 person marked do not contact is' : `${o.dnc} people marked do not contact are`} not shown.</p>` : '';
+      const td = o.D.today, by = TL.dated(o.st.by) ? o.st.by : o.st.order, wide = PT.wide(), left = o.dnc ? `<p class="small pe-dnc">${o.dnc === 1 ? '1 person marked do not contact is' : `${o.dnc} people marked do not contact are`} not shown.</p>` : '';
       const put = hold(host, wide);
       if (!o.rows.length) { S = { o, host, all: host, side: null }; host.innerHTML = `${top(o.st, true)}<div class="card note tight"><p class="small" style="margin:0">${o.empty}</p></div>${left}`; put(); return; }
       const r = R.span(o.rows, td), pc = d => C.diff(r.from, d) / r.days * 100, at = d => Math.max(0, Math.min(100, pc(d))).toFixed(3) + '%', wd = (a, b) => (Math.min(100, pc(b)) - Math.max(0, pc(a))).toFixed(3) + '%', inside = d => d >= r.from && d < r.to;
       const track = x => x.bars.filter(b => b.to > r.from).map(b => `<i class="pe-b s${b.step}" style="left:${at(b.from)};width:${wd(b.from, b.to)}"></i>`).join('') + (x.follow && x.follow[1] > r.from ? `<i class="pe-fu" style="left:${at(x.follow[0])};width:${wd(...x.follow)}"></i>` : '')
         + x.touches.filter(inside).map(d => `<i class="tlg-mark made" style="left:${at(d)}"></i>`).join('') + (x.next && (x.late ? x.next.day < r.to : inside(x.next.day)) ? `<i class="tlg-mark ${x.late ? 'late' : 'task'}" style="left:${x.late ? `max(10px, ${at(x.next.day)})` : at(x.next.day)}"></i>` : '')
         + (x.want && x.want.day && inside(x.want.day) ? `<i class="pe-when" style="left:${at(x.want.day)}"><span>${esc(x.want.say)}</span></i>` : '');
-      const said = x => [x.cid && homeOf(x.goal), R.STEPS[x.step], x.next ? `${x.late ? 'overdue since' : 'next step'} ${C.short(x.next.day)}: ${x.next.title}` : 'no next step', x.last ? 'last in touch ' + R.ago(x.last, td) : 'no contact yet', x.want && 'wants to sell: ' + x.want.say].filter(Boolean).join('. ');
-      const row = x => `<li class="ht-row" data-ht="${esc(x.key)}"><div class="ht-nm"><button type="button" class="ht-a"${wide ? '' : ' aria-haspopup="dialog"'}><strong translate="no">${esc(nameOf(x))}</strong><span class="ht-go${by === 'progress' && x.late ? ' late' : ''}" aria-hidden="true"><span>${esc(R.line(x, by, td))}</span></span><span class="tl-sr">${esc(said(x))}</span></button></div><div class="ht-tr" aria-hidden="true">${track(x)}</div></li>`;
+      const line = x => TL.dated(by) ? `${TL.dateWord(x.goals, by)} ${R.ago(H.nzDay(TL.dateOf(x.goals, by)), td)}` : R.line(x, by, td);
+      const said = x => [x.cid && homeOf(x.goal), R.STEPS[x.step], x.next ? `${x.late ? 'overdue since' : 'next step'} ${C.short(x.next.day)}: ${x.next.title}` : 'no next step', x.last ? 'last in touch ' + R.ago(x.last, td) : 'no contact yet', x.want && 'wants to sell: ' + x.want.say, TL.dated(by) && line(x).toLowerCase()].filter(Boolean).join('. ');
+      const row = x => `<li class="ht-row" data-ht="${esc(x.key)}"><div class="ht-nm"><button type="button" class="ht-a"${wide ? '' : ' aria-haspopup="dialog"'}><strong translate="no">${esc(nameOf(x))}</strong><span class="ht-go${by === 'progress' && x.late ? ' late' : ''}" aria-hidden="true"><span>${esc(line(x))}</span></span><span class="tl-sr">${esc(said(x))}</span></button></div><div class="ht-tr" aria-hidden="true">${track(x)}</div></li>`;
       const { all, side } = PT.chart(host, { r, today: td, cls: 'pe', back: .48, top: top(o.st, true), legend, foot: left, place: o.place, label: 'Your leads, one row a person. It scrolls sideways.', side: 'The person picked',
         rows: R.groups(o.rows, by, td).map(([t, l]) => `<h3 class="pe-grp"><span>${t} <em>${l.length}</em></span></h3><ul class="ht-rows">${l.map(row).join('')}</ul>`).join('') });
       S = { o, host, all, side }; put();
@@ -36151,7 +36162,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     stage: k => (STAGES.find(s => s[0] === k) || ['', ''])[1], quiet: () => PUI.quiet(), link: (p, h, c) => plink(p, h, c), openLetters: q => { PR.q = q; PR.found = null; },
     openSales: q => { SL_FILTER = { q, group: '', from: '', to: '', min: '', max: '', type: '', page: 0 }; } });
   // off (107) keeps the kinds tapped off, so its chips read the other way round
-  const tfOn = (st, k, v) => k === 'off' ? !st.off.includes(v) : Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
+  // 137: with an order by a day chosen (Arrange by), the chart's own two orders are both off
+  const tfOn = (st, k, v) => k === 'off' ? !st.off.includes(v) : k === 'order' ? st.order === v && !TL.dated(st.by) :Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
   const tfChip = (st, k, v, text, n, more) => `<button class="chip lt-chip" type="button" data-tf="${k}" data-v="${esc(v)}" aria-pressed="${tfOn(st, k, v)}"${more || ''}>${text}${n == null ? '' : ` <span class="small">${n}</span>`}</button>`;
   const tfPick = (st, k, list) => list.map(([v, t]) => tfChip(st, k, v, esc(t))).join('');
   const tfRow = (label, inner) => `<div class="lt-frow" role="group" aria-label="${esc(label)}"><span class="lt-fk">${esc(label)}</span><div class="lt-fv">${inner}</div></div>`;
@@ -36178,7 +36190,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const f = $('[data-tffilter]', box), n = TL.panelOn(P.st, P.none).length; if (f) { f.classList.toggle('on', n > 0); f.setAttribute('aria-label', n ? 'Filter, changed' : 'Filter'); }   // 101: not on the page while Buyer-safe is on
       if (was && !a.isConnected) { const b = $$('[data-tf]', box).find(x => x.dataset.tf === was[0] && x.dataset.v === was[1]); if (b) b.focus({ preventScroll: true }); } };
     box.addEventListener('click', e => { const t = s => { const b = e.target.closest(s); return b && box.contains(b) ? b : null; }; let b;
-      if ((b = t('[data-tf]'))) { const k = b.dataset.tf, v = b.dataset.v, now = P.st[k];
+      if ((b = t('[data-tf]'))) { const k = b.dataset.tf, v = b.dataset.v, now = P.st[k]; if (k === 'order' && TL.dated(P.st.by)) set('by', P.none().by);   // 137
         set(k, Array.isArray(now) ? (!v ? [] : now.includes(v) ? now.filter(x => x !== v) : now.concat(v)) : now === v && !['view', 'rows', 'order'].includes(k) ? P.none()[k] : v); return done(); }
       if ((b = t('[data-tfx]'))) { const k = b.dataset.tfx, now = P.st[k]; set(k, Array.isArray(now) ? now.filter(x => x !== b.dataset.v) : P.none()[k]); return done(true); }
       if (t('[data-tfclear]')) { const { view, rows, order } = P.st; Object.assign(P.st, P.none()); if (view) Object.assign(P.st, { view, rows, order }); P.q(''); const s = $('[data-tfq]', box); if (s) s.value = ''; return done(true); }
@@ -36244,11 +36256,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the tile's last line says what the tiles are arranged by
   function leadByHTML(c, by) {
     const l = c.main, say = (t, cls) => `<span class="lt-by${cls ? ' ' + cls : ''}">${t}</span>`;
-    if (l.became_file_at && by !== 'new' && by !== 'old') return say('Now a property file');
-    if (!TL.isOpen(l) && by !== 'new' && by !== 'old') return say(`Closed ${l.closed_at ? esc(shortDay(l.closed_at)) : ''} · ${esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}`);
+    if (l.became_file_at && !TL.dated(by)) return say('Now a property file');
+    if (!TL.isOpen(l) && !TL.dated(by)) return say(`Closed ${l.closed_at ? esc(shortDay(l.closed_at)) : ''} · ${esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}`);
     if (by === 'tasks') { const t = TL.tileTasks(c.goals); return say(t.open ? `${t.open} task${t.open === 1 ? '' : 's'} to do${t.late ? `, ${t.late} overdue` : ''}` : 'No tasks to do', t.late ? 'late' : ''); }
     if (by === 'touch') return say(l.last_touch ? 'Last in touch ' + esc(shortDay(l.last_touch)) : 'Not in touch yet');
-    if (by === 'new' || by === 'old') return say('Added ' + esc(shortDay(l.created_at)));
+    if (TL.dated(by)) return say(`${TL.dateWord([l], by)} ${esc(shortDay(TL.dateOf([l], by)))}`);
     if (by === 'golive') return say(leadLiveSay(l) || 'Buying, so no go-live');
     if (by === 'suburb') return say(esc(LEADS.ctx.suburbs(l)[0] || 'Suburb not known'));
     const s = l.step, d = s && nzDayOf(s.due_at), t = nzDayOf(Date.now());
@@ -36301,11 +36313,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 108: the timelines are asked for now, but waited for only when what he looks at needs them: Timeline, or Tiles or List arranged by Likely
     // go-live. TX: undefined while they are on their way, null on a database without them, false when they didn't load
     let TX, folkSeen = false; const wantsTime = () => st.view === 'timeline' || st.by === 'golive' && (st.view === 'tiles' || st.view === 'list'), timeP = PT.load();
-    const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined, dncLoad()]); TX = early;
+    // 137: when each was last updated. null on a database without it, so it isn't offered; false when it didn't load
+    const updGet = async () => { try { const { data, error } = await sb.rpc('agent_lead_updates'); return error ? (/PGRST202|42883/.test(error.code || '') || /schema cache|does not exist/i.test(error.message || '') ? null : false) : data && data.leads ? data : null; } catch (_) { return false; } };
+    const [all0, rsFollow, rsWait, PX, early, , UP] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined, dncLoad(), updGet()]); TX = early;
     if (!$('#main .loading')) return;
     // 107: the property files at Appraisal or Coming to market sit with the leads. Without 107, Leads is only the leads
     // 105: Leads is the people and homes that carry the Lead tag (Tim, 25 December 2026), so an open goal of someone connected isn't here
     const all1 = PX ? PUI.join(all0, PX) : all0, all = LTAG.listed(all1, new Set(all1.filter(l => l.home).map(l => l.home))); if (!PX) { st.off = []; if (st.view === 'map' || st.view === 'suburbs') st.view = 'tiles'; }
+    const byUpd = () => st.by === 'upd' || st.by === 'updold'; if (UP === null && byUpd()) st.by = 'due'; if (UP) all1.forEach(l => { l.worked = (l.home ? (UP.homes || {})[l.home] : UP.leads[l.id]) || null; });   // 137
     // 108: the Timeline view, and Likely go-live to arrange by. Offered from the start, so nothing moves when the timelines arrive. On a database
     // without them, neither is
     let timed = !!PX; const timeIs = x => { TX = x; timed = !!PX && x !== null; if (x && timed) PT.goLives(all, x); if (!timed) { if (st.view === 'timeline') st.view = 'tiles'; if (st.by === 'golive') st.by = 'due'; } }; timeIs(TX);
@@ -36326,7 +36341,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const L = LEADS = { st, all, rsBy, rsTyped, tl: TX, docs: null, fresh: new Map(), q: q0, moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
     const only = part => Object.assign(TL.leadNone(), part), any = only({ show: 'all' }), keepOf = s => all.filter(l => TL.leadFits(l, s, L.ctx));   // without the search words (L.ctx.q stays empty)
     const tilesOf = (s, keep) => { const shows = only({ show: s.show }); return TL.leadTiles(all, keep || keepOf(s), TL.leadOrder(s.by, L.ctx), l => TL.leadFits(l, shows, {})); };
-    const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>${st.by === 'golive' && l.pk ? `<span class="small ld-live">${leadLiveSay(l)}</span>` : ''}`;
+    const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>${st.by === 'golive' && l.pk ? `<span class="small ld-live">${leadLiveSay(l)}</span>` : ''}${byUpd() ? `<span class="small ld-upd">${TL.dateWord([l], st.by)} ${esc(shortDay(TL.dateOf([l], st.by)))}</span>` : ''}`;
     const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : '', e = rsTypedHTML(rsTyped.get(l.id)); return (t ? `<span class="small ld-lives">${t}</span>` : '') + (e ? `<span class="small ld-lives ld-typed">${e}</span>` : ''); };
     // Lead photos part 1: the picture slot first, then the goal's lines as they were
     const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink(leadPath(l), `<strong translate="no">${l.home ? homeWhose(l) : esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${isRS(l) ? `${livesLine(l)}<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${leadWith(l.people, l.contact_id)}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
@@ -36335,7 +36350,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the closed ones, and those now property files, as their one-line rows (Show: Closed or All, in the List view)
     const closedRow = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink(leadPath(l), `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${dncTag(l.contact_id)}${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`;
     main().innerHTML = `<div class="view-pad" id="ldList"><div id="ldHd">${head}${tileFindHTML('ld', 'Search names, places, notes', st, q0)}</div>${PX ? '<div id="ldPv" class="no-print"></div>' : ''}
-      <div id="ldMiss">${dncMiss()}</div><div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn', 'btn ghost')}</p>` : ''}</div>`;
+      <div id="ldMiss">${dncMiss()}</div><div id="ldTop"></div><div id="ldUpMiss"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn', 'btn ghost')}</p>` : ''}</div>`;
     const box = $('#ldList');
     // 107: the map and the suburbs draw into the same place as the tiles. While Buyer-safe is on, all that could name anyone (the search and
     // its words, the filters, the sources, the captures) is taken out of the page in both, and comes back as it was when it is off. Going between
@@ -36371,7 +36386,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const drawPanel = () => { panelAt.innerHTML = `<div class="p-head"><h2>Filter</h2><button class="btn ghost" type="button" data-tfdone>Done</button></div>
       ${tfRow('Show', tfPick(st, 'show', [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']]))}${tfRow('Starts from', tfPick(st, 'start', [['', 'Any']].concat(TL.STARTS)))}${tfRow('Tipped off by', tfPick(st, 'signs', [['', 'Any sign']].concat(TL.SIGNS)))}
       ${tfRow('Still to find', tfPick(st, 'todo', TL.TODO))}${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Tags', tfTags(st, all.flatMap(l => (l.tags || []).map(t => t.name))))}
-      ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY.filter(x => timed || x[0] !== 'golive')))}`; };
+      ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY.filter(x => (timed || x[0] !== 'golive') && (UP !== null || !/^upd/.test(x[0])))))}`; };
     const drawOut = (shown, typed) => { placeLater(); if (!inTime()) at = null; if (inMap()) return mapOut(shown); if (map) { PUI.stop(); PUI.safeOn(); map = null; veil(false); capPaint(); } mapHush(); if (TX) folkSeen = TX.tracks !== null;
       if (shown.folk) return PEO.draw($('#ldOut'), { st, D: TX, place: at, rows: shown.folk.rows, dnc: shown.folk.dnc, stepped, empty: st.tab === 'buyer' ? 'Buyers are not on this chart.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() ? 'No people match.' : 'Nobody here yet. Capture a lead with + New.' });
       if (inTime() && TX && TX.tracks === undefined && st.rows === 'people') return PT.draw($('#ldOut'), { D: undefined, top: PEO.top(st) });
@@ -36394,11 +36409,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const stepped = (l, step) => { if (LEADS !== L || !box.isConnected) return; const td = nzDayOf(Date.now()), old = l.step && l.step.id;
       // a home's tile shows the sooner of this and a job of its own
       all1.filter(x => x.id === l.id || x.lead === l.id || x.home && !x.lead && x.home === l.property_id).forEach(x => { const ids = [...new Set((x.task_ids || []).concat(step.id || []))], late = (x.task_late_ids || []).filter(y => y !== step.id).concat(nzDayOf(step.due_at) < td ? step.id : []), own = x !== l && x.step && ![old, step.id].includes(x.step.id) && x.step.due_at && Date.parse(x.step.due_at) < Date.parse(step.due_at);
-        Object.assign(x, { step: own ? x.step : step, task_ids: ids, tasks_open: ids.length, task_late_ids: late, tasks_overdue: late.length }); }); draw();
+        Object.assign(x, { worked: new Date().toISOString(), step: own ? x.step : step, task_ids: ids, tasks_open: ids.length, task_late_ids: late, tasks_overdue: late.length }); }); draw();
       // a home with other jobs open may have one sooner than a step just moved later: which it is, is read
       if (all1.some(x => x.home && x.home === l.property_id && x.tasks_open > 1)) PUI.load().then(X => { const h = X && X.homes.find(k => k.property_id === l.property_id), r = h && all1.find(x => x.home === h.property_id); if (!r || LEADS !== L || !box.isConnected) return; ['step', 'tasks_open', 'tasks_overdue', 'task_ids', 'task_late_ids'].forEach(k => { r[k] = h[k] == null && k === 'step' ? null : h[k]; }); if (!inTime() && !inMap()) draw(); });
       PT.load().then(async x => { if (x) await x.tracksIn; if (!x || LEADS !== L || !box.isConnected) return; if (!x.tracks) x.tracks = TX && TX.tracks; TX = L.tl = x; PT.goLives(all, x); if (inTime() && !inFolk()) draw(); }); };
-    const draw = (panel, typed) => { if (!timed) timeIs(TX); if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
+    // 137: it didn't load, and he is looking at something arranged by it
+    const updMiss = () => { const at = $('#ldUpMiss'), on = UP === false && byUpd() && !inMap(); if (!at || on === !!at.firstChild) return; at.innerHTML = on ? '<div class="card note tight"><p class="small" style="margin:0" role="status">When each was last updated didn\'t load, so they are by the day they were added. Check you have signal, then try again.</p><div class="toolbar"><button type="button" class="btn ghost" data-upagain>Try again</button></div></div>' : ''; if (on) $('[data-upagain]', at).addEventListener('click', () => viewLeads()); };
+    const draw = (panel, typed) => { if (!timed) timeIs(TX); updMiss(); if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
     const docsIn = async () => { const [by, byC, circles] = await Promise.all([leadPicsLoad([...new Set(all.concat(timed ? sellers : []).map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.concat(timed ? sellers : []).flatMap(leadCids))], 'contact_id'), PFU.circles()]);   // 121: and those only on Timeline's People, for "Still to find: Photo"
       if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC, circles }; if (st.view === 'tiles' || st.todo.length) draw(); if (map && map.pics) map.pics(); };   // the List view reads its own small pictures
     tileWire({ box, st, none: TL.leadNone, key: 'mreLeadsView', q: v => { L.q = v; }, draw });
@@ -36432,6 +36449,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // 063: on a buyer's goal ('c:<person>') the photo is filed with the person to connect with first
       const r = await rqAdd(files, pid.startsWith('c:') ? { cid: pid.slice(2), kind: 'Photo' } : { pid, kind: 'Photo' }), it = r && r.keys.length ? RQ.items.get(r.keys[0]) : null, th = it ? rqThumb(it) : '';
       if (th) L.fresh.set(pid, th);   // stays on the tile while he searches and filters
+      if (r && r.added) all1.forEach(l => { if (leadOwnKey(l) === pid) l.worked = new Date().toISOString(); });   // 137: a photo is something done on it
       if (!box.isConnected) return;   // a tile a search has taken out of the list is put back later, so it is painted too
       if (th) slot.outerHTML = `<img class="${slot.classList.contains('lt-cam') ? 'lt-img' : 'ld-pic'}" data-ldpic="${esc(pid)}" src="${esc(th)}" alt="">`; else { slot.classList.remove('busy'); if (r && r.added) { if (st.view === 'tiles') docsIn(); else leadPicsPaint(); } }
       if (r && r.added && navigator.onLine === false) toast('Kept on this phone. It sends by itself when the signal returns.');

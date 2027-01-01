@@ -10,7 +10,7 @@
   const HOWS = [['enquired', 'Enquired'], ['open_home', 'Open home'], ['viewing', 'Private viewing']];
   const ADDED = [['', 'Any time'], ['week', 'This week'], ['month', 'This month'], ['3m', 'Last 3 months'], ['pick', 'Pick dates']];
   const TODO = [['owner', 'Owner'], ['address', 'Address'], ['photo', 'Photo']];
-  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['golive', 'Likely go-live'], ['closed', 'Date closed']];   // golive needs 108
+  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['upd', 'Last updated, newest'], ['updold', 'Last updated, oldest'], ['suburb', 'Suburb'], ['golive', 'Likely go-live'], ['closed', 'Date closed']];   // golive needs 108, upd and updold 137
   const PEOPLE_BY = [['name', 'Name'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['interest', 'Latest interest']];
   const word = (list, k) => (list.find(x => x[0] === k) || ['', ''])[1];
 
@@ -67,12 +67,20 @@
 
   const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   const newest = (a, b) => cmp(b.created_at || '', a.created_at || '');
+  // 137: the orders by a day, which Timeline's People follows too. worked: when Tim, or Claude for him, last did something on it (agent_lead_updates); not there when
+  // nothing has been done since it was added. dateOf: the day a tile or a row goes by, for the goals on it
+  const DATED = ['new', 'old', 'upd', 'updold'], dated = by => DATED.includes(by), workedAt = l => Date.parse(l.worked || '') > Date.parse(l.created_at || '') ? l.worked : l.created_at || '', at = t => Date.parse(t) || 0;
+  const dateOf = (goals, by) => { const l = goals.map(by === 'upd' || by === 'updold' ? workedAt : g => g.created_at || '').filter(Boolean).sort((a, b) => at(a) - at(b)); return (by === 'old' ? l[0] : l[l.length - 1]) || ''; };
+  const dateWord = (goals, by) => (by === 'upd' || by === 'updold') && goals.some(l => workedAt(l) !== (l.created_at || '') && workedAt(l) === dateOf(goals, by)) ? 'Updated' : 'Added';
+  const byUpd = (a, b) => at(workedAt(b)) - at(workedAt(a)) || newest(a, b);
   function leadOrder(by, ctx) { const sub = l => (ctx && ctx.suburbs && ctx.suburbs(l)[0]) || '~';
     const due = (a, b) => (a.step ? 0 : 1) - (b.step ? 0 : 1) || (a.step && b.step ? cmp(a.step.due_at, b.step.due_at) : 0) || newest(a, b);
     return { due, tasks: (a, b) => (b.tasks_open || 0) - (a.tasks_open || 0) || (b.tasks_overdue || 0) - (a.tasks_overdue || 0) || due(a, b),
       // never in touch counts from the day it was added
       touch: (a, b) => cmp(a.last_touch || a.created_at || '', b.last_touch || b.created_at || '') || due(a, b),
-      new: newest, old: (a, b) => -newest(a, b), suburb: (a, b) => cmp(sub(a), sub(b)) || due(a, b),
+      new: newest, old: (a, b) => -newest(a, b), upd: byUpd,
+      // within a tile the one updated last still comes first, so someone rung today is never at the top as the longest left alone
+      updold: Object.assign((a, b) => -byUpd(a, b), { within: byUpd }), suburb: (a, b) => cmp(sub(a), sub(b)) || due(a, b),
       // the start of Campaign (l.golive, TLC.goLive), soonest first; a home with no date, and a buyer, last
       golive: (a, b) => cmp((a.golive || {}).day || '~', (b.golive || {}).day || '~') || due(a, b), closed: (a, b) => cmp(b.closed_at || b.became_file_at || '', a.closed_at || a.became_file_at || '') || due(a, b) }[by] || due; }
 
@@ -82,7 +90,7 @@
       // 107: a property file is a tile of its own, never folded into a person's
     keep.forEach(l => { const k = key(l); let c = by.get(k); if (!c) { c = { key: k, cid: l.at ? l.at.cid : (!l.home && l.contact_id) || null, name: l.at ? l.at.name : l.name, rel: l.at ? l.at.rel : l.relationship, goals: [], more: 0 }; by.set(k, c); out.push(c); } c.goals.push(l); });
     all.forEach(l => { const c = by.get(key(l)); if (c && (!scope || scope(l))) (c.all ||= []).push(l); });   // read once, however many tiles there are
-    out.forEach(c => { c.goals.sort((a, b) => (isOpen(a) ? 0 : 1) - (isOpen(b) ? 0 : 1) || order(a, b)); c.main = c.goals[0]; c.all ||= []; c.more = Math.max(0, c.all.length - 1); });
+    out.forEach(c => { c.goals.sort((a, b) => (isOpen(a) ? 0 : 1) - (isOpen(b) ? 0 : 1) || (order.within || order)(a, b)); c.main = c.goals[0]; c.all ||= []; c.more = Math.max(0, c.all.length - 1); });
     return out.sort((a, b) => order(a.main, b.main)); }
   // the tasks on a tile, each counted once however many of its goals it shows on
   const tileTasks = goals => ({ open: new Set(goals.flatMap(g => g.task_ids || [])).size, late: new Set(goals.flatMap(g => g.task_late_ids || [])).size });
@@ -130,6 +138,6 @@
   const tagClean = v => String(v || '').replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, '').normalize('NFC').replace(/[\s\u0085]+/g, ' ').trim();
   const tagFold = v => tagClean(v).toLowerCase();
 
-  window.TILES = { SOURCES, SIGNS, STARTS, HOWS, ADDED, TODO, LEAD_BY, PEOPLE_BY, word, leadNone, peopleNone, readBack, panelOn, hasAddress, startOf, isReport, sourceOf, isOpen, findIn, addedIn, homeIs, leadFits, leadOrder, leadTiles, tileTasks,
+  window.TILES = { SOURCES, SIGNS, STARTS, HOWS, ADDED, TODO, LEAD_BY, PEOPLE_BY, word, leadNone, peopleNone, readBack, panelOn, hasAddress, startOf, isReport, sourceOf, isOpen, findIn, addedIn, homeIs, leadFits, dated, dateOf, dateWord, leadOrder, leadTiles, tileTasks,
     peopleFits, peopleAll, interestOf, peopleOrder, initials, suggest, toSuggest, tagClean, tagFold };
 })();
