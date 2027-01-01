@@ -1,6 +1,7 @@
 import { PDFDocument, rgb, PDFFont, PDFPage, setCharacterSpacing, setWordSpacing, setCharacterSqueeze, setTextRise } from "npm:pdf-lib@1.17.1";
 import fontkit from "npm:@pdf-lib/fontkit@1.1.1";
 import "../onboarding/src/fee-core.js";
+import "../onboarding/src/warm-core.js";
 
 // Builds the full agency agreement: Tim's v3.15 template with page 1 filled in and boxes ticked,
 // all standard terms, then schedules and an execution record with signatures.
@@ -255,7 +256,10 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
   row("Property", ag.address);
   row("Type", a.pType); row("Bedrooms / bathrooms", `${a.pBed || "?"} / ${a.pBath || "?"}`);
   row("Floor / land area", `${a.pFloor || "?"} m² / ${a.pLand || "?"} m²`); row("Year built", a.pYear);
-  row("Construction", a.pBuild); row("Parking", a.pPark); row("Heating and insulation", a.pHeat);
+  row("Construction", a.pBuild); row("Parking", a.pPark);
+  // 133: insulation, heating and windows, each on its own line. An agreement with none of those answers reads exactly as it always did
+  const warm = (globalThis as any).WARM.rows(a) as [string, string[]][] | null;
+  if (warm) warm.forEach(([k, l]) => S.lines(k, l)); else row("Heating and insulation", a.pHeat);
   row("Chattels included", (a.chattels || []).join(", ") + (a.chatOther ? `. ${a.chatOther}` : ""));
   row("Work done and consents", a.work === "yes" ? a.workDetail : a.work === "no" ? "None known to the Client" : "");
   row("Weathertightness", a.wt === "yes" ? a.wtDetail : a.wt === "no" ? "No issues known to the Client" : "");
@@ -485,6 +489,8 @@ class Sched {
     this.y -= lines.length * 12 + 4;
     this.p.drawLine({ start: { x: 50, y: this.y + 1 }, end: { x: W - 50, y: this.y + 1 }, thickness: 0.4, color: rgb(0.88, 0.86, 0.83) }); this.y -= 8;
   }
+  // one heading with several lines under it, each wrapped by itself
+  lines(k: string, v: string[]) { this.kv(k, v.join("\n")); }
   para(s: string, size = 9, color = BLACK) { const lines = wrap(s, this.F, size, W - 100); this.need(lines.length * (size + 3) + 6); lines.forEach((l) => { this.p.drawText(l, { x: 50, y: this.y, size, font: this.F, color }); this.y -= size + 3; }); this.y -= 6; }
   bullet(s: string) { const lines = wrap(s, this.F, 9, W - 120); this.need(lines.length * 12 + 2); lines.forEach((l, i) => { if (i === 0 && !/^[✓☐]/.test(s)) this.p.drawText("•", { x: 56, y: this.y, size: 9, font: this.F, color: BLACK }); this.p.drawText(l, { x: 68, y: this.y, size: 9, font: this.F, color: BLACK }); this.y -= 12; }); this.y -= 2; }
   money(name: string, detail: string, amount: string, bold = false) {
