@@ -364,7 +364,7 @@ hr.soft { border: none; border-top: 1px solid var(--line); margin: 24px 0; }
 .ichip input:checked + span { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent) inset; }
 .ichip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* 133: insulation, heating and windows */
-.wm-all > h3 { margin: 18px 0 8px; }
+.wm-all > div > h3 { margin: 18px 0 8px; }
 .wm + .wm { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
 .wm-q { font-weight: 600; margin-bottom: 8px; }
 .wm .ichip { min-height: 44px; } .wm .ichip span { padding: 8px 12px; }
@@ -3054,6 +3054,9 @@ button.ps-row:hover { border-color: var(--accent); }
   #ofForm > :is(h1, p), #drLib > p { max-width: 760px; } #ofForm > .toolbar, #drLib > :is(.toolbar, .agent-flag) { justify-self: start; }
   .dy-go { max-width: 380px; } .dy-go + .dy-mid { text-align: left; } .dy-two { max-width: 760px; } #dyAcc .btn.primary { max-width: 380px; }
   .wg > .card:only-child { max-width: 760px; grid-column: 1 / -1; width: 100%; }
+  /* the quick listing: insulation and windows on the left, heating beside them */
+  .wm-two > .wm-all { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 32px; align-items: start; }
+  .wm-two > .wm-all > * { min-width: 0; grid-column: 1; } .wm-two > .wm-all > .wm-heat { grid-column: 2; grid-row: 1 / span 3; }
   .wf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; }
   .ag-top, .ag-two { column-gap: 16px; }
   .ag-top { align-items: stretch; }
@@ -18344,9 +18347,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         <details class="sg-fold"${shut(act)}><summary>A trust or company, someone acting for them, or GST</summary><div class="choices">${[['Owners', 'They own it personally'], ['Trustee', 'As trustees of a trust'], ['Director', 'As directors of a company'], ['Authorised signatory, agent or attorney', 'On someone else\'s behalf']].map(([v, t]) => H.TF.radio('an', 'capacity', v, t, '', 'Owners')).join('')}</div>
           <div data-treveal="an:capacity:Trustee|Director|Authorised signatory, agent or attorney">${H.TF.text('an', 'entity', 'Name of the trust, company or person they act for')}</div><div class="f">GST registered for this sale?</div><div class="choices two">${H.TF.radio('an', 'gst', 'no', 'No', '', 'no')}${H.TF.radio('an', 'gst', 'yes', 'Yes', '', 'no')}</div><div data-treveal="an:gst:yes">${H.TF.text('an', 'gstNo', 'GST number', { im: 'numeric' })}</div></details>
         <div class="card qk-qs">${QS.map(([k, q, more, dl]) => `<div class="qk-q" role="radiogroup" aria-labelledby="qq_${k}"><span id="qq_${k}"><strong>${q}</strong><span class="small">${more}</span></span><div class="ipick two choices">${radio(k, 'no', 'No')}${radio(k, 'yes', 'Yes')}</div></div><div data-treveal="an:${k}:yes">${H.TF.area('an', k + 'Detail', dl)}</div>`).join('')}</div>
-        ${window.WARMUI.on(T.ag, an) ? window.WARMUI.html('an', an) : ''}<div id="tPump"></div>
-        <details class="sg-fold" id="qtWait"><summary>Can wait</summary><div class="qk-wait">${[['rooms', 'Rooms and sizes'], ['title', 'Title reference'], ['mkt', 'Marketing'], ['buyers', 'Interested buyers'], ['access', 'Access notes']].map(([k, t]) => `<button class="btn link" type="button" data-qkchg="${k}">${t}</button>`).join('')}${H.plink(`properties/${T.ag.property_id}`, 'Photos', 'btn link')}${H.plink(`properties/${T.ag.property_id}/appraisal/new`, 'Questionnaire', 'btn link')}</div></details>
-        </div></div>`;
+        </div></div>
+        ${window.WARMUI.on(T.ag, an) ? `<div class="wm-two">${window.WARMUI.html('an', an)}</div>` : ''}<div id="tPump"></div>
+        <details class="sg-fold" id="qtWait"><summary>Can wait</summary><div class="qk-wait">${[['rooms', 'Rooms and sizes'], ['title', 'Title reference'], ['mkt', 'Marketing'], ['buyers', 'Interested buyers'], ['access', 'Access notes']].map(([k, t]) => `<button class="btn link" type="button" data-qkchg="${k}">${t}</button>`).join('')}${H.plink(`properties/${T.ag.property_id}`, 'Photos', 'btn link')}${H.plink(`properties/${T.ag.property_id}/appraisal/new`, 'Questionnaire', 'btn link')}</div></details>`;
     }
     function tableBind(T) {
       H.warm(() => { T.an.chattels = (T.an.chattels || []).filter(x => x !== 'Heat pump'); $('[data-qkrow="stays"] strong').textContent = T.an.chattels.concat(T.an.chatOther ? [T.an.chatOther] : []).join(', ') || 'Nothing listed'; });
@@ -20570,8 +20573,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
   const read = an => (W.rows(an) || []).map(([h, l]) => `<div class="fact"><div class="k">${esc(h)}</div><div class="v" style="font-weight:400" translate="no">${l.map(esc).join('<br>')}</div></div>`).join('');
   function html(mark, an, o) {
     if ((o || {}).locked) return `<div class="card tight facts">${read(an) || '<p class="small">Not answered</p>'}</div>`; const p = k => part(mark, k, an);
-    return `<div class="wm-all"><h3>Insulation</h3><div class="card tight">${W.INS.map(p).join('')}</div><h3>Heating</h3><div class="card tight">${p('hHeat')}</div><h3>Windows</h3><div class="card tight">${p('hWin')}</div>
-      <label class="f" for="wm_note">Anything else? <span class="opt">(optional)</span></label><input type="text" id="wm_note" data-${mark}="pHeat" value="${esc((an || {}).pHeat || '')}"></div>`;
+    return `<div class="wm-all"><div><h3>Insulation</h3><div class="card tight">${W.INS.map(p).join('')}</div></div><div class="wm-heat"><h3>Heating</h3><div class="card tight">${p('hHeat')}</div></div><div><h3>Windows</h3><div class="card tight">${p('hWin')}</div></div>
+      <div><label class="f" for="wm_note">Anything else? <span class="opt">(optional)</span></label><input type="text" id="wm_note" data-${mark}="pHeat" value="${esc((an || {}).pHeat || '')}"></div></div>`;
   }
   // "c. 2016" is about 2016. "Before 1978" isn't, so it says nothing (their own words can), and nothing has been done yet next year
   const aYear = x => { const y = (/^\s*(?:(?:c|ca|circa|about|around|approx|roughly)\b\.?|~)?\s*(\d{4})\s*$/i.exec(x) || ['', ''])[1]; return +y > new Date().getFullYear() ? '' : y; };

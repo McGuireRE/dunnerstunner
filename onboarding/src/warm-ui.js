@@ -37,8 +37,8 @@
   const read = an => (W.rows(an) || []).map(([h, l]) => `<div class="fact"><div class="k">${esc(h)}</div><div class="v" style="font-weight:400" translate="no">${l.map(esc).join('<br>')}</div></div>`).join('');
   function html(mark, an, o) {
     if ((o || {}).locked) return `<div class="card tight facts">${read(an) || '<p class="small">Not answered</p>'}</div>`; const p = k => part(mark, k, an);
-    return `<div class="wm-all"><h3>Insulation</h3><div class="card tight">${W.INS.map(p).join('')}</div><h3>Heating</h3><div class="card tight">${p('hHeat')}</div><h3>Windows</h3><div class="card tight">${p('hWin')}</div>
-      <label class="f" for="wm_note">Anything else? <span class="opt">(optional)</span></label><input type="text" id="wm_note" data-${mark}="pHeat" value="${esc((an || {}).pHeat || '')}"></div>`;
+    return `<div class="wm-all"><div><h3>Insulation</h3><div class="card tight">${W.INS.map(p).join('')}</div></div><div class="wm-heat"><h3>Heating</h3><div class="card tight">${p('hHeat')}</div></div><div><h3>Windows</h3><div class="card tight">${p('hWin')}</div></div>
+      <div><label class="f" for="wm_note">Anything else? <span class="opt">(optional)</span></label><input type="text" id="wm_note" data-${mark}="pHeat" value="${esc((an || {}).pHeat || '')}"></div></div>`;
   }
   // "c. 2016" is about 2016. "Before 1978" isn't, so it says nothing (their own words can), and nothing has been done yet next year
   const aYear = x => { const y = (/^\s*(?:(?:c|ca|circa|about|around|approx|roughly)\b\.?|~)?\s*(\d{4})\s*$/i.exec(x) || ['', ''])[1]; return +y > new Date().getFullYear() ? '' : y; };
