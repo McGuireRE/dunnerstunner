@@ -243,8 +243,8 @@ const GUIDES = { sale_purchase: { file: 'rea-sale-purchase-guide-2022-en.pdf', v
     await q.fill('#tPeople [data-pk=legal_name]', 'Testy Ann Vendor'); await q.fill('#tPeople [data-pk=email]', 'testy@example.com');
     await q.click('#tAddP'); await q.fill('#tPeople [data-i="1"] [data-pk=legal_name]', 'Second Vendor'); await q.fill('#tPeople [data-i="1"] [data-pk=email]', 'second@example.com');
     await tk('[data-an=titleOk]'); await q.fill('#t_ask', '750000'); await q.fill('#t_pBed', '3'); await q.fill('#t_pBath', '1');
-    for (const k of ['work', 'wt', 'meth', 'def']) await tk(`input[name=t_an_${k}][value=no]`);
-    await q.click('#next'); await q.waitForTimeout(400); await q.fill('#t_flat', '10000'); await q.fill('#t_pct', '3.5');
+    for (const k of ['work', 'wt', 'meth', 'def']) await tk(`input[name=t_an_${k}][value=no]`); await require('./warm-kit.js').notSure(q);
+    await q.click('#next'); await q.waitForTimeout(400); await q.click('#tFeeHow summary'); await q.selectOption('#t_aboveType', 'pct'); await q.fill('#t_flat', '10000'); await q.fill('#t_thr', '250000'); await q.fill('#t_pct', '3.5');
     await tk('input[name=t_an_prior][value=yes]'); await q.waitForTimeout(100);
     await q.fill('#tPrior .pa:nth-child(1) [data-pa=agency]', 'Example Realty Ltd'); await q.fill('#tPrior .pa:nth-child(1) [data-pa=agent]', 'Sam Example'); await q.fill('#tPrior .pa:nth-child(1) [data-pa=dated]', '3 August 2026'); await q.fill('#tPrior .pa:nth-child(1) [data-pa=email]', 'sam@example.com');
     await q.click('#tAddPA'); await q.fill('#tPrior .pa:nth-child(2) [data-pa=agency]', 'Another Homes'); await q.selectOption('#tPrior .pa:nth-child(2) [data-pa=kind]', 'General agency');

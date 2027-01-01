@@ -255,7 +255,7 @@ const expect = (c, m) => { if (!c) errs.push(m); };
       expect((chosen('garaging') || [])[0] === '2' && (rooms.find(x => x.base === 'garage') || {}).cars === 2, tag + ': the garage\'s cars and garaging: ' + JSON.stringify(chosen('garaging')));
       expect(JSON.stringify((chosen('extra_spaces') || [])[0]) === '["Sleepout"]', tag + ': extra spaces from the rooms: ' + JSON.stringify(chosen('extra_spaces')));
       expect((chosen('pPark') || [])[0] === 'Double garage' && d.properties.find(x => x.id === 'P1').description.pPark === 'Double garage', tag + ': Parking on the file from the garage: ' + JSON.stringify(chosen('pPark')));
-      expect((chosen('pHeat') || [])[0] === 'Heat pump', tag + ': Heating from the rooms\' features: ' + JSON.stringify(chosen('pHeat')));
+      expect(/^Heat pump \(/.test((chosen('hHeat') || [])[0] || '') && !chosen('pHeat'), tag + ': Heating, with its rooms, from the rooms\' features: ' + JSON.stringify([chosen('hHeat'), chosen('pHeat')]));
       // review, 4 Dec: carried on from another device (the visit read from the server), a change to the garage keeps its cars
       await p.evaluate(() => new Promise(r => { const q = indexedDB.deleteDatabase('mre-fv'); q.onsuccess = q.onerror = q.onblocked = () => r(); }));
       await p.goto(PB + `properties/P1/first-visit/${vid}/rooms`); await wait(1800);

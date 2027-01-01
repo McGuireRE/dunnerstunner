@@ -182,6 +182,9 @@ expect(!hf.some(x => ['owners_relab', 'capital_value', 'pBed', 'pHeat'].includes
 expect(hf.some(x => x.key === 'pLand' && x.value === '650 m²') && hf.some(x => x.key === 'outlook' && x.value === 'Harbour, City') && !hf.some(x => ['pFloor', 'pBath'].includes(x.key)), 'figures formatted; unknown and blank left out');
 expect(NEW.homeFacts(facts, null)[0].key !== 'rooms', 'no room calls yet: no rooms line');
 
+const note = { key: 'pHeat', value: 'Two heat pumps', value_id: 'w1', source: 'tim' }, has = (...l) => NEW.homeFacts([note].concat(l), null).some(x => x.key === 'pHeat');
+expect(has() && has({ key: 'hCeil', value: 'Yes', value_id: 'w2', source: 'tim' }) && !has({ key: 'hHeat', value: 'Heat pump', value_id: 'w3', source: 'agreement' }), 'the older heating words stand until Heating has an answer of its own (133)');
+
 // ── 7. the wording guard over what Tim ticked ──
 const asIs = JSON.parse(JSON.stringify(FULL)); asIs.home.ad.body = 'Sold as is, where is.';
 expect(/current condition/.test(NEW.checkSections(asIs)), 'a ticked advertisement saying "as is" is refused');

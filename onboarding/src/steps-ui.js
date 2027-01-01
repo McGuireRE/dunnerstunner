@@ -61,8 +61,8 @@
       const chk = n === S.CHECK, s = S.step(n), sec = S.secKeys(n).length > 0 && !(tpl && n === 2), more = extra[n], x = tpl || !more ? '' : typeof more === 'function' ? more(r) : more, nx = S.near(n, 1, tpl), bk = S.near(n, -1, tpl), body = '<div id="stBody"><div class="loading">Loading...</div></div>', secs = sec ? '<div id="stSec"><div class="loading">Loading...</div></div>' : '';
       H.header(chk || tpl ? S.nameOf(n, tpl) : `Step ${n} of ${S.LAST}`, '', chk ? 100 : Math.round(n / (S.LAST + 1) * 100)); document.body.classList.remove('apv-present');
       H.main().innerHTML = `<div class="view-pad st" id="stPage" data-n="${n}"><nav class="st-side" aria-label="The steps"><ol class="st-list">${listHTML(r, tpl, n)}</ol></nav><div class="st-main"><span class="agent-flag af-plain">Only you see this</span><p class="small st-at">${tpl ? 'Template: ' : ''}<span translate="no">${esc(titleOf(r, tpl))}</span></p><h1>${esc(S.nameOf(n, tpl))}</h1>
-        ${chk ? tpl ? '' : checkHTML(r) : tpl ? '' : `<p class="lede">${esc(s.what)}</p>`}${x}
-        ${chk && !tpl ? `<details class="pfold" id="stMore"><summary><span class="pfold-t">Private notes</span><small class="pfold-f">Headings and order too</small></summary><div class="pfold-b">${body}</div></details>` : n === 1 ? body + secs : secs + body}
+        ${chk ? tpl ? '' : checkHTML(r) : tpl ? '' : `<p class="lede">${esc(s.what)}</p>`}${n === 1 ? '' : x}
+        ${chk && !tpl ? `<details class="pfold" id="stMore"><summary><span class="pfold-t">Private notes</span><small class="pfold-f">Headings and order too</small></summary><div class="pfold-b">${body}</div></details>` : n === 1 ? body + x + secs : secs + body}
         <div id="stMsg" role="status"></div></div></div>`;
       const shell = $('#stPage'), go = p => H.portalNav(p);
       H.actions(true, 'Back', chk ? tpl ? 'Done' : S.missing(r).length ? `Go to step ${S.missing(r)[0].n}` : 'On to send' : tpl ? 'Next' : 'Looks right, next'); H.chrome();

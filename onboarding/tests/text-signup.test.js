@@ -28,7 +28,7 @@ const NAMES = ['Rbvale', 'Saint Rbclair', 'Rbhill', 'Rbdale'].concat(Array.from(
 const counts = Object.fromEntries(NAMES.map((n, i) => [n, 3 + i])), groups = [{ name: 'Rbhill suburbs', suburbs: ['Rbdale', 'Rbhill'] }];
 const rows = NAMES.flatMap((n, k) => [0, 1, 2].map(i => [`00000000-0000-4000-8000-${String(k * 3 + i + 1).padStart(12, '0')}`, `${i + 1} Rb${k} Street`, n, day(5 + i * 20), 500000 + k * 9000 + i * 20000, 3, 110, 500, 20, 0]));
 const look = { header: null, review: null, contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', about: { heading: 'About Rb', body: 'Rb has sold homes for years.' } } };
-const ASK = { heading: 'Know what\'s sold near you', line: 'A short text when a sale is published in the suburbs you choose, with a link to see the home and its price.', note: 'Sales are published after the agent records them, so a text can come days or weeks after the sold sign.', button: 'Text me about sales near me',
+const ASK = { heading: 'Know what\'s sold near you', line: 'The Saturday Sales Summary: one text a week, at about 11am, with the new sales published in the suburbs you choose and a link to see one and its price.', note: 'No new sales, no text. Sales are published after the agent records them, so a text can come days or weeks after the sold sign.', button: 'Text me about sales near me',
   words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
 // what a text's link gives (the fake door keeps the database's wall: nothing but this to someone with no proven email)
 const ETOK = 'E'.repeat(43), OTHER = 'O'.repeat(43), CODES = { several: 'Rb_code-0001', one: 'Rb_code-0002', first: 'Rb_code-0003', gone: 'Rb_code-0004', call: 'Rb_code-0005', older: 'Rb_code-0006', nophoto: 'Rb_code-0008' };
@@ -65,7 +65,7 @@ function fake(b) {
   if (own78 && b.action === 'texts' && b.token === ETOK) { if (b.stop) { tx = Object.assign({}, tx, { state: 'stopped', checked: false }); return { ok: true, texts: as(ETOK) }; } if (tx.state === 'stopped') return { ok: false, reason: 'phone_only' }; }
   if (b.action === 'report' && errOnce) { errOnce = false; return { ok: false, reason: 'error' }; }
   if (own78 && b.action === 'report' && b.token === ETOK && mailed) { const mine = b.mine === TOK; return Object.assign({ ok: true, first_name: 'Robin', from: day(365), to: today, rows, groups, look, more, texts: as(mine ? TOK : ETOK) }, mine ? { mine: true } : {}); }
-  if (b.action === 'texts') { if (b.stop) tx = Object.assign({}, tx, { state: 'stopped', checked: false }); else tx = Object.assign({}, tx, { state: 'on', suburbs: b.suburbs, suburb: b.suburbs[0] }); return { ok: true, texts: tx }; }
+  if (b.action === 'texts') { if (b.hour) { if (+b.hour === 15) return { ok: false, reason: 'closed' }; tx = Object.assign({}, tx, { hour: +b.hour }); return { ok: true, texts: tx }; } if (b.stop) tx = Object.assign({}, tx, { state: 'stopped', checked: false }); else tx = Object.assign({}, tx, { state: 'on', suburbs: b.suburbs, suburb: b.suburbs[0] }); return { ok: true, texts: tx }; }
   if (b.action === 'report' && b.token === TOK && wall) return Object.assign({ ok: true, limited: true, from: day(365), to: today }, own);
   if (b.action === 'report' && b.token === ETOK && !mailed) return { ok: false, reason: 'closed' };
   if (b.action === 'report') return b.token === TOK || b.token === ETOK || b.token === OTHER ? { ok: true, first_name: b.token === OTHER ? 'Otherby' : 'Robin', from: day(365), to: today, rows, groups, look, more, consent_ask: { button: 'Yes, send me the update', note: 'By email.' }, texts: tx } : { ok: false, reason: 'closed' };
@@ -88,7 +88,7 @@ const rjs = read('onboarding/src/sales-report.js');
 expect(!/const redraw|tx-list|txFind"/.test(rjs), 'the report no longer has a picker of its own');
 for (const [n, h] of [['page', pageT], ['forwarding page', pageF]]) {
   expect(!/\u2014|\u2013/.test(h) && !/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(h), n + ': no dashes, no email address');
-  expect(/og:title" content="Know what's sold near you"/.test(h) && /<title>Know what's sold near you · McGuire Real Estate</.test(h) && /og:image:alt" content="Know what's sold near you: /.test(h) && (h.match(/content="A short text when a sale is published in the Dunedin suburbs you choose, /g) || []).length === 2 && /og:image" content="https:\/\/portal\.dunnerstunner\.co\.nz\/sale-texts\/share\.jpg"/.test(h) && /og:image:width" content="1200"/.test(h) && /twitter:card" content="summary_large_image"/.test(h)
+  expect(/og:title" content="Know what's sold near you"/.test(h) && /<title>Know what's sold near you · McGuire Real Estate</.test(h) && /og:image:alt" content="Know what's sold near you: /.test(h) && (h.match(/content="The Saturday Sales Summary: one text a week, at about 11am, with the new sales published in the Dunedin suburbs you choose /g) || []).length === 2 && /og:image" content="https:\/\/portal\.dunnerstunner\.co\.nz\/sale-texts\/share\.jpg"/.test(h) && /og:image:width" content="1200"/.test(h) && /twitter:card" content="summary_large_image"/.test(h)
     && /rel="canonical" href="https:\/\/portal\.dunnerstunner\.co\.nz\/sale-texts\/"/.test(h), n + ': the share preview, with its picture by its full address');
 }
 // (090, Tim, 25 December 2026: "not promise them the impossible") never again, anywhere public
@@ -172,7 +172,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     let t = await words(p);
     expect(t.includes(ASK.heading) && flat(t).includes(ASK.line + ' ' + ASK.note) && t.includes(ASK.words) && (await p.textContent('#suGo')) === ASK.button, 'page: the heading, the line, the small line, the button and the consent words are the database\'s own');
     expect(/Choose as many as you like/.test(t) && /What a text looks like/.test(t) && /Reply STOP to end\./.test(t) && !/\$\s?\d/.test(t), 'page: how many to choose, an example text, and no price anywhere');
-    expect(/Sale published in [A-Z][\w ]+: 12 Sample Street, sold 14 December\. See the home and its price: \(your link\)/.test(t), 'page: the example text\'s new words');
+    expect(/Saturday Sales Summary\. Sale published in [A-Z][\w ]+: 12 Sample Street, sold 14 December\. See the home and its price: \(your link\)/.test(t), 'page: the example text\'s new words');
     expect(/Thinking about your own home\? Ask Rb for a free appraisal: call or text 021 000 0000, or email rb-agent@example\.com\./.test(t) && (await p.getAttribute('#askTim a', 'href')) === 'tel:0210000000', 'page: the free appraisal line, with the public ways to reach Tim');
     expect(/Each text has a link to the home and its price\./.test(t) && !/link to the Dunedin Sales Report|in your (sales )?report/.test(t), 'page: nothing promises the report with the text');
     expect(t.includes('Rb Agent at McGuire Real Estate keeps your details to send you these texts, and may call you to follow up.'), 'page: said plainly that Tim may call');
@@ -560,14 +560,25 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
 
     // "Your texts are on"
     ({ ctx, p, perr } = await go(CODES.first)); t = (await p.innerText('#own')).replace(/\s+/g, ' ');
-    expect(await view(p) === 'on' && /^Your texts are on, Robin We'll text you when a sale in Rbvale or Saint Rbclair is published\. Each text opens that home, with its price\. Change suburbs Stop texts Would you like to see more\?/.test(t) && !/isn't on our list/.test(t) && !(await p.$('#forget')), 'texts on: ' + t);
+    expect(await view(p) === 'on' && /^Your texts are on, Robin Your Saturday Sales Summary comes at about 11am if there are new sales published in Rbvale or Saint Rbclair\. Each text opens one home, with its price\. Change suburbs Stop texts Would you like to see more\?/.test(t) && !/isn't on our list/.test(t) && !(await p.$('#forget')), 'texts on: ' + t);
     await p.click('#txChange'); await p.waitForSelector('#txSave'); expect((await picked(p)).join() === 'Rbvale,Saint Rbclair', 'change suburbs: theirs are chosen');
     await p.click('#txClear'); await p.click('#txSave'); expect(/at least one suburb/.test(await p.textContent('#txErr')) && !of('texts').length, 'change suburbs: at least one');
-    await p.check('#txList input[value="Rbsub A"]'); await p.check('#txList input[value="Rbhill suburbs"]'); await p.click('#txSave'); await p.waitForFunction(() => /a sale in Rbsub A or Rbhill suburbs is published\./.test(document.querySelector('#own').textContent));
+    await p.check('#txList input[value="Rbsub A"]'); await p.check('#txList input[value="Rbhill suburbs"]'); await p.click('#txSave'); await p.waitForFunction(() => /new sales published in Rbsub A or Rbhill suburbs\./.test(document.querySelector('#own').textContent));
     expect(of('texts')[0].suburbs.join() === 'Rbsub A,Rbhill suburbs' && of('texts')[0].mobile === '' && of('texts')[0].token === TOK, 'change suburbs: saved');
     await p.click('#txStop'); await p.waitForSelector('#txStart'); t = await p.innerText('#own'); expect(/Your texts are off, Robin\s+We won't text you about sales\./.test(t) && t.includes('For Rbsub A and Rbhill suburbs. ' + ASK.words) && await p.isVisible('#seeMore'), 'stopped: off, and how to turn them back on, with the consent words: ' + t);
     await shot(p, 'open_off_390'); await p.click('#txStart'); await p.waitForSelector('#txStop'); expect(of('texts').length === 3 && of('texts')[2].suburbs.join() === 'Rbsub A,Rbhill suburbs', 'and back on');
     await p.click('#txChange'); await p.click('#txCancel'); expect(await p.isVisible('#txStop') && of('texts').length === 3, 'cancel: nothing changed');
+    // 131: the time. None offered by a door from before it (above); else five, 11am to start with, one tap each, and the line says the new one
+    expect(!(await p.$('#txTimes')), '131: no times from an older door'); await ctx.close();
+    ({ ctx, p, perr } = await go(CODES.first, { set: () => { tx.hours = [9, 11, 13, 15, 17]; tx.hour = 11; } }));
+    { const now = () => p.$eval('#txTimes [aria-pressed="true"]', e => e.textContent), all = await p.$$eval('#txTimes button', x => x.map(e => e.textContent).join());
+      expect(all === '9am,11am,1pm,3pm,5pm' && await now() === '11am' && !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)), '131: five times, 11am chosen: ' + all);
+      await shot(p, 'open_times_390'); await p.click('#txTimes [data-hour="17"]'); await p.waitForFunction(() => /comes at about 5pm if/.test(document.querySelector('#own').textContent));
+      const c = of('texts'); expect(c.length === 1 && c[0].hour === '17' && !('suburbs' in c[0]) && !('mobile' in c[0]) && await now() === '5pm' && /Saved\./.test(await p.textContent('#own')) && await p.evaluate(() => document.activeElement.dataset.hour) === '17', '131: 5pm kept, and said: ' + JSON.stringify(c));
+      await p.click('#txTimes [data-hour="15"]'); await p.waitForSelector('#own .err'); expect(await now() === '5pm' && !/Saved\./.test(await p.textContent('#own')), '131: one that could not be kept says so, and the time stays'); }
+    await ctx.close(); ({ ctx, p, perr } = await go(CODES.one, { set: () => { tx.hours = [9, 11, 13, 15, 17]; tx.hour = 11; } })); await p.click('#txTime'); await p.waitForSelector('#txTimes'); expect(await view(p) === 'on' && !perr.length, '131: the home a text opens leads to the times: ' + perr.join(' | '));
+    await ctx.close(); ({ ctx, p, perr } = await go(CODES.one, { set: () => { tx.hours = [9, 11, 13, 15, 17]; tx.hour = 11; tx.state = 'stopped'; } })); expect(!(await p.$('#txTime')), '131: not once stopped');
+    await ctx.close(); ({ ctx, p, perr } = await go(CODES.first));
     // the free appraisal line: one tap, the same call
     await p.click('#invGo'); await p.waitForFunction(() => /Thanks\. Rb will call you soon\./.test(document.querySelector('#own').textContent)); expect(of('more').length === 1 && JSON.stringify(Object.assign({}, of('more')[0], { at: 0 })) === JSON.stringify({ at: 0, action: 'more', token: TOK, call: true, about: 'appraisal' }) && !(await p.$('#invGo')), 'the appraisal line: one tap, one call: ' + JSON.stringify(of('more')));
     expect(!perr.length, 'texts on: no page errors: ' + perr.join(' | ')); await ctx.close();

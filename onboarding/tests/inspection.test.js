@@ -197,7 +197,7 @@ const TIM = ['agent-1', 'hello@timmcguire.co.nz'];
   // 9. property facts flow into a new agreement's page 1
   await p.click('tr[data-prop]:has-text("9 Test Road")'); await p.waitForTimeout(600);
   await p.click('#pfAgree'); await p.waitForTimeout(600);
-  out.page1 = { type: await p.inputValue('#t_pType'), year: await p.inputValue('#t_pYear'), bed: await p.inputValue('#t_pBed'), heat: await p.inputValue('#t_pHeat'), work: await p.$eval('input[name="t_an_work"][value="yes"]', e => e.checked), wd: await p.inputValue('#t_workDetail'), haz: await p.$eval('[data-tmulti="hazards"][value="Steep driveway or steps"]', e => e.checked) };
+  out.page1 = { type: await p.inputValue('#t_pType'), year: await p.inputValue('#t_pYear'), bed: await p.inputValue('#t_pBed'), heat: await p.inputValue('#wm_note'), work: await p.$eval('input[name="t_an_work"][value="yes"]', e => e.checked), wd: await p.inputValue('#t_workDetail'), haz: await p.$eval('[data-tmulti="hazards"][value="Steep driveway or steps"]', e => e.checked) };
   expect(out.page1.type === 'House' && out.page1.year === '1998' && out.page1.bed === '3' && /Heat pump/.test(out.page1.heat) && out.page1.work && /Deck 2019/.test(out.page1.wd) && out.page1.haz, 'page 1 is filled from the inspection: ' + JSON.stringify(out.page1));
   d = await db(); expect(!d.agreements.some(a => a.address === '9 Test Road, Roslyn'), 'opening page 1 makes nothing until Tim saves');
 

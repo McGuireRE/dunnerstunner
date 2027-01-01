@@ -22,7 +22,7 @@ for(const k of ['work','wt','meth','def']) await tick(`input[name=t_an_${k}][val
 await p.screenshot({path:require('path').join(__dirname,'out','t1.png'),fullPage:true});
 await p.click('#next'); await p.waitForTimeout(400);
 const h2=await p.textContent('h1');
-await p.fill('#t_flat','10000'); await p.fill('#t_pct','3.5'); await p.waitForTimeout(100); const calc=await p.textContent('#tCalcOut');
+await p.click('#tFeeHow summary'); await p.selectOption('#t_aboveType','pct'); await p.fill('#t_flat','10000'); await p.fill('#t_thr','250000'); await p.fill('#t_pct','3.5'); await p.waitForTimeout(100); const calc=await p.textContent('#tCalcOut');
 await p.click('#tAddB'); await p.fill('#tBuyers [data-b=name]','Neighbour Ned'); await tick('#tBuyers [data-b=exclude]');
 await p.screenshot({path:require('path').join(__dirname,'out','t2.png'),fullPage:true});
 await p.click('#next'); await p.waitForTimeout(400);

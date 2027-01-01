@@ -66,7 +66,7 @@ const { makeFetch } = require('./files/council-fixtures.js');
   ok(row(card(c('Leasehold', { status: 'listed', method: 'Auction' }), Y('Freehold'))) === 'Tenure|Leasehold|Freehold|', 'a home for sale too'); ok(row(card(c('Cross-lease'), null)) === 'Tenure|Cross-lease|', 'with no figures of theirs, this home alone');
   ok(/<button[^>]*data-ten="Unit title"/.test(card(c('Unit title'), Y())) && !/<button[^>]*data-ten="Company share"/.test(card(c('Company share'), Y())), 'a tap where there is a line to read');
   const old = card(c('Cross-lease'), Y('Freehold'), 14); ok(!/tenure|apv-ten|Yours is freehold/i.test(old), 'a copy sealed at look 14 has none of it'); ok(!('tenure_source' in A.vendorComp(c('Freehold'))) && A.vendorComp(c('Freehold')).tenure === 'Freehold', 'what a seller may see');
-  ok(A.LOOK === 20 && A.sealedLook({ look: 15 }) === 15, 'look 20 now, and a copy at 15 stays 15');
+  ok(A.LOOK === 21 && A.sealedLook({ look: 15 }) === 15, 'look 21 now, and a copy at 15 stays 15');
 
   // 6. Tim's private note
   const n = (a, b) => { const r = A.tenureNote(a, b); return r.say + ' | ' + r.lines.map(x => x.split(':')[0]).join(','); };

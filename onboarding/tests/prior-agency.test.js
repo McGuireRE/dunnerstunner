@@ -18,11 +18,11 @@ await p.fill('#tAddr','14 Highgate, Maori Hill, Dunedin'); await p.fill('#t_owne
 await p.fill('#tPeople [data-pk=legal_name]','Margaret Anne Smith'); await p.fill('#tPeople [data-pk=pref_name]','Maggie'); await p.fill('#tPeople [data-pk=email]','maggie@example.com');
 await p.click('#tAddP'); await p.fill('#tPeople [data-i="1"] [data-pk=legal_name]','Peter Smith'); await p.fill('#tPeople [data-i="1"] [data-pk=email]','peter@example.com');
 await tick('[data-an=titleOk]'); await p.fill('#t_ask','1150000'); await p.fill('#t_pBed','5'); await p.fill('#t_pBath','2');
-for(const k of ['work','wt','meth','def']) await tick(`input[name=t_an_${k}][value=no]`);
+for(const k of ['work','wt','meth','def']) await tick(`input[name=t_an_${k}][value=no]`); await require('./warm-kit.js').notSure(p);
 await p.screenshot({path:require('path').join(__dirname,'out','t1.png'),fullPage:true});
 await p.click('#next'); await p.waitForTimeout(400);
 const h2=await p.textContent('h1');
-await p.fill('#t_flat','10000'); await p.fill('#t_pct','3.5'); await p.waitForTimeout(100); const calc=await p.textContent('#tCalcOut');
+await p.click('#tFeeHow summary'); await p.selectOption('#t_aboveType','pct'); await p.fill('#t_flat','10000'); await p.fill('#t_thr','250000'); await p.fill('#t_pct','3.5'); await p.waitForTimeout(100); const calc=await p.textContent('#tCalcOut');
 await tick('input[name=t_an_prior][value=yes]'); await p.waitForTimeout(100);
 await p.click('#next'); await p.waitForTimeout(300); const ePrior=await p.textContent('.err');
 await p.fill('#tPrior .pa:nth-child(1) [data-pa=agency]','Smith Realty Ltd'); await p.fill('#tPrior .pa:nth-child(1) [data-pa=agent]','Sam Smith'); await p.fill('#tPrior .pa:nth-child(1) [data-pa=dated]','3 August 2026'); await p.fill('#tPrior .pa:nth-child(1) [data-pa=email]','sam@smithrealty.co.nz');

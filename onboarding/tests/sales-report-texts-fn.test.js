@@ -192,6 +192,7 @@ const path = require('path'), fs = require('fs');
       if (args.p_message !== 'rb-mm-ours' && !args.p_ref) return { data: { ok: true, ours: false }, error: null };   // (review) not a text of ours
       if (args.p_reply === 'rb-stop-nonum') return { data: { ok: true, stop: true, tell_tim: true, log_id: 'rb-log-nonum', tim_email: 'rb-agent@example.com', from: '', words: 'STOP', who: [] }, error: null };
       if (/stop/i.test(args.p_words)) return { data: { ok: true, stop: true, stopped: 1 }, error: null };
+      if (/^(5|9)$/.test(args.p_words)) return { data: { ok: true, time: true, log_id: 'rb-log-t-' + args.p_reply }, error: null };   // 131
       if (args.p_reply === 'rb-again') return { data: { ok: true, again: true }, error: null };
       if (args.p_reply === 'rb-dberr') return { data: null, error: { message: 'timeout' } };
       return { data: { ok: true, stop: false, tell_tim: true, log_id: 'rb-log-r-' + args.p_reply, tim_email: 'rb-agent@example.com', from: args.p_from, words: args.p_words, who: [{ name: 'Jo Rbtest', lead_id: SID }] }, error: null };
@@ -339,6 +340,44 @@ const path = require('path'), fs = require('fs');
   const re = mails.find(m => m[0] === 'sales_report_reply');
   expect(mails.length === 1 && re && re[1].to === 'rb-agent@example.com' && /Jo Rbtest/.test(re[1].subject) && re[1].html.includes('tel:+642999999903') && re[1].html.includes('Can &lt;b&gt;Tim&lt;/b&gt; call me?') && !re[1].html.includes('<b>Tim') && !/\u2014|\u2013/.test(re[1].html),
     'texts_replies: Tim\'s one email: the number, who, and the words (escaped), no dashes');
+  // 131: replies that choose a time: kept, confirmed at MessageMedia, no email to Tim; answered once the list is read, so after a STOP further down it
+  {
+    const keep = inbox, tm = (id, from, words) => ({ id, from, words, at: null, ...ours });
+    inbox = [tm('rb-t1', '+642999999901', '5'), tm('rb-t2', '+642999999903', '9'), tm('rb-t3', '+642999999903', 'STOP')];
+    answer.report_texts_replies_state = a => ({ data: { ok: true, held: false }, error: null });
+    answer.report_text_time_send = a => ({ data: a.p_log === 'rb-log-t-rb-t1' ? { log_id: 'rb-tq-1', to: '+642999999901', body: 'Done. 5pm' } : null, error: null });
+    reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json();
+    const k = calls.map(c => c[0]), order = k.indexOf('report_text_time_send') > k.lastIndexOf('report_texts_reply');
+    expect(j.times === 2 && j.timed === 1 && j.stops === 1 && j.waiting === 0 && j.clean === true && !mails.length && confirmed.join() === 'rb-t1,rb-t2,rb-t3' && order && sent.length === 1 && sent[0].body === 'Done. 5pm' && sent[0].purpose === 'report_time' && sent[0].log_id === 'rb-tq-1',
+      '131 texts_replies: two times kept, the STOP read before any answer, one answer sent (the stopped number gets none): ' + JSON.stringify([j, sent, confirmed]));
+    // the newest of two times from one number is the one kept (whatever order the list has), and answered once
+    inbox = [{ ...tm('rb-t7', '+642999999901', '9'), at: '2027-01-02T01:00:00Z' }, { ...tm('rb-t6', '+642999999901', '5'), at: '2027-01-02T00:00:00Z' }];
+    const asked = []; answer.report_text_time_send = a => { asked.push(a.p_log); return { data: null, error: null }; };
+    reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json();
+    expect(calls.filter(c => c[0] === 'report_texts_reply').map(c => c[1].p_reply).join() === 'rb-t6,rb-t7' && asked.join() === 'rb-log-t-rb-t7', '131 texts_replies: oldest first, one answer a number: ' + asked);
+    // never an answer when the read was not clean (a STOP may be unread), nor before its state is kept
+    inbox = [tm('rb-t8', '+642999999901', '5'), tm('rb-dberr', '+642999999903', 'STOP it')]; const was = answer.report_texts_reply;
+    answer.report_texts_reply = a => a.p_reply === 'rb-dberr' ? { data: null, error: { message: 'timeout' } } : { data: { ok: true, time: true, log_id: 'rb-log-t-' + a.p_reply }, error: null };
+    asked.length = 0; reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json();
+    expect(j.clean === false && j.times === 1 && j.timed === 0 && !asked.length && !sent.length, '131 texts_replies: a STOP that could not be kept: no answer goes: ' + JSON.stringify(j));
+    if (was) answer.report_texts_reply = was; else delete answer.report_texts_reply;
+    inbox = [tm('rb-t9', '+642999999901', '5')]; reset(); await post({ action: 'texts_replies' }, cron);
+    { const k = calls.map(c => c[0]); expect(k.indexOf('report_texts_replies_state') > 0 && k.indexOf('report_text_time_send') > k.indexOf('report_texts_replies_state'), '131 texts_replies: the state is kept before any answer: ' + k); }
+    answer.report_text_time_send = () => ({ data: { tell_tim: true, tim_email: 'rb-agent@example.com', limit: 200 }, error: null });
+    inbox = [tm('rb-t4', '+642999999901', '5')]; reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json();
+    expect(j.times === 1 && j.timed === 0 && !sent.length && mails.length === 1 && mails[0][0] === 'sales_report_texts_cap', '131 texts_replies: at the day\'s limit no answer goes, and Tim hears of the limit: ' + JSON.stringify([j, mails.map(m => m[0])]));
+    answer.report_text_time_send = () => ({ data: null, error: { message: 'timeout' } });
+    inbox = [tm('rb-t5', '+642999999901', '5')]; reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json();
+    expect(j.ok === true && j.clean === true && confirmed.join() === 'rb-t5' && !sent.length, '131 texts_replies: an answer that could not be made stops nothing');
+    answer.report_texts_replies_state = a => ({ data: { ok: true, held: true }, error: null }); answer.report_text_time_send = () => ({ data: { log_id: 'rb-tq-9', to: '+642999999901', body: 'Done' }, error: null });
+    reset(); await post({ action: 'texts_replies' }, cron); expect(!sent.length, '131 texts_replies: texts held: no answer'); delete answer.report_texts_replies_state;
+    delete answer.report_text_time_send; inbox = keep;
+    // the page's tap: the hour alone goes to the database, and nothing is sent
+    answer.report_public_texts = a => ({ data: { ok: true, texts: state('on', { hour: 17, hours: [9, 11, 13, 15, 17] }), send: null }, error: null });
+    reset(); r = await post({ action: 'texts', token: TOK, hour: '17', suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json(); delete answer.report_public_texts;
+    const c = calls.find(x => x[0] === 'report_public_texts');
+    expect(j.ok === true && j.texts.hour === 17 && j.texts.hours.length === 5 && JSON.stringify(c[1].p) === '{"hour":"17"}' && !sent.length, '131 texts: a time picked on the page: ' + JSON.stringify([c && c[1].p, j]));
+  }
   inbox = [{ id: 'rb-3', from: '+642999999903', words: 'Thanks', at: null, ...ours }];
   reset(); mailFail = true; r = await post({ action: 'texts_replies' }, cron); j = await r.json(); mailFail = false;
   expect(j.told === 0 && j.waiting === 1 && !confirmed.length && !calls.some(c => c[0] === 'report_texts_reply_told'), 'texts_replies: Tim\'s email failed: not marked told, not confirmed (told on the next run)');

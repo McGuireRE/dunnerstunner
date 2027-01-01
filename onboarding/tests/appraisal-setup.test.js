@@ -73,7 +73,9 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   const banned = t => { t = BLURB ? String(t).split(BLURB).join('') : String(t); t = t.replace(/Ways to pay[\s\S]*?recommends them on merit\./, '').replace('Request a fee discussion', ''); return /\bas[\s-]+is\b/i.test(t) || /\bfees?\b/i.test(t) || /\bcommissions?\b/i.test(t); };
   // the choice inputs are hidden behind their labels (as across the app): set one as a tap would, with the events the page listens for
   const tick = (p, sel) => p.evaluate(q => { const i = document.querySelector(q); if (!i) throw new Error('no ' + q); if (!i.checked) { i.click(); } }, sel);
-  const pick = (p, name, v) => tick(p, `input[name="${name}"][value="${v}"]`);
+  // the plan is the open list itself (132): a package is a button, and "custom" is the list with no package under it
+  const plan = (p, v) => p.evaluate(k => { const q = s => document.querySelector('#apsPlan ' + s); q(`[data-pkg="${k === 'custom' ? '' : k}"]`).click(); if (k === 'custom') q('[data-tick="photosign"]').click(); }, v);
+  const pick = (p, name, v) => name === 'apsPlan' ? plan(p, v) : tick(p, `input[name="${name}"][value="${v}"]`);
   // fills the set-up with a good standard appraisal; saves; returns the note under the button
   const fillGood = async (p, o) => { o = o || {};
     if (!(await p.$eval('[data-aps-tab="reinz"]', e => e.checked))) await tick(p, '[data-aps-tab="reinz"]');
@@ -88,7 +90,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
     method: (d.querySelector('.apv-method') || {}).textContent || '', bars: w ? Array.from(w.querySelectorAll('.apv-wlab')).map(x => x.textContent) : [], pcts: w ? Array.from(w.querySelectorAll('.apv-wpct')).map(x => +x.textContent.replace('%', '')) : [],
     mark: w && w.querySelector('.apv-wmark') ? w.querySelector('.apv-wmark').textContent : '', on: w ? w.querySelectorAll('.apv-wcol.on').length : 0, sub: w ? w.querySelector('figcaption span').textContent : '',
     steps: Array.from(d.querySelectorAll('.apv-weeks li')).map(x => x.textContent), ways: Array.from(d.querySelectorAll('[data-ways] input')).map(x => x.value + (x.checked ? '*' : '')), mcs: Array.from(d.querySelectorAll('details.apv-mc')).map(x => [x.dataset.method, x.open, x.classList.contains('apv-rec')]),
-    plans: Array.from(d.querySelectorAll('.apv-plan')).map(x => [x.dataset.plan, !!x.querySelector('.apv-tag')]), panel: (d.querySelector('.apv-panel') || {}).textContent || '' }; });
+    plans: Array.from(d.querySelectorAll('[data-plan-box] [data-pkg]')).filter(x => x.dataset.pkg).map(x => [x.dataset.pkg, x.getAttribute('aria-pressed') === 'true']), ticked: d.querySelectorAll('[data-plan-box] [data-tick]:checked').length, back: !!d.querySelector('[data-plan-box] [data-rec]'), panel: (d.querySelector('.apv-panel') || {}).textContent || '' }; });
 
   // ── 1. Ways in: the Appraisals list, the Processes tile, a property file ──
   let A = await mk(390, 'light'), p = A.p;
@@ -129,7 +131,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   out.basis = await p.evaluate(() => Array.from(document.querySelectorAll('input[name="apsBasis"]')).map(i => [i.value, i.checked, i.disabled, i.closest('label').textContent]));
   expect(JSON.stringify(out.basis.map(x => x.slice(0, 3))) === JSON.stringify([['comparables', true, false], ['nocomps', false, true], ['yield', false, true]]) && out.basis.slice(1).every(x => /Coming later/.test(x[3])), 'pricing basis: comparables, then two coming later: ' + JSON.stringify(out.basis));
   expect(await p.$eval('input[name="apsHeader"][value="claude"]', e => e.checked), 'header: Leave it to Claude by default');
-  out.plans = await p.$$eval('input[name="apsPlan"]', l => l.map(i => i.value)); expect(out.plans.join() === 'digital,premium,elite,custom', 'the plans come from the catalogue, with Build your own: ' + out.plans);
+  out.plans = await p.$$eval('#apsPlan .pk-packs [data-pkg]', l => l.map(i => i.dataset.pkg)); expect(out.plans.join() === 'digital,premium,elite' && await p.$eval('#apsPlan [data-tick="photosign"]', x => !!x.offsetParent && !x.checked), 'the list is open, with a button for each package in the catalogue: ' + out.plans);
   expect(!(await side(p)), 'set-up: no sideways scroll at 390 light'); await shot(p, 'setup_390_light');
   // the campaign length is asked every time: nothing chosen yet, so saving says so
   await p.fill('#apsLo0', '520000'); await p.fill('#apsHi0', '575000'); await pick(p, 'apsPlan', 'premium');
@@ -179,7 +181,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(s.mark === '' && !s.method, 'the chart holds for any way of selling, with no marker and no sentence (120): ' + s.mark + ' / ' + s.method);
   expect(s.steps.length === 3 && !/offers are due|tender|auction/i.test(s.steps.join()), 'the weeks ahead hold for any way of selling: ' + s.steps);
   expect(!s.mcs.length && s.ways.join() === 'deadline*,auction,tender,eoi,over,from,ask,negotiation', 'the eight ways to sell, his pick already picked: ' + s.ways);
-  expect(s.plans[0][0] === 'elite' && s.plans[0][1] && s.plans.filter(x => x[1]).length === 1 && s.plans.map(x => x[0]).sort().join() === 'custom,digital,elite,premium', 'the plan Tim picked shows first, marked: ' + JSON.stringify(s.plans));
+  expect(s.plans.filter(x => x[1]).map(x => x[0]).join() === 'elite' && s.plans.map(x => x[0]).sort().join() === 'digital,elite,premium' && s.ticked >= 5, 'the package Tim picked is ticked when it opens, with the others a tap away: ' + JSON.stringify([s.plans, s.ticked]));
   expect(s.panel.includes('head and shoulders above the rest') && s.panel.includes('He lives in Dalmore and knows the buyers who look here'), 'Liberton: the head-and-shoulders line and the Dalmore line: ' + s.panel);
   out.editText = await docText(p);
   expect(!banned(out.editText), 'no "as is", fee or commission on the page');
@@ -187,9 +189,9 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(!(await p.evaluate(() => document.querySelector('#apvDoc').innerText.includes('Weak point'))), 'private notes are not in the appraisal itself');
   expect(!!(await p.$('#apvTools a[data-plink="appraisals/' + fromProp.id + '/steps"]')) && !(await p.$('#apvEdit')), 'Tim\'s tools: change the set-up, no hand-loaded editor');
   expect(!(await side(p)), 'appraisal: no sideways scroll at 390 light'); await shot(p, 'written_390_light');
-  // the plans swipe inside their own strip; the page never scrolls sideways
-  out.strip = await p.evaluate(() => { const s = document.querySelector('.apv-plans'); return { scrolls: s.scrollWidth > s.clientWidth, inside: s.getBoundingClientRect().right <= innerWidth + 0.5 }; });
-  expect(out.strip.scrolls && out.strip.inside, 'plans: a swipeable strip within the page: ' + JSON.stringify(out.strip));
+  // the open list fits the page: nothing swipes, and the page never scrolls sideways
+  out.strip = await p.evaluate(() => { const s = document.querySelector('[data-plan-box] .pk'); return { scrolls: s.scrollWidth > s.clientWidth + 18, inside: s.getBoundingClientRect().right <= innerWidth + 0.5 }; });
+  expect(!out.strip.scrolls && out.strip.inside, 'the list fits the page: ' + JSON.stringify(out.strip));
 
   // ── 4. Each campaign length changes the wave; each method changes the marker and the steps ──
   const viaSetup = async o => { await p.goto(PB + 'appraisals/' + fromProp.id + '/setup'); await wait(p, 700); const n = await fillGood(p, o); await p.goto(PB + 'appraisals/' + fromProp.id); await wait(p, 700); return [n, await docInfo(p)]; };
@@ -203,7 +205,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(s.bars.length === 6 && s.bars[4] === 'Week 5' && s.pcts.reduce((a, x) => a + x, 0) === 80 && s.pcts[0] >= s.pcts[4] && s.mark === '', 'five weeks with expressions of interest: ' + JSON.stringify(out.weeks));
   [n, s] = await viaSetup({ camp: 'standard', method: 'negotiation', plan: 'custom' }); out.nego = [s.mark, s.on, s.steps, s.sub, s.plans[0]];
   expect(s.mark === '' && s.on === 0 && /About 80% of interested buyers visit in the first 4 weeks/.test(s.sub), 'negotiation: the same chart and weeks: ' + JSON.stringify(out.nego));
-  expect(s.plans[0][0] === 'custom' && s.plans[0][1], 'Build your own picked: it shows first, marked');
+  expect(!s.plans.some(x => x[1]) && s.ticked === 2, 'a list of his own, with no package: ticked as he ticked it: ' + s.ticked);
   // one week by negotiation reads "the first week", never "the first 1 weeks"
   [n, s] = await viaSetup({ camp: 'weeks', weeks: 1, method: 'negotiation' }); out.oneWeek = s.sub;
   expect(/visit in the first week\b/.test(s.sub) && !/first 1 weeks/.test(await docText(p)), 'one week: plain wording: ' + s.sub);
@@ -228,7 +230,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
 
   // ── 6. Present and print (098: the question boxes are the only controls, and Finish in the top bar is the way out) ──
   await p.goto(PB + 'appraisals/' + fromProp.id + '/present'); await wait(p, 900);
-  out.present = await p.evaluate(() => ({ controls: [...document.querySelectorAll('#main input, #main select, #main textarea, #main button:not([data-apv-nav]):not([data-theme-toggle])')].filter(x => !x.closest('.qa-box, [data-ways]') ).length, navs: document.querySelectorAll('#main button[data-apv-nav]').length, flag: !!document.querySelector('#main .agent-flag'), tools: !!document.querySelector('#apvTools'),
+  out.present = await p.evaluate(() => ({ controls: [...document.querySelectorAll('#main input, #main select, #main textarea, #main button:not([data-apv-nav]):not([data-theme-toggle])')].filter(x => !x.closest('.qa-box, [data-ways], [data-plan-box]') ).length, navs: document.querySelectorAll('#main button[data-apv-nav]').length, flag: !!document.querySelector('#main .agent-flag'), tools: !!document.querySelector('#apvTools'),
     notes: document.querySelector('#main').innerText.includes('Weak point'), nav: (() => { const n = document.getElementById('pNav'); return !!n && getComputedStyle(n).display !== 'none' && !n.hidden; })(), body: parseFloat(getComputedStyle(document.querySelector('.apv-doc')).fontSize), exit: document.querySelectorAll('.apv-top-row .apv-fin').length === 1 && !document.querySelector('.apv-exit, #apReadGo, #apTimRead') }));
   expect(out.present.controls === 0 && !out.present.flag && !out.present.tools && !out.present.notes && !out.present.nav && out.present.body >= 19 && out.present.exit, 'presentation: no editing, no private notes, no menu, large type: ' + JSON.stringify(out.present));
   expect(out.present.navs >= 3, 'presentation: the only buttons are the sample\'s plan arrows and dots (they move the strip, nothing is saved): ' + out.present.navs);
@@ -237,8 +239,8 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   await p.evaluate(() => window.dispatchEvent(new Event('beforeprint'))); await wait(p, 100);
   await p.emulateMedia({ media: 'print' });
   out.printWays = await p.$$eval('.apv-way', l => l.map(x => x.offsetHeight > 0)); expect(out.printWays.length === 8 && out.printWays.every(Boolean), 'printing shows every way to sell: ' + out.printWays);
-  out.print = await p.evaluate(() => ({ top: getComputedStyle(document.querySelector('header.top')).display, plans: getComputedStyle(document.querySelector('.apv-plans')).flexWrap }));
-  expect(out.print.top === 'none' && out.print.plans === 'wrap', 'print: no top bar, every plan on the page: ' + JSON.stringify(out.print));
+  out.print = await p.evaluate(() => ({ top: getComputedStyle(document.querySelector('header.top')).display, plans: document.querySelectorAll('.apv-packs .apv-card').length, seen: !!document.querySelector('.apv-packs').getClientRects().length, list: !!document.querySelector('.pk').getClientRects().length }));
+  expect(out.print.top === 'none' && out.print.plans >= 2 && out.print.seen && !out.print.list, 'print: no top bar, every package in words: ' + JSON.stringify(out.print));
   await p.emulateMedia({ media: 'screen' });
   await p.click('.apv-fin'); await wait(p, 700);
   expect((await at(p)) === '/portal/appraisals/' + fromProp.id && !(await p.evaluate(() => document.body.classList.contains('apv-present'))), 'finishing goes back to Tim\'s page');
@@ -287,7 +289,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   n = await fillGood(p, { camp: 'larger', method: 'deadline', plan: 'digital' }); expect(/^Saved/.test(n || ''), 'saved in dark: ' + n);
   await p.goto(PB + 'appraisals/AVS'); await wait(p, 800); expect(!(await side(p)), 'appraisal: no sideways scroll at 390 dark'); await shot(p, 'written_390_dark');
   await p.goto(PB + 'appraisals/AVS/present'); await wait(p, 800);
-  out.darkPresent = await p.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, mc: getComputedStyle(document.querySelector('.apv-way')).backgroundColor, plan: getComputedStyle(document.querySelector('.apv-plan')).backgroundColor }));
+  out.darkPresent = await p.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, mc: getComputedStyle(document.querySelector('.apv-way')).backgroundColor, plan: getComputedStyle(document.querySelector('.pk-packs button:not([aria-pressed="true"])')).backgroundColor }));
   expect(out.darkPresent.bg === 'rgb(24, 23, 22)' && out.darkPresent.plan === 'rgb(34, 33, 32)' && !(await side(p)), 'presentation: dark, no sideways scroll at 390: ' + JSON.stringify(out.darkPresent)); await shot(p, 'present_390_dark');
   expect(!banned(await docText(p)), 'dark presentation: no "as is", fee or commission');
   await A.ctx.close();

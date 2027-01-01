@@ -1,11 +1,11 @@
 // Sent to their phones from the appointment with something only they can say still to come (who owns it, or the property questions): they start at the page that asks, not
 // past it, so nobody signs without answering. With everything answered they start where they did before. Invented data only.
-const K = require('./quick-kit.js'), { P } = K, sellers = require('fs').readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
+const K = require('./quick-kit.js'), W = require('./warm-kit.js'), { P } = K, sellers = require('fs').readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
 (async () => {
   const errs = [], b = await K.chromium.launch(), out = {};
   const run = async (name, o) => { const mine = [], Q = await K.quick(b, mine, { tag: name + ' ' }), { p, k, expect } = Q, pick = v => p.click(`label:has(> input${v})`);
     try {
-      await Q.begin(); await k.go(`properties/${P.FILE}/agreement/new`, 2000); await p.locator('#tPeople [data-pk="legal_name"]').first().waitFor(); await pick('[data-c="appr"][value="pending"]'); if (o.owns) await pick('[data-an="titleOk"]'); for (const q of o.says || []) await pick(`[data-an="${q}"][value="no"]`); if (o.two) { await p.click('#tAddP'); await p.fill('#tPeople [data-i="1"] [data-pk=legal_name]', 'Pat Rbtest Sample'); await p.fill('#tPeople [data-i="1"] [data-pk=email]', 'pat@example.com'); } await p.click('#next');
+      await Q.begin(); await k.go(`properties/${P.FILE}/agreement/new`, 2000); await p.locator('#tPeople [data-pk="legal_name"]').first().waitFor(); await pick('[data-c="appr"][value="pending"]'); if (o.owns) await pick('[data-an="titleOk"]'); for (const q of o.says || []) await pick(`[data-an="${q}"][value="no"]`); if (o.warm !== false) await W.notSure(p); if (o.two) { await p.click('#tAddP'); await p.fill('#tPeople [data-i="1"] [data-pk=legal_name]', 'Pat Rbtest Sample'); await p.fill('#tPeople [data-i="1"] [data-pk=email]', 'pat@example.com'); } await p.click('#next');
       if (await p.locator('#t_vNotice').count() === 0) await p.waitForSelector('#t_vNotice', { timeout: 9000 }); await p.click('#tFeeHow summary'); await p.selectOption('#t_aboveType', 'whole'); await p.fill('#t_pct', '1.11'); await pick('[data-c="mktMode"][value="later"]'); await p.click('#next'); await p.waitForSelector('[data-signnow]', { timeout: 9000 });
       await p.click('[data-tickall="guide"]'); await p.click('[data-tickall="acks"]'); if (o.lawyer) { await pick('[name="tLegal"][value="send"]'); await p.fill('#tLawN', 'Rb Lawyer'); await p.fill('#tLawE', 'lawyer@example.com'); await p.click('#tLawGo'); } else { await pick('[name="tLegal"][value="waive"]');
         if (o.two) { await p.selectOption('[data-idtype]', 'passport'); await p.locator('label:has([data-idok])').first().click(); await Q.sign('canvas[id^="pad_"]'); await p.locator('[data-signnow]').first().click(); await p.waitForFunction(() => document.querySelectorAll('[data-signnow]').length === 1, null, { timeout: 15000 }); await k.wait(400);
@@ -45,6 +45,7 @@ const K = require('./quick-kit.js'), { P } = K, sellers = require('fs').readFile
   const all = ['work', 'wt', 'meth', 'def'];
   await run('who owns it', { says: all, step: 1, sees: /About you/, asks: /confirm the ownership/ });
   await run('one question', { owns: true, says: all.slice(0, 3), step: 2, sees: /Your property/, asks: /answer each Yes or No/ });
+  await run('insulation, heating and windows', { owns: true, says: all, warm: false, step: 2, sees: /Your property/, asks: /Please answer this one/ });
   await run('back from their lawyer', { says: all, lawyer: true, step: 1, sees: /About you/, asks: /confirm the ownership/ });
   await run('back from their lawyer, one question', { owns: true, says: all.slice(1), lawyer: true, step: 2, sees: /Your property/, asks: /answer each Yes or No/ });
   await run('the second owner', { owns: true, says: all, two: true, step: 9, sees: /Before you sign/ });

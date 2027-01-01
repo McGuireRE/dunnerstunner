@@ -2,7 +2,8 @@
 // page"). Rules and words only: no page and no database. A set is his: the defaults he prepares, then each appraisal's own copy. Migration 128 holds the
 // same rules (ask_std, ask_set, ask_face, ask_answer), and tests/asks-local.js compares the two.
 //   a set: { v, mode, qs: [{ key, gate, step, lead, text, type, choices: [{ t, d }], other, off, known: { pick, note }, ... }] }
-//     mode   must (each is answered before the next page), skip (each can be skipped) or none (nothing is asked)
+//     mode   none (nothing is asked), or must or skip: what a question without its own must takes, and what a page from before 134 goes by
+//     must   on each question but the two always asked: true, it is answered before the next page; false, it can be skipped (134)
 //     gate   the button it pops up from: price, campaign or fee; or others, the separate page for sellers still seeing other agents (step 0 to 2)
 //     type   text, choice, many, date, money, and who (the owners who are here)
 //     known  he knows it already, so it is never asked. His alone, with counts and meets: none of the three is in what a seller is given (face)
@@ -54,8 +55,8 @@
   // the cleaning rule (the database's ask_set). A question of his own with no wording is left out; one of the standard ones with a blank goes back to its
   // standard words. The standard ones never go: one that is missing comes back switched off. who's here and ready to sign are always there, and last
   function clean(p0) {
-    const p = isObj(p0) ? p0 : {}, std = STANDARD(), o = { v: 1, mode: MODES.some(m => m[0] === p.mode) ? p.mode : 'skip', qs: [] };
-    if (!Array.isArray(p.qs)) { o.qs = std; return o; }
+    const p = isObj(p0) ? p0 : {}, std = STANDARD(), o = { v: 1, mode: MODES.some(m => m[0] === p.mode) ? p.mode : 'skip', qs: [] }, all = o.mode === 'must';
+    if (!Array.isArray(p.qs)) { o.qs = std.map(s => s.keep ? s : Object.assign(s, { must: all })); return o; }
     const seen = [], out = [];
     for (const q of p.qs) {
       if (out.length >= MAX_QS) break; if (!isObj(q) || typeof q.key !== 'string' || seen.includes(q.key)) continue;
@@ -68,12 +69,13 @@
         if (L.length >= MIN_CH) n.choices = L; else if (!s) n.type = 'text';
       }
       if (!s) n.other = n.type === 'choice' && q.other === true;
-      if (!n.keep) { n.off = q.off === true;
+      if (!n.keep) { n.off = q.off === true; n.must = typeof q.must === 'boolean' ? q.must : all;
         const k = isObj(q.known) ? q.known : {}, pick = n.type === 'choice' && n.choices.some(x => x.t === k.pick) ? k.pick : '', note = one(k.note); if (pick || (note && note.length <= LEN.note)) n.known = { pick, note: note.length <= LEN.note ? note : '' }; }
       seen.push(n.key); out.push(n);
     }
-    std.filter(s => !seen.includes(s.key)).forEach(s => out.push(s.keep ? s : Object.assign(s, { off: true })));
-    o.qs = out.filter(q => !q.keep).concat(std.filter(s => s.keep).map(s => out.find(q => q.key === s.key))); return o;
+    std.filter(s => !seen.includes(s.key)).forEach(s => out.push(s.keep ? s : Object.assign(s, { off: true, must: all })));
+    o.qs = out.filter(q => !q.keep).concat(std.filter(s => s.keep).map(s => out.find(q => q.key === s.key)));
+    const asked = o.qs.filter(q => !q.keep && !q.off); if (o.mode !== 'none' && asked.length) o.mode = asked.every(q => q.must) ? 'must' : 'skip'; return o;
   }
   // his defaults never hold what he knows about one home
   const asDefault = set => { const s = clean(set); s.qs.forEach(q => { delete q.known; }); return s; };
@@ -86,13 +88,15 @@
     S.qs.forEach(q0 => {
       let q = q0; if (q.off || q.known || (q.tim && !withTim)) return;
       if (q.key === 'pri_sign' && !close.off && close.known && close.known.pick === 'Yes') return;
-      const o = {}; FACE.forEach(k => { o[k] = q[k]; });
+      const o = {}; FACE.forEach(k => { o[k] = q[k]; }); if (!q.keep) o.must = q.must;
       if (q.when) { const w = by(q.when); if (w.known && !w.off && w.known.pick && w.known.pick !== 'Yes') return; if (w.off || w.known) o.when = ''; }
       if (q.link && !withTim && q.text === STANDARD().find(x => x.key === q.key).text) Object.assign(o, q.link);
       out.qs.push(o);
     });
     return out;
   }
+  // whether a question on a seller's page has to be answered. Before 134 the whole appraisal said
+  const needed = (F, q) => typeof q.must === 'boolean' ? q.must : F.mode === 'must';
   const comma = n => '$' + Math.round(n).toLocaleString('en-NZ');
   const day = d => { const x = new Date(String(d) + 'T12:00:00'); return isNaN(x) ? '' : x.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric' }); };
   // what an answer may hold (the database's ask_answer), or null when there is nothing in it
@@ -120,7 +124,10 @@
     return here.filter(q => (!q.when || pick(A, q.when) === 'Yes') && !(q.key === 'pri_preferred' && still) && !(q.key === 'pri_sign' && saidYes(A, G)));
   }
   const skipped = (G, gate, k) => !!(G && G[gate] && Array.isArray(G[gate].skipped) && G[gate].skipped.includes(k));
-  const waiting = (F, gate, A, G) => live(F, gate, A, G).filter(q => !q.keep && !(A || {})[q.key] && !skipped(G, gate, q.key));
+  // one skipped before he made it required is asked again. Not in his own look at it, where he can go on without answering (F.look)
+  const waiting = (F, gate, A, G) => live(F, gate, A, G).filter(q => !q.keep && !(A || {})[q.key] && !(skipped(G, gate, q.key) && (F.look || !needed(F, q))));
+  // the required questions that are never reached if this one is skipped: those after a Yes to it, and the separate page
+  const leadsTo = (S, q) => { const met = S.qs.find(x => x.key === 'pri_met_all'), asks = !met.off && !met.known; return S.qs.filter(x => x.must === true && !x.off && !x.known && (x.when === q.key || (asks && x.gate === 'others' && ['pri_spoke', 'pri_met_all'].includes(q.key)))); };
   // the first gate still closed on the way to a page, or '' when the way is open. The fee's own (who's here, ready to sign) is the page's to ask each time
   // An appraisal without one of those pages asks its questions before the next page it does have
   const ORDER = [['price', 'price'], ['campaign', '2']];
@@ -164,6 +171,6 @@
       out[corner] = best ? { met: best.met, why: best.why } : { met: null, why: 'Not answered yet' }; });
     return out;
   }
-  const API = { MODES, GATES, TYPES, TYPE_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, MAX_AMOUNT, GATE, STEPS, STILL, NO_DATE, NOT_SURE, QUOTE, READY, STANDARD, newKey, lacks, clean, asDefault, face, answerOf, same, words, comma, pick, saidNo, saidYes, stillSeeing, live, waiting, closedOn, joinGates, refused, skipped, told, triangle };
+  const API = { MODES, GATES, TYPES, TYPE_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, MAX_AMOUNT, GATE, STEPS, STILL, NO_DATE, NOT_SURE, QUOTE, READY, STANDARD, newKey, lacks, clean, asDefault, face, needed, answerOf, same, words, comma, pick, saidNo, saidYes, stillSeeing, live, waiting, closedOn, leadsTo, joinGates, refused, skipped, told, triangle };
   root.ASK = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

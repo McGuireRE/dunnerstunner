@@ -46,7 +46,7 @@ const wait = (p, ms) => p.waitForTimeout(ms);
     await tick('[data-an=titleOk]'); await p.fill('#t_ask', '900000'); await p.fill('#t_pBed', '3'); await p.fill('#t_pBath', '1');
     for (const k of ['work', 'wt', 'meth', 'def']) await tick(`input[name=t_an_${k}][value=no]`);
     await frame('Property and people'); await cols('Property and people', 1); await snap('agreement-1');
-    await p.click('#next'); await wait(p, 500); await p.fill('#t_flat', '10000'); await p.fill('#t_pct', '3.5'); await wait(p, 150);
+    await require('./warm-kit.js').notSure(p); await wait(p, 200); await p.click('#next'); await wait(p, 500); await p.waitForSelector('#tFeeHow'); await p.click('#tFeeHow summary'); await p.selectOption('#t_aboveType', 'pct'); await p.fill('#t_flat', '10000'); await p.fill('#t_pct', '3.5'); await wait(p, 150);
     await frame('Discussion'); await cols('Discussion', 1); await snap('agreement-2');
     await p.click('#next'); await wait(p, 500); await frame('Signing'); await cols('Signing', 2);
 

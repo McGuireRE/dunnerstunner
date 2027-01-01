@@ -1751,7 +1751,7 @@ tests/settings-where-practice.sql, built from it).
   (one text a day covering every suburb chosen).
 - Undo: drop `report_texts_suburbs_check` first, then the six functions (as create or replace) and `report_text_sold` (with its revoke) from
   071; the columns can stay. Before 077 is applied again, set `suburbs = array[suburb]` on every request with a suburb.
-- `text_log.sale_ids uuid[]`: the sales a sale text covered. A number is never texted the same sale twice, from any sign-up
+- `text_log.sale_ids uuid[]`: the sales a sale text covered (from 129, none that was over 35 days old when it was filed). A number is never texted the same sale twice, from any sign-up
   (one taken out of the library and added again counts as new); 071's shortcut (a
   second sign-up's mark moved on by the first one's text) is gone.
 Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/texts-suburbs-practice.sql, built from it; `--all-of-071` runs
@@ -2594,7 +2594,7 @@ No new table or column. `DATA-CARE-PLAN.md` is the brief, with how to undo it.
   the old date, with your corrections on it, so nothing was changed on this one".
 - `agent_sales_gaps(p_limit default 200)` (is_agent): `{left: {sales, bathrooms, photos}, months, sales: [{id, address, suburb, sold_on, price, needs}]}`,
   newest first: homes with no bathroom count, any sale with no photos, less what was looked at.
-- `agent_sales_run_start`: `from_month` is the earlier of last month and the last month a finished update reached, so failed updates leave no gap.
+- `agent_sales_run_start`: `from_month` is the earlier of last month and the last month a finished update reached, so failed updates leave no gap. (129: three months back, not last month.)
 - `agent_appraisal_send` refuses an advertisement (the sealed `home` section's `ad`) that holds `{{reach}}`, in the page's own words.
 - `appraisal_media_library_once`: a unique index on (`comp_id`, `file_name`) for a Sales library photo's name (`reinz_<number>_<hex>.jpg`) only. The
   refusal is code 23505, `duplicate key value violates unique constraint "appraisal_media_library_once"`; the page reads the index's name
@@ -2906,6 +2906,53 @@ No new table. Rules: `src/asks-core.js`, the same as the database's (`tests/asks
   `agent_ask_save`, `agent_ask_read`, `agent_ask_answer`, `agent_ask_gate`, `agent_ask_quote_done` (the agent), `vendor_ask_gate` (a recipient).
 - Changed: `appraisal_snapshot_build` (look 20), `ap_pri_for`, `ap_pri_answer`, `ap_pri_who`, `vendor_priorities_read`, `vendor_fee_ask`, `agent_appraisal_new_version`.
 - Go-live: the page first, then this. The `notify` function after it (mail-core.js). Tests: `asks-local.js`, `asks-practice.sql` (made by `asks-rollback.js`), `asks*.test.js`.
+
+## 129 The Sales library update looks back three months (NOT APPLIED)
+No new table, column or function. `agent_sales_run_start`: `from_month` is three months before this month (or, 095, the last month a finished
+update reached when that is longer ago). `agent_sales_run_finish`: after the 7th, the month three back closes off, once, if the run read it.
+Going on, it opens again any month closed under the old rule that is still being re-read (one row of `sales_runs`: November 2026); no sale is
+touched. `report_texts_run`: a sale more than 35 days old on the NZ day it was filed (`market_sales.created_at` less the date the text gives,
+which is the corrected one where Tim corrected it) is left out of the sale texts; it stays in the library, the report and its counts. A sale
+filed in time but texted a few days later still goes. It stops if any of the three functions has changed. Undo: 129_sales_look_back_undo.sql
+(puts all three back, and closes those months again as the old rule had).
+Tests: tests/sales-look-back-rollback.js/.sql (the practice run reads sales-look-back-practice.sql, built from it), sales-look-back.test.js
+(the run's scripts on a pretend REINZ page), sales-runs.test.js.
+
+## 130: the sale texts go once a week, Saturday 11am NZ time (built 1 January 2027, NOT applied; needs 129)
+
+No table or column. New `report_texts_weekly(at)`: is it the week's hour? The one place that says so. `report_texts_run` sends sale texts only then, one a number in six days (it was one in 20 hours), with the suburbs of every sign-up that
+number has; the rest of the run (first texts held back, unconfirmed requests) is as it was, daily. `report_text_sales`: every home while they all fit in 306 characters, otherwise a count for each chosen suburb. `report_text_confirm` and
+`report_texts_ask`: the words say Saturday. The job `report-texts-daily` is called at 22:00, 22:30, 23:00 and 23:30 UTC and goes on only at 11:00 here (and 11:30 on a Saturday).
+Undo: `130_saturday_texts_undo.sql`. Practice run: `tests/saturday-texts-practice.sql`. Notes: `SATURDAY-TEXTS-PLAN.md`.
+
+## 131: readers choose the time of their Saturday Sales Summary (built 1 January 2027, NOT applied; needs 130)
+`report_texts.text_hour` (9, 11, 13, 15 or 17; null: never chosen, so 11) and `text_hour_at`. `report_text_hour(number)` is the newest choice of any sign-up with the number. `report_texts_weekly(at)` is now any
+of the five Saturday hours and `report_texts_weekly(at, hour)` one of them. `report_texts_reply` takes a whole reply of 9, 11, 1, 3 or 5 to one of the sale texts (after the stop rule) and marks its row `TIME: n`;
+the door then calls `report_text_time_send(reply row)` for the answer (purpose `report_time`, which never moves a request's marks). `report_public_texts` takes `{hour}`; the page's state has `hour` and `hours`; the
+lead's texts have `hour`. The job runs `0,30 0-5,20-23 * * *` UTC behind its own condition. Undo: `131_text_time_undo.sql` (the columns stay). Practice run: `tests/text-time-practice.sql`.
+
+## 132: the marketing list, open, at new prices (built 1 January 2027, NOT applied). Undo: 132_marketing_list_undo.sql, after the older page is back
+No table or column. Goes on BEFORE the page, never after: the new page on the old database would lose which price list a copy was sent at.
+- `book` (1 to 99): which price list in `catalogue.js` a choice was made from. Kept with a seller's list, the plan Tim settles, a home's marketing package and a sealed copy's packages. None: before 1 January 2027.
+- `start`: the ticks he recommends when he has changed a package, in the sealed copy.
+- New: `price_book`, `plan_ticks`, `copy_book` (nobody can call these). Changed: `agent_appraisal_send` (look 21 when the page names its price list, 20 when it doesn't), `vendor_appraisal_plan_save`, `appraisal_section_clean`, `appraisal_plan_clean`, `agent_campaign_package`.
+- The undo stops once anything has been sent or saved at the new prices. Tests: `marketing-list-practice.sql`, `marketing-list*.test.js`.
+
+## 133: insulation, heating and windows on the agency agreement (built 1 January 2027, NOT applied; needs 057, nothing from 129 to 132). Undo: 133_heating_questions_undo.sql, after the older page is back
+- `agreements.home_questions` (boolean): true when the agreement is asked the questions. False for every agreement sent, signed or ended before; true for drafts never sent, and for every new one. The page holds people to the questions, not the
+  database, as with the four Yes or No questions, so nothing already out can be stopped.
+- Five more keys in `agreements.answers`, `properties.description` and the home's profile (`profile_keys`), each plain words in the one form `src/warm-core.js` writes and reads: `hCeil`, `hUnder`, `hWalls`, `hHeat`, `hWin`.
+  `pHeat` stays, as "Anything else?" (its profile label is now "Heating and insulation notes"). Nothing typed before is moved or changed.
+- Functions: `warm_keys`, `warm_line` (the one line for the export), `fv_warm` (a First visit's taps in the same words as the page: `tests/warm-local.js` compares 4,000 made-up visits). Nobody can call these from outside.
+- Changed: `desc_keys`, `fv_composed_keys`, `fv_compose` (five facts, each with its rooms, in place of the one joined line), `agent_property_export`, and `profile_sync_draft` (none of the five goes onto a draft that isn't asked them).
+- No backfill: a home visited before gets the five when a room or a tap on that visit is next saved.
+- Go-live: this first (the older page takes no notice of it), then every function that builds the agreement's PDF (`notify` and `agreement-pdf`, whose own index.ts pins both `shared.ts` and `pdfload.ts`) and `doc-prefill`, then the page. Tim makes and sends no agreement in between. Once the page is out, look (read only) for any agreement
+  sent or signed after this went on and before the page did: one of those has never shown the questions, so `home_questions` goes to false on it, by its id, and it can be signed as it was sent.
+  Tests: `warm-local.js`, `warm-practice.sql` (made by `warm-rollback.js`), `warm-core.test.js`, `heating-questions.test.js`.
+
+## 134: each question on an appraisal is required or can be skipped (built 1 January 2027, NOT applied; needs 128). Undo: 134_required_questions_undo.sql, after the older page is back and before 128's
+No table, column or row. Changed: `ask_set` and `ask_face` learn `must` (true or false) on each question. A set without it takes its old `mode`. Goes on before the page; then Tim's devices are reloaded, as a tab still on the older page saves without his choices.
+Tests: `asks-local.js`, `required-practice.sql` (made by `required-rollback.js`).
 
 ## 135: the appraisal in the agency agreement (built 1 January 2027, NOT applied; needs 037 and 126). Undo: 135_appraisal_evidence_undo.sql (after the page before this one is back; it takes `apprOn` off agreements nobody has signed)
 
