@@ -994,6 +994,7 @@ h1 .qm { margin-left: 6px; }
 .pfolds > .toolbar { margin: 2px 0; }
 /* the folds in three blocks (the work, the facts, the rest) that stack exactly as one list did: 8 px between, 14 px at the foot */
 .pf-two > .pfolds { margin: 8px 0 0; }
+.ag-two > .pfolds { margin: 0; }
 .pf-two > .pf-l2 { margin-bottom: 14px; }
 .pfold { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
 .pfold, .pfold > .card, .pfold > .repo { scroll-margin-top: 118px; }   /* clear of the header when a chip or a link jumps here */
@@ -2976,23 +2977,38 @@ button.ps-row:hover { border-color: var(--accent); }
   body.pnav-on #pnPage { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 28px; align-items: start; } body.pnav-on #pnTop { grid-column: 1 / -1; } body.pnav-on #pnPage .pm-map { height: min(62vh, 620px); } body.pnav-on #pnList { margin-top: 52px; } }
 /* Wide is the normal shape (Tim, 1 January 2027: "i want this change to be site wide"; sellers' and buyers' pages too: "a wider format is fine. a second column is also
    fine for stuff such as property description data imported"). From 900 px up (a laptop, a monitor, a tablet on its side) every page has the 1180 px frame with nothing to opt
-   in to; under that (phones, a tablet upright) and on paper nothing changes. A page that should stay narrower says so here. In a page's markup, .wc holds a left stack (.wc-l)
-   and a right one (.wc-r): plain blocks one under the other on a phone, side by side here. Words keep a comfortable line, and a signature pad the size it has always had. */
+   in to; under that (phones, a tablet upright) and on paper nothing changes. A page that should stay narrower says so here. In a page's markup, .wc holds a left stack
+   and a right one: plain blocks one under the other on a phone, side by side here. Words keep a comfortable line, and a signature pad the size it has always had. */
 @media screen and (min-width: 900px) {
   main, .top-inner, .actions-in, .p-up-row, .tr-note, .tr-help, .off-bar, .cap-sent { max-width: 1180px; }
-  .wc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; align-items: start; }
-  .wc > * { min-width: 0; }
-  .wc > * > :first-child { margin-top: 0; }
-  /* words: about 90 letters a line */
+/* two columns: .wc holds a left and a right half; .wg is a run of cards, two to a row; .wf is a card of facts, two to a row */
+  .wc, .ag-top, .ag-two, #qaKeep, #ofForm, #drLib { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; align-items: start; }
+  .wc > *, .wg > * { min-width: 0; }
+  main .wc > * > :first-child { margin-top: 0; }
+  .wg, #fvPeople, #fvRooms, #ofCondsTypical, #ofCondsOther { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 24px; margin: 14px 0; }
+  :is(.wg, #fvPeople, #fvRooms) > .card { margin: 0; }
+  #fvPeople, #fvRooms { align-items: start; } .fv-addroom { max-width: 380px; }
+  #ofCondsTypical, #ofCondsOther { gap: 0 24px; margin: 0; align-items: start; }
+  /* pages that are one long run of cards: the page is the grid, and everything but the cards goes right across */
+  .of-page { max-width: none; } #ofDone { max-width: 760px; }
+  #ofForm, #drLib { column-gap: 24px; } #ofForm > *, #drLib > * { grid-column: 1 / -1; }
+  #ofForm > .of-sec { grid-column: auto; margin: 7px 0; align-self: stretch; } #ofForm > :is(#ofSec_contact, #ofSec_conds, #ofSec_gst) { grid-column: 1 / -1; }
+  #drLib > .dr-term { grid-column: auto; margin: 7px 0; align-self: stretch; }
+  #ofForm > :is(h1, p), #drLib > p { max-width: 760px; } #ofForm > .toolbar, #drLib > .toolbar { justify-self: start; }
+  .dy-go { max-width: 380px; }
+  .wg > .card:only-child { max-width: 760px; grid-column: 1 / -1; width: 100%; }
+  .wf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; }
+  .ag-top, .ag-two { column-gap: 16px; }
+  .ag-top { align-items: stretch; }
+  #qaKeep { grid-template-rows: auto 1fr; }
+  #qaKeep > #qaRange, #qaKeep > #qaSaw { grid-column: 1; }
+  #qaKeep > #qaSales { grid-column: 2; grid-row: 1 / span 2; }
   :is(.view-pad, .screen, .pfold-b, .card, .in) > :is(p, ul:not([class]), ol:not([class])) { max-width: 760px; }
-  /* boxes and buttons that stand alone on a page don't stretch across it */
   :is(.view-pad, .screen) > :is(input, select, textarea, .row2, .chip-row) { max-width: 760px; }
-  .card:has(.sig-wrap) { max-width: 608px; }
+  .card:has(> .sig-wrap) { max-width: 608px; }
   .sig-wrap { max-width: 608px; }
   .actions-in { justify-content: space-between; } .actions-in .btn.primary { flex: 0 1 380px; margin-left: auto; }
-  /* a message, a sign-in or a code: one short thing in the middle */
   main:has(> .login-card) { max-width: 640px; }
-  /* the sellers' own copy of an appraisal is as wide as the one Tim presents */
   main:has(> #apvVendor) { max-width: 920px; }
 }
 /* Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Only Tim's portal pages (body.pnav-on, the portal menu showing),
