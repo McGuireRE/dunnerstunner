@@ -2145,6 +2145,9 @@ div.apl-l, .apl-l:has(input:disabled) { cursor: default; }
 .pk-packs button[aria-pressed="true"] { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
 .pk-un { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; min-height: 44px; font-size: 15px; }
 .pk-un > span { flex: 1 1 9em; min-width: 0; color: var(--muted); line-height: 1.3; }
+.pk-un > span:empty { flex-basis: 0; }
+.pk-un:has([data-pkg]) > span:not(:empty) { flex-basis: 100%; }
+#apsPlan .pk { --pk-in: 16px; }
 .pk-l { min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
 .pk-un > .pk-l { flex: none; }
 .pk-old { margin: 10px 0 0; }
@@ -40191,8 +40194,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     await apLibCopyForSend(rec);   // 051: each standard document's newest version, copied into the property's own docs folder
     // 132: this page knows the open list (look 21), and which price list these packages are at. Changed on another device since he read it: he reads it again first
     { const q = await sb.from('appraisal_views').select('id,setup,fields,sections').eq('id', rec.id), now = (q.data || [])[0], pick = r => JSON.stringify([APPR.planPick(r.setup), APPR.planBook(r)]);
-      if (q.error || !now) return { bad: 'Not sent: no signal. Nothing has changed. Try again when you have signal.' };
-      if (pick(now) !== pick(rec)) { Object.assign(rec, now); return { again: true, bad: 'Not sent. The marketing you recommend has changed since you opened this. Read the appraisal again, tick that you have, then send.' }; }
+      if (q.error || !now) return { bad: q.error && !netErr(q.error) || !q.error ? 'Not sent: the appraisal didn\'t open. Nothing has changed. Refresh the page, then try again.' : 'Not sent: no signal. Nothing has changed. Try again when you have signal.' };
+      if (pick(now) !== pick(rec)) { Object.assign(rec, now); return { again: true, bad: 'Not sent. The marketing you recommend has changed since you opened this. Read the appraisal again, then send.' }; }
       extras.book = APPR.planBook(now); }
     const { data, error } = await sb.rpc('agent_appraisal_send', { p_id: rec.id, p_recipients: to, p_subject: sub, p_body: body, p_extras: extras });
     if (error || !data) return { bad: netErr(error) ? 'Not sent: no signal. Nothing has changed. Try again when you have signal.' : 'Not sent: ' + ((error && error.message) || 'try again.') };
