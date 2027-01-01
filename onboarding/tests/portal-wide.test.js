@@ -1,7 +1,6 @@
 // Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Against the mock database with invented people only.
 // At 900 px and up on Tim's portal pages: the menu sits in the top bar between the logo and his picture (underline on the current page),
-// Leads cards are one line (person left, goals right), Home is two columns (Needs you, Start), and (from step 2) the lists and files use the frame too; the pages not yet done keep their
-// 640 px column. Under 900 px (phone, upright tablet) everything is as before: menu at the foot, one column. A vendor page is untouched.
+// Leads cards are one line (person left, goals right), Home is two columns (Needs you, Start), and the lists and files use the frame too (since 1 January 2027 every page does, see portal-wide-3). Under 900 px (phone, upright tablet) everything is as before: menu at the foot, one column. A vendor page has no portal menu.
 // Set SHOTS_DIR to also write the pictures for a by-eye check.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -179,11 +178,11 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     await A.ctx.close();
   }
 
-  // ── 5. a vendor page at 1440: the same width as today, no menu ──
+  // ── 5. a vendor page at 1440: no menu, the wide bar, and the sign-in box kept to a column ──
   { const V = await mk(1440, 900, 'light', true); p = V.p; await p.goto(PK + '/onboarding/'); await wait(p, 900);
     const v = await p.evaluate(() => ({ nav: !!document.querySelector('#pNav'), on: document.body.classList.contains('pnav-on'), main: document.querySelector('main').getBoundingClientRect().width, top: document.querySelector('.top-inner').getBoundingClientRect().width, pb: getComputedStyle(document.querySelector('main')).paddingBottom }));
     expect(!v.nav && !v.on, `vendor: no portal menu (${JSON.stringify(v)})`);
-    expect(v.main <= 640.5 && v.top <= 640.5 && v.pb === '140px', `vendor: main and bar stay at 640 (${JSON.stringify(v)})`);
+    expect(v.main <= 640.5 && v.top > 1179 && v.pb === '140px', `vendor: the bar is wide, the sign-in box a column (${JSON.stringify(v)})`);
     await V.ctx.close(); }
 
   await b.close();
