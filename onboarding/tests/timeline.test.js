@@ -164,6 +164,10 @@ let B = null;
   expect(!(await txt('#tlOver')), 'back within their date: no warning');
   // Move this bar only: stretch Campaign's end by 5 days, Conditions stays
   await p.check('input[name="tlFollow"][value="0"]');
+  // the message from Undo is still up: with it right over the bar, the bar still takes the drag (the page's height decides where it falls, so it is put there)
+  const under = await p.evaluate(() => { const t = document.querySelector('#toast'), b = document.querySelector('#tlG .tlg-bar[data-tlg="5"]'), mid = r => r.top + r.height / 2; if (t.hidden) return 'no message up';
+    window.scrollBy(0, mid(b.getBoundingClientRect()) - mid(t.getBoundingClientRect())); const q = b.getBoundingClientRect(), r = t.getBoundingClientRect(), x = q.right - 4; return x > r.left && x < r.right && mid(q) > r.top && mid(q) < r.bottom ? '' : JSON.stringify([q, r]); });
+  expect(under === '', 'Undo\'s message is over the bar: ' + under);
   bx = await box(5);
   await p.mouse.move(bx.x + bx.width - 4, bx.y + bx.height / 2); await p.mouse.down(); await p.mouse.move(bx.x + bx.width - 4 + dayW * 5.2, bx.y + bx.height / 2, { steps: 6 }); await p.mouse.up(); await wait(900);
   d = await db();

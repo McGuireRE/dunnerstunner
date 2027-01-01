@@ -3438,6 +3438,7 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .pe .ht-key { font-size: 13.5px; }
 .pe-dnc { margin: 8px 0 0; }
 .pe-card p { margin: 4px 0 0; }
+body:has(#tlG) .toast { pointer-events: none; }   /* a stage can be dragged at once, even where "Undone." is still over it */
 body:has(.tl-sheet) .toast { z-index: 41; top: calc(12px + env(safe-area-inset-top, 0px)); bottom: auto; width: max-content; }   /* above an open sheet, and clear of its Save */
 .pe-card .f { margin-top: 12px; }
 .pe-road { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin: 14px 0 12px; padding: 0; font-size: 13px; line-height: 1.2; color: var(--muted); }
