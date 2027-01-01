@@ -1,0 +1,77 @@
+# The 1 January 2027 batch: one go-live order and its undo
+
+Six jobs, migrations 129 to 134. Nothing here is a yes to go live: that is Tim's "put it live", and his "ready" before any practice run on live.
+
+| Job | Migration | Functions | Pages |
+|---|---|---|---|
+| Sales library looks back three months | 129 | none | none (the update's own steps, SALES-UPDATE-RUN.md, are read from main) |
+| Saturday Sales Summary, and choosing its time | 130, 131 | sales-report | portal, sales report, sale texts, front page |
+| Marketing list, new prices | 132 | none | portal, sellers' pages, public packages page |
+| Fee boxes on an agreement | none | none | portal |
+| Insulation, heating and windows | 133 | notify, agreement-pdf, doc-prefill | portal, sellers' pages |
+| Each question required or can be skipped | 134 | none | portal, sellers' pages |
+
+## When
+- Never while a Sales library update runs (Friday 6:41pm), and not on a Saturday between 8:45am and noon.
+- Practice runs on live: keep away from a library update, 9:45 to 11:45am, each quarter hour, and 8:45am to 5:45pm on a Saturday.
+
+## Before
+1. Write the step on the plan. Check main is still the commit the batch was cut from; never force a push.
+2. Live, read only: the last migration is 128; no agreement is out for signing (if one is, see "The gap check"); no library update is running.
+3. Ask Tim not to make or send an agreement or an appraisal, or change the questions, until he is told. About 20 minutes.
+
+## The order
+1. Migrations, one at a time: 129, 130, 131, 132, 133, 134. Each stops by itself if what it changes isn't as expected; if one stops, go no further.
+   Check: `select schedule from cron.job where jobname = 'report-texts-daily'` says `0,30 0-5,20-23 * * *`.
+2. Functions, each pinned to the final commit (already on the branch), with the sign-in check as it is now:
+   - `sales-report` (JWT off)
+   - `notify` (JWT off)
+   - `agreement-pdf` (JWT off). Its index.ts is its own code, not one line: keep it word for word and change only the two pins, `shared.ts` and `pdfload.ts`. Miss it and the PDF people open on screen leaves out the heating answers the emailed one has.
+   - `doc-prefill` (JWT on)
+3. Main, as a fast-forward to the final commit. Wait for GitHub to say it is published.
+4. The copies: sales-report and sale-texts to McGuireRE/portal (thread "Report wall 27Dec" can reach it), and texts/index.html to dunnerstunner-home (its PR 8).
+5. Tim closes and opens the portal on his phone and his computer. A tab left open saves the questions without his choices, and appraisals at the old prices.
+6. The gap check, below. Then tell Tim he can carry on.
+
+Database first, functions second, pages last: every older page works with the new database and the new functions. The new pages don't work properly with the old ones.
+
+## While the older page runs on the new database
+- Appraisals: one sent from the older page goes as it always has, old prices and swipe cards. Nothing is lost.
+- Agreements: a new one is marked as asked about heating, and the older page never asks. This is why none is made or sent in between.
+- Questions: the older page saves one setting for the whole set, so his choices per question would go.
+- Texts: the older sign-up page says a text comes when a sale is published. They already come on Saturdays. Only the words are behind, for a few minutes.
+- A seller's phone can hold the older page for about ten minutes.
+
+## The gap check
+Read only: any agreement sent or signed after 133 went on and before the page did. That one has never shown the questions, so `home_questions` goes to false on it, by its id, and it can be signed as it was sent. Drafts need nothing.
+
+## Undo: the same steps backwards
+Every state on the way back is one it passed through on the way in.
+1. Main back to the older pages (a new commit that reverts, never a force push), and the two copies.
+2. `doc-prefill`, `agreement-pdf`, `notify`, `sales-report` back to the pins they have now: e3001074, 823c8f6d, 705f4989, f48029ab.
+3. The undo files: 134, 133, 132, 131, 130, 129.
+
+What can't go back once it's used:
+- An appraisal sent, or a choice saved, at the new prices: 132's undo stops. Leave 132 on and put a fix forward; don't put the older page back either, as it can't draw look 21.
+- An agreement signed with the heating answers: leave `agreement-pdf` and `notify` as they are, or its PDF loses them. The answers themselves always stay.
+- Questions set some of each: all of them can be skipped.
+- Times readers chose are kept, unread.
+
+One job alone: the pages are built as one, so take it out with a new commit on main, then its own functions and undo file (130 needs 129; 131 needs 130).
+
+## Practice runs on live (one "ready" covers them; each in its own call, nothing left behind)
+| File in onboarding/tests | Checks |
+|---|---|
+| sales-look-back-practice.sql | 63 |
+| saturday-texts-practice.sql | 47 |
+| text-time-practice.sql | 78 |
+| marketing-list-practice.sql | 36 |
+| warm-practice.sql | 23 |
+| required-practice.sql | 18 |
+
+On a local copy of today's database, 1 January: every one right, both alone and with the other five already on. All six on and then all six undone left every function and who may run it exactly as before.
+warm-practice.sql needs 057 on the copy (`fv_compose`), and the sales runs need live's grants, or they show false alarms.
+Order on live: 129's first, then 130's, then 131's, each of which puts the earlier ones on for itself; the other three in any order.
+
+## After
+Once 129 is live, Tim is offered new wording for his Sales library update skill (the coordinator holds the text).

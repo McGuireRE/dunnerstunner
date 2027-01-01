@@ -2931,6 +2931,13 @@ of the five Saturday hours and `report_texts_weekly(at, hour)` one of them. `rep
 the door then calls `report_text_time_send(reply row)` for the answer (purpose `report_time`, which never moves a request's marks). `report_public_texts` takes `{hour}`; the page's state has `hour` and `hours`; the
 lead's texts have `hour`. The job runs `0,30 0-5,20-23 * * *` UTC behind its own condition. Undo: `131_text_time_undo.sql` (the columns stay). Practice run: `tests/text-time-practice.sql`.
 
+## 132: the marketing list, open, at new prices (built 1 January 2027, NOT applied). Undo: 132_marketing_list_undo.sql, after the older page is back
+No table or column. Goes on BEFORE the page, never after: the new page on the old database would lose which price list a copy was sent at.
+- `book` (1 to 99): which price list in `catalogue.js` a choice was made from. Kept with a seller's list, the plan Tim settles, a home's marketing package and a sealed copy's packages. None: before 1 January 2027.
+- `start`: the ticks he recommends when he has changed a package, in the sealed copy.
+- New: `price_book`, `plan_ticks`, `copy_book` (nobody can call these). Changed: `agent_appraisal_send` (look 21 when the page names its price list, 20 when it doesn't), `vendor_appraisal_plan_save`, `appraisal_section_clean`, `appraisal_plan_clean`, `agent_campaign_package`.
+- The undo stops once anything has been sent or saved at the new prices. Tests: `marketing-list-practice.sql`, `marketing-list*.test.js`.
+
 ## 133: insulation, heating and windows on the agency agreement (built 1 January 2027, NOT applied; needs 057, nothing from 129 to 132). Undo: 133_heating_questions_undo.sql, after the older page is back
 - `agreements.home_questions` (boolean): true when the agreement is asked the questions. False for every agreement sent, signed or ended before; true for drafts never sent, and for every new one. The page holds people to the questions, not the
   database, as with the four Yes or No questions, so nothing already out can be stopped.
@@ -2939,6 +2946,10 @@ lead's texts have `hour`. The job runs `0,30 0-5,20-23 * * *` UTC behind its own
 - Functions: `warm_keys`, `warm_line` (the one line for the export), `fv_warm` (a First visit's taps in the same words as the page: `tests/warm-local.js` compares 4,000 made-up visits). Nobody can call these from outside.
 - Changed: `desc_keys`, `fv_composed_keys`, `fv_compose` (five facts, each with its rooms, in place of the one joined line), `agent_property_export`, and `profile_sync_draft` (none of the five goes onto a draft that isn't asked them).
 - No backfill: a home visited before gets the five when a room or a tap on that visit is next saved.
-- Go-live: this first (the older page takes no notice of it), then every function that builds the agreement's PDF and `doc-prefill`, then the page. Tim makes and sends no agreement in between. Once the page is out, look (read only) for any agreement
+- Go-live: this first (the older page takes no notice of it), then every function that builds the agreement's PDF (`notify` and `agreement-pdf`, whose own index.ts pins both `shared.ts` and `pdfload.ts`) and `doc-prefill`, then the page. Tim makes and sends no agreement in between. Once the page is out, look (read only) for any agreement
   sent or signed after this went on and before the page did: one of those has never shown the questions, so `home_questions` goes to false on it, by its id, and it can be signed as it was sent.
   Tests: `warm-local.js`, `warm-practice.sql` (made by `warm-rollback.js`), `warm-core.test.js`, `heating-questions.test.js`.
+
+## 134: each question on an appraisal is required or can be skipped (built 1 January 2027, NOT applied; needs 128). Undo: 134_required_questions_undo.sql, after the older page is back and before 128's
+No table, column or row. Changed: `ask_set` and `ask_face` learn `must` (true or false) on each question. A set without it takes its old `mode`. Goes on before the page; then Tim's devices are reloaded, as a tab still on the older page saves without his choices.
+Tests: `asks-local.js`, `required-practice.sql` (made by `required-rollback.js`).
