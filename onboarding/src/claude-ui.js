@@ -13,7 +13,7 @@
   window.CLAUDEUI = function (H) {
     const { $, $$, esc, sb, atBtn, toast, plink, okId } = H;
     const n_ = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`, pill = '<span class="pill cl-tag">From Claude</span>';
-    const KIND = { note: 'Note', contact: 'Added', step: 'Next step', lead: 'New lead', entry: 'Diary entry', ask: 'Request' };
+    const KIND = { note: 'Note', contact: 'Added', step: 'Next step', lead: 'New lead', entry: 'Diary entry', ask: 'Request', listings: 'New listings' };
     const HOW = { call: 'Phone call', meeting: 'Meeting', sms: 'Text', email: 'Email', open_home: 'Open home', door_knock: 'Door knock', letter: 'Letter', direct_message: 'Direct message', note: 'Note', other: 'Note' };
     const why = e => H.netErr(e) ? 'Not saved. Check you have signal, then try again.' : (e && e.message) || 'Not saved. Try again.';
     // null: no answer, or a database without 111. Then nothing of this shows, and the rest of the page is as it was
@@ -99,7 +99,7 @@
     function tags() { $$('#main [data-step]').forEach(v => { const on = !!v.dataset.step && STEPS.includes(v.dataset.step), t = $('.cl-tag', v); if (on && !t) v.insertAdjacentHTML('beforeend', ' ' + pill); else if (!on && t) t.remove(); }); }
 
     // ── the page "Claude" ──
-    const LIMITS = `<div class="card tight cl-can"><h2>What Claude can do</h2><ul><li>Add notes, phone numbers, emails, next steps and new leads. Each one has an Undo.</li><li>Put Diary entries and requests on your Home, where they wait for your yes.</li><li>Look up people's names and homes' addresses, so it files things in the right place. If someone isn't a lead, it's told only their name, whether they're marked do not contact or archived, and their home if two people share that name. If you give it a number or email, it's told if that's already on someone.</li><li>Read an open lead's basics back to you: name, address, phone, email, last note and next step. On a lead Claude started, it reads back only the phone and email you gave it, unless you have your own lead open for that person.</li></ul>
+    const LIMITS = `<div class="card tight cl-can"><h2>What Claude can do</h2><ul><li>Add notes, phone numbers, emails, next steps and new leads. Each one has an Undo.</li><li>Put Diary entries and requests on your Home, where they wait for your yes.</li><li>File the new homes in your listing alert emails. Undo takes that email's homes off again.</li><li>Look up people's names and homes' addresses, so it files things in the right place. If someone isn't a lead, it's told only their name, whether they're marked do not contact or archived, and their home if two people share that name. If you give it a number or email, it's told if that's already on someone.</li><li>Read an open lead's basics back to you: name, address, phone, email, last note and next step. On a lead Claude started, it reads back only the phone and email you gave it, unless you have your own lead open for that person.</li></ul>
       <h2>What it can't do</h2><p>Send, sign, seal, delete or replace anything, or open the rest of the portal.</p></div>`;
     const b64 = a => btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     function viewAsk(challenge, state) {

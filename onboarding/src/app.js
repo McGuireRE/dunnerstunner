@@ -13507,6 +13507,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 111: Claude: approve it, see it, turn it off. And the photo link's landing: the home itself, with one card at the top
     R('claude(?:\\?connect=([A-Za-z0-9_-]{43})&state=([A-Za-z0-9._~!\'()*%-]{0,9000}))?', 'claude', (c, s) => { let st = ''; try { st = decodeURIComponent(s || ''); } catch (_) { } return CLU.view(c, st); }),
     R('share(?:/:id)?', 'share', k => { const c = CAP_OPEN; CAP_OPEN = null; return SHI.view(k, !k && capShare(c) ? { p: c.p, gone: () => capDrop(c.key) } : null); }),
+    R('listings(?:/(market|unsold|runs))?', 'listings', t => LST.list(t || 'new')),   // 141: new listings from his alert emails, and the doors round them (listings-ui.js)
+    R('listings/:id', 'listing', i => LST.one(i)), R('doors/:id', 'doors', i => LST.run(i)),
     R('properties/:id/photos', 'viewProperty', async p => { setAddr('properties/' + p, 'replace'); await RAW.viewProperty(p); const h = $('#main .pf-ht h1'); if (CUR === 'properties/' + p && h) CLU.photos(p, h.textContent.trim()); }),
     R('settings/dwellhub', 'dwellhub', () => viewDwellhub()),   // 056: the DwellHub connection
     R('settings/timeline', 'timelineTemplates', () => viewTimelineTemplates()),   // 073: Tim's timeline templates
@@ -13606,7 +13608,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ((m = /^people\/professionals\/(lawyer|agent)\//.exec(path))) return [`people/professionals/${m[1]}s`, m[1] === 'lawyer' ? 'Lawyers' : 'Agents'];
     if ((m = new RegExp(`^people/${id}(/|$)`).exec(path))) return PRU.from(m[1]) || ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
-    if (/^share(\/|$)/.test(path)) return ['', 'Home'];
+    if (/^(listings|doors)\/(?!(market|unsold|runs)$)/.test(path)) return ['listings', 'New listings'];
+    if (/^(share|listings)(\/|$)/.test(path)) return ['', 'Home'];
     if ((m = new RegExp(`^prospecting/batch/${id}/${id}$`).exec(path))) return [`prospecting/batch/${m[1]}`, 'Batch'];
     if (/^prospecting\/(?!outreach$).+/.test(path)) return ['prospecting/outreach', 'Prospecting'];
     if (path === 'doubles') return ['', 'Home'];
@@ -13767,7 +13770,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { return null; }
   }
   // pages that work from the phone alone
-  const offOk = path => path === '' || path === 'settings/security' || path === 'leads' || path === 'leads/new' || path === 'diary' || /^share(\/|$)/.test(path) || /^diary\/new(\?|$)/.test(path) || /^leads\/met(\/(door|event|one))?$/.test(path) || /^prospecting(\/outreach|\/batch\/[A-Za-z0-9_-]{1,64})?$/.test(path) || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
+  const offOk = path => path === '' || path === 'settings/security' || path === 'leads' || path === 'leads/new' || path === 'diary' || /^(share(\/|$)|doors\/)/.test(path) || /^diary\/new(\?|$)/.test(path) || /^leads\/met(\/(door|event|one))?$/.test(path) || /^prospecting(\/outreach|\/batch\/[A-Za-z0-9_-]{1,64})?$/.test(path) || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
     || buyHas((/^properties\/([A-Za-z0-9_-]{1,64})\/buyers$/.exec(path) || [])[1]);   // 085: Buyer development, once it has opened on this device
   // the one line at the top of every page while it is on
   function offBar() {
@@ -13848,7 +13851,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="ph-rows" id="pStart">${PROC_STEPS.map(([id, path, tile_], i) => homeRow(`data-step="${id}"`, path, procStepText(tile_).name, HOME_SHORT[id], i + 1)).join('')}</div>
         <details class="p-soon" id="pSoon"><summary>Coming soon</summary>${PROC_SOON.map(([id, name, desc]) => `<p class="small" id="${id}"><strong>${esc(name)}</strong>. ${esc(desc)}</p>`).join('')}</details></div>
       ${/* Tim, 8 Dec 2026: "make the sales library accessible via a button under the dashboard. I regularly need to check when i am chatting with people." It is first in Look up */ ''}
-      <div class="ph-panel" id="pTileLook" hidden><div class="ph-rows" id="pLookUp">${homeRow('data-look="sales"', 'appraisals/sales', 'Sales library', 'Every sale on record')}${homeRow('data-look="directory"', 'people/professionals/lawyers', 'Lawyers, agents and trades', 'Who to call, and who you recommend')}${homeRow('data-look="reply"', 'prospecting/reply', 'Someone replied', 'To a letter or a flyer')}</div></div>`;
+      <div class="ph-panel" id="pTileLook" hidden><div class="ph-rows" id="pLookUp">${homeRow('data-look="sales"', 'appraisals/sales', 'Sales library', 'Every sale on record')}${homeRow('data-look="listings"', 'listings', 'New listings', 'From your alert emails, and doors to knock')}${homeRow('data-look="directory"', 'people/professionals/lawyers', 'Lawyers, agents and trades', 'Who to call, and who you recommend')}${homeRow('data-look="reply"', 'prospecting/reply', 'Someone replied', 'To a letter or a flyer')}</div></div>`;
   }
   // the Feed: what needs him, then the news (what a vendor did that asks nothing of him). Done and the like redraw this and nothing else.
   let HOME_SEQ = 0, HOME_N = 0;   // HOME_N: how many need him, without what waits from Claude (111), which has its own cards above the rest
@@ -13887,7 +13890,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <section class="ph-col ph-feed" aria-labelledby="d-feed"><div class="ph-head"><h2 id="d-feed">Feed<span class="ph-n" data-phn></span></h2></div>
           <h3 id="d-needs" tabindex="-1">Needs you</h3>
           <div id="pKeep"></div><div id="pClaudeW"></div><div id="pNeeds"><div class="loading">Loading...</div></div>
-          ${OFF.on ? '' : '<div data-capbox="said"></div>'}<div id="pTidy"></div><div id="pClaude"></div>
+          ${OFF.on ? '' : '<div data-capbox="said"></div>'}<div id="pList"></div><div id="pTidy"></div><div id="pClaude"></div>
           <div id="pNews" hidden><h3>News</h3><div id="pNewsList"></div></div>
         </section>
       </div></div>
@@ -13900,7 +13903,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('[data-phtab]', page).forEach(x => x.setAttribute('aria-pressed', String(x === b))); setAddr(t === 'diary' ? 'diary' : '', 'replace'); }));
     const list = dyColWire();
     top(); KEEP.home(); SRCH.home($('#phRest'));   // 114: while there are words, what was found stands in place of the rest
-    HOME_N = 0; await Promise.all([list, homeFeed(), OFF.on ? null : CLU.home(homeCount)]);
+    HOME_N = 0; await Promise.all([list, homeFeed(), LST.home(), OFF.on ? null : CLU.home(homeCount)]);
   }
   // Processes: every way to start something
   function viewPortalProcesses() {
@@ -14342,7 +14345,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // every other page's words, kept until its own Save. Not where the page has a store of its own (the diary, offers), nor sign-in codes, identity checks, or a form sellers fill in here
     root: () => main(), path: () => CUR, hushed: () => mapQuiet(), dirty: () => !!JDIRTY, letGo: () => { if (JDIRTY === 'page') JDIRTY = 'typed'; },
     // every run of doors and events shares one address: a door in one street is never put on another
-    sub: p => { if (p !== 'leads/met') return ''; const r = metRun(); return r ? `:${r.kind}:${r.name}` : ''; },
+    sub: p => { if (p !== 'leads/met') return ''; const r = metRun(); return r ? `:${r.kind}:${r.name}${r.door ? ':' + r.door.key : ''}` : ''; },
     typed: t => TYPED.list(t), title: () => { const h = $('#main h1'), q = h && h.cloneNode(true); if (q) $$('button, .qm, .gx', q).forEach(x => x.remove()); return q ? q.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) : ''; },
     // where "You were part way through this" goes: under the page's heading, and under the whole row when the heading shares one with a button
     under: () => { let e = $('#main h1'); const hd = e && e.closest('.pf-head'); if (hd && hd.nextElementSibling) return hd.nextElementSibling; while (e && e.parentElement && e.parentElement.id !== 'main' && (!e.nextElementSibling || /flex|grid/.test(getComputedStyle(e.parentElement).display))) e = e.parentElement; return (e && e.nextElementSibling) || $('#main > *'); }, keeps: p => !!p && !/^(diary|claude|settings\/security|dwellhub)(\/|\?|$)|\/inspection\/|\/(aml|forms|sign|signing|present|turn)(\/|$)|\/offers\/(?!clauses)|^doc-signer\/(new$|[^/]+\/offer$)/.test(p) });
@@ -14399,6 +14402,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     kind: f => leadShotKind(f), settled: items => rqSettled(items),
     addPhotos: async (files, ctx) => { await rqLoad(); const it = RQ.items.get(ctx.key); return it && ['waiting', 'uploading'].includes(it.state) && it.pid === (ctx.pid || null) && it.cid === (ctx.cid || null) ? { added: 1, refused: [], items: [it] } : rqAdd(files, ctx); },   // one already on its way there isn't started again
     visitCtx: async v => { if (!v.pid) { v.pid = fvUid(); await fvPut(v); } return { pid: v.pid, hold: v.server ? null : v.id }; } });
+  // 141: new listings, their doors and his runs (listings-ui.js). keep: what this phone holds of a run, and the taps waiting for signal, in the same store as quick capture's
+  const LST = window.LISTINGSUI({ $, $$, esc, sb, okId, atBtn, toast: m => toastOnly(m), netErr, main, top, header, actions, qm, at: () => CUR, nav: p => portalNav(p), plink: (p, t, c) => plink(p, t, c), dollars: n => APPR.dollars(n), shortDay: t => shortDay(t), fmtDT: t => fmtDT(t), refused: e => { if (e) lkRefused(e); },
+    off: () => navigator.onLine === false || OFF.on, newLead: (place, words) => { NEW_LINK = { link: '', words, place, done: () => { } }; portalNav('leads/new'); }, meet: (street, door) => { const was = metRun(); metRunSet({ kind: 'door', name: street, at: Date.now(), n: 0, door: Object.assign({}, door, { was: was && !was.door ? was : was && was.door ? was.door.was : null }) }); return portalNav('leads/met'); },
+    keep: { tap: async (p, place) => { await capKeep(Object.assign({ client_key: p.key }, p), null, place, { fn: 'agent_door_tick' }); capSendAll(); }, taps: async () => (await capAll()).filter(capDoor), runs: async () => (await capRead()).filter(c => c.type === 'doors' && c.by === capMe()), put: async r => capPut({ key: 'doors:' + r.id, type: 'doors', by: capMe(), at: new Date().toISOString(), run: r }), drop: id => capDel('doors:' + id) } });
   // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
   const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
   // 121: the same chart, one row a person (people-time.js). callTo: how to ring them, as their page would, or '' when they mustn't or can't be
@@ -14811,7 +14818,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       fromCap = from.key;
       const it = from.shot ? RQ.items.get(from.shot) : null;
       if (it && it.blob) { try { setShot(new File([it.blob], it.name || 'screenshot', { type: it.mime })); } catch (_) { } }
-    } else { setStart('property'); if (shared) { $('#ldLink').value = shared.link; $('#ldNotes').value = shared.words || ''; src = 'online'; pressed(); JDIRTY = true; } }
+    } else { setStart('property'); if (shared) { $('#ldLink').value = shared.link; $('#ldNotes').value = shared.words || ''; if (shared.place) $('#ldPlace').value = shared.place; else src = 'online'; pressed(); JDIRTY = true; } }
     // a database without 099has nowhere to keep a source or signs, so they are not asked for; until it has said yes once on this phone, it is asked
     const askTells = async () => { if (LEAD_TELLS || OFF.on || navigator.onLine === false) return; try { const { data, error } = await sb.rpc('agent_tags'); if (!error && Array.isArray(data)) { leadTellsOn(); if ($('#ldSrcRow')) forKind(); } } catch (_) { } };
     askTells(); window.addEventListener('online', () => { if ($('#ldSrcRow')) askTells(); });
@@ -14920,7 +14927,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function capDel(key) { CAP.mem.delete(key); try { await capStore('readwrite', s => s.delete(key)); } catch (_) { CAP.noStore = true; } }
   // the phone's copy, read afresh (another tab may have sent one); one being sent here keeps its place
   // capRead: everything on the phone, the diary's entries too (100: type 'diary', in the same store). capAll: the quick captures, this sign-in's
-  const capAll = async () => (await capRead()).filter(c => c.by && c.by === capMe() && c.type !== 'diary').sort((a, b) => a.at < b.at ? -1 : 1);
+  const capAll = async () => (await capRead()).filter(c => c.by && c.by === capMe() && !c.type).sort((a, b) => a.at < b.at ? -1 : 1);
   async function capRead() {
     let L = null; try { L = (await capStore('readonly', s => s.getAll())) || []; } catch (_) { CAP.noStore = true; }
     if (L) { const m = new Map(); L.forEach(c => { const here = CAP.mem.get(c.key); m.set(c.key, here || (c.state === 'sending' ? Object.assign(c, { state: 'waiting' }) : c)); }); CAP.mem.forEach((c, k) => { if (c.memOnly) m.set(k, c); }); CAP.mem = m; }
@@ -14929,7 +14936,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 101: someone he met on a run is kept in the same store with the function that saves it (fn); a quick capture has none and goes to quick
   // capture's own, as it always did. start (099): what the new lead started from, for the form if it comes back
   // share_link (Share to Portal): a listing's link for a lead he has. No function of the database's own: SHI.put reads the lead as it is and adds to it
-  const CAP_FN = ['agent_lead_create', 'agent_met_save', 'share_link'], capFn = c => CAP_FN.includes(c.fn) ? c.fn : CAP_FN[0], capMet = c => !!c && c.fn === 'agent_met_save', capShare = c => !!c && c.fn === 'share_link';
+  const capDoor = c => !!c && c.fn === 'agent_door_tick';   // 141: a tap at a door on a run round a listing
+  const CAP_FN = ['agent_lead_create', 'agent_met_save', 'share_link', 'agent_door_tick'], capFn = c => CAP_FN.includes(c.fn) ? c.fn : CAP_FN[0], capMet = c => !!c && c.fn === 'agent_met_save', capShare = c => !!c && c.fn === 'share_link';
   async function capKeep(p, shot, place, { start, fn, busy } = {}) {
     const c = { key: p.client_key, by: capMe(), at: p.at || new Date().toISOString(), fn: fn || CAP_FN[0], p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), start: start || '', state: 'waiting', reason: '', match: '', shot: null, busy: !!busy };
     if (shot) { const r = await rqAdd([shot], { pid: null, kind: leadShotKind(shot), hold: 'cap:' + c.key }); c.shot = (r.keys || [])[0] || null; }
@@ -14975,6 +14983,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     const d = r.data || {};
     if (!okId(d.id)) { c.state = 'refused'; c.reason = 'The answer from your records wasn\'t right. Open it and save it again.'; capLineDown(c.key); await capPut(c); capPaint(); return 'fail'; }
+    if (capDoor(c)) { await capDel(c.key); capPaint(); return 'ok'; }   // 141: nothing to tell him: the door already shows it
     await rqLoad();
     const it = c.shot ? RQ.items.get(c.shot) : null, held = it && it.hold === 'cap:' + c.key;
     if (held && d.file && okId(d.property_id)) {   // never onto a property file: the screenshot stays here until he taps Done
@@ -15059,7 +15068,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const html = !L.length ? '' : `<div class="card tight cap-box" role="region" aria-label="Captures kept on this phone">
         <p class="small cap-sum" role="status">${esc(parts.join(' '))}${n && !off && !CAP.running ? ' <button class="btn link" type="button" data-cap-send>Send now</button>' : ''}</p>
         ${tap.concat(bad, file, said).map(card).join('')}
-        ${!F.length ? '' : `<details class="cap-fold"><summary>Kept on this phone <span class="small">${F.length}</span></summary><ul class="cap-list">${F.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${esc(capShare(c) ? 'Link to a listing' : capMet(c) ? c.p.who || 'Someone you met' : c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller')} · ${esc(capWhen(c))}${c.shot ? ` · with a ${shotWord(c)}` : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details>`}</div>`;
+        ${!F.length ? '' : `<details class="cap-fold"><summary>Kept on this phone <span class="small">${F.length}</span></summary><ul class="cap-list">${F.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${esc(capDoor(c) ? 'Door knock' : capShare(c) ? 'Link to a listing' : capMet(c) ? c.p.who || 'Someone you met' : c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller')} · ${esc(capWhen(c))}${c.shot ? ` · with a ${shotWord(c)}` : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details>`}</div>`;
       // on Home with no signal (data-capbox="line") only the line and the fold: what needs him is on Needs you there. What a saved one had to
       // tell him shows on both, and is all Home shows with signal (data-capbox="said")
       $$('[data-capbox]').forEach(box => { if (box.dataset.capbox === 'said') { box.innerHTML = said.length ? `<div class="card tight cap-box cap-only" role="region" aria-label="Kept on this phone, now saved">${said.map(card).join('')}</div>` : ''; return; }
@@ -15070,7 +15079,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const t = e.target.closest && e.target.closest('[data-cap-send],[data-cap-same],[data-cap-diff],[data-cap-open],[data-cap-drop],[data-cap-done]'); if (!t || !IS_AGENT) return;
     if (t.dataset.capSend !== undefined) return capSendAll();
     const key = t.dataset.capSame || t.dataset.capDiff || t.dataset.capOpen || t.dataset.capDrop || t.dataset.capDone, c = CAP.mem.get(key); if (!c || c.by !== capMe()) return;
-    if (t.dataset.capOpen) { CAP_OPEN = c; return portalNav(capShare(c) ? 'share' : capMet(c) ? 'leads/met/one' : 'leads/new'); }
+    if (t.dataset.capOpen) { CAP_OPEN = c; return portalNav(capDoor(c) ? (CAP_OPEN = null, 'doors/' + c.p.run) : capShare(c) ? 'share' : capMet(c) ? 'leads/met/one' : 'leads/new'); }
     if (t.dataset.capDone) return capDrop(key);
     if (t.dataset.capDrop) { if (!window.confirm('Don\'t keep this capture? It is taken off this phone and isn\'t saved.')) return; return capDrop(key); }
     if (navigator.onLine === false || OFF.on) return atBtn(t, 'This needs signal. It waits here until you have it.', 'err');
@@ -15104,12 +15113,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return r;
   }
   function metRunSet(r) { MET_MEM = r ? Object.assign({ by: capMe() }, r) : null; try { if (r) localStorage.setItem(metKey(), JSON.stringify(r)); else localStorage.removeItem(metKey()); } catch (_) { } }
-  const metRunLine = (r, btns) => `<div class="mt-run" id="mtRun"><span>Run: <b translate="no">${esc(r.name)}</b> · <span id="mtN">${+r.n || 0} saved</span></span><span class="needbtns">${btns}</span></div>`;
+  // 141: r.door: one door of a run round a listing ("Talked"): its number, its own key (the tap at the door carries it too), and the run to go back to
+  const metRunLine = (r, btns) => `<div class="mt-run" id="mtRun"><span>${r.door ? `Door knocking: <b translate="no">${esc(r.door.no + ' ' + r.name)}</b>` : `Run: <b translate="no">${esc(r.name)}</b> · <span id="mtN">${+r.n || 0} saved</span>`}</span><span class="needbtns">${btns}</span></div>`;
   const metStarts = () => `<div class="mt-starts">${plink('leads/met/door', 'Door knocking', 'btn ghost')}${plink('leads/met/event', 'An event', 'btn ghost')}${plink('leads/met/one', 'Just one person', 'btn ghost')}</div>`;
   // the card on Home, and on leads/met when no run is on
-  const metCardHTML = () => { const r = metRun(); return r ? `<div class="card tight mt-card" id="mtCard">${metRunLine(r, `${plink('leads/met', 'Carry on', 'btn primary')}${plink('leads/met/one', 'Just one person', 'btn ghost')}<button class="btn ghost" type="button" data-metend>End run</button>`)}</div>`
+  const metCardHTML = () => { const r = metRun(); return r ? `<div class="card tight mt-card" id="mtCard">${metRunLine(r, `${plink('leads/met', 'Carry on', 'btn primary')}${plink('leads/met/one', 'Just one person', 'btn ghost')}<button class="btn ghost" type="button" data-metend>${r.door ? 'Back to the doors' : 'End run'}</button>`)}</div>`
     : `<div class="card tight mt-card" id="mtCard"><h3>Out and about?</h3><p class="small">Start a run and each person you meet takes a few taps. It keeps how you met and the street or event between people.</p>${metStarts()}</div>`; };
-  async function metEnd(b) { const r = metRun(); if (!(await leaveOk())) return; JDIRTY = false; metRunSet(null); if (r) toastOnly(`Run ended: ${+r.n || 0} saved.`); if (CUR === '' || CUR === 'diary') return viewPortalHome(); portalNav(''); }
+  const metBack = (d, msg, ms) => { metRunSet(d.was || null); return portalNav('doors/' + d.run).then(() => { if (msg) toastOnly(msg, ms); }); };   // 141: back to the doors, and a street he was on before that is his again
+  async function metEnd(b) { const r = metRun(); if (!(await leaveOk())) return; JDIRTY = false; if (r && r.door) return metBack(r.door); metRunSet(null); if (r) toastOnly(`Run ended: ${+r.n || 0} saved.`); if (CUR === '' || CUR === 'diary') return viewPortalHome(); portalNav(''); }
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-metend]'); if (b && IS_AGENT) metEnd(b); });
   // the street or the event, asked once
   function metStart(kind) {
@@ -15149,20 +15160,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header(K ? K.h : 'Someone you met', '', 0); actions(false);
     main().innerHTML = `<div class="view-pad mt-page" id="mtPage"><span class="agent-flag af-plain">Only you see this</span><h1>${K ? K.h : from ? 'Someone you met' : 'Just one person'}</h1>
       <p class="mt-nosig" id="mtNoSig" role="status" hidden>No signal. Saves stay on this phone and send by themselves.</p>
-      ${run ? metRunLine(run, '<button class="btn ghost" type="button" data-metend>End run</button>') : ''}
+      ${run ? metRunLine(run, `<button class="btn ghost" type="button" data-metend>${run.door ? 'Back to the doors' : 'End run'}</button>`) : ''}
       ${from ? `<p class="small ld-fromcap" id="mtFrom">From ${esc(shortDay(from.at))}, kept on this phone${from.reason ? ` (it didn't save: ${esc(from.reason)})` : ''}. It stays kept until you save it here.</p>` : ''}
       <h2>How you met</h2>${chipRow('met_how', from ? q.how : K ? K.how : null, true)}
       <h2>Who they are</h2>${chipRow('met_who', q.who || null, true)}
       <h2>Where things stand <span class="small">(tap any)</span></h2>${chipRow('met_sit', Array.isArray(q.sit) ? q.sit : [], false)}
       ${door ? `<label class="f" for="mtNo">Address</label><div class="mt-addr"><input type="text" id="mtNo" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="No." aria-label="House number"><button class="btn ghost mt-abc" type="button" id="mtAbc" aria-label="Type letters, for a number like 14A or 2/14">A/b</button><span class="mt-street" id="mtStreet" translate="no">${esc(run.name)}</span></div>`
         : `<label class="f" for="mtAddr">${run ? 'Where they live <span class="opt">(if they said)</span>' : 'Address <span class="opt">(if they said)</span>'}</label><input type="text" id="mtAddr" maxlength="300" autocomplete="off" placeholder="12 Sample Place, Kenmure, or just Kenmure">`}
-      <div class="mt-under"><label class="chip mt-own" id="mtOwnW"><input type="checkbox" id="mtOwn">They own it</label>${door ? '<button class="btn link" type="button" id="mtStGo" aria-expanded="false" aria-controls="mtStBox">Change street</button>' : ''}</div>
+      <div class="mt-under"><label class="chip mt-own" id="mtOwnW"><input type="checkbox" id="mtOwn">They own it</label>${door ? `<button class="btn link" type="button" id="mtStGo"${run.door ? ' hidden' : ''} aria-expanded="false" aria-controls="mtStBox">Change street</button>` : ''}</div>
       ${door ? '<div class="fv-own" id="mtStBox" data-nodirty hidden><input type="text" id="mtStNew" maxlength="120" autocomplete="off" aria-label="The next street" placeholder="The next street"><div class="toolbar"><button class="btn ghost" type="button" id="mtStUse">Use this street</button></div></div>' : ''}
       <p class="small" id="mtOnRec" hidden></p><div id="mtMatches"></div>
       <div class="row2"><div><label class="f" for="mtFirst">First name</label><input type="text" id="mtFirst" maxlength="200" autocomplete="off" autocapitalize="words"></div><div><label class="f" for="mtPhone">Phone</label><input type="tel" id="mtPhone" maxlength="40" autocomplete="off"></div></div>
       <label class="f" for="mtNote">A word more <span class="opt">(optional)</span></label><input type="text" id="mtNote" maxlength="2000" autocomplete="off" placeholder="Anything the chips don't say">
       <p class="small" id="mtWhere" role="status"></p>
-      <div class="toolbar mt-save">${run ? '<button class="btn primary" type="button" id="mtNext">Save, next</button><button class="btn ghost" type="button" id="mtDone">Save, done</button>' : '<button class="btn primary" type="button" id="mtNext">Save</button>'}</div>
+      <div class="toolbar mt-save">${run && run.door ? '<button class="btn primary" type="button" id="mtNext">Save, back to the doors</button>' : run ? '<button class="btn primary" type="button" id="mtNext">Save, next</button><button class="btn ghost" type="button" id="mtDone">Save, done</button>' : '<button class="btn primary" type="button" id="mtNext">Save</button>'}</div>
       <div class="toolbar" id="mtDiffRow" hidden><button class="btn ghost" type="button" id="mtDiff">It's a different property</button></div>
       <div data-capbox></div></div>`;
     const here = () => !!$('#mtPage'), row = n => $(`[data-chipset="${n}"]`), tapped = n => chipOn(row(n));
@@ -15199,7 +15210,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let busy = false;
     const save = async (b, done) => {
       if (busy) return; const v = typed(), how = tapped('met_how')[0], who = tapped('met_who')[0];
-      const p = { client_key: fromKey || crypto.randomUUID(), at: fromAt || new Date().toISOString(), how: how || '', who: who || '', sit: tapped('met_sit'), name: $('#mtFirst').value.trim(), phone: $('#mtPhone').value.trim(), note: $('#mtNote').value.trim() };
+      const p = { client_key: fromKey || (run && run.door && run.door.key) || crypto.randomUUID(), at: fromAt || new Date().toISOString(), how: how || '', who: who || '', sit: tapped('met_sit'), name: $('#mtFirst').value.trim(), phone: $('#mtPhone').value.trim(), note: $('#mtNote').value.trim() };
       if (!how) return atBtn(b, 'Tap how you met.', 'err'); if (!who) return atBtn(b, 'Tap who they are.', 'err');
       if (!v && !chosen && !p.name && !p.phone && !p.note) return atBtn(b, door ? 'Add a house number, a name, a number to call or a word more.' : 'Add a name, a number to call, where they live or a word more.', 'err');
       if (door && v && !isAddr()) return atBtn(b, 'Check the house number.', 'err');
@@ -15213,8 +15224,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // saved, or kept: the run counts one more, and it is ready for the next person (or, done, back to Home)
       const after = async (msg, r) => {
         JDIRTY = false; const one = !run; if (fromKey) { if (r) await capDrop(fromKey); fromKey = null; fromAt = null; const f = $('#mtFrom'); if (f) f.remove(); }
-        if (run) { run = Object.assign({}, metRun() || run); run.n = (+run.n || 0) + 1; metRunSet(done ? null : run); }
         const long = Math.max(3200, msg.length * 55);   // time to read it all
+        if (run && run.door) return metBack(run.door, msg, long);
+        if (run) { run = Object.assign({}, metRun() || run); run.n = (+run.n || 0) + 1; metRunSet(done ? null : run); }
         if (done) { portalNav(''); return toastOnly(msg, long); }
         if (one && r) { portalNav(okId(r.lead_id) ? 'leads/' + r.lead_id : 'people/' + r.contact_id).then(() => toastOnly(msg, long)); return; }
         clear(); if (run) $('#mtN').textContent = run.n + ' saved'; atBtn(b, msg, 'ok'); capPaint();
@@ -15238,6 +15250,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     };
     $('#mtNext').addEventListener('click', e => save(e.currentTarget, false)); if ($('#mtDone')) $('#mtDone').addEventListener('click', e => save(e.currentTarget, true));
     $('#mtDiff').addEventListener('click', () => { forceDiff = true; $('#mtDiffRow').hidden = true; $('#mtNext').click(); });
+    if (run && run.door) { $('#mtNo').value = run.door.no; pick.draw(); }
     JDIRTY = false; paint(); capPaint(); top();
     ready.then(() => { if (here()) $$('#mtPage [data-chipset]').forEach(b => { if ($('.chip-addbox', b).hidden) chipRedraw(b); }); });
     readProps().then(ok => { if (ok && here()) { pick.draw(); paint(); } });
@@ -19965,7 +19978,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     // under a fold; typing one in by hand stays (and opens by itself when the list has none).
     const fsPanel = () => { const st = CMP_FS || (CMP_FS = fsPanelState()), rows = (fsNear && fsNear.rows) || [];
       const subs = (fsNear && (fsNear.suburbs || []).length ? fsNear.suburbs : [suburb]).filter(Boolean);
-      const heads = { here: 'New for this appraisal', suburb: subs.length ? 'In ' + fsAnd(subs) : 'Near this home', other: 'Elsewhere on your list' };
+      const heads = { here: 'New for this appraisal', alert: 'From your listing alerts', suburb: subs.length ? 'In ' + fsAnd(subs) : 'Near this home', other: 'Elsewhere on your list' };
       const fline = h => [h.method || h.price ? APPR.forSaleLine(h) : '', h.listed_on ? 'listed ' + fmtDate(h.listed_on) : '', h.days != null ? fsDays(h.days) : '', h.bedrooms != null ? h.bedrooms + ' bed' : '',
         h.photos_n ? cmpPlural(h.photos_n) : '', h.appraisals ? 'on ' + h.appraisals + ' other appraisal' + (h.appraisals === 1 ? '' : 's') : '',
         h.status === 'offered' && fsSrcName(h.fill_source) ? 'Loaded from ' + fsSrcName(h.fill_source) : ''].filter(Boolean).join(' · ');
@@ -21788,11 +21801,12 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
         <span class="fs-what"><strong translate="no">${esc(h.address)}</strong><span class="small"><span translate="no">${esc(h.suburb || '')}</span>${h.suburb ? ' · ' : ''}${esc(line(h))}</span></span>${fsTagHTML(h)}</button>
         ${h.status === 'sold' && h.sale ? `<p class="small fs-sale" style="margin:0 0 8px">${plink('appraisals/sales/' + h.sale.id, 'See the sale in the Sales library', 'btn link')}</p>` : ''}${FS_OPEN === h.id ? editor(h) : ''}</li>`;
     main().innerHTML = `<div class="view-pad sl fs" id="fsPage"><span class="agent-flag af-plain">Only you see this</span><h1>For-sale list</h1>
-      <p class="lede">Every home for sale you have put on an appraisal, in one list. Next time you appraise nearby, they are offered first. The Saturday REINZ update marks a home sold when its sale comes in.</p>
+      <p class="lede">Every home for sale you have put on an appraisal, and every new one from your listing alerts, in one list. Next time you appraise nearby, they are offered first. The Saturday REINZ update marks a home sold when its sale comes in.</p>
       <div class="toolbar no-print">${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals', 'Appraisals', 'btn ghost')}</div>
       ${err ? `<div class="card warnc tight"><p class="small" style="margin:0">${netErr(err) ? 'The list didn\'t load. Check you have signal, then open this page again.' : 'The list didn\'t load: ' + esc(err.message || 'try again.')}</p></div>` : ''}
       ${res ? `<p class="small fs-counts" id="fsCounts">${esc(`${c.for_sale} for sale · ${c.sold} sold since added · ${c.to_check} to check`)}</p>` : ''}
       <div class="fs-filter" role="group" aria-label="Which homes">${FS_FILTERS.map(([k, t]) => `<button class="btn ${FS_FILTER.status === k ? 'primary' : 'ghost'}" type="button" data-fs-filter="${k}" aria-pressed="${FS_FILTER.status === k}">${t}</button>`).join('')}</div>
+      <div class="fs-filter" role="group" aria-label="Whose homes">${[['', 'All of them'], ['mine', 'Ones you added'], ['alert', 'From your alerts']].map(([k, t]) => `<button class="btn ${(FS_FILTER.from || '') === k ? 'primary' : 'ghost'}" type="button" data-fs-from="${k}" aria-pressed="${(FS_FILTER.from || '') === k}">${t}</button>`).join('')}</div>
       <form class="sl-find fs-find" id="fsFind" role="search"><label class="f" for="fsQ">Address or suburb</label><div class="sl-qrow"><input type="search" id="fsQ" data-nodirty value="${esc(FS_FILTER.q)}" placeholder="A street, or a suburb" autocomplete="off"><button class="btn ghost" type="submit" id="fsGo">Search</button></div></form>
       ${flash ? `<p class="small fs-flash" id="fsFlash" role="status">${esc(flash)}</p>` : ''}
       ${rows.length ? `<ul class="fs-list" id="fsList">${rows.map(item).join('')}</ul>` : res ? `<div class="card note tight" id="fsNone"><p class="small" style="margin:0">${FS_FILTER.status === 'for_sale' && !FS_FILTER.q ? 'No homes for sale on your list yet. A home for sale you add to an appraisal joins it.' : 'No homes here.'}</p></div>` : ''}
@@ -21801,6 +21815,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     if (!keep) top();
     fsHomesWire(rows);
     $$('[data-fs-filter]').forEach(b => b.addEventListener('click', () => { FS_FILTER = Object.assign({}, FS_FILTER, { status: b.dataset.fsFilter, page: 0 }); FS_OPEN = null; viewForSaleList(true); }));
+    $$('[data-fs-from]').forEach(b => b.addEventListener('click', () => { FS_FILTER = Object.assign({}, FS_FILTER, { from: b.dataset.fsFrom, page: 0 }); FS_OPEN = null; viewForSaleList(true); }));   // 141
     $('#fsFind').addEventListener('submit', e => { e.preventDefault(); FS_FILTER = Object.assign({}, FS_FILTER, { q: $('#fsQ').value.trim(), page: 0 }); FS_OPEN = null; viewForSaleList(true); });
     const fsGoPage = n => { FS_FILTER = Object.assign({}, FS_FILTER, { page: Math.max(0, n) }); FS_OPEN = null; viewForSaleList(true).then(() => { const l = $('#fsList'); if (l) l.scrollIntoView({ block: 'start' }); }); };
     const fsPv = $('#fsPrev'), fsNx = $('#fsNext'); if (fsPv) fsPv.addEventListener('click', () => fsGoPage(pg - 1)); if (fsNx) fsNx.addEventListener('click', () => fsGoPage(pg + 1));
