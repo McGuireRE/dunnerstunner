@@ -4658,7 +4658,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function cpMount(host, pid, o) {
     const C = CP = { pid, host, o, at: CP_STEPS.some(s => s[0] === o.step) ? o.step : 'calendar', undo: null, plan: null };
     host.dataset.nodirty = '1'; host.innerHTML = '<div class="loading">Loading...</div>'; let bad = null; const K0 = CP_PK[pid]; if (K0 && K0.run) await K0.run;
-    try { await cpRead(C); if (CP === C && host.isConnected && C.T) await campMove(pid, C.T.timeline); } catch (e) { bad = e || new Error(''); }
+    try { await cpRead(C); if (CP === C && host.isConnected && C.T) { const t = C.T.timeline; await campMove(pid, t); if (CP_MOVED.get(pid, t.campaign_package) && !(await campUnseen(pid, t))) CP_MOVED.off(pid); } } catch (e) { bad = e || new Error(''); }
     if (CP !== C || !host.isConnected) return;
     if (bad || !C.T) { host.innerHTML = `<div id="cpMissing"><h1 tabindex="-1">Your campaign</h1><p class="lede">${bad ? (netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t open: ' + esc(bad.message || 'try again.')) : 'This home has no timeline yet. One starts by itself when it is a lead, an appraisal or a property file.'}</p><div class="toolbar">${bad ? '<button class="btn primary" type="button" id="cpAgain">Try again</button>' : ''}${o.over ? '<button class="btn ghost" type="button" id="cpShut">Close</button>' : ''}</div></div>`;
       const a = host.querySelector('#cpAgain'), s = host.querySelector('#cpShut'); if (a) a.addEventListener('click', () => cpMount(host, pid, o)); if (s) s.addEventListener('click', () => o.close()); return; }
@@ -4816,7 +4816,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const cpMovedOff = C => { CP_MOVED.off(C.pid); const e = C.host.querySelector('#cpMoved'); if (e) e.remove(); };
   // he had agreed it with them out loud: back as it was, with its price as the agreed total, which never moves by itself again
   async function cpKeepOld(C, b) {
-    const t = C.T.timeline, M = CP_MOVED.get(C.pid, t.campaign_package); if (!M) return; const c = computeCampaign(M.was), back = Object.assign({}, M.was, { override: String(c.total) });
+    const t = C.T.timeline, M = CP_MOVED.get(C.pid, t.campaign_package); if (!M) return;
+    // read again now: once it has gone to them at today's list, the old one never comes back over it
+    let seen = true; try { const f = (await must(sb.from('property_timelines').select('id,campaign_package,campaign_shared_at').eq('id', t.id)))[0]; seen = !(await campUnseen(C.pid, f)); } catch (_) { }
+    if (seen) { cpMovedOff(C); return toastOnly('Left as it is: it has gone to the sellers since, or there\'s no signal to check.', 8000); } const c = computeCampaign(M.was), back = Object.assign({}, M.was, { override: String(c.total) });
     const r = await tlCall(b, 'agent_campaign_package', { p_timeline: t.id, p_package: back, p_was: t.campaign_package }); if (!r) return; t.campaign_package = r.package; delete CP_PK[C.pid]; cpMovedOff(C); if (CP === C) { cpDraw(); toastOnly(r.stale ? 'It was changed on another device since, so that one is kept.' : `Kept at ${money(c.total, 2)}${APL.limOwn({ sel: M.was.items }) ? '' : `, and the $${LIM_IN_PACKAGE} LIM on top`}.${c.lines.some(l => l.poa) ? ' Something in it has no price yet: add it to Agreed campaign total when you have it.' : ''}`, 8000); }
   }
   const cpHeldHTML = held => held.length ? `<div class="card cp-warn no-print" id="cpHeldX"><p><strong>Held back from the sellers:</strong> ${held.map(x => `"${esc(x)}"`).join(', ')}. ${held.length === 1 ? 'The name reads' : 'The names read'} like a price or a fee, and they never see those here. Change the name in Marketing package and they'll see it.</p></div>` : '';
@@ -5787,8 +5790,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // may this home's package move to today's price list by itself (Tim, 2 January 2027, through the project chat)? Only one from an earlier list that these sellers have never been
   // sent: no agreed total, never shared (even if he has stopped since), no appraisal sent with that price list, no plan settled, and no agreement gone to them or to a lawyer.
   // An earlier round of owners doesn't count. If any of it can't be read, the answer is no, and it stays as it is
-  async function campFree(pid, t) {
-    const k = t && t.campaign_package; if (!HAS_CAT || !k || APL.bookOf(k) >= APL.now() || t.campaign_shared_at || String(k.override || '').trim()) return false;
+  const campFree = async (pid, t) => { const k = t && t.campaign_package; return !!HAS_CAT && !!k && APL.bookOf(k) < APL.now() && !String(k.override || '').trim() && (await campUnseen(pid, t)); };
+  async function campUnseen(pid, t) {
+    const k = t && t.campaign_package; if (!k || t.campaign_shared_at) return false;
     try { const at = APL.bookOf(k), [ps, ev, pl, ags, av] = await Promise.all([must(sb.from('properties').select('id,cycle_at').eq('id', pid)), must(sb.from('property_events').select('at,kind').eq('property_id', pid).eq('kind', 'campaign_shared')), must(sb.from('appraisal_vendor_plans').select('id,created_at').eq('property_id', pid).eq('email', 'from-tim').is('superseded_at', null)),
         must(sb.from('agreements').select('id,status,created_at').eq('property_id', pid)), must(sb.from('appraisal_views').select('id,status,sections,updated_at').eq('property_id', pid))]), cy = ((ps || [])[0] || {}).cycle_at || '', now = (x, d) => !cy || String(x[d] || '') >= cy;
       if (!(ps || []).length || (ev || []).some(x => now(x, 'at')) || (pl || []).some(x => now(x, 'created_at'))) return false; const A = (ags || []).filter(x => now(x, 'created_at')); if (A.some(x => x.status !== 'draft')) return false;
