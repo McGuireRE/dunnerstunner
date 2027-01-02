@@ -4805,11 +4805,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // what to say is kept on this device until he has read it, as a new agreement or presenting can be what moved it: { say, was, now }. Only while the home's package is still the one it moved to
   const CP_MOVED = { key: pid => 'cpMoved:' + pid, get: (pid, pk) => { try { const m = JSON.parse(localStorage.getItem(CP_MOVED.key(pid))); return m && m.was && m.say && SIGN.canon(m.now) === SIGN.canon(pk) ? m : null; } catch (_) { return null; } },
     put: (pid, m) => { try { localStorage.setItem(CP_MOVED.key(pid), JSON.stringify(m)); } catch (_) { } }, off: pid => { try { localStorage.removeItem(CP_MOVED.key(pid)); } catch (_) { } } };
-  async function campMove(pid, t) {
-    const k = (t && t.campaign_package) || null, K = CP_PK[pid]; if (!k || (K && K.wait) || !(await campFree(pid, t))) return k;
+  async function campMove(pid, t, sure) {   // sure (138, campSure): one that should have moved and didn't throws, and is never given as it was
+    const k = (t && t.campaign_package) || null, K = CP_PK[pid]; if (!k || (K && K.wait) || !(await campFree(pid, t, sure))) return k;
     const to = APL.campToday(k); let now, stale = false; try { const r = await sb.rpc('agent_campaign_package', { p_timeline: t.id, p_package: to, p_was: k }); if (r.error || !r.data) throw r.error || new Error(''); now = r.data.package; stale = !!r.data.stale; }
-    catch (_) { try { now = (await must(sb.from('property_timelines').select('id,campaign_package').eq('id', t.id)))[0].campaign_package; stale = !now || APL.bookOf(now) < APL.now(); } catch (e) { return k; } }   // it may have landed with the answer lost on the way back
-    t.campaign_package = now; if (stale) return now;
+    catch (_) { try { now = (await must(sb.from('property_timelines').select('id,campaign_package').eq('id', t.id)))[0].campaign_package; stale = !now || APL.bookOf(now) < APL.now(); } catch (e) { if (sure) throw e; return k; } }   // it may have landed with the answer lost on the way back
+    t.campaign_package = now; if (sure && now && APL.bookOf(now) < APL.now()) throw new Error('not moved'); if (stale) return now;
     const all = k => { const c = computeCampaign(k); return c.lines.length ? c.total + (APL.limOwn({ sel: k.items }) ? 0 : LIM_IN_PACKAGE) : 0; }, a = all(k), b = all(to), less = (x, y) => Object.keys(x).filter(i => ITEMS[i] && !/^lim/.test(i) && (x[i] || 0) > (y[i] || 0)).map(i => ITEMS[i].name + (ITEMS[i].qty ? ` × ${x[i] - (y[i] || 0)}` : '')), out = less(k.items || {}, to.items), put = less(to.items, k.items || {});
     const same = Math.abs(a - b) < 0.01; if (!same || out.length || put.length) CP_MOVED.put(pid, { was: k, now, say: `This hadn't gone to the sellers, so it has moved to today's price list${same ? ', at the same price' : `: ${money(b, 2)}${APL.limOwn({ sel: to.items }) ? '' : ' with the LIM'}, and it was ${money(a, 2)}`}.${out.length ? ` Taken out: ${out.join(', ')}.` : ''}${put.length ? ` Put in: ${put.join(', ')}.` : ''}` });
     return now;
@@ -5061,19 +5061,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // before the page is drawn, so this page, his other device and whatever goes out all say the same, and it is changed from there like anything else on it. Opening one by itself never
   // writes, only coming on to it from the appraisal: every change to an agreement copies its details over the home's file (agreement_after). quick.mk: 'camp' once it has been taken, or true once
   // he has answered about the marketing himself. Never with something of his waiting on this device, and the database refuses it once a lawyer or an owner can see it
-  // True when it was taken. With no clear answer the agreement is read again, and the page is drawn only from what it says: a reply that never came may have been a yes. Still not known, or
+  // { own } when it was taken: whether they supply the LIM, as that package has it. With no clear answer the agreement is read again, and the page is drawn only from what it says: a reply that never came may have been a yes. Still not known, or
   // what is in Your campaign can't be read: this throws, and the agreement hasn't opened, rather than leaving the package off without a word
   async function tCampIn(ag, people) {
     const g = ag.config || {}, q = g.quick || {}; if (q.v !== 2 || q.mk || g.mktMode !== 'later' || g.campaign || ag.status !== 'draft' || ag.sent_at || people.some(p => p.signed_at) || !okId(ag.property_id) || KEEP.peek('agr', ag.id)) return false;
-    const kept = await campOwn(ag.property_id); if (!kept || !(kept.pkg || Object.keys(kept.items || {}).some(k => k !== 'lim_own') || (kept.extras || []).length)) return false; if (!HAS_CAT) throw new Error(NO_CAT); if (APL.onlyLim(kept)) return false;
-    const camp = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); camp.items = Object.assign({}, camp.items); delete camp.items.lim_own;   // who supplies the LIM is asked below
+    const kept = await campSure(ag.property_id); if (!kept || !(kept.pkg || Object.keys(kept.items || {}).some(k => k !== 'lim_own') || (kept.extras || []).length)) return false; if (!HAS_CAT) throw campErr(NO_CAT); if (APL.onlyLim(kept)) return false;
+    const it = { own: APL.limOwn({ sel: kept.items }) }, camp = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); camp.items = Object.assign({}, camp.items); delete camp.items.lim_own;   // who supplies the LIM is asked below
     for (let n = 0, r; n < 2; n++) {
       try { r = await agKeepSend(ag.id, { p: { 'c:mktMode': 'build', campaign: camp, 'c:quick': Object.assign({}, q, { mk: 'camp' }) }, was: { 'c:mktMode': 'later', campaign: null, 'c:quick': q } }); } catch (e) { r = { error: e }; }
-      if (!r.error && r.data && r.data.ok) { Object.assign(ag, r.data.row); return true; }
-      Object.assign(ag, await must(sb.from('agreements').select('*').eq('id', ag.id).single())); const c = ag.config || {}; if ((c.quick || {}).mk || c.mktMode !== 'later' || c.campaign) return (c.quick || {}).mk === 'camp';   // it went on, or he has answered on his other device
+      if (!r.error && r.data && r.data.ok) { Object.assign(ag, r.data.row); return it; }
+      Object.assign(ag, await must(sb.from('agreements').select('*').eq('id', ag.id).single())); const c = ag.config || {}; if ((c.quick || {}).mk || c.mktMode !== 'later' || c.campaign) return (c.quick || {}).mk === 'camp' && it;   // it went on, or he has answered on his other device
       if (ag.status !== 'draft' || ((await must(sb.from('lawyer_links').select('id').eq('agreement_id', ag.id))) || []).length) return false;   // someone else can see it now: it stays as they have it
     }
-    throw new Error('The package in Your campaign didn\'t come across. Try again.');
+    throw campErr(CAMP_NO);
   }
   async function viewTable(id, preset, page, fromProp, carry) {
     let ag = { address: '', status: 'draft', config: { appr: 'done', ask: '', aboveType: 'whole', pct: '', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {} };
@@ -5113,7 +5113,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     const took = !!id && PORTAL && QKU.fresh(id) && await tCampIn(ag, people); if (id && PORTAL) QKU.opened(id);
     const c = Object.assign({}, ag.config || {}), an = Object.assign({}, ag.answers || {});
-    let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null, fromCamp = took;
+    let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null, fromCamp = !!took;
     if (CAMP) delete CAMP.snapshot;
     if (!CAMP && HAS_CAT) {
       // 098: a new agreement starts from the package chosen in Your campaign, when there is one. A choice only: he can change it here
@@ -5126,8 +5126,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     CAMP ||= { items: {}, extras: [] };
     // who supplies the LIM: an agreement keeps it in its costs on signing (limOn), so their answer moves there. One made without it, a quick listing, takes the one in Your campaign
     // limOwn: that they said so themselves. An agreement from before, with the LIM simply unticked, says nothing about who supplies it. One a lawyer already has never takes it
-    let limPut = false; if (c.limOn === undefined && (ag.status || 'draft') === 'draft' && !ag.sent_at && !people.some(p => p.signed_at)) { let theirs = APL.limOwn({ sel: CAMP.items });
-      if (!theirs && id && okId(ag.property_id)) { try { theirs = APL.limOwn({ sel: (await campOwn(ag.property_id) || {}).items }); } catch (_) { } }
+    let limPut = false; if (c.limOn === undefined && (ag.status || 'draft') === 'draft' && !ag.sent_at && !people.some(p => p.signed_at)) { let theirs = took ? took.own : APL.limOwn({ sel: CAMP.items });   // (taken just now: from the same read, so nothing moves in between)
+      if (!theirs && !took && id && okId(ag.property_id)) { try { theirs = APL.limOwn({ sel: (await campOwn(ag.property_id) || {}).items }); } catch (_) { } }
       if (theirs && id) { try { theirs = !((await must(sb.from('lawyer_links').select('id').eq('agreement_id', id))) || []).length; } catch (_) { theirs = false; } } if (theirs) { c.limOn = false; c.limOwn = true; limPut = true; } }
     if (CAMP.items) delete CAMP.items.lim_own;
     if (!c.mktMode) c.mktMode = String(c.pkg || '').startsWith('Later') ? 'later' : 'build';
@@ -5810,17 +5810,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // the package a home's own campaign holds (098), or null
   const campOwn = async pid => { const { data, error } = await sb.from('property_timelines').select('id,campaign_package,campaign_shared_at').eq('property_id', pid).is('closed_at', null); if (error) throw error; return campMove(pid, (data || [])[0]); };
+  // 138: the same for an agreement being begun from it, where the two must never differ: a change to Your campaign still waiting on this device is saved first, and a move to today's
+  // list that can't be made or checked isn't passed over. It throws, with what to tell him in say
+  const campErr = t => Object.assign(new Error(t), { say: t }), CAMP_NO = 'The package in Your campaign didn\'t come across. Check you have signal, then open this page again.';
+  async function campSure(pid) {
+    const K = CP_PK[pid]; if (K && K.wait && !(await cpSave(K))) throw campErr('Your campaign has a change that isn\'t saved yet. Open Your campaign first, then come back to the agreement.');
+    try { const t = (await must(sb.from('property_timelines').select('id,campaign_package,campaign_shared_at').eq('property_id', pid).is('closed_at', null)) || [])[0]; return await campMove(pid, t, true); } catch (e) { console.error(e); throw campErr(CAMP_NO); }
+  }
   // may this home's package move to today's price list by itself (Tim, 2 January 2027, through the project chat)? Only one from an earlier list that these sellers have never been
   // sent: no agreed total, never shared (even if he has stopped since), no appraisal sent with that price list, no plan settled, and no agreement gone to them or to a lawyer.
-  // An earlier round of owners doesn't count. If any of it can't be read, the answer is no, and it stays as it is
-  const campFree = async (pid, t) => { const k = t && t.campaign_package; return !!HAS_CAT && !!k && APL.bookOf(k) < APL.now() && !String(k.override || '').trim() && (await campUnseen(pid, t)); };
-  async function campUnseen(pid, t) {
+  // An earlier round of owners doesn't count. If any of it can't be read, the answer is no, and it stays as it is (sure: it throws instead)
+  const campFree = async (pid, t, sure) => { const k = t && t.campaign_package; return !!HAS_CAT && !!k && APL.bookOf(k) < APL.now() && !String(k.override || '').trim() && (await campUnseen(pid, t, sure)); };
+  async function campUnseen(pid, t, sure) {
     const k = t && t.campaign_package; if (!k || t.campaign_shared_at) return false;
     try { const at = APL.bookOf(k), [ps, ev, pl, ags, av] = await Promise.all([must(sb.from('properties').select('id,cycle_at').eq('id', pid)), must(sb.from('property_events').select('at,kind').eq('property_id', pid).eq('kind', 'campaign_shared')), must(sb.from('appraisal_vendor_plans').select('id,created_at').eq('property_id', pid).eq('email', 'from-tim').is('superseded_at', null)),
         must(sb.from('agreements').select('id,status,created_at').eq('property_id', pid)), must(sb.from('appraisal_views').select('id,status,sections,updated_at').eq('property_id', pid))]), cy = ((ps || [])[0] || {}).cycle_at || '', now = (x, d) => !cy || String(x[d] || '') >= cy;
       if (!(ps || []).length || (ev || []).some(x => now(x, 'at')) || (pl || []).some(x => now(x, 'created_at'))) return false; const A = (ags || []).filter(x => now(x, 'created_at')); if (A.some(x => x.status !== 'draft')) return false;
       if ((av || []).some(x => now(x, 'updated_at') && !['draft', 'ready'].includes(x.status) && (x.sections || []).some(s => s && s.type === 'plans' && (s.book || 1) === at))) return false;
-      return !A.length || !((await must(sb.from('lawyer_links').select('id').in('agreement_id', A.map(x => x.id)))) || []).length; } catch (_) { return false; }
+      return !A.length || !((await must(sb.from('lawyer_links').select('id').in('agreement_id', A.map(x => x.id)))) || []).length; } catch (e) { if (sure) throw e; return false; }
   }
   // a campaign someone put together, and not the one every new agreement starts from (which only follows the price)
   const campMade = c => !!c && HAS_CAT && !(c.pkg === 'premium' && computeCampaign(c).pkgMatch && !c.override);
@@ -13526,7 +13533,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
       if (pm && !OFF.on) { const gone = (await propsGoneQuick()).has(pm[1]); if (!on() || (gone && await propGoneShow(pm[1])) || !on()) return; }   // (060: opened with no signal, a First visit on the phone opens as it is)
       await hit[2](...hit[0].slice(1)); if (ROUTE_OPENING === tok || CUR === path) { KEEP.wordsOpen(CUR); if (!$('#pMissing')) SHI.opened(path, CUR); } }
-    catch (e) { if (SHUT) return; console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing('This page didn\'t open. Check you have signal, then try again.'); }
+    catch (e) { if (SHUT) return; console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing((e && e.say) || 'This page didn\'t open. Check you have signal, then try again.'); }   // 138: say: the page's own words for why
     finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; dyMissing(); portalChrome(); }
   }
   // the page can be used unless the next one is waiting to open, or a page stands over it (pageOver)
