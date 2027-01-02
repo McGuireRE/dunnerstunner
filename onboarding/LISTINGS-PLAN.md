@@ -14,6 +14,8 @@ Branch `claude/project-thread-lin6up`, cut from main 680448d2. Live is READ ONLY
   baths, agency, the date, the link. Never a photo, never advert words, never an agent's or owner's name.
 - A home on both sites shows once, with where it is advertised.
 - An alert can be cut short. Its subject says how many are new: compare, and say on Home how many are missing.
+- He splits the alerts into several area searches on each site (8:50am), so several emails a morning and a home can be in two: same site, same home,
+  same listing is one home. He wants to look nothing up by hand, so adding a listing by hand is there but never asked of him.
 - "80% of next listings are within these doors" is his saying, not ours: no page quotes it. Moment 6 counts what really happens.
 - Not part of either market report.
 
