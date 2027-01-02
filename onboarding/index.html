@@ -18319,7 +18319,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 //     .more(id)            what can be added to it                              .agree(id)   from an appraisal to its home's agreement, started if there is none
 //     .onward(rec)         where a short appraisal's last button goes while he presents it, or ''
 //     .agreements()        Documents: every agency agreement
-//     .fresh(id)           true once, for an agreement begun just now: it is being opened for the first time
+//     .fresh(id) .opened(id)   whether an agreement has just been come on to from its appraisal, until it has opened
 //     .start(T) .path(T) .short(T) .show(T) .signHTML(parts) .idHTML(key, name)   the appointment's two short pages, called by app.js
 (function () {
   window.QUICKUI = function (H) {
@@ -18430,11 +18430,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const gave = await givenOf(ag); if (seq !== H.seq()) return; H.setAddr(`appraisals/${id}/basic`, 'replace'); return draw({ rec, ag, people: people || [], sd, given: gave, path: `appraisals/${id}/basic` });
     }
     // the home's own agreement, started if there is none (138): the home's file and its owners go onto it, and no fee. P.ag and P.people once it is there; { bad, err } when it can't be
-    const fresh = new Set();   // begun just now, and not opened yet: it takes the package in Your campaign as it is first opened (tCampIn, in app.js)
+    // come on to from its appraisal, and not opened yet: it takes the package in Your campaign as it opens (tCampIn, in app.js). Kept for this tab, so a refresh after no signal still does
+    const FK = 'qkFresh', freshL = () => { try { return JSON.parse(sessionStorage.getItem(FK)) || []; } catch (_) { return []; } }, freshPut = l => { try { sessionStorage.setItem(FK, JSON.stringify(l.slice(-20))); } catch (_) { } };
     async function ensure(P) {
       if (P.ag) return {}; let r; try { r = await sb.rpc('agent_home_agree', { p_appraisal: P.rec.id }); } catch (e) { r = { error: e }; }
       if (r.error || !r.data) return { err: r.error || {}, bad: busy(r.error) ? 'This home is being changed on your other device. Try again.' : H.netErr(r.error) ? 'The agreement isn\'t started yet: no signal. Try again when you have it.' : why(r.error, '').trim() };
-      try { P.people = (await H.must(sb.from('agreement_people').select('*').eq('agreement_id', r.data.agreement_id).order('position'))) || []; P.ag = await one('agreements', r.data.agreement_id); fresh.add(r.data.agreement_id); } catch (e) { return { err: e, bad: why(e, 'The agreement didn\'t open.') }; } return P.ag ? {} : { err: {}, bad: 'The agreement didn\'t open. Try again.' };
+      try { P.people = (await H.must(sb.from('agreement_people').select('*').eq('agreement_id', r.data.agreement_id).order('position'))) || []; P.ag = await one('agreements', r.data.agreement_id); freshPut(freshL().filter(x => x !== r.data.agreement_id).concat(r.data.agreement_id)); } catch (e) { return { err: e, bad: why(e, 'The agreement didn\'t open.') }; } return P.ag ? {} : { err: {}, bad: 'The agreement didn\'t open. Try again.' };
     }
     const noAg = (b, P, q) => { b.disabled = false; H.atBtn(b, q.bad, 'err'); const s = $('#qaSays'); if (s) s.innerHTML = fixLink(q.err, P.rec.property_id); };
     // the copy they hold: sent, its email gone, in date, and not withdrawn
@@ -18731,7 +18732,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       H.main().innerHTML = `<div class="view-pad qk" id="agPageList"><div class="p-head"><h1>Documents</h1>${H.plink('appraisals/new', '+ New', 'btn primary')}</div>${H.repTabs('agreements')}
         ${now.length ? `<ul class="qk-ags" id="qkAgs">${now.map(li).join('')}</ul>` : '<p class="small" id="qkAgs">No agency agreements yet. Tap + New to appraise or list a home.</p>'}${old.length ? `<details class="sg-fold" id="qkOld"><summary>Ended (${old.length})</summary><ul class="qk-ags">${old.map(li).join('')}</ul></details>` : ''}</div>`; H.top();
     }
-    return { fresh: id => fresh.delete(id), list, appraisal, basic, more, agree, onward, agreements, start, path, short, show, signHTML, idHTML };
+    return { fresh: id => freshL().includes(id), opened: id => { const l = freshL(); if (l.includes(id)) freshPut(l.filter(x => x !== id)); }, list, appraisal, basic, more, agree, onward, agreements, start, path, short, show, signHTML, idHTML };
   };
 })();
 
@@ -27356,13 +27357,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const ANY_HOME = 'Any address', campFor = (b, addr) => !b || b === ANY_HOME || addrNorm(b) === addrNorm(addr) || !!APPR.addrMatch(b, addr);
   const NO_CAT = 'The price list could not be loaded, so your campaign can\'t be used yet. Refresh the page and try again.';   // never put on an agreement unpriced
   // 138: an agreement begun from an appraisal takes the package in Your campaign, once, as it opens just after it was begun (QKU.fresh). It is written on the agreement then and there,
-  // before the page is drawn, so this page, his other device and whatever goes out all say the same, and it is changed from there like anything else on it. Opening one later never writes:
-  // every change to an agreement copies its details over the home's file (agreement_after), and an old draft's may be out of date. quick.mk: 'camp' once it has been taken, or true once
+  // before the page is drawn, so this page, his other device and whatever goes out all say the same, and it is changed from there like anything else on it. Opening one by itself never
+  // writes, only coming on to it from the appraisal: every change to an agreement copies its details over the home's file (agreement_after). quick.mk: 'camp' once it has been taken, or true once
   // he has answered about the marketing himself. Never with something of his waiting on this device, and the database refuses it once a lawyer or an owner can see it
+  // True when it was taken. With no clear answer the agreement is read again, and the page is drawn only from what it says: a reply that never came may have been a yes. Still not known, or
+  // what is in Your campaign can't be read: this throws, and the agreement hasn't opened, rather than leaving the package off without a word
   async function tCampIn(ag, people) {
-    const g = ag.config || {}, q = g.quick || {}; if (!PORTAL || !HAS_CAT || q.v !== 2 || q.mk || g.mktMode !== 'later' || g.campaign || ag.status !== 'draft' || ag.sent_at || people.some(p => p.signed_at) || !okId(ag.property_id) || KEEP.peek('agr', ag.id)) return;
-    try { const kept = await campOwn(ag.property_id); if (!kept || APL.onlyLim(kept)) return; const camp = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); camp.items = Object.assign({}, camp.items); delete camp.items.lim_own;   // who supplies the LIM is asked below
-      const r = await agKeepSend(ag.id, { p: { 'c:mktMode': 'build', campaign: camp, 'c:quick': Object.assign({}, q, { mk: 'camp' }) }, was: { 'c:mktMode': 'later', campaign: null, 'c:quick': q } }); if (!r.error && r.data && r.data.ok) { Object.assign(ag, r.data.row); return true; } } catch (_) { }   // not taken: the page says what the agreement says
+    const g = ag.config || {}, q = g.quick || {}; if (q.v !== 2 || q.mk || g.mktMode !== 'later' || g.campaign || ag.status !== 'draft' || ag.sent_at || people.some(p => p.signed_at) || !okId(ag.property_id) || KEEP.peek('agr', ag.id)) return false;
+    const kept = await campOwn(ag.property_id); if (!kept || !(kept.pkg || Object.keys(kept.items || {}).some(k => k !== 'lim_own') || (kept.extras || []).length)) return false; if (!HAS_CAT) throw new Error(NO_CAT); if (APL.onlyLim(kept)) return false;
+    const camp = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); camp.items = Object.assign({}, camp.items); delete camp.items.lim_own;   // who supplies the LIM is asked below
+    for (let n = 0, r; n < 2; n++) {
+      try { r = await agKeepSend(ag.id, { p: { 'c:mktMode': 'build', campaign: camp, 'c:quick': Object.assign({}, q, { mk: 'camp' }) }, was: { 'c:mktMode': 'later', campaign: null, 'c:quick': q } }); } catch (e) { r = { error: e }; }
+      if (!r.error && r.data && r.data.ok) { Object.assign(ag, r.data.row); return true; }
+      Object.assign(ag, await must(sb.from('agreements').select('*').eq('id', ag.id).single())); const c = ag.config || {}; if ((c.quick || {}).mk || c.mktMode !== 'later' || c.campaign) return (c.quick || {}).mk === 'camp';   // it went on, or he has answered on his other device
+      if (ag.status !== 'draft' || ((await must(sb.from('lawyer_links').select('id').eq('agreement_id', ag.id))) || []).length) return false;   // someone else can see it now: it stays as they have it
+    }
+    throw new Error('The package in Your campaign didn\'t come across. Try again.');
   }
   async function viewTable(id, preset, page, fromProp, carry) {
     let ag = { address: '', status: 'draft', config: { appr: 'done', ask: '', aboveType: 'whole', pct: '', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {} };
@@ -27400,7 +27410,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const tp = (carry.people || []).filter(x => String(x.legal_name || '').trim() || String(x.email || '').trim());
       if (tp.length) people = tp.map(x => ({ legal_name: x.legal_name || '', pref_name: x.pref_name || '', email: x.email || '', phone: x.phone || '' }));
     }
-    const took = !!id && PORTAL && QKU.fresh(id) && await tCampIn(ag, people), c = Object.assign({}, ag.config || {}), an = Object.assign({}, ag.answers || {});
+    const took = !!id && PORTAL && QKU.fresh(id) && await tCampIn(ag, people); if (id && PORTAL) QKU.opened(id);
+    const c = Object.assign({}, ag.config || {}), an = Object.assign({}, ag.answers || {});
     let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null, fromCamp = took;
     if (CAMP) delete CAMP.snapshot;
     if (!CAMP && HAS_CAT) {
@@ -27656,7 +27667,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     finally { if (T === t) tTyped(); t.boxes = null; t.saving = null; done(); }
   }
   async function tSaveNow(seal, leaving, n1) {
-    const must = q => tSoon(mustNow(q)); if (T.picking) return tErr('The file you chose is opening.');   // it takes this page's place    if (seal && T.c.limOn === undefined && !T.people.some(p => p.signed_at)) T.c.limOn = true;   // the short page has no tick for it: who orders the LIM is written on what they sign, as the full page does
+    const must = q => tSoon(mustNow(q)); if (T.picking) return tErr('The file you chose is opening.');   // it takes this page's place
+    if (seal && T.c.limOn === undefined && !T.people.some(p => p.signed_at)) T.c.limOn = true;   // the short page has no tick for it: who orders the LIM is written on what they sign, as the full page does
     if (!T.ag.address) return tErr('Add the property address first.');
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
     if (!T.id && !T.ag.property_id && T.pick) { const blk = addrPickerBlock(T.pick.state()); if (blk) return tErr(blk); }
