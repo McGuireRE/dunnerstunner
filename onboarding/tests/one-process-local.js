@@ -5,7 +5,7 @@
 //   d   "On to the agreement" tapped on two devices: one agreement, nobody on it twice.       Control: without the lock on the home there must be two.
 //   e   the agreement goes to be signed while that tap is on its way: refused, nobody added.
 //   f   the draft saves itself on his computer while that tap is on its way from his phone: both finish.    Control: without the agreement's lock first they must deadlock.
-//   g   the undo: refused while a short appraisal has extras, or questions he took off; then the two functions are as they were, and everything made stays.
+//   g   the undo: refused while a short appraisal has extras, or questions he took off; then the three functions are as they were, and everything made stays.
 // Run: node onboarding/tests/one-process-local.js [template, oh_tpl: tests/one-process-build.sh]      (named .js, not .test.js: it needs PostgreSQL)
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path'), { randomUUID: id } = require('crypto');
 const T = process.argv[2] || 'oh_tpl', DB = 'oneprocess_' + process.pid, U = ['-u', 'postgres'], MIG = f => 'begin;' + fs.readFileSync(path.join(__dirname, '..', 'migrations', f), 'utf8') + ';commit;', sh = (...c) => execFileSync('sudo', [...U, ...c], { cwd: '/tmp' });
@@ -20,7 +20,7 @@ const home = a => one(`insert into public.properties (address) values ('${a}') r
   sh('createdb', '-T', T, DB);
   try {
     const rb = (await psql(execFileSync('node', [path.join(__dirname, 'one-process-rollback.js')], { encoding: 'utf8', maxBuffer: 1 << 26 }))).e.split('CONTEXT')[0]; out.rollback = rb.replace(/^.*ROLLBACK /s, '').trim(); ok(/ROLLBACK \d+ checks right\. WRONG: none/.test(rb), 'rollback test: ' + rb.slice(0, 3000));
-    const FN = `select string_agg(md5(prosrc), ',' order by proname) from pg_proc where proname in ('ask_for', 'appraisal_asks_kept') and pronamespace = 'public'::regnamespace;`, was = await one(FN); await one(MIG('138_one_process.sql')); await one(`insert into public.agents (email, name) values ('rbo-agent@example.com', 'Rbo Agent') returning email;`);
+    const FN = `select string_agg(md5(prosrc), ',' order by proname) from pg_proc where proname in ('ask_for', 'appraisal_asks_kept', 'agreement_after') and pronamespace = 'public'::regnamespace;`, was = await one(FN); await one(MIG('138_one_process.sql')); await one(`insert into public.agents (email, name) values ('rbo-agent@example.com', 'Rbo Agent') returning email;`);
     const k = id(); let r = await race(tx(start(k, '', '1 Rbo Road, Rbovale'), HOLD), tx(start(k, '', '1 Rbo Road, Rbovale'))); clean(r, 'a'); ok(r[0].o === r[1].o && await count(JSON.parse(r[0].o).property_id) === '0|1|0|1', 'a: ' + JSON.stringify(r)); out.a = 'one home, one appraisal';
     r = await race(tx(start(id(), '', '2 Rbo Road, Rbovale'), HOLD), tx(start(id(), '', '2 Rbo Road, Rbovale'))); ok(!r[0].c && r[1].c && /already on file/.test(r[1].e) && await one(`select count(*) from public.properties where address = '2 Rbo Road, Rbovale';`) === '1', 'b: ' + JSON.stringify(r)); out.b = 'one home, the other told';
     let p = await home('3 Rbo Road, Rbovale'); r = await race(tx(start(id(), p), HOLD), tx(start(id(), p))); clean(r, 'c'); ok(JSON.parse(r[0].o).appraisal_id === JSON.parse(r[1].o).appraisal_id && await count(p) === '0|1|0|1', 'c: ' + await count(p)); out.c = 'one appraisal';

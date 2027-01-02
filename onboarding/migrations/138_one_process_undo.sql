@@ -20,3 +20,11 @@ drop trigger agreements_offers_then_fee on public.agreements;
 drop function public.agreement_fee_first();
 drop function public.agent_home_start(uuid, uuid, text, boolean, jsonb, uuid, boolean);
 drop function public.agent_home_agree(uuid);
+-- last: the home's file goes back to taking everything from an agreement when its package comes across
+do $x$ declare d text := pg_get_functiondef('public.agreement_after()'::regprocedure); a text := $a$  if tg_op = 'UPDATE' and new.config->'quick'->>'mk' = 'camp' and old.config->'quick'->>'mk' is null and (new.config - '{campaign,mktMode,quick}'::text[]) is not distinct from (old.config - '{campaign,mktMode,quick}'::text[])
+     and row(new.property_id, new.status, new.address, new.answers) is not distinct from row(old.property_id, old.status, old.address, old.answers) then return new; end if;   -- the package in Your campaign coming across by itself (138), as above
+$a$; begin
+  if length(d) - length(replace(d, a, '')) <> length(a) then raise exception 'agreement_after has been changed again since 138. Nothing was undone: take its words out by hand'; end if;
+  execute replace(d, a, '');
+  if md5((select prosrc from pg_proc where oid = 'public.agreement_after()'::regprocedure)) <> '9fc919656afb9193d2b1cd5b4430e9e0' then raise exception 'It did not come back as it was. Nothing was undone'; end if;
+end $x$;
