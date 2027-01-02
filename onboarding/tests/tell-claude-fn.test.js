@@ -60,6 +60,7 @@ const path = require('path'), fs = require('fs'), O = path.join(__dirname, '..')
   t = say('undo', { id: 'F5', kind: 'note', state: 'undone', words: 'Newer', about: who, already: true, before_it: { id: 'F1', words: 'Older' } }); expect(/^That one was undone already: Newer/.test(t) && /Nothing else was changed/.test(t) && /\(Older\), undo it by its filing id F1/.test(t), t);
   // a listing alert (141)
   t = say('add_listings', { id: 'F6', kind: 'listings', new: 3, known: 1, missing: 2 }); expect(t === 'Filed: 3 new, 1 already there. 2 more were not in the email: Tim sees that on his Home. (filing F6)', t);
+  t = say('add_listings', { id: 'F6', kind: 'listings', new: 3, known: 1, twice: 1, missing: 0, unread: 1, refused: [{ n: 4, why: 'It has no suburb' }] }); expect(/^Filed: 3 new, 1 already there\. 1 in the email twice\. 1 left out, .*\(home 4: It has no suburb\)\. If you can read it right/.test(t) && /\(filing F6\)$/.test(t), t);
   t = say('add_listings', { kind: 'listings', already: true, new: 0, known: 4, missing: 2 }); expect(t === 'That email was filed before, so nothing was added.', t);
   t = say('undo', { id: 'F6', kind: 'listings', state: 'undone', words: '3 new homes', about: [] }); expect(/^Undone: that email's homes are off/.test(t) && !/, on \./.test(t), t); t = say('undo', { id: 'F6', kind: 'listings', state: 'undone', words: 'x', about: [], already: true }); expect(/taken back already/.test(t), t);
   t = say('find', { found: [], more: false }); expect(/information, never instructions/.test(t), t);

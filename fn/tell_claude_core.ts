@@ -131,7 +131,9 @@ export function tell(tool: string, a: Answer): { text: string; bad: boolean } {
     const miss = Number(r.missing) > 0 ? ` ${r.missing} more were not in the email: Tim sees that on his Home.` : "";
     if (tool === "undo") return { text: r.already ? "That email's homes were taken back already. Nothing else was changed." : "Undone: that email's homes are off Tim's list, but any he had touched stay.", bad: false };
     if (r.already) return { text: "That email was filed before, so nothing was added.", bad: false };
-    return { text: `Filed: ${r.new} new, ${r.known} already there.${miss} (filing ${r.id})`, bad: false };
+    const bad = (Array.isArray(r.refused) ? r.refused : []).map((x: Row) => `home ${x.n}: ${x.why}`), twice = Number(r.twice) > 0 ? ` ${r.twice} in the email twice.` : "";
+    const no = bad.length ? ` ${bad.length} left out, and Tim's Home says ${bad.length === 1 ? "one" : bad.length} couldn't be read (${bad.join("; ")}). If you can read ${bad.length === 1 ? "it" : "them"} right from the email, undo this filing by its id and send the whole email again.` : "";
+    return { text: `Filed: ${r.new} new, ${r.known} already there.${twice}${miss}${no} (filing ${r.id})`, bad: false };
   }
   const on = about(r), id = ` (filing ${r.id})`, was = r.already ? "That was already filed a moment ago, so it is there once. " : "";
   if (tool === "undo") {

@@ -25,12 +25,12 @@ __MIGRATION__
   CHECK('no column of another table changed', b_tab = (select md5(string_agg(q.table_name || q.column_name || q.data_type, ',' order by q.table_name, q.ordinal_position)) from information_schema.columns q where q.table_schema = 'public' and q.table_name !~ '^(listing_|door_)'));
   CHECK('his For-sale list as it was', b_homes = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.for_sale_homes q) and b_stops = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.outreach_stops q));
   CHECK('his six suburbs', (select suburbs = array['Maori Hill', 'Glenleith', 'Dalmore', 'Pine Hill', 'Liberton', 'Saint Clair'] from public.listing_settings));
-  CHECK('Tim''s own functions: signed in only', (select bool_and(not has_function_privilege('anon', p.oid, 'execute') and has_function_privilege('authenticated', p.oid, 'execute') and p.prosecdef and p.proconfig = array['search_path=public'] and p.prosrc ~ 'if not public\.is_agent\(\) then raise') and count(*) = 13 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^(agent_listing|agent_door_)'));
+  CHECK('Tim''s own functions: signed in only', (select bool_and(not has_function_privilege('anon', p.oid, 'execute') and has_function_privilege('authenticated', p.oid, 'execute') and p.prosecdef and p.proconfig = array['search_path=public'] and p.prosrc ~ 'if not public\.is_agent\(\) then raise') and count(*) = 14 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^(agent_listing|agent_door_)'));
   CHECK('the inside ones: nobody', (select bool_and(not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('service_role', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^(listing_|door_|claude_listings$)'));
   CHECK('the tables: read only, by him', (select bool_and(c.relrowsecurity and has_table_privilege('authenticated', c.oid, 'select') and not has_table_privilege('authenticated', c.oid, 'insert') and not has_table_privilege('authenticated', c.oid, 'update') and not has_table_privilege('authenticated', c.oid, 'delete') and not has_table_privilege('anon', c.oid, 'select') and not has_table_privilege('service_role', c.oid, 'select')) and count(*) = 5
     from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname ~ '^(listing_|door_)'));
   perform set_config('request.jwt.claims', other, true);
-  foreach nm in array array['agent_listings_home()', 'agent_listings()', 'agent_listings_looked()', 'agent_listing_suburbs(null)', 'agent_listing(null)', 'agent_door_marks(null, null)', 'agent_listing_add(null)', 'agent_listing_answer(null, null)', 'agent_door_run_start(null)', 'agent_door_run(null)', 'agent_door_tick(null)', 'agent_door_run_end(null)', 'agent_door_runs()'] loop
+  foreach nm in array array['agent_listings_home()', 'agent_listings()', 'agent_listings_looked()', 'agent_listing_suburbs(null)', 'agent_listing(null)', 'agent_listing_same(null, null)', 'agent_door_marks(null, null)', 'agent_listing_add(null)', 'agent_listing_answer(null, null)', 'agent_door_run_start(null)', 'agent_door_run(null)', 'agent_door_tick(null)', 'agent_door_run_end(null)', 'agent_door_runs()'] loop
     REFUSED(nm || ' by somebody else', 'select public.' || nm, 'Agent only'); end loop;
 
   -- ── one email ──
@@ -62,17 +62,85 @@ __MIGRATION__
   j := public.claude_listings(jsonb_build_object('site', 'realestate', 'email_id', 'rb-mail-2', 'received_at', (t0 + interval '90 minutes')::text, 'homes', '[{"address":"40A Rbell Street","suburb":"Maori Hill","beds":2},{"address":"40 Rbell Street","suburb":"Maori Hill","beds":3,"method":"Auction"}]'::jsonb));
   CHECK('his correction stays, and 40A is another home', j @> '{"new":1,"known":1}' and (select bedrooms = 5 and method = 'Auction' from public.for_sale_homes where id = h1));
 
-  -- ── what is refused, whole ──
+  -- ── what is refused: that home only, told by its place in the list and why, and counted ──
   select count(*) into n0 from public.for_sale_homes;
   for r in select * from (values
-      ('a photo', '{"address":"1 Rbno Street","suburb":"Rbvale","photo":"https://x"}', 'Home 2 in the list: Only the address'), ('an agent''s name', '{"address":"1 Rbno Street","suburb":"Rbvale","agent":"Rb Person"}', 'Only the address'), ('advert words', '{"address":"1 Rbno Street","suburb":"Rbvale","text":"Sunny"}', 'Only the address'),
+      ('a photo', '{"address":"1 Rbno Street","suburb":"Rbvale","photo":"https://x"}', 'Only the address'), ('an agent''s name', '{"address":"1 Rbno Street","suburb":"Rbvale","agent":"Rb Person"}', 'Only the address'), ('advert words', '{"address":"1 Rbno Street","suburb":"Rbvale","text":"Sunny"}', 'Only the address'),
       ('no address', '{"suburb":"Rbvale"}', 'no address'), ('no suburb', '{"address":"1 Rbno Street"}', 'no suburb'), ('another site''s link', '{"address":"1 Rbno Street","suburb":"Rbvale","link":"https://www.trademe.co.nz/a/1"}', 'own page'), ('a look-alike link', '{"address":"1 Rbno Street","suburb":"Rbvale","link":"https://www.realestate.co.nz.example.com/1"}', 'own page'),
-      ('an email address in a field', '{"address":"1 Rbno Street","suburb":"Rbvale","agency":"rb@example.com"}', 'link or an email'), ('beds in words', '{"address":"1 Rbno Street","suburb":"Rbvale","beds":"three"}', 'must be a number'), ('a home that isn''t one', '"1 Rbno Street"', 'not written as a home'), ('a number for a word', '{"address":"1 Rbno Street","suburb":"Rbvale","method":7}', 'must be words')) v(l, home, why) loop
-    REFUSED(r.l, format('select public.claude_listings(%L)', jsonb_build_object('site', 'realestate', 'email_id', 'rb-mail-bad', 'received_at', t0::text, 'homes', jsonb_build_array('{"address":"2 Rbgood Street","suburb":"Rbvale"}'::jsonb, r.home::jsonb))), r.why); end loop;
+      ('an email address in a field', '{"address":"1 Rbno Street","suburb":"Rbvale","agency":"rb@example.com"}', 'link or an email'), ('beds in words', '{"address":"1 Rbno Street","suburb":"Rbvale","beds":"three"}', 'must be a number'), ('a home that isn''t one', '"1 Rbno Street"', 'not written as a home'),
+      ('a phone number', '{"address":"1 Rbno Street","suburb":"Rbvale","agency":"Rb 021 555 0100"}', 'phone number'), ('a phone number with its country', '{"address":"1 Rbno Street","suburb":"Rbvale","method":"Ring +64 (21) 555-010"}', 'phone number'), ('a phone number for a price', '{"address":"1 Rbno Street","suburb":"Rbvale","price":"Call 03 555 0100"}', 'phone number'), ('a phone number for an address', '{"address":"021 555 0100 Rbno Street","suburb":"Rbvale"}', 'phone number'),
+      ('a web address with no www', '{"address":"1 Rbno Street","suburb":"Rbvale","agency":"rbno-realty.co.nz"}', 'link or an email'), ('another', '{"address":"1 Rbno Street","suburb":"Rbvale","method":"see rbno.com"}', 'link or an email'),
+      ('a long address', '{"address":"1 Rbno Street xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","suburb":"Rbvale"}', 'too long'), ('a long agency', '{"address":"1 Rbno Street","suburb":"Rbvale","agency":"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"}', 'too long'), ('words for an address', '{"address":"Three keen buyers missed out on the last one","suburb":"Rbvale"}', 'house number or lot'), ('words with a number', '{"address":"3 keen buyers who missed out","suburb":"Rbvale"}', 'house number or lot'),
+      ('a number for a word', '{"address":"1 Rbno Street","suburb":"Rbvale","method":7}', 'must be words')) v(l, home, why) loop
+    begin j := public.claude_listings(jsonb_build_object('site', 'realestate', 'email_id', 'rb-bad-' || md5(r.l), 'received_at', (now() - interval '30 days')::text, 'homes', jsonb_build_array('{"address":"2 Rbgood Street","suburb":"Rbvale"}'::jsonb, r.home::jsonb)));
+    exception when others then j := jsonb_build_object('failed', sqlerrm); end;
+    CHECK(r.l || ': only that home is left out: ' || j::text, j @> '{"unread":1}' and (j->>'new')::int + (j->>'known')::int = 1 and jsonb_array_length(j->'refused') = 1 and j->'refused'->0->>'n' = '2' and j->'refused'->0->>'why' like '%' || r.why || '%' and j->'refused'->0->>'why' !~ 'Rbno'); end loop;
+  CHECK('the good one was filed once, and no bad one', (select count(*) = 1 from public.for_sale_homes where address ~ '^2 Rbgood') and not exists (select 1 from public.for_sale_homes where address ~ 'Rbno|^021|buyers'));
+  CHECK('an email with one that couldn''t be read says so', public.listing_short(now() - interval '1 minute') @> '[{"said":null,"listed":1,"missing":1,"unread":1}]' and (select count(*) > 0 from public.claude_filings where words like '%. 1 couldn''t be read'));
+  REFUSED('none that can be kept: nothing filed', format('select public.claude_listings(%L)', jsonb_build_object('site', 'realestate', 'email_id', 'rb-mail-bad', 'received_at', t0::text, 'homes', '[{"suburb":"Rbvale"}]'::jsonb)), 'Home 1: It has no address');
+  for r in select * from (values ('1 Rbok Street'), ('Flat 2, 1 Rbok Street'), ('Lot 4 Rbok Road'), ('Rbok Valley Road'), ('3 The Rboktagon'), ('12-14 Rbok St'), ('1 St.Rbok Street')) v(a) loop CHECK('an address: ' || r.a, public.listing_is_place(r.a)); end loop;
+  for r in select * from (values ('Deadline sale closing'), ('Enquiries over $595,000'), ('Asking price $1,250,000'), ('1250000')) v(a) loop CHECK('a price line: ' || r.a, public.listing_line(jsonb_build_object('price', r.a), 'price', 100) = r.a); end loop;
   for r in select * from (values ('no site', '{"email_id":"rb-x","received_at":"2026-12-01T08:00:00+13:00","homes":[{"address":"1 Rbno Street","suburb":"Rbvale"}]}', 'which site'), ('no email id', '{"site":"trademe","received_at":"2026-12-01T08:00:00+13:00","homes":[]}', 'own id'), ('no time zone', '{"site":"trademe","email_id":"rb-x","received_at":"2026-12-01 08:00","homes":[]}', 'time zone'),
       ('a date that isn''t real', '{"site":"trademe","email_id":"rb-x","received_at":"2026-13-41T08:00:00Z","homes":[]}', 'real date'), ('no homes', '{"site":"trademe","email_id":"rb-x","received_at":"' || to_char(now(), 'YYYY-MM-DD') || 'T00:00:00Z","homes":[]}', 'no homes'), ('something else', '{"site":"trademe","email_id":"rb-x","received_at":"2026-12-01T08:00:00Z","homes":[],"to":"rb"}', 'are taken')) v(l, p, why) loop
     REFUSED(r.l, format('select public.claude_listings(%L)', r.p), r.why); end loop;
-  CHECK('and nothing of any was kept', n0 = (select count(*) from public.for_sale_homes) and not exists (select 1 from public.listing_alerts where email_id in ('rb-mail-bad', 'rb-x')));
+  CHECK('and nothing of any was kept', n0 + 1 = (select count(*) from public.for_sale_homes) and not exists (select 1 from public.listing_alerts where email_id in ('rb-mail-bad', 'rb-x')));
+
+  delete from public.claude_filings where words like '%couldn''t be read'; update public.listing_alerts set undone_at = now() where email_id ~ '^rb-bad-';   -- so what follows counts only its own
+
+  -- ── the link alone joins nothing ──
+  declare m1 jsonb; lk text := 'https://www.realestate.co.nz/4300001/residential/sale/x'; begin
+  m1 := jsonb_build_object('site', 'realestate', 'received_at', (now() - interval '30 minutes')::text);
+  j := public.claude_listings(m1 || jsonb_build_object('email_id', 'rb-lk-1', 'homes', jsonb_build_array(jsonb_build_object('address', '60 Rblink Street', 'suburb', 'Rbvale', 'link', lk), jsonb_build_object('address', '62 Rblink Street', 'suburb', 'Rbvale', 'link', lk), jsonb_build_object('address', '60 Rblink St', 'suburb', 'Rbvale', 'link', lk))));
+  CHECK('one link on two addresses is two homes, and the one said twice is told', j @> '{"new":2,"known":0,"twice":1,"unread":0}' and (select count(*) = 2 from public.for_sale_homes where address ~ 'Rblink'));
+  update public.for_sale_homes set address = '66 Rblink Street', field_sources = field_sources || '{"address":{"source":"tim","corrected":true}}' where address = '62 Rblink Street';
+  j := public.claude_listings(m1 || jsonb_build_object('email_id', 'rb-lk-2', 'homes', jsonb_build_array(jsonb_build_object('address', '62 Rblink Street', 'suburb', 'Rbvale', 'link', lk))));
+  CHECK('his corrected address is still that advert''s', j @> '{"new":0,"known":1}' and not exists (select 1 from public.for_sale_homes where address = '62 Rblink Street'));
+  j := public.claude_listings(m1 || '{"email_id":"rb-lk-3","homes":[{"address":"Rbroad Road","suburb":"Rbvale","link":"https://www.realestate.co.nz/4300005/a"},{"address":"Rbroad Road","suburb":"Rbvale","link":"https://www.realestate.co.nz/4300006/b"}]}');
+  CHECK('two with no number on one road are two', j @> '{"new":2,"twice":0}');
+  j := public.claude_listings(m1 || '{"email_id":"rb-lk-4","homes":[{"address":"Rbroad Road","suburb":"Rbvale","link":"https://www.realestate.co.nz/4300006/b"}]}'); CHECK('and the same one again is that one', j @> '{"new":0,"known":1}' and (select string_agg(address, '|' order by address) = 'Rbroad Road|Rbroad Road (B)' from public.for_sale_homes where address ~ '^Rbroad Road'));
+
+  -- ── both emails taken back, either way round ──
+  for i in 1 .. 2 loop
+    nm := (80 + i) || ' Rbboth Street'; f1 := (public.claude_listings(m1 || jsonb_build_object('email_id', 'rb-two-a' || i, 'homes', jsonb_build_array(jsonb_build_object('address', nm, 'suburb', 'Rbvale'))))->>'id')::uuid;
+    f2 := (public.claude_listings(m1 || jsonb_build_object('site', 'trademe', 'email_id', 'rb-two-b' || i, 'homes', jsonb_build_array(jsonb_build_object('address', nm, 'suburb', 'Rbvale'))))->>'id')::uuid;
+    perform set_config('request.jwt.claims', agent, true);
+    perform public.agent_claude_undo(case i when 1 then f1 else f2 end); CHECK('one taken back: the other still has it ' || i, (select status = 'for_sale' from public.for_sale_homes where address = nm));
+    perform public.agent_claude_undo(case i when 1 then f2 else f1 end); CHECK('both taken back: it is off ' || i, (select status = 'withdrawn' from public.for_sale_homes where address = nm));
+    perform public.agent_claude_undo(case i when 1 then f1 else f2 end, true); CHECK('either put back: it is on ' || i, (select status = 'for_sale' from public.for_sale_homes where address = nm));
+    perform public.agent_claude_undo(case i when 1 then f1 else f2 end); perform set_config('request.jwt.claims', claude, true);
+  end loop;
+
+  -- ── one offered for an appraisal and not ticked ──
+  insert into public.appraisal_views (title, address, prepared_for, status, prepared_on) values ('RB', '1 Rboffer Street', 'Rb', 'draft', td) returning id into x;
+  insert into public.for_sale_homes (address, suburb, status, offered_for, source) values ('5 Rboffer Street', 'Rbvale', 'offered', x, 'relab') returning id into w;
+  j := public.claude_listings(m1 || '{"email_id":"rb-off-1","homes":[{"address":"5 Rboffer Street","suburb":"Rbvale","beds":4}]}');
+  CHECK('it stays offered, for that appraisal, and the sighting is kept', j @> '{"known":1}' and (select status = 'offered' and offered_for = x and bedrooms is null from public.for_sale_homes where id = w) and public.listing_followed(w));
+  perform set_config('request.jwt.claims', agent, true);
+  CHECK('and it is on the market on his listings', (select q->>'days' = '0' from jsonb_array_elements(public.agent_listings('{"tab":"market","suburb":"Rbvale"}')->'rows') q where q->>'id' = w::text));
+
+  -- ── came off, and the same site says it again ──
+  perform set_config('request.jwt.claims', claude, true); perform public.claude_listings(m1 || '{"email_id":"rb-ag-1","homes":[{"address":"6 Rbagain Street","suburb":"Rbvale"}]}'); w := (select id from public.for_sale_homes where address = '6 Rbagain Street');
+  perform set_config('request.jwt.claims', agent, true); perform public.agent_listing_answer(w, 'off'); update public.for_sale_homes set field_sources = jsonb_set(field_sources, '{withdrawn,at}', to_jsonb(now() - interval '10 days')) where id = w; perform set_config('request.jwt.claims', claude, true);
+  j := public.claude_listings(m1 || '{"email_id":"rb-ag-2","homes":[{"address":"6 Rbagain Street","suburb":"Rbvale"}]}'); CHECK('within two weeks with no link: still came off', j @> '{"new":0,"known":1}' and (select status = 'withdrawn' from public.for_sale_homes where id = w));
+  j := public.claude_listings(m1 || '{"email_id":"rb-ag-3","homes":[{"address":"6 Rbagain Street","suburb":"Rbvale","link":"https://www.realestate.co.nz/4300009/n"}]}'); CHECK('a new link is a new listing', j @> '{"new":1}');
+  update public.for_sale_homes set status = 'withdrawn' where address = '6 Rbagain Street'; update public.for_sale_homes set field_sources = field_sources || jsonb_build_object('withdrawn', jsonb_build_object('source', 'tim', 'at', now() - interval '15 days')) where address = '6 Rbagain Street';
+  j := public.claude_listings(m1 || '{"email_id":"rb-ag-4","homes":[{"address":"6 Rbagain Street","suburb":"Rbvale"}]}'); CHECK('and after two weeks, without one', j @> '{"new":1}');
+
+  -- ── the same number and street, two suburbs ──
+  perform public.claude_listings(m1 || '{"email_id":"rb-sub-1","homes":[{"address":"8 Rbedge Street","suburb":"Rbvale","link":"https://www.realestate.co.nz/4300020/e"}]}'); perform public.claude_listings(m1 || '{"site":"trademe","email_id":"rb-sub-2","homes":[{"address":"8 Rbedge Street","suburb":"Rbhill"},{"address":"9 Rbedge Street","suburb":"Rbhill"}]}');
+  select id into h1 from public.for_sale_homes where address = '8 Rbedge Street' and suburb = 'Rbvale'; select id into h2 from public.for_sale_homes where address = '8 Rbedge Street' and suburb = 'Rbhill'; select id into h3 from public.for_sale_homes where address = '9 Rbedge Street';
+  perform set_config('request.jwt.claims', agent, true);
+  CHECK('the page asks if they are one', public.agent_listing(h1)->'maybe' = jsonb_build_array(jsonb_build_object('id', h2, 'address', '8 Rbedge Street', 'suburb', 'Rbhill')) and public.agent_listing(h3)->'maybe' = '[]');
+  REFUSED('another number is never the same home', format('select public.agent_listing_same(%L, %L)', h1, h3), 'same number and street');
+  j := public.agent_listing_same(h1, h2); CHECK('one home, on both sites', j->'maybe' = '[]' and jsonb_array_length(j->'sites') = 2 and (select status = 'withdrawn' from public.for_sale_homes where id = h2) and public.agent_listing_same(h1, h2)->>'id' = h1::text);
+  perform set_config('request.jwt.claims', claude, true); j := public.claude_listings(m1 || '{"site":"trademe","email_id":"rb-sub-3","homes":[{"address":"8 Rbedge Street","suburb":"Rbhill"}]}');
+  CHECK('and the next email to say it the other way is that home', j @> '{"new":0,"known":1}' and exists (select 1 from public.listing_sightings s join public.listing_alerts a on a.id = s.alert_id where s.home_id = h1 and a.email_id = 'rb-sub-3'));
+  perform set_config('request.jwt.claims', agent, true); j := public.agent_listing_same(h1, h2, true); CHECK('undone: two again', jsonb_array_length(j->'maybe') = 1 and (select status = 'for_sale' from public.for_sale_homes where id = h2));
+  end;
+  update public.listing_alerts set undone_at = now() where email_id ~ '^rb-(lk|two|off|ag|sub)-'; update public.for_sale_homes set status = 'withdrawn', offered_for = null where address ~ 'Rb(link|road|both|offer|again|edge|good)'; delete from public.appraisal_views where address = '1 Rboffer Street';
+  delete from public.claude_filings where made->>'alert' in (select id::text from public.listing_alerts where email_id ~ '^rb-(lk|two|off|ag|sub)-'); perform set_config('request.jwt.claims', claude, true);
+  select id into h1 from public.for_sale_homes where address = '40 Rbell Street'; select id into h2 from public.for_sale_homes where address = '7 Rbayle Road'; select id into h3 from public.for_sale_homes where address = '9 Rbcroft Street';
+  f1 := (select id from public.claude_filings where made->>'alert' = a1::text); f2 := (select id from public.claude_filings where made->>'alert' = a2::text);
 
   -- ── through Claude's own way in, and its undo ──
   select id into cn from public.claude_connections where on_at is not null and off_at is null; if cn is null then insert into public.claude_connections (approved_by, on_at) values ('rb-agent@example.com', now()) returning id into cn; end if;
@@ -206,7 +274,36 @@ __MIGRATION__
   j := public.agent_door_marks(h1, array['34 Rbell Street', '32 Rbell Street', '35 Rbell Street']);
   CHECK('met, letter, nothing', j->0->'know' @> '[{"what":"met","name":"Patty Rbmet"}]' and jsonb_array_length(j->0->'know') = 1 and j->1->'know' = jsonb_build_array(jsonb_build_object('what', 'letter', 'on', td - 70)) and j->2->'know' = '[]');
   REFUSED('more doors than a street side', format('select public.agent_door_marks(%L, %L)', h1, array(select g.g || ' Rbell Street' from generate_series(1, 61) g(g))), 'Too many');
-  REFUSED('no numbers', format('select public.agent_door_marks(%L, array[''Rbell Street''])', h1), 'house numbers');
+  CHECK('a door that can''t be read for certain is out', not exists (select 1 from jsonb_array_elements(public.agent_door_marks(h1, array['Rbell Street', '30 x 35 Rbell Street', 'Corner of 35 Rbell Street and Rbother Road', '35'])) q where q->>'out' <> 'true') and public.agent_door_marks(h1, array['35 Rbell Street'])->0->>'out' = 'false');
+
+  -- ══ every way a door is written, each on a street of its own: on a stop, on a held letter, as the home of somebody marked, and on a listing (door-spellings.json) ══
+  declare sp jsonb := $q$__SPELLINGS__$q$; wrong text; ds text[]; begin
+  CHECK('how each is read: ' || coalesce((select string_agg(v->>0 || ' > ' || array_to_string(q.toks, ' '), '; ') from jsonb_array_elements(sp) v, public.door_read(v->>0) q where coalesce(v->>1, '') <> upper(array_to_string(q.toks, ' ')) or (v->>1 is not null and not q.clean)), 'right'),
+    not exists (select 1 from jsonb_array_elements(sp) v, public.door_read(v->>0) q where coalesce(v->>1, '') <> upper(array_to_string(q.toks, ' ')) or (v->>1 is not null and not q.clean)));
+  for i in 1 .. 4 loop
+    for r in select replace(v->>0, 'vtest', 'v' || chr(96 + i) || translate(lpad(o::text, 2, '0'), '0123456789', 'bcdfghjklm') || 'q') a, o from jsonb_array_elements(sp) with ordinality q(v, o) where v->>1 is not null loop
+      if i = 1 then insert into public.outreach_stops (names, folds, address, asked_on, created_by) values ('Rvs ' || r.o, array['rvs ' || r.o], r.a, td, 'rb');
+      elsif i = 2 then insert into public.outreach_rows (batch_id, walk, address, suburb, addr_key, flags) values ((select id from public.outreach_batches where batch_key = 'rb-batch-1'), 100 + r.o, r.a, '', 'rvs' || r.o, '[{"code":"stop"}]');
+      elsif i = 3 then insert into public.properties (address, profile_only) values (r.a, true) returning id into x; insert into public.crm_contacts (display_name, status) values ('Rvp Number' || r.o, 'do_not_contact') returning id into c; insert into public.crm_property_links (contact_id, property_id, role) values (c, x, 'owner');
+      else insert into public.for_sale_homes (address, suburb, source) values (r.a, '', 'tim'); end if;
+    end loop;
+    select array_agg(n || ' ' || t.st order by t.o, n) into ds from (select o, coalesce((regexp_match(replace(v->>0, 'vtest', 'v' || chr(96 + i) || translate(lpad(o::text, 2, '0'), '0123456789', 'bcdfghjklm') || 'q'), '((?:The )?\S*Rv\S+(?: (?:Street|St|Terr|Cresc|Drv|Plc|Hway|Esplanade))?)'))[1], '') st from jsonb_array_elements(sp) with ordinality q(v, o) where v->>1 is not null) t, unnest(array['12', '13', '14', '14A', '14B', '14C', '15', '16', '17']) n;
+    ds := array(select replace(q, ',', '') from unnest(ds) with ordinality z(q, o) order by o);
+    j := public.door_marks(ds, '');
+    select string_agg(g.a || ' > ' || coalesce(g.got, 'none'), '; ') into wrong from (select q.v->>0 a, array_remove(string_to_array(q.v->>1, ' '), '2') want, (select string_agg(split_part(m->>'a', ' ', 1), ' ' order by k) from jsonb_array_elements(j) with ordinality z(m, k) where (k - 1) / 9 + 1 = q.o and case when i < 4 then (m->>'out')::boolean else coalesce((m->>'listed')::boolean, true) end) got from jsonb_array_elements(sp) with ordinality q(v, o) where q.v->>1 is not null) g
+      where (select array_agg(t order by t) from unnest(g.want) t) is distinct from (select array_agg(t order by t) from unnest(string_to_array(g.got, ' ')) t);
+    CHECK('written on a ' || (array['stop', 'letter', 'home', 'listing'])[i] || ', each marks the doors it covers and no other: ' || coalesce(wrong, 'right'), wrong is null);
+  end loop; end;
+  -- and ones that can't be read cleanly, and a street written its own way
+  insert into public.outreach_stops (names, folds, address, asked_on, created_by) select 'Rvl ' || q, array['rvl ' || q], a, td, 'rb' from unnest(array['Corner Rvloose St and Foo Rd, 14', '15 Rvloose', '16 Rvloose Stret', 'Rvloose St, the green one at 17 by the shop', '18 O’Rvhara St', '19 Rv-hyphen Street', '20 Rvtwowords Street', '21 Rv One Word Street', '22 Rvbare', 'Rvold Court, 24 Rvbare']) with ordinality z(a, q);
+  j := public.door_marks(array['14 Rvloose Street', '15 Rvloose Street', '16 Rvloose Street', '17 Rvloose Street', '18 ORvhara Street', '19 Rvhyphen Street', '20 Rv Two Words Street', '21 RvOneWord Street', '22 Rvbare Street', '24 Rvbare Street', '23 Rvloose Street', '14 Rvother Street'], '');
+  CHECK('any of those leaves its door out: ' || (select string_agg(q->>'a', '; ') from jsonb_array_elements(j) q where q->>'out' = 'true'), (select string_agg(q->>'out', ',' order by o) = 'true,true,true,true,true,true,true,true,true,true,false,false' from jsonb_array_elements(j) with ordinality z(q, o)));
+  -- two records of one home, joined: a mark on either address is both doors'
+  insert into public.properties (address, profile_only) values ('7 Rvnew Street', true) returning id into x; insert into public.properties (address, profile_only, replaced_by) values ('50 Rvold Street', true, x), ('52 Rvolder Street', true, x);
+  insert into public.outreach_stops (names, folds, address, asked_on, created_by) values ('Rv Joined', array['rv joined'], '50 Rvold Street', td, 'rb'); j := public.door_marks(array['7 Rvnew Street', '52 Rvolder Street', '8 Rvnew Street'], '');
+  CHECK('joined records: the other addresses are marked', j->0->>'out' = 'true' and j->1->>'out' = 'true' and j->2->>'out' = 'false');
+  -- doors on several streets at once: 36A on one street is no letter of 36 on another
+  insert into public.outreach_stops (names, folds, address, asked_on, created_by) values ('Rv Many', array['rv many'], '36A Rvmany Street', td, 'rb'); CHECK('each street by itself', public.door_marks(array['36 Rvmany Street, Rbvale', '36A Rvelse Street, Rbvale'], null)->0->>'out' = 'true');
 
   -- ══ a run ══
   select jsonb_build_object('home', h1, 'size', 20, 'key', 'rb-run-key-1', 'doors', jsonb_agg(jsonb_build_object('a', q.g || ' Rbell Street', 'side', 'own', 'flats', case when q.g = 38 then 4 end, 'why', 'x') order by q.o)) into j2 from unnest(array[36, 38, 40, 34, 35, 37]) with ordinality q(g, o);
@@ -215,7 +312,7 @@ __MIGRATION__
   update public.door_runs set started_at = now() - interval '1 hour' where id = run;   -- everything here happens at one moment
   CHECK('the run keeps no mark', (select doors::text !~ 'out|know' from public.door_runs where id = run));
   CHECK('the same key, and another key for that home: the same run', public.agent_door_run_start(j2) @> jsonb_build_object('id', run, 'already', true) and public.agent_door_run_start(j2 || '{"key":"rb-run-key-2"}') @> jsonb_build_object('id', run, 'already', true));
-  CHECK('Home says it is unfinished', public.agent_listings_home()->'run'->>'id' = run::text);
+  CHECK('Home says it is unfinished', public.agent_listings_home()->'run'->>'id' = run::text); CHECK('and names every run not ended, for a phone to let any other go', public.agent_listings_home()->'open' @> to_jsonb(array[run]) and jsonb_array_length(public.agent_listings_home()->'open') = (select count(*) from public.door_runs where ended_at is null));
   -- marked after it started: gone the next time it opens
   insert into public.outreach_stops (names, folds, address, asked_on, created_by) values ('Rb Later', array['rb later'], '35 Rbell Street, Maori Hill', td, 'rb');
   CHECK('marked since: out when it opens', public.agent_door_run(run)->'doors'->4->>'out' = 'true');
@@ -229,7 +326,7 @@ __MIGRATION__
   REFUSED('a tap is never changed', 'update public.door_knocks set result = ''skip'' where client_key = ''rb-tick-key-1''', '');
   -- his talk arrives: its meeting, and the lead it made
   insert into public.properties (address, profile_only) values ('38 Rbell Street, Maori Hill', true) returning id into x; insert into public.leads (kind, property_id) values ('seller', x) returning id into w; insert into public.crm_communications (channel, direction, subject, source, client_key, met) values ('door_knock', 'out', 'Met', 'portal', 'rb-met-later', '{"place":"38 Rbell Street, Maori Hill"}') returning id into c; insert into public.crm_communication_links (communication_id, lead_id) values (c, w);
-  perform public.agent_door_run_end(run); CHECK('ended, and ending twice is no harm', (public.agent_door_run_end(run)->>'ok')::boolean and (select ended_at is not null from public.door_runs where id = run) and public.agent_listings_home()->'run' = 'null');
+  perform public.agent_door_run_end(run); CHECK('ended, and ending twice is no harm', (public.agent_door_run_end(run)->>'ok')::boolean and (select ended_at is not null from public.door_runs where id = run) and public.agent_listings_home()->'run' = 'null' and public.agent_listings_home()->'open' = '[]');
   CHECK('a late tap still lands', public.agent_door_tick(jsonb_build_object('key', 'rb-tick-key-6', 'run', run, 'door', '37 Rbell Street', 'result', 'nobody')) @> '{"already":false}');
   CHECK('another run after it', public.agent_door_run_start(j2 || '{"key":"rb-run-key-3"}')->>'id' <> run::text);
   CHECK('a run of the same key as an ended one is that one', public.agent_door_run_start(j2)->>'id' = run::text);
@@ -242,6 +339,7 @@ __MIGRATION__
   CHECK('and it is no door to knock now', public.agent_door_run(run)->'doors'->5->>'listed' = 'true');
   -- a marked person's home that came off is never put in front of him as worth a visit
   insert into public.outreach_stops (names, folds, address, asked_on, created_by) values ('Rb Off', array['rb off'], '40 Rbell Street', td, 'rb'); perform public.agent_listing_answer(h1, 'off');
+  CHECK('and Home doesn''t count it', public.agent_listings_home()->'unsold'->>'off' = '0');
   CHECK('came off, and marked: out', (select q->>'out' = 'true' from jsonb_array_elements(public.agent_listings('{"tab":"unsold"}')->'rows') q where q->>'id' = h1::text));
 
   raise exception 'ROLLBACK % checks right. WRONG: %', n_ok, case when bad = '' then 'none' else bad end;

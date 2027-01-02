@@ -2,6 +2,8 @@
 //   1. with signal: nobody home, a card, a skip; Talked opens his chips with the number and the door's own key and comes back to the doors; the second round; End run
 //   2. no signal: taps and a talk kept on the phone, in order, each sent once by itself; a reply lost is not a second tap
 //   3. the page opened from closed with no signal; an unfinished run on Home, with and without signal; a door he was told to leave out since the run started
+//   5. who to leave out is asked again: when the signal comes back, when the page is looked at again, before the next door after ten minutes. His taps stay
+//   6. signing out takes the doors and what he knows of them off the phone and keeps the taps not sent; a run ended elsewhere goes even when another is open
 //   4. ended on another device; a run that isn't on this phone; a street he was on before comes back to him
 const K = require('./contact-chips-kit.js'), L = require('./listings.test.js');
 K('listings-signal', async T => {
@@ -34,6 +36,28 @@ K('listings-signal', async T => {
 
   await part('4', async () => {
     const run = { kind: 'door', name: 'Older Street, Kenmure', at: Date.now(), n: 2 }, { ctx, p } = await start({}, { run }), id = await runId(p); await tap(p, 'talked'); await wait(p, 600); await p.click('#mtRun [data-metend]'); await wait(p, 900); expect(await at(p) === 'doors/' + id && await no(p) === '42', '4: back with nothing saved: ' + await at(p)); await go(p, 'leads/met', 900); expect(/Older Street, Kenmure · 2 saved/.test(await text(p, '#mtRun')), '4: his own street is his again: ' + await text(p, '#mtRun'));
-    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.listings.runs[0].ended_at = new Date().toISOString(); localStorage.setItem('mockdb', JSON.stringify(d)); }); await go(p, '', 1300); expect(!/around/.test(await text(p, '#pList')) && !(await kept(p)).filter(c => c.type === 'doors').length, '4: ended on his other device: gone from Home and the phone'); out.ok = true; await ctx.close();
+    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.listings.runs[0].ended_at = new Date().toISOString(); localStorage.setItem('mockdb', JSON.stringify(d)); }); await go(p, '', 1300); expect(!/around/.test(await text(p, '#pList')) && !(await kept(p)).filter(c => c.type === 'doors').length, '4: ended on his other device: gone from Home and the phone'); await ctx.close();
+  });
+
+  const change = (p, f, v) => p.evaluate(([f, v]) => { const d = JSON.parse(localStorage.getItem('mockdb')); new Function('L', 'v', f)(d.listings, v); localStorage.setItem('mockdb', JSON.stringify(d)); }, [f, v]), out_ = (p, n) => change(p, "L.marks[v + ' Sample Street'] = { out: true };", n), asks = p => p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]').filter(x => x === 'rpc:agent_door_run').length);
+  const seen = p => p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await part('5', async () => {
+    const { ctx, p } = await start({}); await noSignal(ctx, p, true); await tap(p, 'nobody'); expect(await no(p) === '42', '5: on to 42'); await out_(p, 42); await noSignal(ctx, p, false); await wait(p, 1800);
+    expect(await no(p) === '43' && !(await p.$('[data-drpick^="42 "]')) && /1 of 5/.test(await text(p, '#drN')) && await knocks(p) === '38 nobody', '5: signal back: the door he was at is left out now, and his tap stays: ' + await no(p) + ' ' + await text(p, '#drN') + ' ' + await knocks(p)); expect(!/No signal/.test(await text(p, '.ls-sig')), '5: and it says it works');
+    await out_(p, 43); await seen(p); await wait(p, 900); expect(await no(p) === '41' && /1 of 4/.test(await text(p, '#drN')), '5: looked at again: ' + await no(p));
+    let n = await asks(p); await out_(p, 39); await tap(p, 'card'); expect(await asks(p) === n && await no(p) === '39', '5: inside ten minutes it isn\'t asked at each door: ' + await no(p));
+    await p.evaluate(() => { const was = Date.now; Date.now = () => was() + 11 * 60000; }); await out_(p, 37); await tap(p, 'skip'); await wait(p, 500); expect(await asks(p) === n + 1 && !!(await p.$('#drDone')) && !(await p.$('[data-drpick^="37 "]')), '5: after ten, asked before the next door: ' + await text(p, '#drBar'));
+    await p.click('[data-drpick^="38 "]'); await wait(p, 400); expect(await no(p) === '38', '5: and any door still opens'); await ctx.close();
+    // the answer comes late, and a tap is made while it is on its way
+    const b = await start({}); await b.p.evaluate(() => localStorage.setItem('mockLateRpc', JSON.stringify({ agent_door_run: 1500 }))); await seen(b.p); await wait(b.p, 200); await tap(b.p, 'card'); await wait(b.p, 1900); expect(await no(b.p) === '42' && /1 of 6/.test(await text(b.p, '#drN')) && await knocks(b.p) === '38 card', '5: a late answer never takes a tap off: ' + await no(b.p) + ' ' + await text(b.p, '#drN')); await b.p.evaluate(() => localStorage.removeItem('mockLateRpc'));
+    await b.p.evaluate(() => localStorage.setItem('mockRpcError', JSON.stringify({ name: 'agent_door_run', message: 'made-up fault' }))); await seen(b.p); await wait(b.p, 700); expect(/couldn't be checked just now\. They were last checked/.test(await text(b.p, '.ls-sig')) && await no(b.p) === '42', '5: no answer: says when they were last checked: ' + await text(b.p, '.ls-sig')); await b.p.evaluate(() => localStorage.removeItem('mockRpcError'));
+    await change(b.p, 'L.runs[0].ended_at = new Date().toISOString();'); await seen(b.p); await wait(b.p, 900); expect(/This run has ended/.test(await text(b.p, '#lsRun')) && !(await b.p.$('[data-dr]')) && !(await kept(b.p)).some(c => c.type === 'doors'), '5: ended on his other device'); await b.ctx.close();
+  });
+
+  await part('6', async () => {
+    const { ctx, p } = await start({}); await tap(p, 'nobody'); const first = await runId(p); await go(p, 'listings/' + L.id(2), 1000); await p.click('#lsGo'); await wait(p, 1000); expect((await kept(p)).filter(c => c.type === 'doors').length === 2, '6: two runs on the phone');
+    await change(p, 'L.runs.find(r => r.id === v).ended_at = new Date().toISOString();', first); await go(p, '', 1400); expect((await kept(p)).filter(c => c.type === 'doors').map(c => c.run.id).join() === (await db(p)).listings.runs[1].id && /around 7 Invented Road/.test(await text(p, '#pList')), '6: the ended one is gone, the other stays: ' + (await kept(p)).map(c => c.key));
+    await p.click('#pList .ls-on a'); await wait(p, 1000); await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_door_tick')); await p.click('[data-dr="card"]'); await wait(p, 600); expect((await kept(p)).filter(c => c.fn === 'agent_door_tick').length === 1, '6: a tap not sent yet'); await p.evaluate(() => { document.querySelector('#signOutBtn, [data-signout]').click(); }); await wait(p, 1500);
+    const K_ = await kept(p); expect(!K_.some(c => c.type === 'doors') && K_.filter(c => c.fn === 'agent_door_tick').length === 1, '6: signed out: the doors are gone and the tap stays: ' + JSON.stringify(K_.map(c => c.key))); out.ok = true; await ctx.close();
   });
 });
