@@ -90,6 +90,11 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
   const copied = p => p.evaluate(() => window.__copied.slice());
   const tick = (p, id) => p.click(`[data-fs-row="${id}"] label.choice .ct`);   // a tap on the home's name ticks it, as on a phone
 
+  // ── 141: homes only his listing alerts gave come last, under their own heading, and only from near this home ──
+  { const { ctx, p } = await mk(390), s = SEED(), h = s.for_sale_homes.find(x => x.id === H_SENT); s.for_sale_homes.push(Object.assign({}, h, { id: 'a1e27000-0000-4000-8000-000000000001', address: '901 Alert Street', source: 'alert', addr_key: null }), Object.assign({}, h, { id: 'a1e27000-0000-4000-8000-000000000002', address: '902 Alert Street', suburb: 'Farther', source: 'alert', addr_key: null }));
+    await signIn(p, s); await p.goto(PB + 'appraisals/' + A1 + '/comps'); await wait(p, 1500); await p.click('#cmpSaleOpen'); await wait(p, 900); out.alertHeads = await heads(p); const r = await rows(p);
+    expect(out.alertHeads.join('|') === 'In Rbvale and Rbjoin|Elsewhere on your list|From your listing alerts' && r.length === 6 && r[5] === 'a1e27000-0000-4000-8000-000000000001', 'a listing alert\'s home is last, and one elsewhere isn\'t offered: ' + JSON.stringify([out.alertHeads, r])); expect(!(await p.$eval(`[data-fs-row="${r[5]}"] input`, e => e.checked)), 'and it is not ticked for him'); await ctx.close(); }
+
   const { ctx, p } = await mk(390);
   await signIn(p, SEED());
 
