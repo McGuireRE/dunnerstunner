@@ -19,7 +19,7 @@
   const LEN = { lead: 200, text: 300, choice: 80, about: 200, note: 300, answer: 2000 }, MAX_QS = 40, MIN_CH = 2, MAX_CH = 12, MAX_AMOUNT = 100000000;
   // the button each gate is on, the popup's heading, and the page it opens
   const GATE = { price: { button: 'See price estimate', head: 'Before we get to price', page: 'price' }, campaign: { button: 'Customising Your Campaign', head: 'Exactly what you want', page: '2' },
-    open: { button: 'Opening the appraisal', head: 'Before we start', page: '1' }, fee: { button: 'I\'m ready to go through the agreement', head: 'Where you\'re at', page: '3' }, others: { button: 'Still seeing other agents', head: '', page: 'others' } };
+    open: { button: 'Opening the appraisal', head: 'Before we start', page: '1' }, fee: { button: 'I\'m ready to go through the agreement', head: 'Where you\'re at', page: '3' }, others: { button: 'Still one or two to go', head: 'What you\'ve heard so far', page: 'others' } };
   const STEPS = [['What you\'ve heard so far', 'So that I can build on it, and not repeat it.'], ['What you made of it', 'So that your campaign has the parts you liked, and the parts that were missed.'], ['What feels right to you', 'So that we can work out something fair to both of us.']];
   const STILL = 'Still one or two to go', NO_DATE = 'No particular date', NOT_SURE = 'Not sure yet';
   const QUOTE = 'I\'ll prepare a quote for you, based on what you\'ve told me.', READY = 'Actually, I\'m comfortable listing my property today';
@@ -89,7 +89,7 @@
       const s = std.find(x => x.key === q.key), lead = one(q.lead), text = one(q.text), again = one(q.again), fit = text && text.length <= LEN.text; if (!s && !(KEY_RE.test(q.key) && GATES2.includes(q.gate) && fit)) continue;
       const n = s ? Object.assign({}, s) : { key: q.key, gate: q.gate, lead: '', text: '', type: 'text', choices: [], other: false, off: false, must: false, counts: 'none', again: '' };
       if (GATES2.includes(q.gate)) n.gate = q.gate; if (lead && lead.length <= LEN.lead) n.lead = lead; if (fit) n.text = text; if (again && again.length <= LEN.lead) n.again = again;
-      if (TYPES2.includes(q.type)) n.type = q.type; if (n.type === 'who') { if (who) n.type = 'text'; who = true; }
+      if (TYPES2.includes(q.type)) n.type = q.type; if (n.type === 'who') { if (who) n.type = 'text'; else if (n.gate === 'others') n.gate = 'fee'; who = true; }
       if (['choice', 'many'].includes(n.type)) { const L = choicesOf(q.choices, n.type); if (L.length >= MIN_CH) n.choices = L; else if (!s || s.choices.length < MIN_CH) n.type = 'text'; } if (!['choice', 'many'].includes(n.type)) n.choices = [];
       n.other = n.type === 'choice' && q.other === true; n.off = q.off === true; n.must = typeof q.must === 'boolean' ? q.must : all;
       if (s && s.link) { const l = isObj(q.link) ? q.link : {}, a = one(l.lead), b = one(l.text); n.link = { lead: a && a.length <= LEN.lead ? a : s.link.lead, text: b && b.length <= LEN.text ? b : s.link.text }; }
@@ -239,8 +239,9 @@
   function told(set, A, G) {
     const S = clean(set), F = face(S, true), still = stillSeeing(F, A), none = k => S.qs.find(q => q.key === k);
     if (S.v === 2) { const out = F.qs.filter(q => leads(q, pick(A, q.key)) === 'skip').map(q => q.skips), here = F.qs.map(q => q.key); return S.qs.filter(q => q.type !== 'who' && !q.off).map(q => { const a = (A || {})[q.key], skip = skipped(G, q.gate, q.key); if (!a && !q.known && ((q.gate === 'others' && !still) || out.includes(q.key) || !here.includes(q.key))) return null;
-      const says = a && G && G.changed && leads(q, a.choice) === 'later' ? 'Yes, after first saying not today' : a ? words(a) : q.known ? [q.known.pick, q.known.note].filter(Boolean).join('. ') : skip ? 'Skipped' : 'Not answered';
-      return { key: q.key, gate: q.gate, text: q.text.charAt(0).toUpperCase() + q.text.slice(1), says, how: a ? 'told' : q.known ? 'known' : skip ? 'skipped' : 'none' }; }).filter(Boolean); }
+      const btn = !a && !q.known && meeting(q) && G && G.fee && typeof G.fee.ready === 'boolean';   // said at the agreement's button on their own link
+      const says = a && G && G.changed && leads(q, a.choice) === 'later' ? 'Yes, after first saying not today' : a ? words(a) : q.known ? [q.known.pick, q.known.note].filter(Boolean).join('. ') : btn ? (G.fee.ready ? 'Yes' : 'Not today') : skip ? 'Skipped' : 'Not answered';
+      return { key: q.key, gate: q.gate, text: q.text.charAt(0).toUpperCase() + q.text.slice(1), says, how: a || btn ? 'told' : q.known ? 'known' : skip ? 'skipped' : 'none' }; }).filter(Boolean); }
     return S.qs.filter(q => !q.keep && !q.off).map(q => { const a = (A || {})[q.key], cap = q.text.charAt(0).toUpperCase() + q.text.slice(1); if (q.gate === 'others' && !a && !q.known && !still) return null;
       if (q.when && !a && !q.known && pick(A, q.when) !== 'Yes' && !none(q.when).known && !none(q.when).off) return null;
       const says = q.key === 'pri_close' && G && G.changed && pick(A, 'pri_close') === 'Not today' ? 'Yes, after first saying not today' : words(a);

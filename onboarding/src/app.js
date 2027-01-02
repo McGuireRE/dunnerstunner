@@ -18887,7 +18887,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     const rows = P.rows.filter(r => (r.qset || {}).v === 2), A = {}, G = ASK.joinGates(rows.map(r => r.gates)), up = (x, y) => (x < y ? -1 : x > y ? 1 : 0), on = r => ['time', 'motivation', 'price'].some(k => ((r.corners || {})[k] || {}).on);
     P.ans.slice().sort((x, y) => up(x.answered_at, y.answered_at)).forEach(a => { A[a.question_key] = a.value; });
     const main = rows.slice().sort((x, y) => (on(y) - on(x)) || ((y.together === true) - (x.together === true)) || up(y.updated_at, x.updated_at))[0] || null;
-    return { set, rows, A, G, main, list: ASK.told(set, A, G), sug: ASK.triangle(set, A, (rec.fields || {}).ranges || []), sign: ASK.saidNo(A, G) ? 'not today' : ASK.saidYes(A, G) || (G.fee && G.fee.ready) ? 'yes' : 'not said yet' };
+    return { set, rows, A, G, main, list: ASK.told(set, A, G), sug: ASK.triangle(set, A, (rec.fields || {}).ranges || []), sign: ASK.saidNo(A, G, ASK.clean(set)) ? 'not today' : ASK.saidYes(A, G, ASK.clean(set)) || (G.fee && G.fee.ready) ? 'yes' : 'not said yet' };
   }
   async function apPriCard(rec, sd) {
     const box = $('#apPri'); if (!box) return;

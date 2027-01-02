@@ -2,7 +2,7 @@
 const path = require('path'), K = require('./campaign-seed.js'); const { AV, TIM, OWNER, CO, PB, OB, wait, db, edit, signIn, side, has, text } = K; const out = {}; let errs = [];
 (async () => {
   const X = await K.open(), { expect } = X; errs = X.errs; const { shot, pop, page, tap, go, pick, answers, open, toPrice, F, walk } = require('./asks-help.js')(X), present = PB + 'appraisals/' + AV + '/present';
-  const A = await X.mk(390), p = A.p; await signIn(p, TIM, K.SEED()); await K.ready(p);
+  const A = await X.mk(390), p = A.p; await signIn(p, TIM, K.SEED({ ask: 'longer' })); await K.ready(p);
   // ── D. the seller's link ──
   await edit(p, 'd.appraisal_priorities = []; d.qa_answers = [];'); await K.send(p); d = await db(p); const sn = d.appraisal_snapshots[0]; expect(sn.content.look === 21 && d.appraisal_views[0].asks && !/pri_|comfortable signing/.test(JSON.stringify(sn.content)), 'sent at look 21, with its questions kept beside it and never in it: ' + sn.content.look);
   const V = await X.mk(390), v = V.p; await signIn(v, CO, d); await open(v, OB + '?appraisal=' + AV); expect(!(await has(v, '.qa-box')) && await page(v) !== 'price', 'Sam\'s link: page one, with no box');

@@ -7,13 +7,14 @@ const AV = '11111111-aaaa-4aaa-8aaa-0000000000d1', P1 = '22222222-bbbb-4bbb-8bbb
 const day = n => new Date(Date.now() + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
 const SETUP = { v: 1, suburb: 'Cmvale', preparedFor: 'Alex and Sam', note: 'Thank you for having me through.', campaign: { kind: 'standard' }, method: 'deadline', plan: 'premium', basis: 'comparables', header: 'own', tabs: { reinz: true }, market: false,
   heard: { lines: [{ text: 'CM more room for the garden', ticked: true }] } };
-// SEED({ ask: false }): nothing is asked between the appraisal's pages (128), for a test about something else
+// SEED({ ask: false }): nothing is asked between the appraisal's pages (128), for a test about something else. SEED({ ask: 'longer' }): the 24 questions from before 139, which every appraisal sent
+// before it still asks, as this one's own
 function SEED(o) {
   const now = new Date().toISOString(), person = (n, legal, pref, email) => ({ id: '44444444-dddd-4ddd-8ddd-0000000000d' + n, property_id: P1, position: n, legal_name: legal, pref_name: pref, email, phone: '', user_id: null, source: 'agreement', name_from: 'agreement', role: 'owner', created_at: now, updated_at: now });
   return { properties: [{ id: P1, address: '8 Campaign Road, Cmvale', title_ref: null, legal_description: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, cycle_at: null, created_at: now, updated_at: now }],
     property_people: [person(1, 'Alex Cmowner', 'Alex', OWNER), person(2, 'Sam Cmowner', 'Sam', CO)],
     agreements: [], agreement_people: [], agreement_events: [], property_documents: [], property_rooms: [], property_fact_values: [], property_profile: [], prelistings: [], qa_questions: [], qa_answers: [],
-    appraisal_views: [{ id: AV, property_id: P1, title: 'x', address: '8 Campaign Road, Cmvale', prepared_for: 'Alex and Sam', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, asks: o && o.ask === false ? { v: 1, mode: 'none' } : null, kind: 'standard', private_notes: '',
+    appraisal_views: [{ id: AV, property_id: P1, title: 'x', address: '8 Campaign Road, Cmvale', prepared_for: 'Alex and Sam', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, asks: o && o.ask === false ? { v: 1, mode: 'none' } : o && o.ask === 'longer' ? require('../src/asks-core.js').clean() : null, kind: 'standard', private_notes: '',
       fields: {}, sections: [] }],
     appraisal_comps: [], appraisal_media: [], storage_objects: {}, site_profile: [{ id: true, name: 'CM Agent', licence: 'CM licence line', phone: '027 000 1111', email: 'cm-agent@example.com', photo_path: null, about: {}, channels: [{ key: 'call', on: true }, { key: 'text', on: true }], updated_at: now }],
     suburb_groups: [], market_months: [], appraisal_reports: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [], contact_messages: [], market_sales: [] };

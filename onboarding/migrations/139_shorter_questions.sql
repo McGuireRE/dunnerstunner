@@ -63,7 +63,7 @@ begin
     if tx <> '' and length(tx) <= 300 then n := n || jsonb_build_object('text', tx); end if;
     if ag <> '' and length(ag) <= 200 then n := n || jsonb_build_object('again', ag); end if;
     ty := case when jsonb_typeof(q->'type') = 'string' and q->>'type' in ('text', 'choice', 'many', 'date', 'money', 'who') then q->>'type' else n->>'type' end;
-    if ty = 'who' then if who then ty := 'text'; end if; who := true; end if;
+    if ty = 'who' then if who then ty := 'text'; elsif n->>'gate' = 'others' then n := n || '{"gate":"fee"}'::jsonb; end if; who := true; end if;   -- that page can't ask it
     if ty in ('choice', 'many') then
       ch := public.ask_choices(q->'choices', ty); if jsonb_array_length(ch) >= 2 then n := n || jsonb_build_object('choices', ch); elsif s is null or jsonb_array_length(s->'choices') < 2 then ty := 'text'; end if;
     end if;

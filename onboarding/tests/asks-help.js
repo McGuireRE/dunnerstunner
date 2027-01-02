@@ -12,8 +12,8 @@ module.exports = X => {
   const open = async (p, u) => { await p.goto(u); await wait(p, 2200); await p.evaluate(() => { const s = document.getElementById('bothPages'); if (s) s.remove(); }); };
   const toPrice = async p => { await tap(p, '[data-to-price] button, [data-to-price] [data-apv-page]'); await wait(p, 400); };
   // answers a popup's questions as they come, the first choice unless told otherwise. Gives back what was asked
-  const F = ASK.face(ASK.clean(), true); const walk = async (p, ans) => { const seen = [], at = await page(p); for (let n = 0; n < 12; n++) { const q = await pop(p); if (!q || !q.q) break; seen.push(q.q); const k = F.qs.find(x => x.text.toLowerCase() === q.q.toLowerCase()) || {}; if (!k.key) { X.errs.push('not a standard question: ' + q.q); break; } const a = ans[k.key];
+  const F = ASK.face(ASK.clean(), true), F2 = ASK.face(ASK.clean({ v: 2 }), true), all = F.qs.concat(F2.qs, ASK.face(ASK.clean({ v: 2 }), false).qs); const walk = async (p, ans) => { const seen = [], at = await page(p); for (let n = 0; n < 12; n++) { const q = await pop(p); if (!q || !q.q) break; seen.push(q.q); const k = all.find(x => x.text.toLowerCase() === q.q.toLowerCase()) || {}; if (!k.key) { X.errs.push('not a standard question: ' + q.q); break; } const a = ans[k.key];
       if (k.type === 'who') { await p.evaluate(() => document.querySelectorAll('.ask-ov [data-who]').forEach(b => { if (b.getAttribute('aria-pressed') !== 'true') b.click(); })); } else if (k.type === 'money') await p.fill('.ask-ov [data-money]', String(a || 500000)); else if (k.type === 'date') { await p.fill('.ask-ov [data-date]', a || '2027-03-28'); await p.fill('.ask-ov [data-text]', 'AK the new place settles'); } else if (k.type === 'text') await p.fill('.ask-ov [data-text]', a || 'AK some words'); else await pick(p, a || k.choices[0].t);
       X.expect(!(await pop(p)).off, 'answered, so it can go on: ' + k.key); await go(p); if ((await page(p)) !== at && !(await pop(p))) break; } return seen; };
-  return { shot, pop, page, tap, go, pick, answers, open, toPrice, F, walk };
+  return { shot, pop, page, tap, go, pick, answers, open, toPrice, F, F2, walk };
 };

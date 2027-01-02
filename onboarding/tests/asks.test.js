@@ -5,7 +5,7 @@
 const path = require('path'), K = require('./campaign-seed.js'); const { AV, TIM, OWNER, CO, PB, OB, wait, db, edit, signIn, side, has, text } = K; const out = {}; let errs = [];
 (async () => {
   const X = await K.open(), { expect } = X; errs = X.errs; const { shot, pop, page, tap, go, pick, answers, open, toPrice, F, walk } = require('./asks-help.js')(X), present = PB + 'appraisals/' + AV + '/present';
-  const A = await X.mk(390), p = A.p; await signIn(p, TIM, K.SEED()); await K.ready(p);
+  const A = await X.mk(390), p = A.p; await signIn(p, TIM, K.SEED({ ask: 'longer' })); await K.ready(p);
   // ── A. presenting ──
   await open(p, present); out.first = await page(p);
   expect(!(await has(p, '.qa-box')) && !(await pop(p)), 'no question is in the page, and none opens by itself'); await shot(p, 'page1_390');
