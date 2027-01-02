@@ -120,8 +120,8 @@
       const gave = await givenOf(ag); if (seq !== H.seq()) return; H.setAddr(`appraisals/${id}/basic`, 'replace'); return draw({ rec, ag, people: people || [], sd, given: gave, path: `appraisals/${id}/basic` });
     }
     // the home's own agreement, started if there is none (138): the home's file and its owners go onto it, and no fee. P.ag and P.people once it is there; { bad, err } when it can't be
-    // come on to from its appraisal, and not opened yet: it takes the package in Your campaign as it opens (tCampIn, in app.js). Kept for this tab, so a refresh after no signal still does
-    const FK = 'qkFresh', freshL = () => { try { return JSON.parse(sessionStorage.getItem(FK)) || []; } catch (_) { return []; } }, freshPut = l => { try { sessionStorage.setItem(FK, JSON.stringify(l.slice(-20))); } catch (_) { } };
+    // come on to from its appraisal, and not opened yet: it takes the package in Your campaign as it opens (tCampIn, in app.js). Kept on this device until then, so a refresh, or the app closed after no signal, still does
+    const FK = 'qkFresh', freshL = () => { try { return JSON.parse(localStorage.getItem(FK)) || []; } catch (_) { return []; } }, freshPut = l => { try { localStorage.setItem(FK, JSON.stringify(l.slice(-20))); } catch (_) { } };
     async function ensure(P) {
       if (P.ag) return {}; let r; try { r = await sb.rpc('agent_home_agree', { p_appraisal: P.rec.id }); } catch (e) { r = { error: e }; }
       if (r.error || !r.data) return { err: r.error || {}, bad: busy(r.error) ? 'This home is being changed on your other device. Try again.' : H.netErr(r.error) ? 'The agreement isn\'t started yet: no signal. Try again when you have it.' : why(r.error, '').trim() };

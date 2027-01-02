@@ -5812,9 +5812,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const campOwn = async pid => { const { data, error } = await sb.from('property_timelines').select('id,campaign_package,campaign_shared_at').eq('property_id', pid).is('closed_at', null); if (error) throw error; return campMove(pid, (data || [])[0]); };
   // 138: the same for an agreement being begun from it, where the two must never differ: a change to Your campaign still waiting on this device is saved first, and a move to today's
   // list that can't be made or checked isn't passed over. It throws, with what to tell him in say
-  const campErr = t => Object.assign(new Error(t), { say: t }), CAMP_NO = 'The package in Your campaign didn\'t come across. Check you have signal, then open this page again.';
+  const campErr = (t, to) => Object.assign(new Error(t), { say: t, to }), CAMP_NO = 'The package in Your campaign didn\'t come across. Check you have signal, then tap Try again.';
   async function campSure(pid) {
-    const K = CP_PK[pid]; if (K && K.wait && !(await cpSave(K))) throw campErr('Your campaign has a change that isn\'t saved yet. Open Your campaign first, then come back to the agreement.');
+    const K = CP_PK[pid]; if (K && K.wait && !(await cpSave(K))) throw campErr('Your campaign has a change that isn\'t saved yet. Save it there first, then come back to the agreement.', [`properties/${pid}/campaign/package`, 'Your campaign']);
     try { const t = (await must(sb.from('property_timelines').select('id,campaign_package,campaign_shared_at').eq('property_id', pid).is('closed_at', null)) || [])[0]; return await campMove(pid, t, true); } catch (e) { console.error(e); throw campErr(CAMP_NO); }
   }
   // may this home's package move to today's price list by itself (Tim, 2 January 2027, through the project chat)? Only one from an earlier list that these sellers have never been
@@ -13533,7 +13533,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
       if (pm && !OFF.on) { const gone = (await propsGoneQuick()).has(pm[1]); if (!on() || (gone && await propGoneShow(pm[1])) || !on()) return; }   // (060: opened with no signal, a First visit on the phone opens as it is)
       await hit[2](...hit[0].slice(1)); if (ROUTE_OPENING === tok || CUR === path) { KEEP.wordsOpen(CUR); if (!$('#pMissing')) SHI.opened(path, CUR); } }
-    catch (e) { if (SHUT) return; console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing((e && e.say) || 'This page didn\'t open. Check you have signal, then try again.'); }   // 138: say: the page's own words for why
+    catch (e) { if (SHUT) return; console.error(e); if (CUR === path) { tlShowEnd(); viewPortalMissing((e && e.say) || 'This page didn\'t open. Check you have signal, then try again.');
+      // 138: say: the page's own words for why, with Try again, and to: where he can put it right ([address, name])
+      const m = e && e.say && $('#pMissing'); if (m) { const h = $('#main h1'), b = $('.btn', m); if (h) h.textContent = 'This page didn\'t open'; if (b) b.classList.replace('primary', 'ghost'); m.insertAdjacentHTML('beforeend', `<div class="toolbar"><button class="btn primary" type="button" id="pAgain">Try again</button>${e.to ? plink(e.to[0], e.to[1], 'btn ghost') : ''}</div>`); $('#pAgain').addEventListener('click', () => { if (CUR === path) portalOpen(path); }); } } }
     finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; dyMissing(); portalChrome(); }
   }
   // the page can be used unless the next one is waiting to open, or a page stands over it (pageOver)

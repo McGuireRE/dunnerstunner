@@ -1,7 +1,7 @@
 // fee-core.js: made-up figures only. Tim's own are never in the repository.
 const F = require('../src/fee-core.js'), errs = [], ok = (c, w) => { if (!c) errs.push(w); }, is = (a, b, w) => ok(a === b, `${w}: ${a}, not ${b}`);
 const one = { flat: '10,000', thr: '$400,000', aboveType: 'pct', pct: '2' }, two = Object.assign({}, one, { thr2: '600000', pct2: '1.5' });
-is(F.at(one, 300000), 10000, 'below the price'); is(F.at(one, 400000), 10000, 'on it'); is(F.at(one, 500000), 12000, 'above it');
+is(F.words({}), 'Not filled in yet', 'no fee yet'); is(F.words({ aboveType: 'whole', pct: '' }), 'Not filled in yet', 'nor in any shape'); is(F.at(one, 300000), 10000, 'below the price'); is(F.at(one, 400000), 10000, 'on it'); is(F.at(one, 500000), 12000, 'above it');
 is(F.at(two, 600000), 14000, 'at the second price'); is(F.at(two, 700000), 15500, 'the second rate'); is(F.at(two, 600000.01) >= F.at(two, 600000), true, 'never a drop');
 is(F.at({ flat: 9000, aboveType: 'none' }, 2000000), 9000, 'flat'); is(F.at({ flat: 9000, thr: 500000, aboveType: 'amount', aboveAmt: 1000 }, 500001), 10000, 'a set amount above');
 is(F.at(Object.assign({ min: 11000 }, one), 300000), 11000, 'the minimum'); is(F.at(Object.assign({ min: 11000 }, one), 500000), 12000, 'over the minimum'); is(F.at({ flat: 1, aboveType: 'none' }, 500000), 1, 'a nominal fee is never stopped');
