@@ -34,10 +34,12 @@ Each run files the new homes in the alert emails that haven't been filed, and sa
 
 ## The answers
 - `new`, `known`, `missing`: filed. `missing` is how many the subject counted that the email didn't list; Home tells him.
-- `already`: this email was filed before. Go on to the next.
+- `twice`: homes this email listed that another card in it had already filed as the same home. Nothing to do.
+- `unread` and `refused`: the good homes are filed, and these weren't: each has its place in the list (`n`) and why. Home tells him how many. Look at those cards again. If one was read
+  wrongly, undo that filing in the portal and send the whole email again with it put right. If the email itself has no proper address for it, leave it.
+- `already`: this email was filed before. Go on to the next. It never adds a home left out the first time: that takes the undo above.
 - "Busy, try again": wait a few seconds and send the same call again, up to three times. It can't be filed twice.
-- "Home 4 in the list: ... Nothing was filed from this email": one fact was refused. Look at that card again, correct it or leave that one fact out, and send
-  the whole email again.
+- "None of its homes could be kept, so nothing was filed from this email": look at the cards again, correct what it says, and send the whole email again.
 
 ## Something is wrong: tell Tim in one or two short lines
 - No alert email in 3 days.

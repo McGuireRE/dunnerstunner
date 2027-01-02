@@ -39,7 +39,7 @@ K('listings-signal', async T => {
     await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.listings.runs[0].ended_at = new Date().toISOString(); localStorage.setItem('mockdb', JSON.stringify(d)); }); await go(p, '', 1300); expect(!/around/.test(await text(p, '#pList')) && !(await kept(p)).filter(c => c.type === 'doors').length, '4: ended on his other device: gone from Home and the phone'); await ctx.close();
   });
 
-  const change = (p, f, v) => p.evaluate(([f, v]) => { const d = JSON.parse(localStorage.getItem('mockdb')); new Function('L', 'v', f)(d.listings, v); localStorage.setItem('mockdb', JSON.stringify(d)); }, [f, v]), out_ = (p, n) => change(p, "L.marks[v + ' Sample Street'] = { out: true };", n), asks = p => p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]').filter(x => x === 'rpc:agent_door_run').length);
+  const change = (p, f, v) => p.evaluate(([f, v]) => { const d = window.__mockDB; new Function('L', 'v', f)(d.listings, v); localStorage.setItem('mockdb', JSON.stringify(d)); }, [f, v]), out_ = (p, n) => change(p, "L.marks[v + ' Sample Street'] = { out: true };", n), asks = p => p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]').filter(x => x === 'rpc:agent_door_run').length);
   const seen = p => p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
   await part('5', async () => {
     const { ctx, p } = await start({}); await noSignal(ctx, p, true); await tap(p, 'nobody'); expect(await no(p) === '42', '5: on to 42'); await out_(p, 42); await noSignal(ctx, p, false); await wait(p, 1800);
@@ -57,7 +57,7 @@ K('listings-signal', async T => {
   await part('6', async () => {
     const { ctx, p } = await start({}); await tap(p, 'nobody'); const first = await runId(p); await go(p, 'listings/' + L.id(2), 1000); await p.click('#lsGo'); await wait(p, 1000); expect((await kept(p)).filter(c => c.type === 'doors').length === 2, '6: two runs on the phone');
     await change(p, 'L.runs.find(r => r.id === v).ended_at = new Date().toISOString();', first); await go(p, '', 1400); expect((await kept(p)).filter(c => c.type === 'doors').map(c => c.run.id).join() === (await db(p)).listings.runs[1].id && /around 7 Invented Road/.test(await text(p, '#pList')), '6: the ended one is gone, the other stays: ' + (await kept(p)).map(c => c.key));
-    await p.click('#pList .ls-on a'); await wait(p, 1000); await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_door_tick')); await p.click('[data-dr="card"]'); await wait(p, 600); expect((await kept(p)).filter(c => c.fn === 'agent_door_tick').length === 1, '6: a tap not sent yet'); await p.evaluate(() => { document.querySelector('#signOutBtn, [data-signout]').click(); }); await wait(p, 1500);
+    await p.click('#pList .ls-on a'); await wait(p, 1000); await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_door_tick')); await p.click('[data-dr="card"]'); await wait(p, 600); expect((await kept(p)).filter(c => c.fn === 'agent_door_tick').length === 1, '6: a tap not sent yet'); await p.evaluate(() => { document.querySelector('#signOut').click(); }); await wait(p, 1500);
     const K_ = await kept(p); expect(!K_.some(c => c.type === 'doors') && K_.filter(c => c.fn === 'agent_door_tick').length === 1, '6: signed out: the doors are gone and the tap stays: ' + JSON.stringify(K_.map(c => c.key))); out.ok = true; await ctx.close();
   });
 });
