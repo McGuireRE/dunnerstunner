@@ -36,9 +36,9 @@ export function homeLine(h: any): string {
 export function marketCallEmail(person: any, home: string): { subject: string; html: string } {
   const m = callEmail(person);
   // no link is emailed from here, so what makes them unconfirmed is said as it is
-  const html = m.html.replace("from the Dunedin Sales Report.", "from the Dunedin market report.")
+  const html = m.html.replace("from the Dunedin Sales Report.", "from the dunnerstunner sales analysis.")
     .replace("They asked on a phone that hasn't opened the link we emailed, so who they are is not confirmed.", "Someone with that email is on your Leads already. The form can't prove this is the same person, so who they are is not confirmed.");
-  return { subject: m.subject.replace(/^Sales report: /, "Market report: ").replace(/[\r\n]+/g, " ").slice(0, 200),
+  return { subject: m.subject.replace(/^Sales report: /, "Sales analysis: ").replace(/[\r\n]+/g, " ").slice(0, 200),
     html: home ? html.replace("</table>", () => `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">Home described</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${esc(home)}</td></tr></table>`) : html };
 }
 

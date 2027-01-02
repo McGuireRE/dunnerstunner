@@ -1,4 +1,4 @@
-// The Dunedin market report's page (140, onboarding/MARKET-REPORT-PLAN.md): market-report/index.html, built by build-market-report.py. Three ways in:
+// The dunnerstunner sales analysis (140, onboarding/MARKET-REPORT-PLAN.md): market-report/index.html, built by build-market-report.py. Three ways in:
 //   /market/<code>          the link Tim sends to the sellers he chooses. The shell brings it here with the code after #; its own address is put back
 //   /market-report/         part two of the dunnerstunner report, for someone whose phone holds their report (sales-report.js keeps the link, or
 //                           the tag of one of Tim's emails). Anyone else is sent to the report's own page
@@ -29,6 +29,10 @@
   let R = [], M, MB, months = [], dim = 'kind', mea = 'p', tp = 'home', allPlaces = false, allRows = false, sort = ['n', -1], sz = null, like = [], isLike = () => false;
   let D = null, home = { s: 'Saint Kilda', k: 'H', b: 3, f: 120, l: 500 };
   try { home = Object.assign(home, JSON.parse(localStorage.getItem('mreMarketHome') || '{}')); } catch (_) { }
+  // the look a reader has chosen, fun or elegant (front/look.js). The sky of the hour and its scene are the sales report's own lines, put in here when this is built
+  /* the scene script */
+  heroScene(); wxLoad();
+  document.addEventListener('ds-look', () => { heroScene(); wxLoad(); if (R.length) drawAll(); });
   const width = e => Math.max(280, Math.floor(e.clientWidth)), pressed = (box, v) => box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v) === String(v)));
   const buttons = (box, list, on) => { box.innerHTML = list.map(([v, t]) => `<button type="button" data-v="${esc(v)}">${esc(t)}</button>`).join(''); box.addEventListener('click', e => { const b = e.target.closest('button'); if (b) on(b.dataset.v); }); };
   const span = (a, b) => K.NAMES[a] + ' to ' + K.NAMES[b];
@@ -49,7 +53,8 @@
     $('hfo').textContent = h.f + ' m²'; $('hlo').textContent = h.l ? num(h.l) + ' m²' : 'Any'; $('lw').hidden = !own(h.k); pressed($('hk'), h.k); pressed($('hb'), h.b);
     $('hres').hidden = !L.length; const ps = L.map(r => r.p), ds = L.map(r => r.d).filter(v => v != null), fl = L.map(r => r.f).filter(Boolean), bs = L.map(r => r.b).filter(Boolean);
     if (!L.length) $('hsay').textContent = `Too few ${KIND[h.k][1]} have sold across Dunedin in the last 13 months to compare with yours.`;
-    else $('hsay').textContent = L.length + ' ' + KIND[h.k][1] + ' like yours sold ' + o.where + ', from ' + Math.min(...fl) + ' to ' + Math.max(...fl) + ' m²' + (Math.min(...bs) === Math.max(...bs) ? ' with ' + bedWord(Math.min(...bs)) + (Math.min(...bs) === 1 ? ' bedroom' : ' bedrooms') : ' with ' + Math.min(...bs) + ' to ' + Math.max(...bs) + ' bedrooms') + (o.land ? ' and a similar section.' : own(h.k) && h.l ? '. Too few match on land as well.' : '.');
+    else { const nb = Math.min(...bs), xb = Math.max(...bs), size = fl.length ? ', from ' + Math.min(...fl) + ' to ' + Math.max(...fl) + ' m²' : '', rooms = bs.length ? ' with ' + (nb === xb ? bedWord(nb) + (nb === 1 ? ' bedroom' : ' bedrooms') : nb + ' to ' + xb + ' bedrooms') : '';
+      $('hsay').textContent = L.length + ' ' + KIND[h.k][1] + ' like yours sold ' + o.where + size + rooms + (o.land ? ' and a similar section.' : own(h.k) && h.l ? '. Too few match on land as well.' : '.'); }
     $('hres').innerHTML = [[full(q(ps, .25)) + ' to ' + full(q(ps, .75)), 'the middle half of their prices'], [full(med(ps)), 'the median'], ds.length >= 5 ? [days(med(ds)), 'the median time to sell'] : null].filter(Boolean).map(x => `<div><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div>`).join('');
     const C = $('csky'), sk = K.sky(R, { w: width(C), h: innerWidth > 860 ? 360 : 290, on: isLike }); C.innerHTML = sk.html; C._pts = sk.pts;
     // four facts about this home
@@ -94,8 +99,8 @@
     const E = $('ceff'), ef = M.effects.concat(MB ? MB.effects.filter(e => e.k === 'bath2') : []);
     const rows = ef.map(e => ({ t: e.t, sub: e.s, v: e.v, lo: e.lo, hi: e.hi, n: e.n })).sort((a, b) => b.v - a.v);
     E.innerHTML = K.forest(rows, { w: width(E), label: 'What goes with each feature', words: ['A clear difference', 'Too close to call'] });
-    const g = k => ef.find(e => e.k === k), s = g('size'), b4 = g('b4'), l = ef.filter(e => /^l\d/.test(e.k));
-    $('fsay').textContent = `Floor area counts most: 20 m² more goes with about ${s.v.toFixed(0)}% on the price of a 100 m² home. ` + (clearOf(b4) ? '' : 'A fourth bedroom in the same floor area makes no clear difference. ') + (l.some(clearOf) ? '' : clearOf(b4) ? 'A bigger section, on its own, makes no clear difference.' : 'Nor does a bigger section, on its own.');
+    const g = k => ef.find(e => e.k === k), s = g('size'), b4 = g('b4') || { lo: 0, hi: 1 }, l = ef.filter(e => /^l\d/.test(e.k));
+    $('fsay').textContent = `Floor area counts most: 20 m² more goes with about ${s.v.toFixed(0)}% on the price of a 100 m² home. ` + (clearOf(b4) || !g('b4') ? '' : 'A fourth bedroom in the same floor area makes no clear difference. ') + (l.some(clearOf) ? '' : clearOf(b4) || !g('b4') ? 'A bigger section, on its own, makes no clear difference.' : 'Nor does a bigger section, on its own.');
     drawSize();
   }
   function drawSize() {
@@ -151,7 +156,7 @@
     R = F.rows.map(x => { const at = new Date(from + x[0] * 864e5); return { t: x[0], m: (at.getUTCFullYear() - +F.from.slice(0, 4)) * 12 + at.getUTCMonth() - (+F.from.slice(5, 7) - 1), p: x[1], s: x[2], b: x[3], ba: x[4], f: x[5], l: x[6], k: x[7], d: x[8] }; });
     M = MST.model(R); try { MB = MST.model(R, { baths: true }); } catch (_) { MB = null; }   // too few with bathrooms recorded: that one line is left out
     const y = R.filter(r => r.m >= 1), g = M.group([1, 2, 3], [10, 11, 12]), N = K.NAMES, cal = N[1] === 'January', when = cal ? 'in ' + K.LONG[12].slice(-4) : 'over the year to ' + K.LONG[12];
-    $('h1').textContent = clearOf(g) ? `Dunedin prices ${g.v > 0 ? 'rose' : 'eased'} ${when}` : steady(g) ? 'Dunedin prices held steady ' + when : 'Dunedin homes sold ' + when;
+    $('h1').textContent = clearOf(g) ? `Dunedin prices ${g.v > 0 ? 'rose' : 'eased'} ${when}` : steady(g) ? 'Dunedin prices held steady ' + when : 'No clear change in Dunedin prices ' + when;
     $('h1s').textContent = 'Every recorded home sale, compared like with like, so you can see what the year means for yours.';
     $('figs').innerHTML = [[num(y.length), 'homes sold'], [full(med(y.map(r => r.p))), 'median price'], [days(med(y.map(r => r.d))), 'median time to sell']].map(x => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
     $('shsay').textContent = `${span(7, 12)} against ${span(1, 6)}, like for like.`;
@@ -168,7 +173,7 @@
     buttons($('dim'), Object.entries(DIMS).map(([k, v]) => [k, v[0]]), v => { dim = v; drawKinds(); }); buttons($('mea'), Object.entries(MEAS).map(([k, v]) => [k, v[0]]), v => { mea = v; drawKinds(); }); buttons($('tpick'), Object.entries(TP).map(([k, v]) => [k, v[0]]), v => { tp = v; drawTime(); });
     $('szr').addEventListener('input', e => { sz = +e.target.value; drawSize(); }); $('pmore').addEventListener('click', () => { allPlaces = !allPlaces; drawPlaces(); }); $('tmore').addEventListener('click', () => { allRows = !allRows; drawPlaces(); });
     $('ptab').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.k; sort = [k, sort[0] === k ? -sort[1] : k === 's' || k === 'd' ? 1 : -1]; drawPlaces(); });
-    $('plain').hidden = true; $('page').hidden = false; drawAll(); let W = innerWidth; addEventListener('resize', () => { if (innerWidth !== W) { W = innerWidth; clearTimeout(wait); wait = setTimeout(drawAll, 150); } });
+    $('kick').hidden = !$('parts').hidden; $('plain').hidden = true; $('page').hidden = false; placeScene(); drawAll(); let W = innerWidth; addEventListener('resize', () => { if (innerWidth !== W) { W = innerWidth; clearTimeout(wait); wait = setTimeout(drawAll, 150); } });
     const spy = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) document.querySelectorAll('#jump a').forEach(x => x.classList.toggle('on', x.hash === '#' + e.target.id)); }), { rootMargin: '-30% 0px -65% 0px' }); document.querySelectorAll('main section[id]').forEach(s => spy.observe(s));
   }
 
@@ -201,8 +206,8 @@
   const ASKED = 'mreMarketAsked';
   function askWire(stamp) {
     let at = Date.now(); const fresh = async force => { if (force || Date.now() - at > 12 * 3600e3) { const j = await post('market-report', Object.assign({ action: 'open' }, pass)); if (j && j.ok === true) { stamp = j.stamp; at = Date.now(); } } const w = at + 3500 - Date.now(); if (w > 0) await new Promise(z => setTimeout(z, w)); return stamp; };
-    const done = () => { $('askf').hidden = $('ask').hidden = true; $('asked').textContent = `Thanks. ${first()} will call you soon.`; $('asked').hidden = false; };
-    if (Date.now() - (+keep(ASKED) || 0) < 3 * 864e5) return done();   // asked from this phone in the last three days: a second ask would only look like someone else's
+    const done = () => { $('askf').hidden = $('ask').hidden = true; $('asked').innerHTML = `Thanks. ${esc(first())} will call you soon. <button type="button" class="lnk" id="reask">Wrong number? Ask again</button>`; $('asked').hidden = false;
+      $('reask').addEventListener('click', () => { try { localStorage.removeItem(ASKED); } catch (_) { } $('asked').hidden = true; const b = $('ago'); b.disabled = false; b.textContent = `Ask ${first()} to call me`; $('ask').hidden = true; $('askf').hidden = false; $('amo').focus(); }); };
     const own = !code && !!token, f = $('askf'), fld = (id, label, more) => `<div class="fld"><label class="f" for="${id}">${label}</label><input class="t" id="${id}" ${more}></div>`;
     f.innerHTML = (own ? '' : '<div class="row">' + fld('afn', 'First name', 'autocomplete="given-name" maxlength="60"') + fld('aln', 'Last name', 'autocomplete="family-name" maxlength="60"') + '</div>') + fld('amo', 'Your mobile', 'type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="021 123 4567"')
       + (own ? '' : fld('aem', 'Email', 'type="email" inputmode="email" autocomplete="email" maxlength="254"') + '<div class="hp" aria-hidden="true"><label for="aweb">Leave this empty</label><input type="text" id="aweb" tabindex="-1" autocomplete="off"></div>')
@@ -218,6 +223,7 @@
       if (j && j.ok === true) { try { localStorage.setItem(ASKED, String(Date.now())); } catch (_) { } done(); $('asked').focus(); return; }
       b.disabled = false; b.textContent = `Ask ${first()} to call me`; no((j && (WHY[j.reason] || (own && typeof j.error === 'string' && j.error))) || 'That didn’t go. Check your connection and try again.');
     });
+    if (Date.now() - (+keep(ASKED) || 0) < 3 * 864e5) done();   // asked from this phone in the last three days: a second ask only if the number was wrong, or it is someone else
   }
 
   if (write) window.MRW.start({ C, $, esc, plain, draw, drawNotes, pic: PIC });

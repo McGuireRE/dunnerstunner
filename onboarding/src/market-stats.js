@@ -81,7 +81,7 @@
       { k: 'b2', t: 'A third bedroom', s: 'against two, same floor area', n: n(r => r.b <= 3), ...say([['b12', -1]]) }, { k: 'b4', t: 'A fourth bedroom', s: 'against three, same floor area', n: n(r => r.b === 3 || r.b === 4), ...say([['b4', 1]]) },
       ...LAND.map(([k, t, lo, hi]) => ({ k, t, s: 'against 400 to 700 m², same house', n: n(r => ownLand(r) && r.l >= lo && r.l < hi), ...say([[k, 1]]) })),
       { k: 'T', t: 'A townhouse', s: 'against a house the same size', n: n(r => r.k === 'T'), ...say([['T', 1]]) }, { k: 'U', t: 'A unit or flat', s: 'against a house the same size', n: n(r => r.k === 'U'), ...say([['U', 1]]) },
-      ...(o.baths ? [{ k: 'bath2', t: 'A second bathroom', s: 'against one, same floor area', n: n(r => r.ba >= 2), ...say([['bath2', 1]]) }] : [])];
+      ...(o.baths ? [{ k: 'bath2', t: 'A second bathroom', s: 'against one, same floor area', n: n(r => r.ba >= 2), ...say([['bath2', 1]]) }] : [])].filter(e => at(e.k === 'b2' ? 'b12' : e.k) >= 0);   // one left out of the model is left out here
     const tot = rows.length, avgS = [...rest.map(s => ['s:' + s, -cnt[s] / tot]), ['s:*', -rows.filter(r => !(cnt[r.s] >= min)).length / tot]];
     const places = subs.map(s => Object.assign({ s, n: cnt[s] }, say(avgS.map(([n, k]) => [n, k + (n === 's:' + s ? 1 : 0)])))).sort((a, b) => b.v - a.v);
     const my = mean(y), r2 = 1 - h.e.reduce((t, x) => t + x * x, 0) / y.reduce((t, v) => t + (v - my) ** 2, 0);

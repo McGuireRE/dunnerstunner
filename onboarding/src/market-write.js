@@ -20,7 +20,7 @@
     const r = await sb.rpc('agent_market_report'); if (r.error) return /Not allowed|JWT/i.test(r.error.message) ? first() : wrong();
     LK.start({ who: String(ses.user.email || '').toLowerCase(), session: ses, offer: false, toast: () => { }, leave: () => location.reload(), gone: () => setTimeout(() => { if (!stored()) location.reload(); }, 1200), signOut: async () => { try { await sb.auth.signOut({ scope: 'local' }); } catch (_) { } } });
     W = r.data; Object.keys(W.notes).forEach(k => { S[k] = Object.assign({ text: W.notes[k].draft }, W.notes[k]); });
-    try { h.draw({ figures: W.figures, contact: W.contact }); } catch (e) { console.error(e); return wrong(); } h.$('ask').disabled = true; bar(); boxes();
+    bar(); try { h.draw({ figures: W.figures, contact: W.contact }); } catch (e) { console.error(e); return h.plain('The figures aren’t ready', 'Please try again in a few minutes. The switches above still work.'); } h.$('ask').disabled = true; boxes();   // the switches first: he can always turn it off
     addEventListener('beforeunload', e => { if (Object.values(S).some(s => s.text !== s.draft)) { e.preventDefault(); e.returnValue = ''; } });
     // leaving the app saves at once; the section links keep #write, so a reload comes back here
     document.addEventListener('visibilitychange', () => { if (document.hidden) Object.keys(S).forEach(save); }); addEventListener('hashchange', () => { if (location.hash !== '#write') history.replaceState(null, '', '#write'); });
@@ -32,7 +32,7 @@
   function bar(said) {
     const { $, esc } = H, b = $('tbar'); b.hidden = false;
     b.innerHTML = `<div class="wrap"><p class="tl"><b>Only you see this.</b> ${reading ? 'This is how a reader sees it.' : 'Write in the dashed boxes. Readers see your words once you show them.'} <button type="button" id="tread">${reading ? 'Back to writing' : 'See it as a reader'}</button></p>`
-      + (reading ? '' : `<div class="tsw"><label><input type="checkbox" id="tjoin"${W.in_report ? ' checked' : ''}> Show it in the dunnerstunner report, as “The market”</label><label><input type="checkbox" id="ton"${W.on ? ' checked' : ''}> The link for sellers is on</label></div>`
+      + (reading ? '' : `<div class="tsw"><label><input type="checkbox" id="tjoin"${W.in_report ? ' checked' : ''}> Show it in the dunnerstunner report, as “dunnerstunner sales analysis”</label><label><input type="checkbox" id="ton"${W.on ? ' checked' : ''}> The link for sellers is on</label></div>`
         + (W.on ? `<p class="tl"><span class="lk">${esc(link())}</span> <button type="button" id="tcopy">Copy link</button> <button type="button" id="tnew">Make a new link</button></p>` : ''))
       + `<p class="tl" role="status" id="tsaid">${esc(said || '')}</p></div>`;
     $('tread').addEventListener('click', () => { reading = !reading; bar(); boxes(); });
