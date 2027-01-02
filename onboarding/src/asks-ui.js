@@ -96,7 +96,7 @@
       /* going somewhere: the first popup still to answer on the way opens, then the next, then the page */
       const show = page => { if (basic) { delete doc.dataset.on; const p = doc.querySelector('.apv-page[data-page="price"]'); if (p) p.scrollIntoView({ block: 'start' }); } else H.openPage(doc, page, true); ready(); };
       async function go(page, b, fee) {
-        if (!F) { if (b) b.disabled = true; let bad = null; try { await soon(); } catch (e) { bad = e; } if (b) b.disabled = false; if (!live()) return; if (bad) return panel({ head: 'This didn\'t open', html: `<p class="ask-say">${H.netErr(bad) ? 'There\'s no signal. Try again when you have it.' : 'Please try again.'}</p>`, go: 'Try again', on: () => { close(); go(page, b, fee); }, less: tim ? ['Carry on without the questions', () => { close(); if (page === '3') o.open(); else show(page); }] : ['Back to the page', () => close()], opener: b }); }
+        if (!F) { if (b) b.disabled = true; let bad = null; try { await soon(); } catch (e) { bad = e; } if (b) b.disabled = false; if (!live()) return; if (bad) return panel({ head: 'This didn\'t open', html: `<p class="ask-say">${H.netErr(bad) ? 'There\'s no signal. Try again when you have it.' : 'Please try again.'}</p>`, go: 'Try again', on: () => { close(); go(page, b, fee); }, less: tim ? ['Carry on without the questions', () => { went = true; close(); if (page === '3') o.open(); else show(page); }] : ['Back to the page', () => close()], opener: b }); }
         const g = A.closedOn(F, page, ans, G, pages().length ? pages() : ['1', 'price']); if (g) return ask(g, b, () => go(page, null, fee)); if (page === '3' && (fee || (tim && !through))) return v2() ? fee2(b) : feeNext(b); return page === '3' && tim ? o.open() : show(page);
       }
 
@@ -141,7 +141,7 @@
         if (p.gate) { G.fee = Object.assign({}, p); if (p.ready === false) delete G.changed; } if (q.quote) return quote(true); if (q.everyone === false) return notYet();
         panel({ head: 'Next step: sit down with Tim', html: `<p class="ask-say">Tim has been told, and will be in touch to find a time that suits everyone.${HERE.sample ? ' He\'ll send the sample agreement for your lawyer.' : ''}</p>${o.reach ? `<p class="small">${o.reach}.</p>` : ''}<p class="small" data-ask-pro role="status"></p>`, go: o.proceed && r.yes ? 'Answer a few questions before we meet' : 'Done', on: x => o.proceed && r.yes ? o.proceed(x, t => { const n = pop && pop.el.querySelector('[data-ask-pro]'); if (n) n.textContent = t; }) : close(), less: o.proceed && r.yes ? ['Not now', () => close()] : null, opener: b });
       }
-      const notYet = () => panel({ head: 'A note from Tim', html: `<p class="ask-say">${esc(window.SGN.NOT_YET_20)}</p>${o.reach && !tim ? `<p class="small">${o.reach}.</p>` : ''}`, go: 'Something has changed', on: () => v2() ? fee2() : lastTwo(), less: ['Back to your campaign', () => close()] });
+      const notYet = () => panel({ head: 'A note from Tim', html: `<p class="ask-say">${esc(window.SGN.NOT_YET_20)}</p>${o.reach && !tim ? `<p class="small">${o.reach}.</p>` : ''}`, go: 'Something has changed', on: () => v2() ? fee2() : lastTwo(), less: [camp() === '2' ? 'Back to your campaign' : 'Back to your appraisal', () => close()] });
 
       /* one question at a time */
       const skips = {}, open = g => A.live(F, g, ans, G).filter(q => ans[q.key] !== ALONE);
@@ -190,6 +190,7 @@
 
       /* the two pages that come and go: for sellers still seeing other agents, and Tim's note about a quote */
       const side = (n, html) => { let p = doc.querySelector(`.apv-page[data-page="${n}"]`); if (!p) { p = document.createElement('div'); p.className = 'apv-page no-print'; p.dataset.page = n; p.dataset.nodirty = '1'; doc.appendChild(p); } const f = p.cloneNode(false); f.innerHTML = html; p.replaceWith(f); return f; };
+      const camp = () => pages().includes('2') || !pages().length ? '2' : pages().includes('price') ? 'price' : '1';   // a short appraisal may have no campaign page: then it's back to the price
       const over = n => { close(true); show(n); const h = doc.querySelector(`.apv-page[data-page="${n}"] [tabindex="-1"]`); if (h) h.focus({ preventScroll: true }); };
       function others(at) {
         const parts = () => { const L = open('others'); return [0, 1, 2].filter(s => L.some(q => q.step === s)); }, all3 = open('others'), steps = parts(); if (!steps.length) return afterOthers(); at = Math.min(at, steps.length - 1); const L = all3.filter(q => q.step === steps[at]), [h, l] = A.STEPS[steps[at]], end = at === steps.length - 1, mixed = new Set(L.map(q => A.needed(F, q))).size > 1;
@@ -199,12 +200,12 @@
           can = () => { const off = v2() ? gone() : []; L.forEach((q, i) => { at2(i).hidden = off.includes(q.key); }); next.disabled = !look && !L.every((q, i) => off.includes(q.key) || !A.needed(F, q) || readBox(at2(i), q)); }; L.forEach((q, i) => wireBox(at2(i), q, can)); can();
         const keep = () => L.forEach((q, i) => { const v = readBox(at2(i), q); if (v && !at2(i).hidden && !(ans[q.key] && A.same(ans[q.key], v))) put(q.key, v); });
         next.addEventListener('click', () => { keep(); if (v2()) L.forEach(q => { R.again[q.key] = true; }); const on = parts().findIndex(s => s > steps[at]); if (on >= 0) return others(on); mark({ gate: 'others', skipped: open('others').filter(q => !ans[q.key]).map(q => q.key) }); afterOthers(); });
-        p.querySelector('[data-ask-back]').addEventListener('click', () => { keep(); const was = parts().filter(s => s < steps[at]).length; if (was) return others(was - 1); show('2'); }); over('others');
+        p.querySelector('[data-ask-back]').addEventListener('click', () => { keep(); const was = parts().filter(s => s < steps[at]).length; if (was) return others(was - 1); show(camp()); }); over('others');
       }
-      function afterOthers() { if (v2()) { show('2'); return next2(doc.querySelector('[data-fee-ask]')); } const s = A.pick(ans, 'pri_o_sign'); if (s === 'Yes' || (tim && s !== 'Not today' && !A.saidNo(ans, G))) { show('2'); return lastTwo(doc.querySelector('[data-fee-ask]')); } if (tim) { mark({ quote: true }); return quote(true); } tellFee(Object.assign({ quote: true }, skips.fee ? { skipped: skips.fee } : {})); }
+      function afterOthers() { if (v2()) { show(camp()); return next2(doc.querySelector('[data-fee-ask]')); } const s = A.pick(ans, 'pri_o_sign'); if (s === 'Yes' || (tim && s !== 'Not today' && !A.saidNo(ans, G))) { show(camp()); return lastTwo(doc.querySelector('[data-fee-ask]')); } if (tim) { mark({ quote: true }); return quote(true); } tellFee(Object.assign({ quote: true }, skips.fee ? { skipped: skips.fee } : {})); }
       function quote(marked) {
         if (!marked) mark({ quote: true });
-        const p = side('quote', `<div class="ask-side"><h2 class="ask-h" tabindex="-1">Thank you</h2><p class="ask-say">${esc(A.QUOTE)}</p><p class="ask-say">Tim</p><button type="button" class="apv-cp-btn ask-go" data-apv-nav data-apv-page="2">Back to your campaign</button></div>`); over('quote'); return p;
+        const p = side('quote', `<div class="ask-side"><h2 class="ask-h" tabindex="-1">Thank you</h2><p class="ask-say">${esc(A.QUOTE)}</p><p class="ask-say">Tim</p><button type="button" class="apv-cp-btn ask-go" data-apv-nav data-apv-page="${camp()}">${camp() === '2' ? 'Back to your campaign' : 'Back to your appraisal'}</button></div>`); over('quote'); return p;
       }
 
       /* a change of mind: on the price, the campaign and the quote, for anyone who has said not today */

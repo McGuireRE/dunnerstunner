@@ -2258,7 +2258,7 @@ body:not(.pnav-on) .apl-tot { padding-right: 66px; } @media (min-width: 900px) {
 /* look 20 (128): the price between them, and the two pages that come and go (asks-ui.js): for sellers still seeing other agents, and Tim's note about a quote */
 @media screen {
   .apv-doc:is([data-on="1"], [data-on="2"], [data-on="3"]) :is(.apv-page, .apv-chip)[data-page="price"], .apv-doc[data-on="price"] :is(.apv-page, .apv-chip[data-page]):not([data-page="price"], [data-page="docs"]) { display: none; }
-  .apv-doc[data-priced][data-on="1"] :is(.apv-docs, .apv-chip[data-page="docs"]), .apv-doc:is([data-on="others"], [data-on="quote"]) :is(.apv-docs, .apv-jump) { display: none; }
+  .apv-doc[data-priced][data-on="1"] :is(.apv-docs, .apv-chip[data-page="docs"], [data-onward]), .apv-doc[data-on="price"]:has(.apv-pagetab[data-apv-page="2"]) [data-onward], .apv-doc:is([data-on="others"], [data-on="quote"]) :is(.apv-docs, .apv-jump) { display: none; }
   .apv-doc[data-on="others"] .apv-page:not([data-page="others"]), .apv-doc[data-on="quote"] .apv-page:not([data-page="quote"]), .apv-doc:not([data-on="others"]) .apv-page[data-page="others"], .apv-doc:not([data-on="quote"]) .apv-page[data-page="quote"] { display: none; }
   .apv-doc:not([data-on]) [data-to-price] { display: none; }
 }

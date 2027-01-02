@@ -17821,11 +17821,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // 128: every question pops up from the button to the next page. What they say here is for all of them together. An appraisal with no home on it yet has nowhere to keep an answer, so nothing is asked
       const line = apAskLine('p|' + rec.id);
       // opens: something is asked before page one. Null while it follows his defaults, which aren't known until they're read
-      AKU.attach({ doc, mode: 'tim', keep: 'p|' + rec.id, opens: !okId(rec.property_id) ? false : rec.asks ? ASK.opens(ASK.face(rec.asks, true)) : null, save: line.save, gate: line.gate, read: async () => okId(rec.property_id) ? line.read().catch(e => { if (e && e.code === 'PGRST202') return {}; throw e; }) : {},
+      AKU.attach({ doc, mode: 'tim', keep: 'p|' + rec.id, opens: !okId(rec.property_id) || (APPR.isShort(rec.setup) && !APPR.hasExtra(rec.setup, 'ask')) ? false : rec.asks ? ASK.opens(ASK.face(rec.asks, true)) : null, save: line.save, gate: line.gate, read: async () => okId(rec.property_id) ? line.read().catch(e => { if (e && e.code === 'PGRST202') return {}; throw e; }) : {},
         names: async () => { const ns = okId(rec.property_id) ? ((await hush(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, open: () => { if (pg) pg.open(); } });
     }
     // presenting a short appraisal: it ends on the way to the agreement (Tim, 31 December 2026), which is started when he goes on to it (138). One with a last page of its own goes on from there
-    if (present && basic && !pgs.three) QKU.onward(rec).then(to => { const d = to && doc.isConnected && $('.apv-doc', doc); if (d) d.insertAdjacentHTML('beforeend', `<section class="apv-next no-print" data-last><h3>When you're ready</h3>${plink(to, 'On to the agreement', 'apv-cp-btn')}</section>`); }, () => null);
+    if (present && basic && !pgs.three) QKU.onward(rec).then(to => { const d = to && doc.isConnected && $('.apv-doc', doc); if (d) d.insertAdjacentHTML('beforeend', `<section class="apv-next no-print" data-last data-onward><h3>When you're ready</h3>${plink(to, 'On to the agreement', 'apv-cp-btn')}</section>`); }, () => null);
     // 118: the marketing plan, chosen here with them: kept for the campaign, and on a sent appraisal settled for its sellers to see
     const planBox = () => PLU.attach(Object.assign(apPlanParts(rec), { doc, mode: 'tim', key: 'own:' + rec.id, pics: PLU.examplesNow }, PLU.own(rec)));
     // 050: the closing panel's buttons. There are no question boxes from look 20: they pop up from the buttons (128)
