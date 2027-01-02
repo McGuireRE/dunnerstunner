@@ -40,8 +40,9 @@
     const notYet = (e, typed) => H.netErr(e) ? `Not started yet: no signal. ${typed ? 'What you typed is kept here. Tap Next again when you have it.' : 'Try again when you have it.'}` : busy(e) ? 'Not started yet: this home is being saved on your other device. Try again.' : why(e, '').trim();
     async function list(pid) {
       if (!pid) return form({}); const seq = H.seq(); wait(START); const p = await one('properties', pid); if (seq !== H.seq()) return; if (!p) return H.missing();
-      const [f, rows, off] = await Promise.all([fileOf(pid), H.must(sb.from('appraisal_views').select('id,title,status,updated_at,setup').eq('property_id', pid).order('updated_at', { ascending: false })), H.shelf()]); if (seq !== H.seq()) return;
-      const mine = (rows || []).filter(r => r.status !== 'archived' && !off.has(r.id)); if (mine.length) return have(p, mine, f);
+      const [f, rows, off] = await Promise.all([fileOf(pid), H.must(sb.from('appraisal_views').select('id,title,status,created_at,updated_at,setup').eq('property_id', pid).order('updated_at', { ascending: false })), H.shelf()]); if (seq !== H.seq()) return;
+      // only this round's: one from before the home changed hands can't go on to an agreement
+      const mine = (rows || []).filter(r => r.status !== 'archived' && !off.has(r.id) && !(p.cycle_at && r.created_at < p.cycle_at)); if (mine.length) return have(p, mine, f);
       return f.own ? straight({ key: crypto.randomUUID(), pid, address: p.address || '' }) : form({ pid, address: p.address || '', people: f.L });
     }
     // nothing to ask: the home and its owners are on file

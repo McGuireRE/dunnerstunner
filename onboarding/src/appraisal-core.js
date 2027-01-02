@@ -656,7 +656,7 @@
   }
   // a draft whose marketing he chose at an earlier price list: { was, now }, each with the LIM where Tim orders it, or null
   function planMoved(rec) {
-    if (typeof APL === 'undefined' || !rec || rec.status === 'sent') return null; const s = rec.setup, p = planPick(s), P = ((rec.sections) || []).find(x => x && x.type === 'plans'), band = APL.bandOf((rec.fields || {}).ranges);
+    if (typeof APL === 'undefined' || !rec || rec.status === 'sent' || isShort(rec.setup) && !hasExtra(rec.setup, 'mkt')) return null; const s = rec.setup, p = planPick(s), P = ((rec.sections) || []).find(x => x && x.type === 'plans'), band = APL.bandOf((rec.fields || {}).ranges);
     const was = p.book || (P && p.plan && (P.items || []).some(i => i && i.rec && i.key === p.plan) ? P.book || 1 : 0); if (!was || was >= APL.now() || !p.plan || (p.plan === 'custom' && !p.sel)) return null;
     const n = planFor(s, APL.now()), a = APL.price(APL.recommended(p.plan, band, p.sel, was)).total, b = APL.price(APL.recommended(n.plan, band, n.sel, n.book)).total; return { was: a, now: b };
   }

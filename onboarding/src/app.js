@@ -1859,10 +1859,11 @@ function lawyerForm(id, title, blurb) {
     let pevents = []; try { const { data, error } = await sb.from('property_events').select('at,actor,kind,detail').eq('property_id', id).order('at', { ascending: false }); if (!error) pevents = (data || []).filter(e => e.kind !== 'diary_seal_later'); } catch (_) { }   // 116: his "Not now" isn't a move
     const OFX = await offersLoad(id);   // the Offers tile (offers phase 1): agent only
     // LW3 phase A: the property's appraisal reports (portal only, Tim only)
-    let papr = []; if (PORTAL) { try { const { data, error } = await sb.from('appraisal_views').select('id,title,status,updated_at,setup,fields,prepared_for').eq('property_id', id).order('updated_at', { ascending: false }); if (!error) papr = (data || []).filter(r => okId(r.id)); } catch (_) { } }
+    let papr = []; if (PORTAL) { try { const { data, error } = await sb.from('appraisal_views').select('id,title,status,created_at,updated_at,setup,fields,prepared_for').eq('property_id', id).order('updated_at', { ascending: false }); if (!error) papr = (data || []).filter(r => okId(r.id)); } catch (_) { } }
+    let pgo = [];   // 138: the ones an agreement can still come from: this round's, and not put away
     // 058: appraisals in Removed are off the tile; and whether this file can itself be removed. 096: with what goes with it, or why it is kept
     let rmo = null;
-    if (PORTAL) { if (papr.length) { const off = new Set((await shelfRows('appraisal')).filter(s => s.state === 'removed').map(s => s.record_id)); papr = papr.filter(r => !off.has(r.id)); }
+    if (PORTAL) { if (papr.length) { const sh = await shelfRows('appraisal'), off = new Set(sh.filter(s => s.state === 'removed').map(s => s.record_id)), away = new Set(sh.map(s => s.record_id)); papr = papr.filter(r => !off.has(r.id)); pgo = papr.filter(r => r.status !== 'archived' && !away.has(r.id) && !(p.cycle_at && r.created_at < p.cycle_at)); }
       try { const { data, error } = await sb.rpc('agent_property_removable', { p_id: id }); if (!error && data && (data.ok === true || data.why)) rmo = data; } catch (_) { } }
     const pl = pls.find(x => x.status !== 'closed' && (!p.cycle_at || x.created_at >= p.cycle_at)) || null;   // only this round's pre-listing
     const byRole = r => people.filter(x => (x.role || 'owner') === r).map(x => Object.assign({ _orig_name: x.legal_name }, x));
@@ -1886,7 +1887,7 @@ function lawyerForm(id, title, blurb) {
           ${live ? `<p class="small">Agreement ${esc(live.ref)}: <span class="pill ${live.status}">${esc(live.status)}</span></p><div class="toolbar"><button class="btn primary" type="button" data-agopen="${live.id}">Open the agreement</button></div>`
             : pl && pl.status !== 'accepted' ? `<p class="small">Questions before we meet: ${esc(plStatusText(pl))}</p><div class="toolbar"><button class="btn primary" type="button" data-plopen="${pl.id}">Open their questions</button></div>`
             : ['withdrawn', 'settled'].includes(p.stage) ? `<p class="small">Choose same or new owners above to start again.</p>`
-            : `<p class="small">Nothing under way.</p><div class="toolbar"><button class="btn ghost" type="button" id="pfBegin">Questions before we meet</button><button class="btn primary" type="button" id="pfAgree">${PORTAL ? papr.some(x => x.status === 'sent') ? 'On to the agreement' : 'Appraise or list this home' : 'Let\'s agree: agreement'}</button></div>`}
+            : `<p class="small">Nothing under way.</p><div class="toolbar"><button class="btn ghost" type="button" id="pfBegin">Questions before we meet</button><button class="btn primary" type="button" id="pfAgree">${PORTAL ? pgo.some(x => x.status === 'sent') ? 'On to the agreement' : 'Appraise or list this home' : 'Let\'s agree: agreement'}</button></div>`}
           ${meet ? `<p class="small" style="margin:8px 0 0"><strong>Best times to meet:</strong> ${esc(meet)}</p>` : ''}
         </div>`;
     const histTile = `<div class="card ptile"><h3>History</h3>
@@ -2058,7 +2059,7 @@ function lawyerForm(id, title, blurb) {
     const inw = $('#inspNewP'); if (inw) inw.addEventListener('click', async () => { inw.disabled = true; if (!(await inspStart(id))) inw.disabled = false; });
     const bg = $('#pfBegin'); if (bg) bg.addEventListener('click', () => viewPrelistingAgent(null, id));
     // 138: an appraisal comes first. One he has given goes on to the agreement; with none, he starts there
-    const ag = $('#pfAgree'); if (ag) ag.addEventListener('click', () => { if (!PORTAL) return viewTable(null, null, 0, PF); const r = papr.find(x => x.status === 'sent'), d = papr.find(x => x.status !== 'sent' && APPR.isBasic(x.setup)); portalNav(r ? `appraisals/${r.id}/agree` : d ? `appraisals/${d.id}/basic` : `appraisals/new/${id}`); });
+    const ag = $('#pfAgree'); if (ag) ag.addEventListener('click', () => { if (!PORTAL) return viewTable(null, null, 0, PF); const r = pgo.find(x => x.status === 'sent'), d = pgo.find(x => x.status !== 'sent' && APPR.isBasic(x.setup)); portalNav(r ? `appraisals/${r.id}/agree` : d ? `appraisals/${d.id}/basic` : `appraisals/new/${id}`); });
     $$('[data-pfreopen]').forEach(b => b.addEventListener('click', async () => { await must(sb.rpc('agent_reopen_property', { pid: id, new_owners: b.dataset.pfreopen === 'new' })); toast(b.dataset.pfreopen === 'new' ? 'Started again for new owners' : 'Started again'); viewProperty(id); }));
     $$('[data-pfown]').forEach(b => b.addEventListener('click', async () => { const x = PF.contacts[+b.dataset.pfown]; await must(sb.from('property_people').update({ role: 'owner', position: PF.people.length + 1 }).eq('id', x.id)); viewProperty(id); }));
     repoWire(id, docs);
@@ -5067,13 +5068,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (tp.length) people = tp.map(x => ({ legal_name: x.legal_name || '', pref_name: x.pref_name || '', email: x.email || '', phone: x.phone || '' }));
     }
     const c = Object.assign({}, ag.config || {}), an = Object.assign({}, ag.answers || {});
-    let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null, fromCamp = false;
+    let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null, fromCamp = false, campPut = false;
     if (CAMP) delete CAMP.snapshot;
     if (!CAMP && HAS_CAT) {
       // 098: a new agreement starts from the package chosen in Your campaign, when there is one. A choice only: he can change it here
       // 138: one begun from an appraisal takes it too, when it is first opened: until he has answered about the marketing here (quick.mk), or anyone has signed or been sent it
       const q = c.quick || {}, fresh = !!id && q.v === 2 && !q.mk && c.mktMode === 'later' && (ag.status || 'draft') === 'draft' && !ag.sent_at && !people.some(p => p.signed_at);
-      let kept = null; if (!preset && (!id || fresh) && okId(ag.property_id)) { try { kept = await campOwn(ag.property_id); } catch (_) { } } if (fresh && kept && !APL.onlyLim(kept)) c.mktMode = 'build';
+      let kept = null; if (!preset && (!id || fresh) && okId(ag.property_id)) { try { kept = await campOwn(ag.property_id); } catch (_) { } }
+      if (fresh && kept) { try { if (((await must(sb.from('lawyer_links').select('id').eq('agreement_id', id))) || []).length) kept = null; } catch (_) { kept = null; } } if (fresh && kept && !APL.onlyLim(kept)) { c.mktMode = 'build'; campPut = true; }   // a lawyer has it: it stays as they were given it
       if (preset) CAMP = campaignFromPending(preset);
       else if (carry && carry.camp) CAMP = JSON.parse(JSON.stringify(carry.camp));   // the home has no package of its own (tBind1)
       else if (kept && !APL.onlyLim(kept)) { CAMP = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); fromCamp = true; }
@@ -5096,7 +5098,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the quick listing's two pages (quick-ui.js) are this same appointment, laid out short: page is 'table' or 'sign' in place of a number. One owner has signed here and
     // another is still to: opened again, the next one can sign, as they can without leaving the page (the agreement is read again before each signs)
     const quick = typeof page === 'string', half = quick && page === 'sign' && ag.status === 'sent' && people.some(p => p.signed_at) && people.some(p => p.legal_name && !p.signed_at);
-    T = { id, ag, c, an, people, CAMP, fromCamp, limPut, SCH, del: [], pads: {}, props, pick: null, brought: !id && (preset || (carry && carry.camp)) ? ag.address || ANY_HOME : '', quick, locked: !half && (!!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at)) };
+    T = { id, ag, c, an, people, CAMP, fromCamp, limPut, campPut, SCH, del: [], pads: {}, props, pick: null, brought: !id && (preset || (carry && carry.camp)) ? ag.address || ANY_HOME : '', quick, locked: !half && (!!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at)) };
     T.apprDays = days; const dayOf = () => { const d = days[T.c.apprUrl] || ''; if ((T.c.apprOn || '') !== d) T.c.apprOn = d; }; dayOf();   // (an address of his own, typed before he chose the home's file, has no day)
     if (quick) QKU.start(T);
     // 113: what he typed here that isn't saved yet, from this device
@@ -5166,8 +5168,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!T.people.length) T.people = [{ legal_name: '', pref_name: '', email: '', phone: '' }]; }
       else { const o = k[0] === 'c' ? T.c : T.an, n = k.slice(2); if (x == null) delete o[n]; else o[n] = x; } }); }
   const LIM_KEEP = ['c:limOn', 'c:limOwn', 'schedule'];   // who supplies the LIM, taken from Your campaign: saved with the first change he makes here, never by just opening it
-  // before it goes to anyone or is opened as a PDF: with nothing changed here since it opened, that answer isn't on the agreement yet. True when it had to be put there
-  const limSure = () => { const due = !!T.limPut && tAuto() && T.db.config.limOn === undefined; if (due) tKeep(true); return due; };
+  // 138: the same for the package this page took from Your campaign, while the agreement still says "later" and he hasn't said otherwise. It goes on with any Save of his too, so
+  // what he saw is what the agreement says
+  const CAMP_KEEP = ['c:mktMode', 'campaign'], campDue = () => !!T.campPut && tAuto() && T.db.config.mktMode === 'later' && T.c.mktMode === 'build' ? CAMP_KEEP : [];
+  const tDue = () => (!!T.limPut && tAuto() && T.db.config.limOn === undefined ? LIM_KEEP : []).concat(campDue());
+  // before it goes to anyone or is opened as a PDF: with nothing changed here since it opened, those answers aren't on the agreement yet. True when they had to be put there
+  const limSure = () => { const due = tDue(); if (due.length) tKeep(due); return due.length > 0; };
+  // he has said something about the marketing himself: what is in Your campaign is never put in its place again
+  const tMkSaid = () => { const q = T.c.quick || {}; if (q.v === 2 && !q.mk) T.c.quick = Object.assign({}, q, { mk: true }); };
   function tKeep(send) {
     if (!PORTAL || T.locked) return; const at = {}, L = (a, p) => $$(`[data-${a}]`, main()).forEach(el => { const k = p + el.getAttribute('data-' + a), box = el.matches('[type=radio], [type=checkbox]') ? el.closest('.choices, .chip-row') : el; if (!at[k] && box) at[k] = box; });
     L('c', 'c:'); L('an', 'a:'); L('tmulti', 'a:'); if ($('#campBox')) at.campaign = $('#campBox'); if ($('#schedBox')) at.schedule = $('#schedBox'); if ($('#tBuyers')) at['a:interested'] = $('#tBuyers'); if ($('#tPrior')) at['a:priorAgencies'] = $('#tPrior');
@@ -5176,7 +5184,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // carry: this page drawn again by the page itself, with something put in for him (a document's facts, the appraisal's link): that is a change too
     const same = T.page, drawn = T, carry = T.keepPage === same && !T.undone; T.keepPage = same; T.undone = false; const mine = () => T === drawn && T.page === same;
     if (tAuto()) { const read = () => { tCollect(); return agTerms(T.c, T.an, T.CAMP, T.SCH); };
-      KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), db()), slot: '#tKeepSlot', area, top, at, read, carry, also: T.limPut ? LIM_KEEP : null, put: send && T.limPut ? LIM_KEEP : null, saved: (v, ks, srv, data) => { if (T === drawn) { T.db = data.row; tSeen(data.row, ks); } },
+      KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), db()), slot: '#tKeepSlot', area, top, at, read, carry, also: (T.limPut ? LIM_KEEP : []).concat(T.campPut ? CAMP_KEEP : []), put: send === true ? tDue() : send || null, saved: (v, ks, srv, data) => { if (T === drawn) { T.db = data.row; tSeen(data.row, ks); } },
         draw: () => { if (!mine()) return; const y = scrollY; tCollect(); tPut(KEEP.held('agr', T.id)); T.feeOpen = T.feeOn = null; T.undone = true; tShow(same); scrollTo(0, y); } }); }
     { const read = () => { tCollect(); return tHere(); }, was = T.id ? Object.assign({ address: T.db.address || '', people: agPeople(T.dbPeople) }, tAuto() ? {} : db()) : {};
       const put = T.put; T.put = null;
@@ -5323,6 +5331,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function tSaveNow(seal, leaving, n1) {
     const must = q => tSoon(mustNow(q)); if (T.picking) return tErr('The file you chose is opening.');   // it takes this page's place
+    if (!seal && !leaving && tOn()) { const k = campDue(); if (k.length) tKeep(k); }   // 138: a Save of his own
     if (seal && T.c.limOn === undefined && !T.people.some(p => p.signed_at)) T.c.limOn = true;   // the short page has no tick for it: who orders the LIM is written on what they sign, as the full page does
     if (!T.ag.address) return tErr('Add the property address first.');
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
@@ -5989,6 +5998,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ed = campaignEditor($('#campBox'), T.CAMP, null, false, { own, setOwn: y => { if (y === own()) return; lim.checked = !y; lim.dispatchEvent(new Event('change', { bubbles: true })); } });
     lim.addEventListener('change', () => { T.c.limOwn = own(); if (ed && APL.limOwn(ed.plan()) !== own()) ed.set(APL.withLim(ed.plan(), own())); limSteps(T.SCH, own()); steps(); });
     steps();
+    // 138: what he taps or types about the marketing here is his answer, as it is on the short page
+    $$('[data-c="mktMode"]', main()).forEach(r => r.addEventListener('change', tMkSaid)); ['change', 'input'].forEach(e => $('#campBox').addEventListener(e, tMkSaid)); $('#campBox').addEventListener('click', e => { if (e.target.closest('button')) tMkSaid(); });
     tMdev();
   }
   // the same two on the short page, which has no costs boxes: the list of packages, and who supplies the LIM (limOn and limOwn, as above)
@@ -17450,7 +17461,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${tpl ? '' : `<h2>How long the campaign should be</h2>
       <div class="card tight"><div class="choices" id="apsCamp">${APS_CAMPAIGN.map(([k, t, d]) => radio('apsCamp', k, esc(t), esc(d), (S.campaign || {}).kind === k)).join('')}</div>
         <div id="apsWeeksWrap"><label class="f" for="apsWeeks">Number of weeks</label><input type="number" id="apsWeeks" min="1" max="${APPR.MAX_WEEKS}" inputmode="numeric" value="${esc((S.campaign || {}).weeks || '')}"></div>
-        <label class="f" for="apsStart">Proposed start date <span class="opt">(optional: a tile in the closing panel when set)</span></label><input type="date" id="apsStart" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(String(S.startDate || '')) ? S.startDate : '')}"></div>`}
+        <div${shell && shell.dataset.x && !APPR.hasExtra(S, 'up') ? ' hidden' : ''}><label class="f" for="apsStart">Proposed start date <span class="opt">(optional: a tile in the closing panel when set)</span></label><input type="date" id="apsStart" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(String(S.startDate || '')) ? S.startDate : '')}"></div></div>`}
       </div><div class="aps-grp${stG(4)}">
       <h2>Pricing basis</h2>
       <div class="card tight"><div class="choices" id="apsBasis">${radio('apsBasis', 'comparables', 'Comparable sales', 'The standard appraisal', true)}${radio('apsBasis', 'nocomps', 'No comparables', 'Coming later', false, true)}${radio('apsBasis', 'yield', 'Net yield', 'Coming later', false, true)}</div></div>
@@ -17572,7 +17583,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       await KEEP.flushAll(); if (KEEP.peek(KK, rec.id)) { msg.textContent = 'Not switched: something you typed on this page isn\'t saved yet. Look for "Not used yet" below, or check you have signal.'; msg.dataset.kind = 'err'; $$('input[name="apsTplSw"]').forEach(x => { x.checked = !!(tplNow && x.value === tplNow.id); }); return; }
       if (!confirm(APPR.switchSummary(rec.setup, t, from).text)) { $$('input[name="apsTplSw"]').forEach(x => { x.checked = !!(tplNow && x.value === tplNow.id); }); return; }
       const next = APPR.applyTemplate(rec.setup, t, from), ranges = ((rec.fields || {}).ranges || []);
-      const w = ranges.length && !APPR.checkSetup(next, ranges) ? APPR.writeStandard(next, ranges, { address: rec.address, preparedOn: rec.prepared_on, book: APPR.planBook(Object.assign({}, rec, { setup: next })), cat: { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] } }) : null;
+      const w = ranges.length && !APPR.checkSetup(next, ranges, { draft: true }) ? APPR.writeStandard(next, ranges, { address: rec.address, preparedOn: rec.prepared_on, book: APPR.planBook(Object.assign({}, rec, { setup: next })), cat: { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] } }) : null;
       msg.textContent = 'Switching...'; msg.dataset.kind = '';
       const { data, error } = await sb.rpc('agent_appraisal_save', { p_id: rec.id, p_setup: next, p_fields: w ? w.fields : null, p_sections: w ? w.sections : null, p_title: w ? w.title : null, p_prepared_for: null, p_private_notes: null, p_status: null });
       if (error || !data) { msg.textContent = netErr(error) ? 'Not switched. Check you have signal, then try again.' : 'Not switched: ' + ((error && error.message) || 'try again.'); msg.dataset.kind = 'err'; return; }

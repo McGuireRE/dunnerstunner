@@ -71,6 +71,7 @@ begin
       select a.* into v from public.appraisal_views a where a.property_id = pid and a.status not in ('sent', 'archived') and public.timeline_in_cycle(pid, a.created_at)
         and not exists (select 1 from public.record_shelf h where h.kind = 'appraisal' and h.record_id = a.id) order by a.created_at desc limit 1;
       select s.* into snap from public.appraisal_snapshots s where s.property_id = pid and public.timeline_in_cycle(pid, s.sent_at) and not public.appraisal_withdrawn(s.id)
+        and exists (select 1 from public.appraisal_views a where a.id = s.appraisal_id and public.timeline_in_cycle(pid, a.created_at))
         and not exists (select 1 from public.record_shelf h where h.kind = 'appraisal' and h.record_id = s.appraisal_id) order by s.sent_at desc limit 1;
       if snap.id is not null and coalesce(snap.content->>'valid_until', '') < today then snap := null; end if;
       aid := case when v.id is not null and (snap.id is null or v.created_at > snap.sent_at) then v.id else snap.appraisal_id end; end if;
@@ -149,7 +150,9 @@ begin
       jsonb_build_object('appr', 'pending', 'mktMode', 'later', 'pkg', 'Later|0', 'aml', 'Manual', 'approach', 'invited', 'title', coalesce(pr.title_ref, ''), 'owners', coalesce(pr.owners_on_title, ''), 'quick', q), ans) returning * into ag;
     made := true;
   elsif ag.config->'quick'->>'appraisal' is distinct from v.id::text then
-    update public.agreements set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('quick', jsonb_build_object('v', coalesce(ag.config->'quick'->'v', '2'::jsonb), 'appraisal', v.id)) where id = ag.id; n := 1;
+    -- what he has said about the marketing (quick.mk) stays said. A draft begun another way has its own answer about it already, so it is never taken as still to be asked
+    q := case when jsonb_typeof(ag.config->'quick') = 'object' then (ag.config->'quick') - 'later' else '{"mk": true}'::jsonb end;
+    update public.agreements set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('quick', q || jsonb_build_object('v', coalesce(q->'v', '2'::jsonb), 'appraisal', v.id)) where id = ag.id; n := 1;
   end if;
 
   -- the home's owners who aren't on it yet. One who is there, by name or by email, is left exactly as the agreement has them. Nobody is ever left off without a word: an owner with no
