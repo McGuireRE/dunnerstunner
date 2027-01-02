@@ -10283,7 +10283,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const [st, cl] = await Promise.all([ofSafe(sb.from('offer_settings').select('ks_warn_working_days,resign_every_round,link_changes_default')), ofSafe(sb.from('offer_clauses').select('key,wording'))]);
     if (!$('#main .loading') || (PORTAL && CUR !== 'settings/offers')) return;
     const top_ = '<span class="agent-flag af-plain">Only you see this</span><h1>Offer settings</h1>';
-    if (!st || !cl) {
+    if (!st || !st.length || !cl) {
       main().innerHTML = `<div class="view-pad" id="ofSet">${top_}<p class="lede" id="ofSetFail">Your offer settings didn't load. Check you have signal.</p><div class="toolbar"><button class="btn primary" type="button" id="ofSetAgain">Try again</button></div></div>`;
       $('#ofSetAgain').addEventListener('click', () => viewOfferSettings()); return top();
     }
@@ -10626,7 +10626,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function viewClauseLibrary(pid) {
     header('Clause library', '', 0); actions(false);
     // a read that fails is said: an empty library, or "No wording yet", is never shown in its place
-    const [terms, cl] = await Promise.all([ofSafe(sb.from('offer_terms').select('*').order('position')), ofSafe(sb.from('offer_clauses').select('key,wording'))]);
+    const at = CUR, [terms, cl] = await Promise.all([ofSafe(sb.from('offer_terms').select('*').order('position')), ofSafe(sb.from('offer_clauses').select('key,wording'))]);
+    if (PORTAL && CUR !== at) return;
     if (!terms || !cl) {
       main().innerHTML = '<div class="view-pad" id="drLib"><span class="agent-flag af-plain">Only you see this</span><h1>Your clause library</h1><p class="lede">Your clause library didn\'t load. Check you have signal.</p><div class="toolbar"><button class="btn primary" type="button" id="drLibAgain">Try again</button></div></div>';
       $('#drLibAgain').addEventListener('click', () => viewClauseLibrary(pid)); return top();

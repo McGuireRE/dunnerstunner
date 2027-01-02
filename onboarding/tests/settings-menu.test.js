@@ -137,6 +137,9 @@ const inside = p => p.$eval('#acctMenu', m => { const r = m.getBoundingClientRec
       await k.set({ mockFailTable: null }); await p.click('#ofSetAgain'); await wait(900);
       expect(await p.inputValue('#offKs') === '25', '3: Try again reads it');
     }
+    // no row at all is not his settings either
+    await k.set({ mockNoRow: 'offer_settings' }); await go('settings/offers');
+    expect(/didn't load/.test(await text('#ofSet')) && !(await p.$('#offKs')), '3: no row: said, and no boxes: ' + await text('#ofSet'));
     await k.ctx.close();
   });
 
