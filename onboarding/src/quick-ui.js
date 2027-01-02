@@ -9,6 +9,7 @@
 //     .more(id)            what can be added to it                              .agree(id)   from an appraisal to its home's agreement, started if there is none
 //     .onward(rec)         where a short appraisal's last button goes while he presents it, or ''
 //     .agreements()        Documents: every agency agreement
+//     .fresh(id)           true once, for an agreement begun just now: it is being opened for the first time
 //     .start(T) .path(T) .short(T) .show(T) .signHTML(parts) .idHTML(key, name)   the appointment's two short pages, called by app.js
 (function () {
   window.QUICKUI = function (H) {
@@ -119,10 +120,11 @@
       const gave = await givenOf(ag); if (seq !== H.seq()) return; H.setAddr(`appraisals/${id}/basic`, 'replace'); return draw({ rec, ag, people: people || [], sd, given: gave, path: `appraisals/${id}/basic` });
     }
     // the home's own agreement, started if there is none (138): the home's file and its owners go onto it, and no fee. P.ag and P.people once it is there; { bad, err } when it can't be
+    const fresh = new Set();   // begun just now, and not opened yet: it takes the package in Your campaign as it is first opened (tCampIn, in app.js)
     async function ensure(P) {
       if (P.ag) return {}; let r; try { r = await sb.rpc('agent_home_agree', { p_appraisal: P.rec.id }); } catch (e) { r = { error: e }; }
       if (r.error || !r.data) return { err: r.error || {}, bad: busy(r.error) ? 'This home is being changed on your other device. Try again.' : H.netErr(r.error) ? 'The agreement isn\'t started yet: no signal. Try again when you have it.' : why(r.error, '').trim() };
-      try { P.people = (await H.must(sb.from('agreement_people').select('*').eq('agreement_id', r.data.agreement_id).order('position'))) || []; P.ag = await one('agreements', r.data.agreement_id); } catch (e) { return { err: e, bad: why(e, 'The agreement didn\'t open.') }; } return P.ag ? {} : { err: {}, bad: 'The agreement didn\'t open. Try again.' };
+      try { P.people = (await H.must(sb.from('agreement_people').select('*').eq('agreement_id', r.data.agreement_id).order('position'))) || []; P.ag = await one('agreements', r.data.agreement_id); fresh.add(r.data.agreement_id); } catch (e) { return { err: e, bad: why(e, 'The agreement didn\'t open.') }; } return P.ag ? {} : { err: {}, bad: 'The agreement didn\'t open. Try again.' };
     }
     const noAg = (b, P, q) => { b.disabled = false; H.atBtn(b, q.bad, 'err'); const s = $('#qaSays'); if (s) s.innerHTML = fixLink(q.err, P.rec.property_id); };
     // the copy they hold: sent, its email gone, in date, and not withdrawn
@@ -349,7 +351,7 @@
       // the packages open here, under their own row, and he is asked who supplies the LIM once, on the page: the two places say the same
       const mkt = () => { const r = $('[data-c="mktMode"]:checked', page); $('#qtMkt').textContent = (r ? r.value : T.c.mktMode) === 'later' ? 'Agree later' : H.campSay() || 'Nothing chosen yet'; }; let drawn = false; mkt();
       const limSay = () => { const o = T.c.limOn === false; $$('[name=qtLim]', page).forEach(x => { x.checked = x.value === (o ? 'own' : 'tim'); }); costs(); mkt(); }, camp = () => { if ($('#qtMktBox').hidden || ($('[data-c="mktMode"]:checked', page) || {}).value === 'later') return; if (!drawn) { drawn = true; H.campBox($('#campBox'), { lim: limSay }); } };
-      const mine = () => { T.c.quick = Object.assign({}, T.c.quick, { mk: true }); setTimeout(() => { if (here()) mkt(); }, 0); }; ['change', 'click', 'input'].forEach(e => $('#qtMktBox').addEventListener(e, x => { if (e === 'click' ? x.target.closest('#campBox button') : true) mine(); if (e === 'change' && x.target.dataset.c === 'mktMode') camp(); })); camp();
+      const mine = () => { if (!(T.c.quick || {}).mk) T.c.quick = Object.assign({}, T.c.quick, { mk: true }); setTimeout(() => { if (here()) mkt(); }, 0); }; ['change', 'click', 'input'].forEach(e => $('#qtMktBox').addEventListener(e, x => { if (e === 'click' ? x.target.closest('#campBox button') : true) mine(); if (e === 'change' && x.target.dataset.c === 'mktMode') camp(); })); camp();
       $$('[name=qtLim]', page).forEach(x => x.addEventListener('change', () => { H.limTo(x.value === 'own'); drawn = false; $('#campBox').innerHTML = ''; camp(); costs(); mkt(); }));
       const w = $('#qtWarm'), warm = () => { const s = $('#qtWarmS'); if (s) { const m = window.WARMUI.gap(T.ag, Object.assign({}, T.an, Object.fromEntries($$('[data-wm] > input[data-an]', w).map(i => [i.dataset.an, i.value])))); s.textContent = m ? 'To answer' : 'Answered'; } }; if (w) { warm(); ['change', 'input'].forEach(e => w.addEventListener(e, () => setTimeout(() => { if (here()) warm(); }, 0))); w.addEventListener('toggle', () => { T.qWarm = w.open; }); }
       $$('[data-qkchg]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.qkchg, open = (f, q) => { T[f] = !T[f]; $(q).hidden = !T[f]; b.setAttribute('aria-expanded', String(T[f])); }; if (k === 'fee') return open('qFee', '#qtFeeBox'); if (k === 'mkt') { open('qMkt', '#qtMktBox'); return camp(); } if (k === 'appr') return go(`properties/${T.ag.property_id}/quick/${T.id}/appraisal`);
@@ -419,6 +421,6 @@
       H.main().innerHTML = `<div class="view-pad qk" id="agPageList"><div class="p-head"><h1>Documents</h1>${H.plink('appraisals/new', '+ New', 'btn primary')}</div>${H.repTabs('agreements')}
         ${now.length ? `<ul class="qk-ags" id="qkAgs">${now.map(li).join('')}</ul>` : '<p class="small" id="qkAgs">No agency agreements yet. Tap + New to appraise or list a home.</p>'}${old.length ? `<details class="sg-fold" id="qkOld"><summary>Ended (${old.length})</summary><ul class="qk-ags">${old.map(li).join('')}</ul></details>` : ''}</div>`; H.top();
     }
-    return { list, appraisal, basic, more, agree, onward, agreements, start, path, short, show, signHTML, idHTML };
+    return { fresh: id => fresh.delete(id), list, appraisal, basic, more, agree, onward, agreements, start, path, short, show, signHTML, idHTML };
   };
 })();
