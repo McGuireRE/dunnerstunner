@@ -76,17 +76,18 @@
 
       /* reading: the set, and what is known. An answer kept here and not sent goes over the saved one, unless a newer one has come in since */
       let had = {}, reading = null;
-      const load = () => reading = reading || (async () => { let d; try { d = await o.read(); names = ((await o.names()) || []).map(n => n || 'The other owner'); } catch (e) { reading = null; throw e; } F = Object.assign({}, d.face || { mode: 'none', still: false, qs: [] }, look ? { look } : {}); if (v2()) F.met = {}; had = d.answers || {}; ans = Object.assign({}, had); if (tim) (d.alone || []).forEach(k => { if (!tells(k)) ans[k] = ALONE; }); G = A.joinGates([d.gates || {}].concat(pend.g.map(asGates)));
+      const load = () => reading = reading || (async () => { let d; try { d = await o.read(); names = ((await o.names()) || []).map(n => n || 'The other owner'); } catch (e) { reading = null; throw e; } if (F) return true; if (!look) SEEN.add(o.keep); F = Object.assign({}, d.face || { mode: 'none', still: false, qs: [] }, look ? { look } : {}); if (v2()) F.met = {}; had = d.answers || {}; ans = Object.assign({}, had); if (tim) (d.alone || []).forEach(k => { if (!tells(k)) ans[k] = ALONE; }); G = A.joinGates([d.gates || {}].concat(pend.g.map(asGates)));
         newer(true); toGo().forEach(k => { ans[k] = pend.a[k].v; }); stash(); if (waiting()) send();
         if (basic && !A.waiting(F, 'price', ans, G).length) delete doc.dataset.on; ready(); if (dead || !live()) return true; if (covered && pop) close(true); if (!look && v2() && !pop && A.waiting(F, 'open', ans, G).length) ask('open', null, () => { }); uncover(); return true; })();
       // a basic appraisal is one page, unless something is asked before its price: that is read first
       const basic = !look && !doc.dataset.on && doc.dataset.priced !== undefined; if (basic) doc.dataset.on = '1';
-      // nothing of the appraisal is on show until it is known whether something is asked before page one. Once read, it isn't held back again
-      let covered = false, slow = null; const uncover = () => { clearTimeout(slow); covered = false; if (!look) SEEN.add(o.keep); doc.classList.remove('ask-hold'); };
-      const first = () => { clearTimeout(slow); slow = setTimeout(() => { if (covered && live() && !dead) panel({ head: 'One moment', html: '<p class="ask-say" role="status">Opening...</p>', wait: true, hold: true }); }, 700);
-        load().catch(e => { if (!covered || dead || !live()) return; clearTimeout(slow); const off = H.netErr(e), past = () => { close(true); uncover(); };
-          panel({ head: 'This didn\'t open', html: `<p class="ask-say">${off ? 'There\'s no signal. Try again when you have it.' : 'Please try again.'}</p>`, go: 'Try again', on: () => { close(true); first(); }, hold: true, less: tim ? ['Carry on without the questions', past] : off ? null : ['Open the appraisal', past] }); }); };
-      if (!look && !SEEN.has(o.keep)) { covered = true; doc.classList.add('ask-hold'); first(); } else load().catch(() => null);
+      // something is asked before page one (o.opens): nothing of the appraisal is on show until it has been read. Never for longer than the wait below without a way on, as the signal may just be weak.
+      // Null, presenting one that follows his defaults: it isn't known yet, so page one is held back a moment at most, and a read that fails shows it. Once read, it isn't held back again
+      let covered = false, slow = null, late = null, fails = 0; const uncover = () => { clearTimeout(slow); clearTimeout(late); covered = false; SEEN.add(o.keep); doc.classList.remove('ask-hold'); }, sure = o.opens === true;
+      const failed = e => { if (!covered || dead || !live()) return; fails++; if (!sure) return uncover(); clearTimeout(slow); clearTimeout(late); reading = null; const off = !navigator.onLine, past = () => { close(true); uncover(); };
+        panel({ head: 'This didn\'t open', html: `<p class="ask-say">${off ? 'There\'s no signal. Try again when you have it.' : 'The signal may be weak. Please try again.'}</p>`, go: 'Try again', on: () => { close(true); first(); }, hold: true, less: tim ? ['Carry on without the questions', past] : fails > 1 ? ['Open the appraisal', past] : null }); };
+      const first = () => { clearTimeout(slow); clearTimeout(late); if (sure) slow = setTimeout(() => { if (covered && live() && !dead) panel({ head: 'One moment', html: '<p class="ask-say" role="status">Opening...</p>', wait: true, hold: true }); }, 700); late = setTimeout(failed, sure ? 8000 : 2000); load().catch(failed); };
+      if (!look && o.opens !== false && !SEEN.has(o.keep)) { covered = true; doc.classList.add('ask-hold'); first(); } else load().catch(() => null);
 
       /* going somewhere: the first popup still to answer on the way opens, then the next, then the page */
       const show = page => { if (basic) { delete doc.dataset.on; const p = doc.querySelector('.apv-page[data-page="price"]'); if (p) p.scrollIntoView({ block: 'start' }); } else H.openPage(doc, page, true); ready(); };
@@ -213,7 +214,7 @@
         if (look && b.classList.contains('apv-pagetab')) return; if (to === '1' || (to === '3' && !tim)) return; if (F && to !== '3' && !A.closedOn(F, to, ans, G, pages().length ? pages() : ['1', 'price'])) return; if (to === '3' && F && through) return; stop(); go(to, b); };
       doc.addEventListener('click', onTap, true); window.addEventListener('online', back);
       const gone = new MutationObserver(() => { if (!live()) stop(); }); gone.observe(o.doc.parentNode || document.body, { childList: true, subtree: true }); const root = $('#main'); if (root) gone.observe(root, { childList: true });
-      function stop() { if (dead) return; dead = true; stash(); clearTimeout(timer); clearTimeout(slow); gone.disconnect(); window.removeEventListener('online', back); if (pop) { document.documentElement.style.overflow = pop.over || ''; pop.el.remove(); pop = null; } if (NOW === me) NOW = null; if (!look && waiting()) setTimeout(sweep, 500); }
+      function stop() { if (dead) return; dead = true; stash(); clearTimeout(timer); clearTimeout(slow); clearTimeout(late); gone.disconnect(); window.removeEventListener('online', back); if (pop) { document.documentElement.style.overflow = pop.over || ''; pop.el.remove(); pop = null; } if (NOW === me) NOW = null; if (!look && waiting()) setTimeout(sweep, 500); }
       const me = { stop, keep: look ? '' : o.keep, flush: send, ask: (g, b, key) => load().then(() => { ans = {}; G = {}; const L = A.live(F, g, ans, G); if (L.length) ask(g, b, () => close(), v2() ? 'one' : g === 'fee', key); return L.length; }), get waiting() { return waiting(); } }; NOW = me; return me;
     }
 

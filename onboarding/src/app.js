@@ -17813,7 +17813,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const names = String((rec.setup || {}).preparedFor || rec.prepared_for || '').split(/\s*(?:,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean).slice(0, 6), pg = SGU.present(rec, { doc });
       // 128: every question pops up from the button to the next page. What they say here is for all of them together. An appraisal with no home on it yet has nowhere to keep an answer, so nothing is asked
       const line = apAskLine('p|' + rec.id);
-      AKU.attach({ doc, mode: 'tim', keep: 'p|' + rec.id, save: line.save, gate: line.gate, read: async () => okId(rec.property_id) ? line.read().catch(e => { if (e && e.code === 'PGRST202') return {}; throw e; }) : {},
+      // opens: something is asked before page one. Null while it follows his defaults, which aren't known until they're read
+      AKU.attach({ doc, mode: 'tim', keep: 'p|' + rec.id, opens: !okId(rec.property_id) ? false : rec.asks ? ASK.opens(ASK.face(rec.asks, true)) : null, save: line.save, gate: line.gate, read: async () => okId(rec.property_id) ? line.read().catch(e => { if (e && e.code === 'PGRST202') return {}; throw e; }) : {},
         names: async () => { const ns = okId(rec.property_id) ? ((await hush(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, open: () => { if (pg) pg.open(); } });
     }
     // presenting a short appraisal: it ends on the way to the agreement (Tim, 31 December 2026), which is started when he goes on to it (138). One with a last page of its own goes on from there
@@ -18486,7 +18487,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
         if (e || !r || !r.prelisting_id) { b.disabled = false; return say(netErr(e) ? 'No signal. Try again when you have signal.' : apTryAgain(site, 'That didn\'t open.')); } apNotify(r.event_id); return viewPrelisting(r.prelisting_id, true); } };
     // 128: from look 20 every question pops up from the button to the next page, and their answers save as they go
     if (pops) { const keep = `${sid}|${em.toLowerCase()}`, line = apAskLine(keep), P = AP_PRI; apPriOff();
-      return AKU.attach(Object.assign({ doc, mode: 'vendor', keep, save: line.save, gate: line.gate, fee: async p => { await line.them(); const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); return data; },
+      return AKU.attach(Object.assign({ doc, mode: 'vendor', keep, opens: d.asks_open === true, save: line.save, gate: line.gate, fee: async p => { await line.them(); const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); return data; },
         read: async () => { const x = await line.read(); if (P) { P.boxes = true; P.campaign = x.campaign; } return x; } }, way)); }
     SGU.ask(Object.assign({ doc,
       send: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); apPriMine({ sid }).finish(); return data; },

@@ -13,12 +13,14 @@ Tim, 2 January 2027. The clickable drawing is the spec: https://claude.ai/artifa
 - An older set of defaults is read as its shorter form (`ask_up` in the database, `shorter` on the page: the two must agree). It is only stored that way when Tim saves, and the older one is kept inside it as `was`.
 - An appraisal with its own older questions keeps them until he taps "Use the shorter list". A sent copy keeps what it was sent with.
 - "Who's here today?" can't sit on the page for other agents: it goes to the agreement button.
+- "Then skip the next question" skips only the one straight after it in his list. If that one is off, or is who's here or signing, nothing is skipped.
+- Page one is held back only when something is asked before it. The database says so (`asks_open` in `vendor_appraisal_read`, yes or no only). After 8 seconds there is always a way on.
 - Saving older-style defaults from a page opened before this is refused, and asks for a reload.
 
 ## Where things are
 - `src/asks-core.js` (`STANDARD2`, `clean2`, `shorter`, `face2`), `src/asks-ui.js`, `migrations/139_shorter_questions.sql` and its undo.
 - `tests/asks-short-local.js` checks the page's rules against the database's on made-up sets, and runs the practice run, `tests/short-practice.sql`. Rebuild that after any change to 139, its undo or `short-rollback.sql`: `node tests/short-rollback.js > tests/short-practice.sql`.
-- Tests: `asks-short`, `asks-editor`, and the older `asks-*`, which now start from the older list.
+- Tests: `asks-short`, `asks-held`, `asks-editor`, and the older `asks-*`, which now start from the older list.
 
 ## Going live
 After 138. 139 first, then the page. Undo: the old page first, then `139_shorter_questions_undo.sql`, which stops if any appraisal holds a shorter set.

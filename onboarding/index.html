@@ -2220,7 +2220,7 @@ body:not(.pnav-on) .apl-tot { padding-right: 66px; } @media (min-width: 900px) {
 .ask-ov { position: fixed; inset: 0; z-index: 60; background: rgba(20, 18, 16, .55); display: flex; align-items: stretch; justify-content: center; color: var(--ink); }
 .ask-card { box-sizing: border-box; width: 100%; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; background: var(--surface); padding: calc(22px + env(safe-area-inset-top, 0px)) 20px calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; }
 @media (min-width: 640px) { .ask-ov { align-items: center; padding: 20px; } .ask-card { max-width: 560px; max-height: min(92vh, 780px); border-radius: 16px; padding: 28px 30px 18px; } }
-.ask-hold { visibility: hidden; } .ask-ov.first { background: var(--bg); }   /* what comes before page one: the page isn't seen behind it */
+@media screen { .ask-hold { visibility: hidden; } } .ask-ov.first { background: var(--bg); }   /* what comes before page one: the page isn't seen behind it */
 .ask-card > *, .ask-side > * { flex: none; }
 .ask-dots { display: flex; gap: 6px; margin-bottom: 18px; } .ask-dots i { flex: 1; height: 4px; border-radius: 2px; background: var(--line); } .ask-dots i.on { background: var(--accent-fill); }
 .apv-doc .ask-h, .ask-h { margin: 0 0 6px; font-family: "Cormorant Garamond", Georgia, serif; font-size: 31px; font-weight: 500; line-height: 1.12; }
@@ -17966,7 +17966,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       out[corner] = best ? { met: best.met, why: best.why } : { met: null, why: 'Not answered yet' }; });
     return out;
   }
-  const API = { skipsTo, MODES, GATES, TYPES, TYPE_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, MAX_AMOUNT, GATE, STEPS, STILL, NO_DATE, NOT_SURE, QUOTE, READY, STANDARD, STANDARD2, THEN, GATES2, TYPES2, TYPE2, ONLY, shorter, leads, leadsAny, later, meeting, newKey, lacks, clean, asDefault, face, needed, answerOf, same, words, comma, pick, saidNo, saidYes, stillSeeing, live, waiting, closedOn, leadsTo, joinGates, refused, skipped, told, triangle };
+  const opens = F => isV2(F) && F.qs.some(q => q.gate === 'open');   // something is asked before page one
+  const API = { opens, skipsTo, MODES, GATES, TYPES, TYPE_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, MAX_AMOUNT, GATE, STEPS, STILL, NO_DATE, NOT_SURE, QUOTE, READY, STANDARD, STANDARD2, THEN, GATES2, TYPES2, TYPE2, ONLY, shorter, leads, leadsAny, later, meeting, newKey, lacks, clean, asDefault, face, needed, answerOf, same, words, comma, pick, saidNo, saidYes, stillSeeing, live, waiting, closedOn, leadsTo, joinGates, refused, skipped, told, triangle };
   root.ASK = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -18050,17 +18051,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
       /* reading: the set, and what is known. An answer kept here and not sent goes over the saved one, unless a newer one has come in since */
       let had = {}, reading = null;
-      const load = () => reading = reading || (async () => { let d; try { d = await o.read(); names = ((await o.names()) || []).map(n => n || 'The other owner'); } catch (e) { reading = null; throw e; } F = Object.assign({}, d.face || { mode: 'none', still: false, qs: [] }, look ? { look } : {}); if (v2()) F.met = {}; had = d.answers || {}; ans = Object.assign({}, had); if (tim) (d.alone || []).forEach(k => { if (!tells(k)) ans[k] = ALONE; }); G = A.joinGates([d.gates || {}].concat(pend.g.map(asGates)));
+      const load = () => reading = reading || (async () => { let d; try { d = await o.read(); names = ((await o.names()) || []).map(n => n || 'The other owner'); } catch (e) { reading = null; throw e; } if (F) return true; if (!look) SEEN.add(o.keep); F = Object.assign({}, d.face || { mode: 'none', still: false, qs: [] }, look ? { look } : {}); if (v2()) F.met = {}; had = d.answers || {}; ans = Object.assign({}, had); if (tim) (d.alone || []).forEach(k => { if (!tells(k)) ans[k] = ALONE; }); G = A.joinGates([d.gates || {}].concat(pend.g.map(asGates)));
         newer(true); toGo().forEach(k => { ans[k] = pend.a[k].v; }); stash(); if (waiting()) send();
         if (basic && !A.waiting(F, 'price', ans, G).length) delete doc.dataset.on; ready(); if (dead || !live()) return true; if (covered && pop) close(true); if (!look && v2() && !pop && A.waiting(F, 'open', ans, G).length) ask('open', null, () => { }); uncover(); return true; })();
       // a basic appraisal is one page, unless something is asked before its price: that is read first
       const basic = !look && !doc.dataset.on && doc.dataset.priced !== undefined; if (basic) doc.dataset.on = '1';
-      // nothing of the appraisal is on show until it is known whether something is asked before page one. Once read, it isn't held back again
-      let covered = false, slow = null; const uncover = () => { clearTimeout(slow); covered = false; if (!look) SEEN.add(o.keep); doc.classList.remove('ask-hold'); };
-      const first = () => { clearTimeout(slow); slow = setTimeout(() => { if (covered && live() && !dead) panel({ head: 'One moment', html: '<p class="ask-say" role="status">Opening...</p>', wait: true, hold: true }); }, 700);
-        load().catch(e => { if (!covered || dead || !live()) return; clearTimeout(slow); const off = H.netErr(e), past = () => { close(true); uncover(); };
-          panel({ head: 'This didn\'t open', html: `<p class="ask-say">${off ? 'There\'s no signal. Try again when you have it.' : 'Please try again.'}</p>`, go: 'Try again', on: () => { close(true); first(); }, hold: true, less: tim ? ['Carry on without the questions', past] : off ? null : ['Open the appraisal', past] }); }); };
-      if (!look && !SEEN.has(o.keep)) { covered = true; doc.classList.add('ask-hold'); first(); } else load().catch(() => null);
+      // something is asked before page one (o.opens): nothing of the appraisal is on show until it has been read. Never for longer than the wait below without a way on, as the signal may just be weak.
+      // Null, presenting one that follows his defaults: it isn't known yet, so page one is held back a moment at most, and a read that fails shows it. Once read, it isn't held back again
+      let covered = false, slow = null, late = null, fails = 0; const uncover = () => { clearTimeout(slow); clearTimeout(late); covered = false; SEEN.add(o.keep); doc.classList.remove('ask-hold'); }, sure = o.opens === true;
+      const failed = e => { if (!covered || dead || !live()) return; fails++; if (!sure) return uncover(); clearTimeout(slow); clearTimeout(late); reading = null; const off = !navigator.onLine, past = () => { close(true); uncover(); };
+        panel({ head: 'This didn\'t open', html: `<p class="ask-say">${off ? 'There\'s no signal. Try again when you have it.' : 'The signal may be weak. Please try again.'}</p>`, go: 'Try again', on: () => { close(true); first(); }, hold: true, less: tim ? ['Carry on without the questions', past] : fails > 1 ? ['Open the appraisal', past] : null }); };
+      const first = () => { clearTimeout(slow); clearTimeout(late); if (sure) slow = setTimeout(() => { if (covered && live() && !dead) panel({ head: 'One moment', html: '<p class="ask-say" role="status">Opening...</p>', wait: true, hold: true }); }, 700); late = setTimeout(failed, sure ? 8000 : 2000); load().catch(failed); };
+      if (!look && o.opens !== false && !SEEN.has(o.keep)) { covered = true; doc.classList.add('ask-hold'); first(); } else load().catch(() => null);
 
       /* going somewhere: the first popup still to answer on the way opens, then the next, then the page */
       const show = page => { if (basic) { delete doc.dataset.on; const p = doc.querySelector('.apv-page[data-page="price"]'); if (p) p.scrollIntoView({ block: 'start' }); } else H.openPage(doc, page, true); ready(); };
@@ -18187,7 +18189,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         if (look && b.classList.contains('apv-pagetab')) return; if (to === '1' || (to === '3' && !tim)) return; if (F && to !== '3' && !A.closedOn(F, to, ans, G, pages().length ? pages() : ['1', 'price'])) return; if (to === '3' && F && through) return; stop(); go(to, b); };
       doc.addEventListener('click', onTap, true); window.addEventListener('online', back);
       const gone = new MutationObserver(() => { if (!live()) stop(); }); gone.observe(o.doc.parentNode || document.body, { childList: true, subtree: true }); const root = $('#main'); if (root) gone.observe(root, { childList: true });
-      function stop() { if (dead) return; dead = true; stash(); clearTimeout(timer); clearTimeout(slow); gone.disconnect(); window.removeEventListener('online', back); if (pop) { document.documentElement.style.overflow = pop.over || ''; pop.el.remove(); pop = null; } if (NOW === me) NOW = null; if (!look && waiting()) setTimeout(sweep, 500); }
+      function stop() { if (dead) return; dead = true; stash(); clearTimeout(timer); clearTimeout(slow); clearTimeout(late); gone.disconnect(); window.removeEventListener('online', back); if (pop) { document.documentElement.style.overflow = pop.over || ''; pop.el.remove(); pop = null; } if (NOW === me) NOW = null; if (!look && waiting()) setTimeout(sweep, 500); }
       const me = { stop, keep: look ? '' : o.keep, flush: send, ask: (g, b, key) => load().then(() => { ans = {}; G = {}; const L = A.live(F, g, ans, G); if (L.length) ask(g, b, () => close(), v2() ? 'one' : g === 'fee', key); return L.length; }), get waiting() { return waiting(); } }; NOW = me; return me;
     }
 
@@ -41095,7 +41097,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const names = String((rec.setup || {}).preparedFor || rec.prepared_for || '').split(/\s*(?:,|&|\band\b)\s*/i).map(x => x.trim()).filter(Boolean).slice(0, 6), pg = SGU.present(rec, { doc });
       // 128: every question pops up from the button to the next page. What they say here is for all of them together. An appraisal with no home on it yet has nowhere to keep an answer, so nothing is asked
       const line = apAskLine('p|' + rec.id);
-      AKU.attach({ doc, mode: 'tim', keep: 'p|' + rec.id, save: line.save, gate: line.gate, read: async () => okId(rec.property_id) ? line.read().catch(e => { if (e && e.code === 'PGRST202') return {}; throw e; }) : {},
+      // opens: something is asked before page one. Null while it follows his defaults, which aren't known until they're read
+      AKU.attach({ doc, mode: 'tim', keep: 'p|' + rec.id, opens: !okId(rec.property_id) ? false : rec.asks ? ASK.opens(ASK.face(rec.asks, true)) : null, save: line.save, gate: line.gate, read: async () => okId(rec.property_id) ? line.read().catch(e => { if (e && e.code === 'PGRST202') return {}; throw e; }) : {},
         names: async () => { const ns = okId(rec.property_id) ? ((await hush(sb.from('property_people').select('legal_name,role,position').eq('property_id', rec.property_id).eq('role', 'owner').order('position'))) || []).map(x => x.legal_name).filter(Boolean) : []; return ns.length ? ns : names; }, open: () => { if (pg) pg.open(); } });
     }
     // presenting a short appraisal: it ends on the way to the agreement (Tim, 31 December 2026), which is started when he goes on to it (138). One with a last page of its own goes on from there
@@ -41768,7 +41771,7 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
         if (e || !r || !r.prelisting_id) { b.disabled = false; return say(netErr(e) ? 'No signal. Try again when you have signal.' : apTryAgain(site, 'That didn\'t open.')); } apNotify(r.event_id); return viewPrelisting(r.prelisting_id, true); } };
     // 128: from look 20 every question pops up from the button to the next page, and their answers save as they go
     if (pops) { const keep = `${sid}|${em.toLowerCase()}`, line = apAskLine(keep), P = AP_PRI; apPriOff();
-      return AKU.attach(Object.assign({ doc, mode: 'vendor', keep, save: line.save, gate: line.gate, fee: async p => { await line.them(); const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); return data; },
+      return AKU.attach(Object.assign({ doc, mode: 'vendor', keep, opens: d.asks_open === true, save: line.save, gate: line.gate, fee: async p => { await line.them(); const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); return data; },
         read: async () => { const x = await line.read(); if (P) { P.boxes = true; P.campaign = x.campaign; } return x; } }, way)); }
     SGU.ask(Object.assign({ doc,
       send: async p => { const { data, error } = await sb.rpc('vendor_fee_ask', { p_snapshot: sid, p }); if (error) throw error; apNotify(data.event_id); apPriMine({ sid }).finish(); return data; },

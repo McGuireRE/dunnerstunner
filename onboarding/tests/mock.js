@@ -4170,6 +4170,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     const pl=role!=='seller'?null:(DB.prelistings||[]).filter(l=>l.property_id===s.property_id&&l.status!=='closed'&&String(l.contact_email||'').toLowerCase()===em&&l.appraisal_id&&apChain(l.appraisal_id)===s.chain_id)[0];
     save(); return ok({snapshot_id:s.id,chain_id:s.chain_id,version:s.version,sent_at:s.sent_at,sealed_at:s.sealed_at,seal_sha256:s.seal_sha256,expires_at:apEnds(s).toISOString(),content:c(s.content),plan:plan?c(plan.plan):null,prelisting_id:pl?pl.id:null,event_id:ev,
       asked:APE().some(e=>e.snapshot_id===s.id&&e.kind==='update_asked'&&e.actor===em),newest:{snapshot_id:nw.id,version:nw.version,sent_at:nw.sent_at,expires_at:apEnds(nw).toISOString()},
+      asks_open:role==='seller'&&!!window.ASK&&aNew(s)&&aV().some(v=>v.id===s.appraisal_id&&window.ASK.opens(window.ASK.face(aFor(v),false))),   // 139
       role,earlier:APS().filter(x=>x.chain_id===s.chain_id&&x.version<s.version&&apReaderOk(x)).sort(byVer).map(x=>({version:x.version,sealed_at:x.sealed_at})),
       shared:sh?{name:sh.person_name,by:sh.shared_by_name,until:nsUntil(sh),asked:APE().filter(e=>e.kind==='change_asked'&&e.chain_id===s.chain_id&&e.actor===em).map(e=>({at:e.at,text:e.detail.text}))}:null}); }
   // ── 092: a seller shares, sees who can see it, stops a share; a shared person asks for a change ──

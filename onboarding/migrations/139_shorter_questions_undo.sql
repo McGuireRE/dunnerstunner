@@ -10,6 +10,9 @@ begin
   if n > 0 then raise exception '139 undo: % appraisal(s) hold the shorter list, so the old page couldn''t ask their questions. Leave 139 on', n; end if;
   update public.signup_settings set asks = coalesce(asks->'was', '{}'::jsonb) where id and asks->'v' = '2'::jsonb;
   for r in select * from (values
+    ('public.vendor_appraisal_read(uuid,integer)', '44da7dfa7abf1b08898bf3aacedde55d', 'd8f9e4e8ed93d31d8b69e238805db7c3', $b$    -- 139: only whether something is asked before page one, so that page isn't shown first. A seller's own copy only
+    'asks_open', role = 'seller' and public.ask_look(s) and exists (select 1 from public.appraisal_views v, jsonb_array_elements(public.ask_face(public.ask_for(v), false)->'qs') q where v.id = s.appraisal_id and q->>'gate' = 'open'),
+    'role', role, 'earlier', early,   -- 092$b$, $a$    'role', role, 'earlier', early,   -- 092$a$),
     ('public.vendor_ask_gate(uuid,jsonb)', 'e6c781316026ba5586b9ed71ee201880', '5df2d83046d34caacc39f6f9ba6f7348', $b$not in ('open', 'price', 'campaign', 'others')$b$, $a$not in ('price', 'campaign', 'others')$a$),
     ('public.ask_gate_put(uuid,jsonb)', 'db77a2ec076af59b441becc1f1215a2c', 'df1f08af2bc608f31a798f97f6900ca0', $b$if gt in ('open', 'price', 'campaign',$b$, $a$if gt in ('price', 'campaign',$a$),
     ('public.agent_ask_save(uuid,jsonb)', 'a82f2031cd6de9ff66f650df7ffec772', '28c207233a52789362c0aecc72fe79a9', $b$  if p is not null and p->'v' is distinct from '2'::jsonb and (v.asks is null or v.asks->'v' = '2'::jsonb) then raise exception 'The questions have changed since this page was opened. Reload it first'; end if;   -- 139

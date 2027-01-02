@@ -2212,7 +2212,7 @@ body:not(.pnav-on) .apl-tot { padding-right: 66px; } @media (min-width: 900px) {
 .ask-ov { position: fixed; inset: 0; z-index: 60; background: rgba(20, 18, 16, .55); display: flex; align-items: stretch; justify-content: center; color: var(--ink); }
 .ask-card { box-sizing: border-box; width: 100%; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; background: var(--surface); padding: calc(22px + env(safe-area-inset-top, 0px)) 20px calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; }
 @media (min-width: 640px) { .ask-ov { align-items: center; padding: 20px; } .ask-card { max-width: 560px; max-height: min(92vh, 780px); border-radius: 16px; padding: 28px 30px 18px; } }
-.ask-hold { visibility: hidden; } .ask-ov.first { background: var(--bg); }   /* what comes before page one: the page isn't seen behind it */
+@media screen { .ask-hold { visibility: hidden; } } .ask-ov.first { background: var(--bg); }   /* what comes before page one: the page isn't seen behind it */
 .ask-card > *, .ask-side > * { flex: none; }
 .ask-dots { display: flex; gap: 6px; margin-bottom: 18px; } .ask-dots i { flex: 1; height: 4px; border-radius: 2px; background: var(--line); } .ask-dots i.on { background: var(--accent-fill); }
 .apv-doc .ask-h, .ask-h { margin: 0 0 6px; font-family: "Cormorant Garamond", Georgia, serif; font-size: 31px; font-weight: 500; line-height: 1.12; }

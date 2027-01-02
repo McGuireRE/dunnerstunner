@@ -182,6 +182,9 @@ begin$a$),
   update public.appraisal_views set asks = p where$a$),
     ('public.ask_gate_put(uuid,jsonb)', 'df1f08af2bc608f31a798f97f6900ca0', $b$if gt in ('price', 'campaign',$b$, $a$if gt in ('open', 'price', 'campaign',$a$),
     ('public.vendor_ask_gate(uuid,jsonb)', '5df2d83046d34caacc39f6f9ba6f7348', $b$not in ('price', 'campaign', 'others')$b$, $a$not in ('open', 'price', 'campaign', 'others')$a$)
+    , ('public.vendor_appraisal_read(uuid,integer)', 'd8f9e4e8ed93d31d8b69e238805db7c3', $b$    'role', role, 'earlier', early,   -- 092$b$, $a$    -- 139: only whether something is asked before page one, so that page isn't shown first. A seller's own copy only
+    'asks_open', role = 'seller' and public.ask_look(s) and exists (select 1 from public.appraisal_views v, jsonb_array_elements(public.ask_face(public.ask_for(v), false)->'qs') q where v.id = s.appraisal_id and q->>'gate' = 'open'),
+    'role', role, 'earlier', early,   -- 092$a$)
   ) as z(fn, was, a, b) loop
     if r.was <> '' and md5((select prosrc from pg_proc where oid = r.fn::regprocedure)) <> r.was then raise exception '% has changed since 139 was written. Bring its new lines in first', r.fn; end if;
     d := pg_get_functiondef(r.fn::regprocedure); if length(d) - length(replace(d, r.a, '')) <> length(r.a) then raise exception '139: a line of % isn''t where it was: %', r.fn, left(r.a, 60); end if;

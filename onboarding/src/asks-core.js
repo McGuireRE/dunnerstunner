@@ -263,6 +263,7 @@
       out[corner] = best ? { met: best.met, why: best.why } : { met: null, why: 'Not answered yet' }; });
     return out;
   }
-  const API = { skipsTo, MODES, GATES, TYPES, TYPE_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, MAX_AMOUNT, GATE, STEPS, STILL, NO_DATE, NOT_SURE, QUOTE, READY, STANDARD, STANDARD2, THEN, GATES2, TYPES2, TYPE2, ONLY, shorter, leads, leadsAny, later, meeting, newKey, lacks, clean, asDefault, face, needed, answerOf, same, words, comma, pick, saidNo, saidYes, stillSeeing, live, waiting, closedOn, leadsTo, joinGates, refused, skipped, told, triangle };
+  const opens = F => isV2(F) && F.qs.some(q => q.gate === 'open');   // something is asked before page one
+  const API = { opens, skipsTo, MODES, GATES, TYPES, TYPE_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, MAX_AMOUNT, GATE, STEPS, STILL, NO_DATE, NOT_SURE, QUOTE, READY, STANDARD, STANDARD2, THEN, GATES2, TYPES2, TYPE2, ONLY, shorter, leads, leadsAny, later, meeting, newKey, lacks, clean, asDefault, face, needed, answerOf, same, words, comma, pick, saidNo, saidYes, stillSeeing, live, waiting, closedOn, leadsTo, joinGates, refused, skipped, told, triangle };
   root.ASK = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2,8 +2,8 @@
 -- them, runs the checks and then raises, which undoes it all. Needs 128, 134 and 138. Invented homes, people and figures only; no email is sent.
 do $t$
 declare bad text := ''; n_ok int := 0; j jsonb; s jsonb; f jsonb; old_set jsonb; td date := (now() at time zone 'Pacific/Auckland')::date; pid uuid; aid uuid; aid2 uuid; aid3 uuid; sid uuid; sid2 uuid; u uuid; agent text; owner1 text;
-  b_sets text; b_views text; b_snaps text; b_ans text; b_pri text; b_signup jsonb; b_funcs text; b_rest text; b_bank text; old_read jsonb; note constant text := E'Hello Robin,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim';
-  changed constant text[] := array['ask_set', 'ask_face', 'ask_problem', 'ask_answer', 'ask_defaults', 'agent_ask_defaults_save', 'agent_ask_save', 'ask_gate_put', 'vendor_ask_gate'];
+  b_sets text; b_views text; b_snaps text; b_ans text; b_pri text; b_signup jsonb; b_funcs text; b_rest text; b_acl text; b_bank text; old_read jsonb; note constant text := E'Hello Robin,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim';
+  changed constant text[] := array['ask_set', 'ask_face', 'ask_problem', 'ask_answer', 'ask_defaults', 'agent_ask_defaults_save', 'agent_ask_save', 'ask_gate_put', 'vendor_ask_gate', 'vendor_appraisal_read'];
   fresh constant text[] := array['ask_std2', 'ask_choices', 'ask_set2', 'ask_up', 'ask_face2'];
 begin
   select id into u from auth.users order by id limit 1; if u is null then u := '00000000-0000-4000-8000-0000000000e4'; insert into auth.users (id, email) values (u, 'rb-u1@example.com'); end if;
@@ -24,6 +24,7 @@ begin
   select coalesce(md5(string_agg(to_jsonb(v)::text, '|' order by v.id)), '') into b_ans from public.qa_answers v; select coalesce(md5(string_agg(to_jsonb(v)::text, '|' order by v.id)), '') into b_pri from public.appraisal_priorities v;
   select jsonb_agg(to_jsonb(q) order by q.id) into b_signup from public.signup_settings q; select md5(string_agg(to_jsonb(v)::text, '|' order by v.key)) into b_bank from public.qa_questions v;
   select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
+  select string_agg(p.oid::text || coalesce(p.proacl::text, ''), ',' order by p.oid) into b_acl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (changed);
   select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_rest from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (changed);
 
 __MIGRATION__
@@ -33,9 +34,9 @@ __MIGRATION__
   CHECK('no answer and no record of one changed', b_ans = (select coalesce(md5(string_agg(to_jsonb(v)::text, '|' order by v.id)), '') from public.qa_answers v) and b_pri = (select coalesce(md5(string_agg(to_jsonb(v)::text, '|' order by v.id)), '') from public.appraisal_priorities v));
   CHECK('his settings stay as they were', b_signup = (select jsonb_agg(to_jsonb(q) order by q.id) from public.signup_settings q));
   CHECK('every appraisal with questions of its own asks exactly what it did', b_sets = (select coalesce(md5(string_agg(public.ask_face(public.ask_for(v), false)::text || public.ask_face(public.ask_for(v), true)::text, '|' order by v.id)), '') from public.appraisal_views v where v.asks is not null));
-  CHECK('only the nine functions changed', b_rest = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (changed || fresh)));
+  CHECK('only the ten functions changed', b_rest = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (changed || fresh)));
   CHECK('the new ones are for the database only', (select count(*) = 5 and not bool_or(has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (fresh)));
-  CHECK('and nobody new can call the nine', not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (changed) and (has_function_privilege('anon', p.oid, 'execute') or (p.proname like 'ask\_%' and has_function_privilege('authenticated', p.oid, 'execute')))));
+  CHECK('and nobody new can call the ten', b_acl = (select string_agg(p.oid::text || coalesce(p.proacl::text, ''), ',' order by p.oid) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (changed)) and not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (changed) and p.proname <> 'vendor_appraisal_read' and (has_function_privilege('anon', p.oid, 'execute') or (p.proname like 'ask\_%' and has_function_privilege('authenticated', p.oid, 'execute')))));
   CHECK('every question on the shorter list is in the bank', not exists (select 1 from jsonb_array_elements(public.ask_std2()) e where e->>'type' <> 'who' and not exists (select 1 from public.qa_questions q where q.key = e->>'key')));
 
   begin   -- all of this is undone before the undo is tried
@@ -72,12 +73,15 @@ __MIGRATION__
     j := public.agent_appraisal_send(aid3, array['rb-owner@example.com'], 'Your appraisal: RB', note); sid2 := (j->>'snapshot_id')::uuid;
     perform set_config('request.jwt.claims', owner1, true); j := public.vendor_priorities_read(sid2); f := j->'asks';
     CHECK('a seller is given the shorter list, and nothing of what counts', f->'v' = '2' and f::text not like '%counts%' and f::text not like '%"m"%' and f->'qs' @> '[{"key":"pri_close","gate":"fee","keep":true},{"key":"pri_here","gate":"fee","keep":true}]');
+    CHECK('nothing is asked before their page one', public.vendor_appraisal_read(sid2)->'asks_open' = 'false');
     perform public.vendor_ask_gate(sid2, '{"gate":"open","skipped":[]}'); CHECK('their opening is on record', public.vendor_priorities_read(sid2)->'gates' ? 'open');
     perform public.vendor_priorities_save(sid2, 'pri_met_all', '{"choice":"I''m only talking to you"}'); CHECK('their answer is kept', public.vendor_priorities_read(sid2)->'answers'->'pri_met_all'->>'choice' = 'I''m only talking to you');
     REFUSED('signing is asked at the button, and not kept as an answer', format('select public.vendor_priorities_save(%L, %L, %L)', sid2, 'pri_close', '{"choice":"Yes"}'), 'isn''t on this appraisal');
     CHECK('the agreement''s button still asks for him', (public.vendor_fee_ask(sid2, '{"v":2,"ready":true,"everyone":true}')->>'yes')::boolean and public.vendor_fee_ask(sid2, '{"v":2}') is not null);
     perform set_config('request.jwt.claims', agent, true); REFUSED('a sent one stays as it is', format('select public.agent_ask_save(%L, %L)', aid3, public.ask_set2('{"v":2}')), 'has been sent');
     j := public.agent_appraisal_new_version(aid3); CHECK('an updated version starts with the same questions', (select asks = public.ask_set2('{"v":2}') and status = 'draft' from public.appraisal_views where id = (j->>'appraisal_id')::uuid));
+    perform public.agent_ask_save((j->>'appraisal_id')::uuid, jsonb_set(public.ask_set2('{"v":2}'), '{qs,0,gate}', '"open"')); j := public.agent_appraisal_send((j->>'appraisal_id')::uuid, array['rb-owner@example.com'], 'Your appraisal: RB', note);
+    perform set_config('request.jwt.claims', owner1, true); f := public.vendor_appraisal_read((j->>'snapshot_id')::uuid); CHECK('with a question at the opening, their page is told only that there is one', f->'asks_open' = 'true' and f::text not like '%"counts"%' and not (f ? 'asks')); perform set_config('request.jwt.claims', agent, true);
     j := public.agent_appraisal_new_version(aid); CHECK('and one of an older copy with the older ones', (select asks = old_set from public.appraisal_views where id = (j->>'appraisal_id')::uuid));
     perform set_config('request.jwt.claims', '', true); begin __UNDO__ bad := bad || ' | the undo went ahead with the shorter list sent'; exception when others then CHECK('the undo stops once one has been sent', sqlerrm like '139 undo: % appraisal(s) hold the shorter list%'); end;
     raise exception 'RB inner';

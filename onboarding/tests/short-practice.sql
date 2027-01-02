@@ -2,8 +2,8 @@
 -- them, runs the checks and then raises, which undoes it all. Needs 128, 134 and 138. Invented homes, people and figures only; no email is sent.
 do $t$
 declare bad text := ''; n_ok int := 0; j jsonb; s jsonb; f jsonb; old_set jsonb; td date := (now() at time zone 'Pacific/Auckland')::date; pid uuid; aid uuid; aid2 uuid; aid3 uuid; sid uuid; sid2 uuid; u uuid; agent text; owner1 text;
-  b_sets text; b_views text; b_snaps text; b_ans text; b_pri text; b_signup jsonb; b_funcs text; b_rest text; b_bank text; old_read jsonb; note constant text := E'Hello Robin,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim';
-  changed constant text[] := array['ask_set', 'ask_face', 'ask_problem', 'ask_answer', 'ask_defaults', 'agent_ask_defaults_save', 'agent_ask_save', 'ask_gate_put', 'vendor_ask_gate'];
+  b_sets text; b_views text; b_snaps text; b_ans text; b_pri text; b_signup jsonb; b_funcs text; b_rest text; b_acl text; b_bank text; old_read jsonb; note constant text := E'Hello Robin,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim';
+  changed constant text[] := array['ask_set', 'ask_face', 'ask_problem', 'ask_answer', 'ask_defaults', 'agent_ask_defaults_save', 'agent_ask_save', 'ask_gate_put', 'vendor_ask_gate', 'vendor_appraisal_read'];
   fresh constant text[] := array['ask_std2', 'ask_choices', 'ask_set2', 'ask_up', 'ask_face2'];
 begin
   select id into u from auth.users order by id limit 1; if u is null then u := '00000000-0000-4000-8000-0000000000e4'; insert into auth.users (id, email) values (u, 'rb-u1@example.com'); end if;
@@ -24,6 +24,7 @@ begin
   select coalesce(md5(string_agg(to_jsonb(v)::text, '|' order by v.id)), '') into b_ans from public.qa_answers v; select coalesce(md5(string_agg(to_jsonb(v)::text, '|' order by v.id)), '') into b_pri from public.appraisal_priorities v;
   select jsonb_agg(to_jsonb(q) order by q.id) into b_signup from public.signup_settings q; select md5(string_agg(to_jsonb(v)::text, '|' order by v.key)) into b_bank from public.qa_questions v;
   select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
+  select string_agg(p.oid::text || coalesce(p.proacl::text, ''), ',' order by p.oid) into b_acl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (changed);
   select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_rest from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (changed);
 
 -- 139: the appraisal's questions boiled down, and every one his to change (Tim, 2 January 2027: "they need to be boiled down", "select or deselect every single one", "assign the
@@ -210,6 +211,9 @@ begin$a$),
   update public.appraisal_views set asks = p where$a$),
     ('public.ask_gate_put(uuid,jsonb)', 'df1f08af2bc608f31a798f97f6900ca0', $b$if gt in ('price', 'campaign',$b$, $a$if gt in ('open', 'price', 'campaign',$a$),
     ('public.vendor_ask_gate(uuid,jsonb)', '5df2d83046d34caacc39f6f9ba6f7348', $b$not in ('price', 'campaign', 'others')$b$, $a$not in ('open', 'price', 'campaign', 'others')$a$)
+    , ('public.vendor_appraisal_read(uuid,integer)', 'd8f9e4e8ed93d31d8b69e238805db7c3', $b$    'role', role, 'earlier', early,   -- 092$b$, $a$    -- 139: only whether something is asked before page one, so that page isn't shown first. A seller's own copy only
+    'asks_open', role = 'seller' and public.ask_look(s) and exists (select 1 from public.appraisal_views v, jsonb_array_elements(public.ask_face(public.ask_for(v), false)->'qs') q where v.id = s.appraisal_id and q->>'gate' = 'open'),
+    'role', role, 'earlier', early,   -- 092$a$)
   ) as z(fn, was, a, b) loop
     if r.was <> '' and md5((select prosrc from pg_proc where oid = r.fn::regprocedure)) <> r.was then raise exception '% has changed since 139 was written. Bring its new lines in first', r.fn; end if;
     d := pg_get_functiondef(r.fn::regprocedure); if length(d) - length(replace(d, r.a, '')) <> length(r.a) then raise exception '139: a line of % isn''t where it was: %', r.fn, left(r.a, 60); end if;
@@ -223,9 +227,9 @@ end $x$;
   if coalesce(( b_ans = (select coalesce(md5(string_agg(to_jsonb(v)::text, '|' order by v.id)), '') from public.qa_answers v) and b_pri = (select coalesce(md5(string_agg(to_jsonb(v)::text, '|' order by v.id)), '') from public.appraisal_priorities v)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('no answer and no record of one changed'); end if;
   if coalesce(( b_signup = (select jsonb_agg(to_jsonb(q) order by q.id) from public.signup_settings q)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('his settings stay as they were'); end if;
   if coalesce(( b_sets = (select coalesce(md5(string_agg(public.ask_face(public.ask_for(v), false)::text || public.ask_face(public.ask_for(v), true)::text, '|' order by v.id)), '') from public.appraisal_views v where v.asks is not null)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('every appraisal with questions of its own asks exactly what it did'); end if;
-  if coalesce(( b_rest = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (changed || fresh))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('only the nine functions changed'); end if;
+  if coalesce(( b_rest = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (changed || fresh))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('only the ten functions changed'); end if;
   if coalesce(( (select count(*) = 5 and not bool_or(has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (fresh))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the new ones are for the database only'); end if;
-  if coalesce(( not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (changed) and (has_function_privilege('anon', p.oid, 'execute') or (p.proname like 'ask\_%' and has_function_privilege('authenticated', p.oid, 'execute'))))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and nobody new can call the nine'); end if;
+  if coalesce(( b_acl = (select string_agg(p.oid::text || coalesce(p.proacl::text, ''), ',' order by p.oid) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (changed)) and not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (changed) and p.proname <> 'vendor_appraisal_read' and (has_function_privilege('anon', p.oid, 'execute') or (p.proname like 'ask\_%' and has_function_privilege('authenticated', p.oid, 'execute'))))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and nobody new can call the ten'); end if;
   if coalesce(( not exists (select 1 from jsonb_array_elements(public.ask_std2()) e where e->>'type' <> 'who' and not exists (select 1 from public.qa_questions q where q.key = e->>'key'))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('every question on the shorter list is in the bank'); end if;
 
   begin   -- all of this is undone before the undo is tried
@@ -262,12 +266,15 @@ end $x$;
     j := public.agent_appraisal_send(aid3, array['rb-owner@example.com'], 'Your appraisal: RB', note); sid2 := (j->>'snapshot_id')::uuid;
     perform set_config('request.jwt.claims', owner1, true); j := public.vendor_priorities_read(sid2); f := j->'asks';
     if coalesce(( f->'v' = '2' and f::text not like '%counts%' and f::text not like '%"m"%' and f->'qs' @> '[{"key":"pri_close","gate":"fee","keep":true},{"key":"pri_here","gate":"fee","keep":true}]'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a seller is given the shorter list, and nothing of what counts'); end if;
+    if coalesce(( public.vendor_appraisal_read(sid2)->'asks_open' = 'false'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('nothing is asked before their page one'); end if;
     perform public.vendor_ask_gate(sid2, '{"gate":"open","skipped":[]}'); if coalesce(( public.vendor_priorities_read(sid2)->'gates' ? 'open'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('their opening is on record'); end if;
     perform public.vendor_priorities_save(sid2, 'pri_met_all', '{"choice":"I''m only talking to you"}'); if coalesce(( public.vendor_priorities_read(sid2)->'answers'->'pri_met_all'->>'choice' = 'I''m only talking to you'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('their answer is kept'); end if;
     begin execute  format('select public.vendor_priorities_save(%L, %L, %L)', sid2, 'pri_close', '{"choice":"Yes"}'); bad := bad || E'\n' || upper('signing is asked at the button, and not kept as an answer') || ' WAS ALLOWED'; exception when others then if position('isn''t on this appraisal' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('signing is asked at the button, and not kept as an answer') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
     if coalesce(( (public.vendor_fee_ask(sid2, '{"v":2,"ready":true,"everyone":true}')->>'yes')::boolean and public.vendor_fee_ask(sid2, '{"v":2}') is not null), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the agreement''s button still asks for him'); end if;
     perform set_config('request.jwt.claims', agent, true); begin execute  format('select public.agent_ask_save(%L, %L)', aid3, public.ask_set2('{"v":2}')); bad := bad || E'\n' || upper('a sent one stays as it is') || ' WAS ALLOWED'; exception when others then if position('has been sent' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a sent one stays as it is') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
     j := public.agent_appraisal_new_version(aid3); if coalesce(( (select asks = public.ask_set2('{"v":2}') and status = 'draft' from public.appraisal_views where id = (j->>'appraisal_id')::uuid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an updated version starts with the same questions'); end if;
+    perform public.agent_ask_save((j->>'appraisal_id')::uuid, jsonb_set(public.ask_set2('{"v":2}'), '{qs,0,gate}', '"open"')); j := public.agent_appraisal_send((j->>'appraisal_id')::uuid, array['rb-owner@example.com'], 'Your appraisal: RB', note);
+    perform set_config('request.jwt.claims', owner1, true); f := public.vendor_appraisal_read((j->>'snapshot_id')::uuid); if coalesce(( f->'asks_open' = 'true' and f::text not like '%"counts"%' and not (f ? 'asks')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('with a question at the opening, their page is told only that there is one'); end if; perform set_config('request.jwt.claims', agent, true);
     j := public.agent_appraisal_new_version(aid); if coalesce(( (select asks = old_set from public.appraisal_views where id = (j->>'appraisal_id')::uuid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and one of an older copy with the older ones'); end if;
     perform set_config('request.jwt.claims', '', true); begin execute $u139$-- Undoes 139: back to the 24 questions of 128 and 134. Put the old page back FIRST, then reload every device Tim has it open on
 -- (a page still open from 139 would save a shorter list that the older rule reads as the longer one), then run this; before 138's, 134's or 128's undo, if those go too.
@@ -281,6 +288,9 @@ begin
   if n > 0 then raise exception '139 undo: % appraisal(s) hold the shorter list, so the old page couldn''t ask their questions. Leave 139 on', n; end if;
   update public.signup_settings set asks = coalesce(asks->'was', '{}'::jsonb) where id and asks->'v' = '2'::jsonb;
   for r in select * from (values
+    ('public.vendor_appraisal_read(uuid,integer)', '44da7dfa7abf1b08898bf3aacedde55d', 'd8f9e4e8ed93d31d8b69e238805db7c3', $b$    -- 139: only whether something is asked before page one, so that page isn't shown first. A seller's own copy only
+    'asks_open', role = 'seller' and public.ask_look(s) and exists (select 1 from public.appraisal_views v, jsonb_array_elements(public.ask_face(public.ask_for(v), false)->'qs') q where v.id = s.appraisal_id and q->>'gate' = 'open'),
+    'role', role, 'earlier', early,   -- 092$b$, $a$    'role', role, 'earlier', early,   -- 092$a$),
     ('public.vendor_ask_gate(uuid,jsonb)', 'e6c781316026ba5586b9ed71ee201880', '5df2d83046d34caacc39f6f9ba6f7348', $b$not in ('open', 'price', 'campaign', 'others')$b$, $a$not in ('price', 'campaign', 'others')$a$),
     ('public.ask_gate_put(uuid,jsonb)', 'db77a2ec076af59b441becc1f1215a2c', 'df1f08af2bc608f31a798f97f6900ca0', $b$if gt in ('open', 'price', 'campaign',$b$, $a$if gt in ('price', 'campaign',$a$),
     ('public.agent_ask_save(uuid,jsonb)', 'a82f2031cd6de9ff66f650df7ffec772', '28c207233a52789362c0aecc72fe79a9', $b$  if p is not null and p->'v' is distinct from '2'::jsonb and (v.asks is null or v.asks->'v' = '2'::jsonb) then raise exception 'The questions have changed since this page was opened. Reload it first'; end if;   -- 139
@@ -335,6 +345,9 @@ begin
   if n > 0 then raise exception '139 undo: % appraisal(s) hold the shorter list, so the old page couldn''t ask their questions. Leave 139 on', n; end if;
   update public.signup_settings set asks = coalesce(asks->'was', '{}'::jsonb) where id and asks->'v' = '2'::jsonb;
   for r in select * from (values
+    ('public.vendor_appraisal_read(uuid,integer)', '44da7dfa7abf1b08898bf3aacedde55d', 'd8f9e4e8ed93d31d8b69e238805db7c3', $b$    -- 139: only whether something is asked before page one, so that page isn't shown first. A seller's own copy only
+    'asks_open', role = 'seller' and public.ask_look(s) and exists (select 1 from public.appraisal_views v, jsonb_array_elements(public.ask_face(public.ask_for(v), false)->'qs') q where v.id = s.appraisal_id and q->>'gate' = 'open'),
+    'role', role, 'earlier', early,   -- 092$b$, $a$    'role', role, 'earlier', early,   -- 092$a$),
     ('public.vendor_ask_gate(uuid,jsonb)', 'e6c781316026ba5586b9ed71ee201880', '5df2d83046d34caacc39f6f9ba6f7348', $b$not in ('open', 'price', 'campaign', 'others')$b$, $a$not in ('price', 'campaign', 'others')$a$),
     ('public.ask_gate_put(uuid,jsonb)', 'db77a2ec076af59b441becc1f1215a2c', 'df1f08af2bc608f31a798f97f6900ca0', $b$if gt in ('open', 'price', 'campaign',$b$, $a$if gt in ('price', 'campaign',$a$),
     ('public.agent_ask_save(uuid,jsonb)', 'a82f2031cd6de9ff66f650df7ffec772', '28c207233a52789362c0aecc72fe79a9', $b$  if p is not null and p->'v' is distinct from '2'::jsonb and (v.asks is null or v.asks->'v' = '2'::jsonb) then raise exception 'The questions have changed since this page was opened. Reload it first'; end if;   -- 139
