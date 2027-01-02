@@ -66,7 +66,7 @@ const inside = p => p.$eval('#acctMenu', m => { const r = m.getBoundingClientRec
     // a laptop: four columns, nothing folded, plain headings
     for (const [w, h] of [[1280, 800], [900, 700]]) {
       await p.setViewportSize({ width: w, height: h }); await go(''); await p.click('#acctBtn');
-      expect(await shown(p, '#acctMenu .acct-list a') === 18 && !(await shown(p, '#acctMenu .acct-g')) && await shown(p, '#acctMenu h3.acct-gh') === 4, `1: ${w}: all 18, nothing folded, plain headings`);
+      expect(await shown(p, '#acctMenu .acct-list a') === 18 && !(await shown(p, '#acctMenu .acct-g')) && await shown(p, '#acctMenu [role="heading"].acct-gh') === 4, `1: ${w}: all 18, nothing folded, plain headings`);
       expect(await p.$$eval('#acctMenu .acct-group', l => new Set(l.map(g => Math.round(g.getBoundingClientRect().left))).size === 4 && new Set(l.map(g => Math.round(g.getBoundingClientRect().top))).size === 1), `1: ${w}: four columns`);
       const s = await small(p, '#acctMenu :is(a, button)'); expect(!s.length, `1: ${w}: 44 px rows: ${JSON.stringify(s)}`);
       expect(!(await k.side()) && await inside(p) && await reach(p, '#acctOut') && await reach(p, '#acctMenu a[data-plink="appraisals/templates"]'), `1: ${w}: on the screen, nothing over it`);
