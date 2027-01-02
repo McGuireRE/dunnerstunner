@@ -644,10 +644,12 @@
     if (typeof APL === 'undefined') return undefined; const P = ((rec && rec.sections) || []).find(x => x && x.type === 'plans');
     return rec && rec.status === 'sent' && P ? P.book || 1 : APL.now();   // sent with no packages in it: nobody was shown a price, so it is as it was before it went
   }
+  // what comes with every plan, at a price list (none given: today's)
+  const incLine = (cat, book) => { const C = cat && cat.CATALOGUE && cat.CATALOGUE[0], b = book || (typeof APL !== 'undefined' ? APL.now() : 99); return C ? 'Every plan includes: ' + C.items.filter(i => !(i.from > b) && !(i.last < b)).map(i => i.name).join(', ') + '.' : ''; };
   // a draft's packages section at the price list it will be sent with, its own when nothing moves: prices, what each package holds, and what he recommends
   function plansAt(rec, s) {
-    const bk = planBook(rec); if (!s || !bk || rec.status === 'sent' || s.book === bk) return s; const p = planFor(rec.setup, bk), cat = { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {} };
-    const n = Object.assign({}, s, { book: bk, items: plansFor(p.plan, cat, (rec.setup || {}).plansOff, bk, APL.bandOf((rec.fields || {}).ranges)) }); if (p.sel) n.start = p.sel; else delete n.start; return n;
+    const bk = planBook(rec); if (!s || !bk || rec.status === 'sent' || s.book === bk) return s; const p = planFor(rec.setup, bk), cat = { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] };
+    const n = Object.assign({}, s, s.included && s.included === incLine(cat, s.book || 1) ? { included: incLine(cat, bk) } : {}, { book: bk, items: plansFor(p.plan, cat, (rec.setup || {}).plansOff, bk, APL.bandOf((rec.fields || {}).ranges)) }); if (p.sel) n.start = p.sel; else delete n.start; return n;
   }
   // what to save before such a draft is sent, so what is sealed is what was drawn: { setup, sections }, or null when it is at today's list already
   function planSave(rec) {
@@ -910,7 +912,7 @@
     const panel = W.panel.slice();
     if (hillLine(s)) panel.push(DALMORE_LINE);
     else if (!isHill(s.suburb) && String(s.suburbLink || '').trim()) panel.push(String(s.suburbLink).trim());
-    const inc = c.cat && c.cat.CATALOGUE && c.cat.CATALOGUE[0] ? 'Every plan includes: ' + c.cat.CATALOGUE[0].items.map(i => i.name).join(', ') + '.' : '';
+    const inc = incLine(c.cat, book);
     // LW3 phase B (036): only what Tim has ticked or uploaded is written; with none of it, the sections are exactly as phase A wrote them
     const b = phaseB(s), pi = prepItems(s.prep), closing = paras(W.closing);
     const seen = INSPECTED[s.inspected] ? [{ type: 'para', text: INSPECTED[s.inspected] }] : [], none = noSalesOf(s), noneSaid = none ? [{ type: 'heading', text: NO_SALES_HEADING }, { type: 'para', text: none }] : [];

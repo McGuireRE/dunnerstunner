@@ -59,20 +59,20 @@
       const band = () => Object.keys(sel()).find(k => /^tm_/.test(k)) || E.plan.band;
       // a package: what it gets them, with no price on any part of it, and what can go on top of it
       function packSecs() {
-        const H2 = inPack(), all = CATALOGUE.slice(1).flatMap(s => s.items), fit = all.filter(i => i.id !== 'lim' && i.group !== 'trademe' && A.fits(E.plan, i.id)), n = Object.keys(A.extra(E.plan)).length;
+        const H2 = inPack(), all = A.secs(book()).slice(1).flatMap(s => s.items), fit = all.filter(i => i.id !== 'lim' && i.group !== 'trademe' && A.fits(E.plan, i.id)), n = Object.keys(A.extra(E.plan)).length;
         const holds = all.filter(i => H2[i.id] && i.id !== 'lim').map(i => `<li data-holds="${esc(i.id)}"><span class="apl-k" aria-hidden="true">✓</span><span class="apl-w"><span class="apl-t">${esc(i.name)}${H2[i.id] > 1 ? ` × ${H2[i.id]}` : ''}</span>${i.desc && i.group !== 'trademe' ? `<span class="small">${esc(i.desc)}</span>` : ''}</span>${picBtn(i.id)}</li>`).join('');
         const rows = fit.map(row).join(''), bands = E.bands && !ro ? `<div class="pk-band"><span class="small">Expected sale price</span><div class="pk-chips" role="group" aria-label="Expected sale price">${['tm_lo', 'tm_mid', 'tm_hi'].map(b => `<button type="button" data-band="${b}" aria-pressed="${b === band()}">${SHORT[b]}</button>`).join('')}</div></div>` : '';
         return [`<section>${head(`What ${name(E.plan.base)} gets ${E.tim ? 'them' : 'you'}`, 0)}<ul class="pk-holds">${holds}</ul>${bands}</section>`, rows ? `<details class="apl-sec pk-more" data-more${more || n ? ' open' : ''}><summary><span>${ro ? 'Added to it' : 'Add to it'}</span>${n ? `<span class="small">${n} added</span>` : ''}</summary><ul class="apl-rows">${rows}</ul></details>` : ''];
       }
       function secs() {
         const L = boxed() ? [`<section class="pk-lim"><ul class="apl-rows">${limRow(ITEMS.lim)}</ul></section>`] : [];
-        if (inPack()) L.push(...packSecs()); else L.push(...CATALOGUE.slice(1).map(s => { const g = s.items.filter(i => i.group && (i.group !== 'trademe' || E.bands)), rest = s.items.filter(i => !g.includes(i) && (i.group !== 'trademe' || i.id === band())), b = (g.length ? one(g) : '') + rest.map(row).join('');
+        if (inPack()) L.push(...packSecs()); else L.push(...A.secs(book()).slice(1).map(s => { const g = s.items.filter(i => i.group && (i.group !== 'trademe' || E.bands)), rest = s.items.filter(i => !g.includes(i) && (i.group !== 'trademe' || i.id === band())), b = (g.length ? one(g) : '') + rest.map(row).join('');
           return b ? `<section>${head(SECS[s.sec] || s.sec, s.items.filter(i => on(i.id) && !(boxed() && i.id === 'lim')).length)}<ul class="apl-rows">${b}</ul></section>` : ''; }));
         const P = E.plan.prep || [], W = (E.prep || []).map((w, i) => { const t = P.includes(w); return (only || ro) && !t ? '' : `<li class="apl-row${t ? ' on' : ''}" data-prep="${i}"><label class="apl-l"><input type="checkbox" data-nodirty data-work="${i}"${t ? ' checked' : ''}${ro ? ' disabled' : ''}>${words(w, '', quoted(w) ? cash(quoted(w)) : 'Quote')}</label>${t ? quoteBox(w) : ''}</li>`; }).join('');
         if (W) L.push(`<section>${head('Getting the home ready', P.length)}<ul class="apl-rows">${W}</ul></section>`);
         if (E.extras) { const X = E.plan.extras || []; L.push(`<section>${head('Other items', 0)}<p class="small">Any supplier or service, at a price you type.</p>${X.map((x, n) => `<div class="pk-x"><input type="text" placeholder="Item" aria-label="Item" value="${esc(x.name)}" data-xname="${n}"><input type="text" inputmode="decimal" placeholder="$" aria-label="Price" value="${esc(x.price)}" data-xprice="${n}"><button type="button" class="btn link" data-rmx="${n}" aria-label="Remove">✕</button></div>`).join('')}${H.pill('id="cbAddX"', 'Add an item')}</section>`,
           `<section>${head('Agreed campaign total', 0)}<label class="small" for="cbOverride">If you've agreed one price, type it here and it's used instead. Optional.</label><input type="text" id="cbOverride" inputmode="decimal" value="${esc(E.plan.override || '')}" placeholder="$"></section>`); }
-        return L.join('') + `<details class="apl-sec"${E.allOpen ? ' open' : ''} data-always><summary><span>Always included, no charge</span></summary><ul class="apl-list">${CATALOGUE[0].items.map(i => `<li>${esc(i.name)}</li>`).join('')}</ul></details>`;
+        return L.join('') + `<details class="apl-sec"${E.allOpen ? ' open' : ''} data-always><summary><span>Always included, no charge</span></summary><ul class="apl-list">${A.secs(book())[0].items.map(i => `<li>${esc(i.name)}</li>`).join('')}</ul></details>`;
       }
       const ticked = s => Object.keys(s).some(k => k !== 'lim' && k !== 'lim_own'), same = (a, b) => JSON.stringify(Object.entries(A.withLim(a, A.limOwn(b)).sel).sort()) === JSON.stringify(Object.entries(b.sel).sort());
       function topBoxed() {
@@ -88,8 +88,8 @@
       }
       function foot() {
         const p = price(E.plan), n = E.note ? E.note(E.plan, p) : why(E.plan, p); E.host.querySelector('#aplTot').innerHTML = p.none ? `<span>${esc(p.none)}</span>` : `<strong class="apl-n">${esc(cash(p.total))}</strong> <span>${p.over ? 'agreed, ' : ''}incl. GST${asks(p)}</span>${n ? `<span class="small">${esc(n)}</span>` : ''}`;
-        const t = E.tim && !ro && book() < A.now() ? price(A.today(E.plan)) : null, o = at('old'); o.hidden = !t || t.total === p.total;
-        const h = o.hidden ? '' : `Kept at the prices it was chosen at. At today's prices it would be ${esc(cash(t.total))}. <button type="button" class="pk-l" data-today>Use today's prices</button>`; put('old', h);
+        const d = E.tim && !ro && book() < A.now() ? A.today(E.plan) : null, t = d && price(d), same = t && t.total === p.total, o = at('old'); o.hidden = !t || (same && !A.diff(E.plan.sel, d.sel).length);
+        const h = o.hidden ? '' : `${same ? 'Kept as it was chosen. Today\'s list comes to the same, but what\'s in it has changed.' : `Kept at the prices it was chosen at. At today's prices it would be ${esc(cash(t.total))}.`} <button type="button" class="pk-l" data-today>Use today's ${same ? 'list' : 'prices'}</button>`; put('old', h);
       }
       function draw(focus) { const a = at('list').querySelector('[data-always]'); if (a) E.allOpen = a.open; const m = at('list').querySelector('[data-more]'); more = !!m && m.open; put('top', top()); put('list', secs()); foot(); bars(E.host.firstElementChild);
         if (focus) { const f = E.host.querySelector(focus); if (f && !f.disabled) f.focus({ preventScroll: true }); } }
