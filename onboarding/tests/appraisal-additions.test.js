@@ -271,11 +271,16 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 4 Add Road, Rbvale',
   const saveAbout = await p.evaluate(() => JSON.stringify(window.__mockDB.site_profile[0].about));
   await p.evaluate(() => { window.__mockDB.site_profile[0].about = {}; localStorage.setItem('mockdb', JSON.stringify(window.__mockDB)); });
   const modes = {};
-  for (const [k, u, sel] of [['home', PB, '#acctBtn'], ['copy', PB + 'appraisals/AVX', '#apvDoc .apv-avatar'], ['present', PB + 'appraisals/AVX/present', '#apvDoc .apv-avatar'], ['inPerson', PB + 'properties/P1/agreement/new', '#hdrAvatar']]) {
+  // the portal's menu now goes to About and contact's own page
+  await p.goto(PB); await wait(p, 1300); await p.click('#acctBtn'); await p.click('#acctMenu a[data-plink="settings/about"]'); await wait(p, 900);
+  expect(await p.evaluate(() => location.pathname === '/portal/settings/about' && !!document.querySelector('#spPage') && document.querySelector('#aboutDlg').hidden), 'E: About and contact in the menu opens its edit page');
+  // Tim's own view of the overlay: the header circle, which stands aside while the menu's button shows
+  for (const [k, u, sel] of [['home', PB, '#hdrAvatar'], ['copy', PB + 'appraisals/AVX', '#apvDoc .apv-avatar'], ['present', PB + 'appraisals/AVX/present', '#apvDoc .apv-avatar'], ['inPerson', PB + 'properties/P1/agreement/new', '#hdrAvatar']]) {
     await p.goto(u); await wait(p, 1300);
+    if (k === 'home') await p.evaluate(() => document.body.classList.remove('acct-on'));
     const has = await p.evaluate(q => { const e = document.querySelector(q); return !!e && e.getClientRects().length > 0; }, sel);
     if (!has) { modes[k] = 'no circle'; continue; }
-    await p.click(sel); if (sel === '#acctBtn') await p.click('#acctAbout'); await wait(p, 400); modes[k] = await dlgOn(); await p.keyboard.press('Escape'); await wait(p, 150);
+    await p.click(sel); await wait(p, 400); modes[k] = await dlgOn(); await p.keyboard.press('Escape'); await wait(p, 150);
   }
   out.modes = modes;
   const vend = m => m && m.open && !m.form && !m.preview && !m.empty && !m.settings;

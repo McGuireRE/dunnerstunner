@@ -516,12 +516,12 @@ const GUIDES = { sale_purchase: { file: 'rea-sale-purchase-guide-2022-en.pdf', v
   // ── 10. withdrawal (offer C): the vendors withdraw while their round is out by link; the link stops working ──
   process.stderr.write('step 10\n');
   await p.click('#ofBackP'); await p.waitForSelector('#offTile');
-  // Tim's negotiation settings on the Offers tile: changes from a link switched off by default from now on
-  await p.click('#offSetD summary'); expect(!(await p.isChecked('#offNgLink')) && !(await p.isChecked('#offNgResign')), 'the Offers tile shows both negotiation settings, both off (changes from a link start off)');
+  // Tim's negotiation settings, on Offer settings (reached from the Offers tile): changes from a link switched off by default from now on
+  await p.click('#offSetD summary'); expect(!(await p.$('#offNgLink')), 'the tile no longer holds them'); await p.click('#offSetD [data-ofsetgo]'); await p.waitForSelector('#ofSet #offNgLink'); expect(!(await p.isChecked('#offNgLink')) && !(await p.isChecked('#offNgResign')), 'Offer settings shows both negotiation settings, both off (changes from a link start off)');
   // switching the default on and off again is recorded
   await p.$eval('#offNgLink', e => e.click()); await p.waitForFunction(() => JSON.parse(localStorage.getItem('mockdb')).offer_settings[0].link_changes_default === true);
   await p.$eval('#offNgLink', e => e.click()); await p.waitForFunction(() => JSON.parse(localStorage.getItem('mockdb')).offer_settings[0].link_changes_default === false);
-  await draftAndApprove(p, offC); await p.click('#sgReady'); await p.waitForSelector('#sgReleaseView', { timeout: 30000 }); await tick(p, 'input[name="sgMethod"][value="in_person"]'); await p.waitForTimeout(100); await p.click('#sgRelease'); await p.waitForSelector('#sgView');
+  await openProp(p); await draftAndApprove(p, offC); await p.click('#sgReady'); await p.waitForSelector('#sgReleaseView', { timeout: 30000 }); await tick(p, 'input[name="sgMethod"][value="in_person"]'); await p.waitForTimeout(100); await p.click('#sgRelease'); await p.waitForSelector('#sgView');
   d = await db(p); r = await rpcRound(p, d.offer_signings.find(g => g.offer_id === offC && g.round_no === 1).id); expect(r && r.ok, 'offer C: Round 1 locked');
   pr = await rpcPresent(p, offC, 'link');
   // the links as drafts, sent one by one (as Tim's page does)

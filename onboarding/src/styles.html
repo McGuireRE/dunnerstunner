@@ -3767,11 +3767,32 @@ body.acct-on #signOut, body.acct-on #themeBtn, body.acct-on #hdrAvatar { display
 .acct-btn { width: 44px; height: 44px; flex: none; padding: 0; overflow: hidden; font: 600 16px var(--body); color: var(--surface); background: var(--ink); border: 0; border-radius: 50%; cursor: pointer; }
 body .brand .acct .acct-btn img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .acct-btn:focus-visible, .acct-menu :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.acct-menu { position: absolute; right: 0; top: 52px; z-index: 8; width: 230px; max-width: calc(100vw - 32px); padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .2); }
+.acct-menu { position: absolute; right: 0; top: 52px; z-index: 8; box-sizing: border-box; width: calc(100vw - 24px); max-width: 420px; overflow-y: auto; overscroll-behavior: contain; padding: 6px; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .2); }
 .acct-menu[hidden] { display: none; }
-.acct-menu > * { display: flex; align-items: center; width: 100%; min-height: 46px; box-sizing: border-box; padding: 0 12px; font: inherit; font-size: 16px; text-align: left; text-decoration: none; color: var(--ink); background: none; border: 0; border-radius: 8px; cursor: pointer; }
-.acct-menu > [hidden] { display: none; }
-.acct-menu > *:hover { background: var(--accent-soft); }
+/* the menu reaches down over the foot of the screen: on a phone the header goes above the menu and bars there while it is open */
+@media (max-width: 899px) { body.acct-open header.top { z-index: 9; } }
+.acct-menu .acct-title { margin: 0; padding: 8px 12px 6px; font: 600 25px/1.1 var(--display); color: var(--ink); }
+.acct-menu .acct-gh { display: none; }
+.acct-menu :is(a, button) { display: flex; align-items: center; width: 100%; min-height: 46px; box-sizing: border-box; margin: 0; padding: 0 12px; font: inherit; font-size: 16px; line-height: 1.3; text-align: left; text-decoration: none; color: var(--ink); background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.acct-menu :is(a, button):hover { background: var(--accent-soft); }
+.acct-menu .acct-g { gap: 8px; font-weight: 600; }
+.acct-g span { flex: 1 1 auto; min-width: 0; }
+.acct-g small { font-size: 14px; font-weight: 400; color: var(--muted); }
+.acct-g svg { flex: none; width: 20px; height: 20px; }
+.acct-g[aria-expanded="true"] svg { transform: rotate(180deg); }
+.acct-list { display: none; padding-left: 12px; }
+.acct-group.open .acct-list { display: block; }
+.acct-foot { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+@media (min-width: 900px) {
+  .acct-menu { width: min(900px, calc(100vw - 24px)); max-width: none; padding: 10px; }
+  .acct-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 10px; align-items: start; }
+  .acct-menu .acct-gh { display: block; margin: 4px 0; padding: 0 8px; font: 600 14px/1.3 var(--body); color: var(--muted); }
+  .acct-menu .acct-g { display: none; }
+  .acct-list { display: block; padding-left: 0; }
+  .acct-menu .acct-list a { min-height: 44px; padding: 4px 8px; font-size: 15px; }
+  .acct-foot { display: flex; flex-wrap: wrap; gap: 4px; }
+  .acct-menu .acct-foot :is(a, button) { width: auto; }
+}
 body.home-on .hdr-hi { display: block; font: 500 23px/1 var(--display); white-space: nowrap; }
 body.home-on header.top :is(.bar, .sub-row) { display: none; }
 @media (max-width: 380px) { body.home-on .hdr-hi { font-size: 20px; } body.home-on .brand > img { height: 28px; } }

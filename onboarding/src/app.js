@@ -10220,15 +10220,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // the property's Offers tile (agent only)
   async function offersLoad(pid) {
-    const [lk, ofs, wd] = await Promise.all([ofSafe(sb.from('offer_links').select('*').eq('property_id', pid)), ofSafe(sb.from('property_offers').select('*').eq('property_id', pid).order('received_at', { ascending: false })), ofWording()]);
-    const ng = ((await ofSafe(sb.from('offer_settings').select('resign_every_round,link_changes_default'))) || [])[0] || {};
+    const [lk, ofs] = await Promise.all([ofSafe(sb.from('offer_links').select('*').eq('property_id', pid)), ofSafe(sb.from('property_offers').select('*').eq('property_id', pid).order('received_at', { ascending: false }))]);
     // the signed agreement in force (newest signed or countersigned, not ended or cancelled): its chattels start the buyers' list
     const sag = ((await ofSafe(sb.from('agreements').select('id,status,answers,signed_at,countersigned_at,created_at').eq('property_id', pid).in('status', ['signed', 'countersigned']).order('created_at', { ascending: false }))) || [])[0] || null;
     // has a list ever been saved for this property? Every save (typed, or set by approving a blank) is recorded in offer_events as
     // kind 'chattels' (018 agent_offer_chattels), so a list Tim cleared on purpose is never filled again. Unknown (the read failed): treat
     // as saved, so nothing is offered rather than undoing his choice.
     let chSaved = true; try { const { data, error } = await sb.from('offer_events').select('id').eq('property_id', pid).eq('kind', 'chattels').limit(1); chSaved = !!error || !Array.isArray(data) || data.length > 0; } catch (_) { chSaved = true; }
-    return { link: (lk || [])[0] || null, offers: (ofs || []).filter(o => o.source && o.source !== 'manual' && !DOC.isAny(o)), ks: await ofKs(), wording: wd, blanks: await drLoadBlanks(pid), ng, sag: chSaved ? null : sag };
+    return { link: (lk || [])[0] || null, offers: (ofs || []).filter(o => o.source && o.source !== 'manual' && !DOC.isAny(o)), ks: await ofKs(), blanks: await drLoadBlanks(pid), sag: chSaved ? null : sag };
   }
   function ofRowHTML(o, X) {
     const d = o.details || {}, chk = OF.checkDates(d, { asAt: o.as_at, province: o.province, ksDays: X.ks }), L = OF.longDate;
@@ -10270,14 +10269,43 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <details class="of-more" id="offSetD"><summary class="small">Link and settings</summary>
         ${l ? '<div class="toolbar"><button class="btn ghost" type="button" id="offRegen">Make a new link</button></div><p class="small" style="margin:0">A new link stops the old link and QR code working straight away.</p>' : ''}
         <label class="f" for="offProv">Holidays for counting working days</label><select id="offProv">${Object.entries(OF.PROVINCES).map(([k, v]) => `<option value="${k}" ${prov === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
-        <label class="f" for="offKs">KiwiSaver warning when settlement is fewer than this many working days after unconditional <span class="opt">(every property)</span></label>
-        <div class="toolbar"><input type="number" id="offKs" min="1" max="60" value="${X.ks}" style="max-width:100px"><button class="btn ghost" type="button" id="offKsSave">Save</button></div>
-        <p class="small" style="margin:10px 0 4px"><strong>Negotiation</strong> <span class="opt">(every property)</span></p>
-        <label class="choice cb"><input type="checkbox" id="offNgLink" ${X.ng.link_changes_default === true ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Let the other side make changes from their link</span><span class="cd">The starting choice when you present a round; you can change it each time</span></span></label>
-        <label class="choice cb"><input type="checkbox" id="offNgResign" ${X.ng.resign_every_round ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Everyone signs again every round</span><span class="cd">Off: a signature stands unless a change lifts it</span></span></label>
-        <p class="small" style="margin:10px 0 4px"><strong>Your own clause wording</strong> <span class="opt">(every property; buyers see it when they tap the condition)</span></p>
-        ${['electrical', 'technical', 'sale', 'sdd'].map(k => `<label class="f" for="offW_${k}">${esc(OF.condInfo(k).label)}</label><textarea id="offW_${k}" rows="3" maxlength="4000" data-offw="${k}">${esc(X.wording[k] || '')}</textarea>`).join('')}
-        <div class="toolbar"><button class="btn ghost" type="button" id="offWSave">Save wording</button></div></details></div>`;
+        <p class="small" style="margin:10px 0 0">KiwiSaver days, negotiation and clause wording, for every property: ${ofSetLink('Offer settings', 'btn link')}</p></details></div>`;
+  }
+  // the way to Offer settings; outside the portal (no addresses) a button that draws it
+  const ofSetLink = (text, cls) => PORTAL ? plink('settings/offers', text, cls) : `<button type="button" class="${cls}" data-ofsetgo>${text}</button>`;
+  const ofSetGoWire = () => $$('[data-ofsetgo]').forEach(b => b.addEventListener('click', () => viewOfferSettings()));
+  // What holds for every property (Tim, 2 January 2027): the KiwiSaver days, the two negotiation choices and his own clause wording.
+  // A read that fails says so: a starting value is never shown as though it were his
+  async function viewOfferSettings() {
+    header('Offer settings', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!IS_AGENT) return viewPortalMissing();
+    main().innerHTML = '<div class="loading">Loading...</div>';
+    const [st, cl] = await Promise.all([ofSafe(sb.from('offer_settings').select('ks_warn_working_days,resign_every_round,link_changes_default')), ofSafe(sb.from('offer_clauses').select('key,wording'))]);
+    if (!$('#main .loading') || (PORTAL && CUR !== 'settings/offers')) return;
+    const top_ = '<span class="agent-flag af-plain">Only you see this</span><h1>Offer settings</h1>';
+    if (!st || !cl) {
+      main().innerHTML = `<div class="view-pad" id="ofSet">${top_}<p class="lede" id="ofSetFail">Your offer settings didn't load. Check you have signal.</p><div class="toolbar"><button class="btn primary" type="button" id="ofSetAgain">Try again</button></div></div>`;
+      $('#ofSetAgain').addEventListener('click', () => viewOfferSettings()); return top();
+    }
+    const ng = st[0] || {}, wording = {}; cl.forEach(x => { if (x.wording) wording[x.key] = x.wording; });
+    main().innerHTML = `<div class="view-pad" id="ofSet">${top_}<p class="small">These hold for every property.</p>
+      <section class="card tight"><label class="f" for="offKs" style="margin-top:0">KiwiSaver warning when settlement is fewer than this many working days after unconditional <span class="opt">(every property)</span></label>
+        <div class="toolbar"><input type="number" id="offKs" min="1" max="60" value="${ng.ks_warn_working_days || OF.KS_DAYS_DEFAULT}" style="max-width:100px"><button class="btn ghost" type="button" id="offKsSave">Save</button></div></section>
+      <section class="card tight"><p class="small" style="margin:0 0 4px"><strong>Negotiation</strong> <span class="opt">(every property)</span></p>
+        <label class="choice cb"><input type="checkbox" id="offNgLink" ${ng.link_changes_default === true ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Let the other side make changes from their link</span><span class="cd">The starting choice when you present a round; you can change it each time</span></span></label>
+        <label class="choice cb"><input type="checkbox" id="offNgResign" ${ng.resign_every_round ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Everyone signs again every round</span><span class="cd">Off: a signature stands unless a change lifts it</span></span></label></section>
+      <section class="card tight"><p class="small" style="margin:0 0 4px"><strong>Your own clause wording</strong> <span class="opt">(every property; buyers see it when they tap the condition)</span></p>
+        ${['electrical', 'technical', 'sale', 'sdd'].map(k => `<label class="f" for="offW_${k}">${esc(OF.condInfo(k).label)}</label><textarea id="offW_${k}" rows="3" maxlength="4000" data-offw="${k}">${esc(wording[k] || '')}</textarea>`).join('')}
+        <div class="toolbar"><button class="btn ghost" type="button" id="offWSave">Save wording</button></div></section></div>`;
+    ofSettingsWire(wording);
+    top();
+  }
+  function ofSettingsWire(wording) {
+    const on = (s, f, ev) => { const el = $(s); if (el) el.addEventListener(ev || 'click', f); };
+    on('#offNgLink', async e => { try { await must(sb.rpc('agent_offer_link_changes_default', { p_on: e.target.checked })); toast('Saved'); } catch (_) { e.target.checked = !e.target.checked; } }, 'change');
+    on('#offNgResign', async e => { try { await must(sb.rpc('agent_offer_negotiation_setting', { p_resign_every_round: e.target.checked })); toast('Saved'); } catch (_) { e.target.checked = !e.target.checked; } }, 'change');
+    on('#offKsSave', async () => { try { await must(sb.rpc('agent_offer_settings', { p_ks_days: +$('#offKs').value })); toast('Saved'); } catch (_) { } });
+    on('#offWSave', async () => { try { for (const t of $$('[data-offw]')) { const k = t.dataset.offw; if ((wording[k] || '') !== t.value.trim()) { await must(sb.rpc('agent_offer_clause', { p_key: k, p_wording: t.value.trim() || null })); wording[k] = t.value.trim(); } } toast('Wording saved'); } catch (_) { } });
   }
   function offersTileWire(p, X) {
     const pid = p.id, on = (s, f, ev) => { const el = $(s); if (el) el.addEventListener(ev || 'click', f); };
@@ -10294,12 +10322,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       box.hidden = false; $('#offQrPrint').addEventListener('click', () => { document.body.classList.add('print-qr'); window.print(); setTimeout(() => document.body.classList.remove('print-qr'), 500); }); });
     $$('[data-offer]').forEach(b => b.addEventListener('click', () => viewOfferAgent(b.dataset.offer)));
     on('#offChSave', async () => { try { const items = $('#offCh').value.split('\n').map(x => x.trim()).filter(Boolean); await must(sb.rpc('agent_offer_chattels', { p_property: pid, p_items: items })); toast('Chattels saved'); viewProperty(pid); } catch (_) { } });
-    on('#offNgLink', async e => { try { await must(sb.rpc('agent_offer_link_changes_default', { p_on: e.target.checked })); toast('Saved'); } catch (_) { e.target.checked = !e.target.checked; } }, 'change');
-    on('#offNgResign', async e => { try { await must(sb.rpc('agent_offer_negotiation_setting', { p_resign_every_round: e.target.checked })); toast('Saved'); } catch (_) { e.target.checked = !e.target.checked; } }, 'change');
-    on('#offKsSave', async () => { try { await must(sb.rpc('agent_offer_settings', { p_ks_days: +$('#offKs').value })); toast('Saved'); } catch (_) { } });
     drTileWire(p, X);
     drBlankGoWire(pid, $('#offTile'));
-    on('#offWSave', async () => { try { for (const t of $$('[data-offw]')) { const k = t.dataset.offw; if ((X.wording[k] || '') !== t.value.trim()) { await must(sb.rpc('agent_offer_clause', { p_key: k, p_wording: t.value.trim() || null })); X.wording[k] = t.value.trim(); } } toast('Wording saved'); } catch (_) { } });
+    ofSetGoWire();
   }
 
   /* ═════════ OFFERS PHASE 2: drafting each offer onto the REINZ blank (migration 019) ═════════ */
@@ -10600,14 +10625,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // ── the clause library ──
   async function viewClauseLibrary(pid) {
     header('Clause library', '', 0); actions(false);
-    const terms = (await ofSafe(sb.from('offer_terms').select('*').order('position'))) || [], wording = await ofWording();
+    // a read that fails is said: an empty library, or "No wording yet", is never shown in its place
+    const [terms, cl] = await Promise.all([ofSafe(sb.from('offer_terms').select('*').order('position')), ofSafe(sb.from('offer_clauses').select('key,wording'))]);
+    if (!terms || !cl) {
+      main().innerHTML = '<div class="view-pad" id="drLib"><span class="agent-flag af-plain">Only you see this</span><h1>Your clause library</h1><p class="lede">Your clause library didn\'t load. Check you have signal.</p><div class="toolbar"><button class="btn primary" type="button" id="drLibAgain">Try again</button></div></div>';
+      $('#drLibAgain').addEventListener('click', () => viewClauseLibrary(pid)); return top();
+    }
+    const wording = {}; cl.forEach(x => { if (x.wording) wording[x.key] = x.wording; });
     const ruleText = r => { const w = (r || {}).when || {}; if (w.always) return 'Every offer'; if ('kiwisaver' in w) return w.kiwisaver ? 'When KiwiSaver funds the deposit' : 'When KiwiSaver doesn\'t fund the deposit';
       if (w.condition) return 'When the buyer chooses ' + ((OF.condInfo(w.condition) || { label: w.condition }).label); if (w.chattels) return 'When the buyer adds or leaves out chattels'; if (!Object.keys(w).length) return 'Only when you add it to a draft'; return 'By its rule'; };
-    main().innerHTML = `<div class="view-pad" id="drLib"><div class="toolbar no-print"><button class="btn ghost" type="button" id="drLibBack">Back to the property</button></div><span class="agent-flag af-plain">Only you see this</span>
+    main().innerHTML = `<div class="view-pad" id="drLib">${pid ? '<div class="toolbar no-print"><button class="btn ghost" type="button" id="drLibBack">Back to the property</button></div>' : ''}<span class="agent-flag af-plain">Only you see this</span>
       <h1>Your clause library</h1><p class="small">Your standard further terms and the rules that put them on each draft. Clauses already printed in the blank are named by their number only. Where you haven't added wording, the draft shows a highlighted placeholder and never makes wording up.</p>
       ${terms.map(t => `<section class="card tight dr-term" data-term="${esc(t.key)}"><h3 style="margin:0 0 2px">${esc(t.title)}</h3><p class="small" style="margin:0 0 6px">${esc(ruleText(t.rule))}${t.clause ? ' · printed clause ' + esc(t.clause) : ''}</p>
         ${t.kind === 'printed' ? `<label class="choice cb"><input type="checkbox" data-tstrike="${esc(t.key)}" ${(t.rule || {}).strike_when_unused ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Strike it through when it doesn't apply</span></span></label>`
-          : t.wording_from && t.wording_from !== 'custom' ? `<p class="small" style="margin:0">${wording[t.wording_from] ? 'Your wording: ' + esc(wording[t.wording_from].slice(0, 160)) + (wording[t.wording_from].length > 160 ? '...' : '') : '<strong>No wording yet.</strong> Drafts show "' + esc(DR.placeholderFor(t.wording_from)) + '".'} Edit it on the Offers tile, under Link and settings.</p>`
+          : t.wording_from && t.wording_from !== 'custom' ? `<p class="small" style="margin:0">${wording[t.wording_from] ? 'Your wording: ' + esc(wording[t.wording_from].slice(0, 160)) + (wording[t.wording_from].length > 160 ? '...' : '') : '<strong>No wording yet.</strong> Drafts show "' + esc(DR.placeholderFor(t.wording_from)) + '".'} Edit it in ${ofSetLink('Offer settings', 'btn link')}.</p>`
           : t.wording_from === 'custom' ? '<p class="small" style="margin:0">The buyer\'s or the AI\'s wording, only once you tick it on the draft.</p>'
           : `${t.key === 'chattels' ? `<label class="f" for="drWhere_${t.key}">Where</label><select id="drWhere_${t.key}" data-twhere="${esc(t.key)}"><option value="schedule" ${(t.rule || {}).where !== 'further_terms' ? 'selected' : ''}>On Schedule 2 (strike out or add)</option><option value="further_terms" ${(t.rule || {}).where === 'further_terms' ? 'selected' : ''}>As a further term</option></select>` : ''}
             <label class="f" for="drTw_${t.key}">Wording${t.key === 'chattels' ? ' <span class="opt">({add} and {exclude} are replaced by the items)</span>' : ''}</label><textarea id="drTw_${t.key}" rows="3" maxlength="4000" data-tword="${esc(t.key)}">${esc(t.wording || '')}</textarea>`}
@@ -10618,7 +10649,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="f" for="drNtWord">Wording</label><textarea id="drNtWord" rows="3" maxlength="4000"></textarea></section>
       ${drAiPanelHTML(false)}
       <div class="toolbar"><button class="btn primary" type="button" id="drLibSave">Save the library</button></div><div class="err" id="drLibErr" role="alert"></div></div>`;
-    $('#drLibBack').addEventListener('click', () => viewProperty(pid));
+    if (pid) $('#drLibBack').addEventListener('click', () => viewProperty(pid));
+    ofSetGoWire();
     // a clause written with AI help, saved to the library once Tim has ticked it; it goes on a draft only when he adds it there
     drAiWire(async (kind, c) => { const key = drNewKey(c.title, terms); await must(sb.rpc('agent_offer_term', { p_key: key, p_title: c.title, p_wording: c.text, p_rule: {}, p_position: 100, p_active: true })); toast('Saved to your clause library'); viewClauseLibrary(pid); });
     $('#drLibSave').addEventListener('click', async () => {
@@ -13315,7 +13347,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     viewOfferNew: (pid, doc) => doc && okId(pid) ? `doc-signer/${pid}/offer` : under(pid, 'offers/new'),
     viewOfferPick: () => 'processes/offer',
     viewBlankMap: async bid => okId(bid) ? under(await pidOf('offer_blanks', bid), `offers/blank/${bid}`) : null,
-    viewClauseLibrary: pid => under(pid, 'offers/clauses'),
+    viewClauseLibrary: pid => pid ? under(pid, 'offers/clauses') : 'settings/clauses',   // with no home behind it: the same library, in Settings
     viewDraftReview: async did => { const r = await rowOf('offer_drafts', did, 'id,property_id,offer_id'); return r && okId(r.offer_id) ? under(r.property_id, `offers/${r.offer_id}/draft/${did}`) : null; },
     // offers phases 3 and 4: the signing set-up for an approved draft, a round out for signing, one signer's turn on this device, presenting a round
     viewSignRelease: async did => { const r = await rowOf('offer_drafts', did, 'id,property_id,offer_id'); return r && okId(r.offer_id) ? under(r.property_id, `offers/${r.offer_id}/draft/${did}/sign`) : null; },
@@ -13508,6 +13540,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('claude(?:\\?connect=([A-Za-z0-9_-]{43})&state=([A-Za-z0-9._~!\'()*%-]{0,9000}))?', 'claude', (c, s) => { let st = ''; try { st = decodeURIComponent(s || ''); } catch (_) { } return CLU.view(c, st); }),
     R('share(?:/:id)?', 'share', k => { const c = CAP_OPEN; CAP_OPEN = null; return SHI.view(k, !k && capShare(c) ? { p: c.p, gone: () => capDrop(c.key) } : null); }),
     R('properties/:id/photos', 'viewProperty', async p => { setAddr('properties/' + p, 'replace'); await RAW.viewProperty(p); const h = $('#main .pf-ht h1'); if (CUR === 'properties/' + p && h) CLU.photos(p, h.textContent.trim()); }),
+    R('settings/offers', 'offerSettings', () => viewOfferSettings()),   // what holds for every property's offers
+    R('settings/clauses', 'viewClauseLibrary', () => RAW.viewClauseLibrary()),   // the clause library, with no home behind it
     R('settings/dwellhub', 'dwellhub', () => viewDwellhub()),   // 056: the DwellHub connection
     R('settings/timeline', 'timelineTemplates', () => viewTimelineTemplates()),   // 073: Tim's timeline templates
     R('dwellhub/callback', 'dwellhub', () => viewDwellhubBack()),   // 056: back from DwellHub's approval page (the exact return address)
@@ -13611,7 +13645,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^prospecting\/(?!outreach$).+/.test(path)) return ['prospecting/outreach', 'Prospecting'];
     if (path === 'doubles') return ['', 'Home'];
     if (/^doubles\/.+/.test(path)) return ['doubles', 'Possible doubles'];
-    if (path === 'claude' || path === 'translations' || path === 'settings/about' || path === 'settings/fee' || path === 'settings/security' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
+    if (path === 'claude' || path === 'translations' || path === 'settings/about' || path === 'settings/fee' || path === 'settings/security' || path === 'settings/timeline' || path === 'settings/offers' || path === 'settings/clauses' || /^messages\//.test(path)) return ['', 'Home'];
     if (/^directory(\/|$)/.test(path)) return ['', 'Home'];
     if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
@@ -17174,8 +17208,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${cur.length ? APV_TAB === 'removed' ? `<div class="card tight" style="margin-top:10px"><table class="tbl" style="width:100%" id="apvRows"><tbody>${body}</tbody></table></div>` : `<ul class="lt-grid" id="apvRows">${body}</ul>`
         : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${rows.length || shelf.length ? 'None here.' : 'No appraisals here yet. Start one from + New.'}</p></div>`}
       ${APV_TAB === 'removed' ? `<p class="small" style="margin-top:10px">Removed appraisals wait here for ${SHELF_DAYS} days, then they are deleted for good.</p>` : ''}
-      <details class="pfold no-print" id="apvLibs" style="margin-top:10px"><summary><span class="pfold-t">Libraries and settings</span><small class="pfold-f">Templates, questions, sales, market</small></summary>
-        <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/questions', 'Questions', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}${plink('settings/report-picture', 'Sales report picture', 'btn ghost')}</div></div></details>
     </div>`;
     $$('[data-apvtab]').forEach(b => b.addEventListener('click', () => { APV_TAB = b.dataset.apvtab; viewPortalAppraisals(true); }));
     // a tile opens its appraisal; its "more" button opens its own actions (one tile's at a time)
@@ -19474,25 +19506,43 @@ p => /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p || '')));
     SITE_P = SITE_P || siteLoad().then(x => { if (!SITE) SITE_P = null; return x; }, () => { SITE_P = null; return {}; });
     return Promise.race([SITE_P, new Promise(res => setTimeout(() => res(null), SITE_WAIT))]);
   };
-  // The portal's account menu: the round button (his picture, else T) holds About and contact, the lock, the light or dark switch and
-  // Sign out. While it shows (body.acct-on, set by portalChrome) the header's own buttons for those stand aside. Never with vendors
-  // holding the device, on sign-in, code or lock pages, or outside the portal: there the header is as it always was.
+  // The portal's account menu: the round button (his picture, else T) holds "My settings" (SETTINGS, in groups), then About and contact,
+  // the lock, the light or dark switch and Sign out. While it shows (body.acct-on, set by portalChrome) the header's own buttons for
+  // those stand aside. Never with vendors holding the device, on sign-in, code or lock pages, or outside the portal: there the header is
+  // as it always was. A new settings, template or default page goes in SETTINGS.
+  const SETTINGS = [
+    ['Appraisals', [['appraisals/templates', 'Templates'], ['appraisals/questions', 'Questions'], ['appraisals/documents', 'Standard documents'], ['appraisals/reviews', 'Google reviews'], ['appraisals/headers', 'Header library'], ['appraisals/examples', 'Example pictures']]],
+    ['Fees, offers and timelines', [['settings/fee', 'Your usual fee'], ['settings/timeline', 'Timeline templates'], ['settings/offers', 'Offer settings'], ['settings/clauses', 'Clause library']]],
+    ['Reports and sales', [['settings/report-picture', 'Sales report picture'], ['area-reports/links', 'Report links and QR codes'], ['appraisals/sales', 'Sales library'], ['appraisals/for-sale', 'For-sale list'], ['appraisals/market', 'Market figures']]],
+    ['Connections', [['claude', 'Claude'], ['settings/dwellhub', 'DwellHub'], ['leads/lockedon', 'LockedOn']]],
+  ];
+  const acctGroup = ([name, pages], i) => `<div class="acct-group"><h3 class="acct-gh">${name}</h3><button type="button" class="acct-g" aria-expanded="false" aria-controls="acctG${i}"><span>${name}</span><small>${pages.length}</small><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="acct-list" id="acctG${i}">${pages.map(([p, t]) => plink(p, t)).join('')}</div></div>`;
+  // one group open at a time (on a wide screen all show, and these buttons don't)
+  const acctFold = open => $$('#acctMenu .acct-g').forEach(b => { const on = b === open; b.setAttribute('aria-expanded', String(on)); b.parentElement.classList.toggle('open', on); });
+  // right under the button, inside the screen with a small margin, and never taller than what is left of it
+  function acctPlace() {
+    const m = $('#acctMenu'); if (!m || m.hidden) return;
+    const r = $('#acctBtn').getBoundingClientRect(), vw = document.documentElement.clientWidth;
+    m.style.right = (r.right - Math.min(vw - 12, Math.max(r.right, m.offsetWidth + 12))) + 'px';
+    m.style.maxHeight = Math.max(160, window.innerHeight - r.bottom - 20) + 'px';
+  }
   let ACCT_AT = null;   // the address it was opened at: moving page closes it
   function acctMount() {
     const host = $('.brand-right'); if (!host) return;
     const hi = document.createElement('span'); hi.className = 'hdr-hi'; hi.id = 'hdrHi'; hi.setAttribute('aria-hidden', 'true'); hi.setAttribute('translate', 'no');
     const w = document.createElement('span'); w.className = 'acct no-print'; w.setAttribute('data-no-tr', '');
     w.innerHTML = `<button type="button" class="acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false" aria-controls="acctMenu" aria-label="Your menu">T</button>
-      <div class="acct-menu" id="acctMenu" hidden><button type="button" id="acctAbout" hidden>About and contact</button>${plink('settings/security', 'Lock and sign-in code')}${plink('claude', 'Claude')}<button type="button" data-theme-toggle data-theme-word>Dark mode</button><button type="button" id="acctOut">Sign out</button></div>`;
+      <div class="acct-menu" id="acctMenu" hidden><h2 class="acct-title">My settings</h2><div class="acct-groups">${SETTINGS.map(acctGroup).join('')}</div><div class="acct-foot">${plink('settings/about', 'About and contact')}${plink('settings/security', 'Lock and sign-in code')}<button type="button" data-theme-toggle data-theme-word>Dark mode</button><button type="button" id="acctOut">Sign out</button></div></div>`;
     host.append(hi, w); SRCH.button(host, w);
-    $('#acctBtn').addEventListener('click', () => { const m = $('#acctMenu'); if (!m.hidden) return acctClose(); ACCT_AT = CUR; $('#acctAbout').hidden = !(SITE && (SITE.photo_url || APPR.aboutTabs().length)); m.hidden = false; $('#acctBtn').setAttribute('aria-expanded', 'true'); themeShow(); });
-    $('#acctAbout').addEventListener('click', () => { acctClose(); openAbout($('#acctBtn')); });
+    $('#acctBtn').addEventListener('click', () => { const m = $('#acctMenu'); if (!m.hidden) return acctClose(); ACCT_AT = CUR; acctFold(null); m.hidden = false; document.body.classList.add('acct-open'); $('#acctBtn').setAttribute('aria-expanded', 'true'); themeShow(); m.scrollTop = 0; acctPlace(); });
+    $$('#acctMenu .acct-g').forEach(b => b.addEventListener('click', () => acctFold(b.getAttribute('aria-expanded') === 'true' ? null : b)));
+    window.addEventListener('resize', acctPlace);
     $$('#acctMenu a').forEach(a => a.addEventListener('click', () => acctClose()));
     $('#acctOut').addEventListener('click', () => { acctClose(); $('#signOut').click(); });   // the one Sign out, with everything it asks first
     document.addEventListener('click', e => { if (!(e.target.closest && e.target.closest('.acct'))) acctClose(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#acctMenu').hidden) { e.preventDefault(); acctClose(true); } });
   }
-  function acctClose(focus) { const m = $('#acctMenu'); if (!m || m.hidden) return; m.hidden = true; $('#acctBtn').setAttribute('aria-expanded', 'false'); if (focus) $('#acctBtn').focus(); }
+  function acctClose(focus) { const m = $('#acctMenu'); if (!m || m.hidden) return; m.hidden = true; document.body.classList.remove('acct-open'); $('#acctBtn').setAttribute('aria-expanded', 'false'); if (focus) $('#acctBtn').focus(); }
   // portalChrome: whether the menu shows, and Home's greeting beside it (Home's header is the logo, the greeting and the button)
   function acctSync(on) {
     const home = on && !!$('#pHome'), hi = $('#hdrHi');

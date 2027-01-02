@@ -78,8 +78,9 @@ const seed = () => ({
     expect(rows.length === 3 && /^3 Example Road Pine Hill · Owner Two Updated today \/ Draft$/.test(rows[0]) && /^No address yet no owner yet Updated \d+ \w+( \d{4})? \/ Draft$/.test(rows[1]) && /^7 Practice Lane Dalmore · no owner yet Updated \d+ \w+( \d{4})? \/ Draft$/.test(rows[2]), scheme + ' rows: address, suburb, owner, when, Draft: ' + JSON.stringify(rows));
     expect(await p.$$eval('#apvRows .apv-act', t => t.every(x => x.hidden)), scheme + ' the actions start folded');
     expect(!!(await p.$('#apvNewRow a[data-plink="appraisals/new"]')) && (await p.textContent('#apvNewRow a')) === '+ New', scheme + ' one + New at the top');
-    const libs = await p.$$eval('#apvLibs a', a => a.map(x => x.textContent));
-    expect(libs.join('|') === 'Templates|Questions|Standard documents|Sales library|Market figures|Google reviews|About and contact|Sales report picture' && !(await p.$eval('#apvLibs', d => d.open)), scheme + ' the libraries in one fold, closed: ' + libs.join('|'));
+    // the libraries left the foot of the list for My settings, behind the picture
+    const libs = await p.$$eval('#acctMenu a', a => a.map(x => x.getAttribute('data-plink')));
+    expect(!(await p.$('#apvLibs')) && ['appraisals/templates', 'appraisals/questions', 'appraisals/documents', 'appraisals/sales', 'appraisals/market', 'appraisals/reviews', 'settings/about', 'settings/report-picture'].every(x => libs.includes(x)), scheme + ' no fold of libraries; all of them in My settings: ' + libs.join('|'));
     expect(!(await side(p)), scheme + ' Appraisals list: no sideways scroll at 390');
     const tap = await p.$eval('#apvList [data-apvmore="AV1"]', x => { const r = x.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
     expect(tap[0] >= 44 && tap[1] >= 44, scheme + ' the more button is a full tap target: ' + tap);

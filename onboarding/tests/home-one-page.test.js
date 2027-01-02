@@ -1,7 +1,7 @@
 // Home and the Diary as one page (Tim's drawing, "Build it"), against the mock database, with made-up people and places only. Covers:
 // the menu of five; '' shows the Feed and 'diary' the Diary, the address following the switch, kept through a refresh; the diary's
 // filter cleared on '' and kept on 'diary'; the three tiles, one panel at a time; a run on; the news split off Needs you,
-// and Done redrawing only the feed; the account menu (About, lock, light or dark, Sign out with what it asks), gone in person, outside
+// and Done redrawing only the feed; the account menu (My settings, About, lock, light or dark, Sign out with what it asks), gone in person, outside
 // the portal and on sign-in pages; with no signal; 360, 390, 900, 1000 and 1280 px, light and dark, 44 px targets.
 const path = require('path');
 const K = require('./diary-kit.js'), { ID, AGENT, seed } = K;
@@ -103,21 +103,21 @@ const small = (p, s) => p.$$eval(s, l => l.filter(e => e.getClientRects().length
     expect(await seen(p, '#acctBtn') && await p.textContent('#acctBtn') === 'T' && await p.getAttribute('#acctBtn', 'aria-label') === 'Your menu' && await p.getAttribute('#acctBtn', 'aria-haspopup') === 'true', '3: the round button');
     expect(!(await seen(p, '#signOut')) && !(await seen(p, '#themeBtn')) && !(await seen(p, '#hdrAvatar')), '3: the header\'s own buttons stand aside');
     await p.click('#acctBtn'); expect(await p.getAttribute('#acctBtn', 'aria-expanded') === 'true' && await seen(p, '#acctMenu'), '3: it opens');
-    out.acct = await p.$$eval('#acctMenu > *', l => l.filter(x => !x.hidden).map(x => x.textContent)); expect(JSON.stringify(out.acct) === JSON.stringify(['Lock and sign-in code', 'Claude', 'Dark mode', 'Sign out']), '3: no About with no picture or words: ' + out.acct);
-    expect(!(await small(p, '#acctMenu > *')).length, '3: 44 px rows');
+    out.acct = await p.$$eval('#acctMenu .acct-foot > *', l => l.map(x => x.textContent)); expect(JSON.stringify(out.acct) === JSON.stringify(['About and contact', 'Lock and sign-in code', 'Dark mode', 'Sign out']), '3: About shows with nothing filled in yet: ' + out.acct);
+    expect(await text('#acctMenu .acct-title') === 'My settings' && await p.$$eval('#acctMenu .acct-g', l => l.length) === 4, '3: My settings, four groups');
+    expect(!(await small(p, '#acctMenu :is(a, button)')).length, '3: 44 px rows');
     await p.click('#acctMenu [data-theme-toggle]'); expect(await p.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'dark' && await text('#acctMenu [data-theme-toggle]') === 'Light mode', '3: dark, and the words follow');
     await p.screenshot({ path: path.join(__dirname, 'out', 'home_menu_dark.png') });
     await p.click('#acctMenu [data-theme-toggle]'); expect(await text('#acctMenu [data-theme-toggle]') === 'Dark mode', '3: and light again');
     await p.keyboard.press('Escape'); expect(!(await seen(p, '#acctMenu')) && await p.evaluate(() => document.activeElement.id) === 'acctBtn', '3: Escape shuts it and gives focus back');
-    await p.click('#acctBtn'); await p.click('#d-needs'); expect(!(await seen(p, '#acctMenu')), '3: a tap elsewhere shuts it');
-    await p.click('#acctBtn'); await p.click('#acctMenu a'); await wait(); expect(await k.where() === 'settings/security' && !(await seen(p, '#acctMenu')) && await seen(p, '#acctBtn') && !(await seen(p, '#hdrHi')), '3: the lock page, the menu shut, no greeting off Home');
+    await p.click('#acctBtn'); await p.mouse.click(4, 300); expect(!(await seen(p, '#acctMenu')), '3: a tap elsewhere shuts it');
+    await p.click('#acctBtn'); await p.click('#acctMenu a[data-plink="settings/security"]'); await wait(); expect(await k.where() === 'settings/security' && !(await seen(p, '#acctMenu')) && await seen(p, '#acctBtn') && !(await seen(p, '#hdrHi')), '3: the lock page, the menu shut, no greeting off Home');
     expect(await seen(p, 'header.top .sub-row'), '3: the page name is back off Home');
     await p.click('#acctBtn'); await p.goBack(); await wait(1000); expect(!(await seen(p, '#acctMenu')), '3: moving page shuts it');
     // About, once there is something to show
     await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.site_profile = [{ id: true, name: 'Tim McGuire', licence: '', phone: '', email: '', photo_path: 'profile/made-up.png', about: {}, channels: [] }]; localStorage.setItem('mockdb', JSON.stringify(d)); });
-    await go(''); expect(!!(await p.$('#acctBtn img')), '3: his picture on the button'); await p.click('#acctBtn'); expect(await seen(p, '#acctAbout'), '3: About and contact');
-    await p.click('#acctAbout'); await wait(); expect(await seen(p, '#aboutDlg') && /Tim McGuire/.test(await text('#aboutDlg')), '3: it opens what the picture opened');
-    await p.keyboard.press('Escape'); expect(!(await seen(p, '#aboutDlg')) && await p.evaluate(() => document.activeElement.id) === 'acctBtn', '3: and focus comes back');
+    await go(''); expect(!!(await p.$('#acctBtn img')), '3: his picture on the button'); await p.click('#acctBtn'); await p.click('#acctMenu a[data-plink="settings/about"]'); await wait();
+    expect(await k.where() === 'settings/about' && !!(await p.$('#spPage')) && !(await seen(p, '#acctMenu')) && !(await seen(p, '#aboutDlg')), '3: About and contact goes to its edit page');
     // in person, and the presentation: the header as it always was
     await go('processes/agreement', 1500); expect(!(await seen(p, '#acctBtn')) && await seen(p, '#signOut') && !(await p.evaluate(() => document.body.classList.contains('acct-on'))), '3: not in person');
     // Sign out asks what it asked before

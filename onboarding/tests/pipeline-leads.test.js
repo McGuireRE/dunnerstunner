@@ -41,7 +41,7 @@ const errs = [], out = {};
   await T.go('leads/near/R6', 1600); ok(/This home is not on the map yet/.test(await T.txt('#pnList')) && !(await T.leaks()).length, 'a home with no place says so'); await T.go('leads/near/NOPE', 1000); ok(/didn't open/.test(await T.txt('#main')), 'one not on record says so');
   await T.go('leads/L8', 1000); ok(!(await T.has('a[data-plink^="leads/near"]')), 'a buyer has no What\'s nearby');
   // a database without 107: nothing of it anywhere
-  await p.evaluate(() => localStorage.setItem('mockNo107', '1')); for (const a of ['leads', 'leads/L1', 'properties/P1', 'properties/P4', '']) { await T.go(a, 1500); ok(!(await T.has('[data-plink^="leads/near"], [data-pnwait]:not([hidden]), [data-plink="leads/lockedon"]')) && !/What's nearby/.test(await p.evaluate(() => document.body.innerText)), 'without 107, no What\'s nearby on ' + (a || 'Home')); }
+  await p.evaluate(() => localStorage.setItem('mockNo107', '1')); for (const a of ['leads', 'leads/L1', 'properties/P1', 'properties/P4', '']) { await T.go(a, 1500); ok(!(await T.has('[data-plink^="leads/near"], [data-pnwait]:not([hidden]), #main [data-plink="leads/lockedon"]')) && !/What's nearby/.test(await p.evaluate(() => document.body.innerText)), 'without 107, no What\'s nearby on ' + (a || 'Home')); }
   await T.go('leads/near/R1', 1000); ok(/didn't open/.test(await T.txt('#main')), 'nor by its address'); await T.ctx.close();
 
   // ── Home's Needs you: one line ──

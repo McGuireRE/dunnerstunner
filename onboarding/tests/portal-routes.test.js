@@ -118,6 +118,8 @@ const out = {}; const errs = [];
     'properties/P1/offers/new': async () => (await p.textContent('#stepName')) === 'Offer for a buyer',
     'properties/P1/offers/clauses': async () => !!(await p.$('#drLib')),
     'properties/P1/offers/blank/B1': async () => (await p.textContent('#stepName')) === 'Places on the blank',
+    'settings/offers': async () => !!(await p.$('#ofSet #offKs')),
+    'settings/clauses': async () => !!(await p.$('#drLib')) && !(await p.$('#drLibBack')),
     'properties/P1/offers/O1/draft/D1': async () => (await p.textContent('#stepName')) === 'Draft agreement' && !!(await p.$('#drReview')),
     'people': async () => !!(await p.$('#pPeople')),
     // 059: Leads takes the Processes place in the menu; the old Processes address opens Home, with the two Coming soon items in a fold
@@ -139,7 +141,7 @@ const out = {}; const errs = [];
   };
   // what the menu and up link should be on each: [current menu item, up link] (null: none). In person: no menu and no up link.
   const UP = { '': ['Home', null], 'properties': ['Properties', null], 'properties/P1': ['Properties', 'properties'], 'properties/P1/agreement/A1': ['Properties', 'properties/P1'],
-    'properties/P1/offers/O1/correct': ['Properties', 'properties/P1/offers/O1'], 'properties/P1/offers/clauses': ['Properties', 'properties/P1/offers'], 'properties/P1/offers/blank/B1': ['Properties', 'properties/P1/offers'], 'properties/P1/offers/O1/draft/D1': ['Properties', 'properties/P1/offers/O1'], 'processes/inspection': [null, ''], 'processes/first-visit': [null, ''],
+    'properties/P1/offers/O1/correct': ['Properties', 'properties/P1/offers/O1'], 'properties/P1/offers/clauses': ['Properties', 'properties/P1/offers'], 'properties/P1/offers/blank/B1': ['Properties', 'properties/P1/offers'], 'properties/P1/offers/O1/draft/D1': ['Properties', 'properties/P1/offers/O1'], 'processes/inspection': [null, ''], 'processes/first-visit': [null, ''], 'settings/offers': [null, ''], 'settings/clauses': [null, ''],
     'people': ['People', null], 'processes': ['Home', null], 'leads': ['Prospecting', null], 'leads/new': ['Prospecting', 'leads'], 'diary': ['Home', null], 'diary/new': ['Home', null], 'properties/P2/agreement/A2/edit': 'inperson', 'properties/P2/agreement/new': 'inperson', 'processes/agreement': 'inperson' };
   out.direct = {};
   for (const [addr, check] of Object.entries(T)) {
