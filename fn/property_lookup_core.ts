@@ -310,6 +310,51 @@ export function dccMatch(asked: unknown, rowsIn: any[]): { certain: any[]; offer
   };
   return { certain: offered.filter(sure).map((x) => x.r), offer: offered.slice(0, 5).map((x) => x.r), blank: fits.length > good.length, unit: t.unit };
 }
+// ── the doors of one street (new listings, LISTINGS-PLAN.md): the house numbers the council's rating records have on the street of an address, and nothing
+// else of them: only Formatted_address is asked for, so no owner and no value ever comes here. Dunedin only.
+export const DOORS_PAGE = 300, DOORS_MAX = 600;
+export type DoorNo = { n: string; to?: string; flats?: number };   // flats: how many records share the number (a building is one door); to: "36-38" is one door
+// the street's own words, its type left out, so "Sample St" and "Sample Street" are both found. "St"/"Saint", "Mt"/"Mount" by their first letter, an apostrophe by anything
+export function doorsWhere(asked: unknown): string | null {
+  const t = typedParts(asked); if (!t) return null;
+  const w = t.dir ? t.street.slice(0, -1) : t.street.slice(), keep = w.length > 1 && TYPE_WORDS[w[w.length - 1]] ? w.slice(0, -1) : w;
+  const marks = new Map(((String(asked ?? "").toUpperCase().replace(/\u2019/g, "'").match(/[A-Z]+'[A-Z]+/g)) || []).map((x) => [x.replace(/'/g, ""), x.replace(/'/g, "%")]));
+  const pat = keep.map((x) => (x === "ST" || x === "SAINT" ? "S%" : x === "MT" || x === "MOUNT" ? "M%" : marks.get(x) || x)).join(" ");
+  return /^[A-Z0-9% ]+$/.test(pat) && /[A-Z0-9]{2}/.test(pat) ? `Formatted_address LIKE '% ${pat}%'` : null;
+}
+export const doorsUrl = (where: string, offset: number) => `${DCC}/Rates/FeatureServer/0/query?${new URLSearchParams({ where, outFields: "Formatted_address", returnGeometry: "false", orderByFields: "Formatted_address", resultOffset: String(offset), resultRecordCount: String(DOORS_PAGE), f: "json" })}`;
+// the records on that very street and in that very place. The same street name somewhere else is never mixed in: a suburb of the city is written "Dunedin" by the
+// council, a township by its own name (Saint Kilda either way). With no place given, or one the council doesn't know, only when every record is in one place
+export function streetDoors(asked: unknown, addresses: unknown[]): { doors: DoorNo[]; unsure: boolean } {
+  const t = typedParts(asked); if (!t) return { doors: [], unsure: false };
+  const fits = addresses.map((a) => {
+    const toks = addrTokens(a).flat(); if (!/^\d+[A-Z]?$/.test(toks[0] || "")) return null;
+    const to = /^\d+[A-Z]?$/.test(toks[1] || "") ? toks[1] : undefined, f = rowFit({ ...t, number: toks[0] }, [toks[0], ...toks.slice(to ? 2 : 1)].join(" "));
+    return f ? { n: toks[0], to, ...f } : null;
+  }).filter((x): x is { n: string; to: string | undefined; place: string; dirLed: boolean } => !!x);
+  const far = (p: string) => t.locs.length > 0 && t.locs.includes(p), known = t.locs.filter((l) => CITY_SUBURBS.has(l) || COUNCIL_PLACES.has(l)), places = new Set(fits.filter((x) => !x.dirLed).map((x) => x.place));
+  if (!known.length && (places.size > 1 || t.farPost)) return { doors: [], unsure: true };
+  const mine = fits.filter((x) => far(x.place) || (!x.dirLed && (known.length ? x.place === "DUNEDIN" && known.every((l) => CITY_SUBURBS.has(l)) : true)));
+  const by = new Map<string, DoorNo & { c: number }>();
+  for (const x of mine) { const d = by.get(x.n); if (d) { d.c++; if (x.to && !d.to) d.to = x.to; } else by.set(x.n, { n: x.n, c: 1, ...(x.to ? { to: x.to } : {}) }); }
+  const key = (n: string) => [parseInt(n, 10), n.replace(/^\d+/, "")] as const;
+  return { unsure: false, doors: [...by.values()].map(({ c, ...d }) => (c > 1 ? { ...d, flats: c } : d)).sort((a, b) => { const p = key(a.n), q = key(b.n); return p[0] - q[0] || (p[1] < q[1] ? -1 : p[1] > q[1] ? 1 : 0); }) };
+}
+// status: ok; none (no such street in the records); unsure (the name is in more than one place and the address doesn't say which); or, with ok false, why nothing answered
+// cut: there were more records than are read, so some numbers may be missing
+export async function doors(address: string, deps: Deps) {
+  const where = doorsWhere(address); if (!where) return { ok: true, status: "none", doors: [] as DoorNo[] };
+  const got: unknown[] = [], t0 = Date.now(), end = t0 + (deps.deadlineMs ?? DEADLINE_MS); let more = true;
+  while (more && got.length < DOORS_MAX) {
+    const left = end - Date.now(); if (left <= 0) return { ok: false, status: "timeout" };
+    const r = await getJson(doorsUrl(where, got.length), { ...deps, timeoutMs: Math.min(deps.timeoutMs ?? CALL_TIMEOUT_MS, left) });
+    if (!r.ok) return { ok: false, status: r.error === "timeout" ? "timeout" : "unavailable" };
+    const rows = attrs(r.data); got.push(...rows.map((a) => a.Formatted_address));
+    more = rows.length > 0 && (r.data?.exceededTransferLimit === true || rows.length >= DOORS_PAGE);
+  }
+  const s = streetDoors(address, got);
+  return { ok: true, status: s.unsure ? "unsure" : s.doors.length ? "ok" : "none", doors: s.doors, ...(more ? { cut: true } : {}) };
+}
 export const DCC_FOUND_INFO = "The Otago Regional Council's address finder is not answering, so this was found by house number and street in the Dunedin City Council's rating records. Check the address above is the right one.";
 export const DCC_NO_ORC_INFO = "The regional council's own rates and its copy of the valuation are not shown while its server is not answering.";
 export const DCC_CHOOSE_INFO = "The Otago Regional Council's address finder is not answering, so these are the Dunedin City Council's rating records for that house number and street.";

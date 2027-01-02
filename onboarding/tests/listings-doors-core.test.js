@@ -1,0 +1,24 @@
+// The doors round a listing (src/doors-core.js): which 20 or 30, and the order to walk them. Invented numbers only.
+const assert = require('assert'), D = require('../src/doors-core.js'), out = {}, errs = [], eq = assert.deepStrictEqual;
+const t = (name, f) => { try { f(); out[name] = 'ok'; } catch (e) { errs.push(name + ': ' + e.message); } };
+const st = (a, b, skip) => { const r = []; for (let i = a; i <= b; i++) if (!(skip || []).includes(i)) r.push({ n: String(i) }); return r; }, ns = l => l.map(d => d.n).join(' ');
+
+t('the 20: 5 either side, 5 each way over the road', () => { const r = D.pick('40', st(1, 99), 20); eq(ns(r.own), '30 32 34 36 38 42 44 46 48 50'); eq(ns(r.over), '31 33 35 37 39 41 43 45 47 49'); eq(r.walk.length, 20); eq(r.home, { n: '40', side: 'own' }); });
+t('the 30: 5 either side, 10 each way over the road', () => { const r = D.pick('40', st(1, 99), 30); eq(r.own.length, 10); eq(ns(r.over), '21 23 25 27 29 31 33 35 37 39 41 43 45 47 49 51 53 55 57 59'); eq(r.walk.length, 30); });
+t('walked up one side and back down the other', () => { const r = D.pick('40', st(1, 99), 20); eq(ns(r.walk), '30 32 34 36 38 42 44 46 48 50 49 47 45 43 41 39 37 35 33 31'); assert(r.walk.slice(0, 10).every(d => d.side === 'own') && r.walk.slice(10).every(d => d.side === 'over')); });
+t('the start of a street: fewer doors, and the other way is not made longer', () => { const r = D.pick('4', st(1, 99), 20); eq(ns(r.own), '2 6 8 10 12 14'); eq(ns(r.over), '1 3 5 7 9 11 13'); });
+t('the end of a street', () => { const r = D.pick('98', st(1, 99), 20); eq(ns(r.own), '88 90 92 94 96'); eq(ns(r.over), '89 91 93 95 97 99'); });
+t('missing numbers are stepped over', () => { const r = D.pick('40', st(1, 99, [38, 42, 41, 39]), 20); eq(ns(r.own), '28 30 32 34 36 44 46 48 50 52'); eq(ns(r.over), '29 31 33 35 37 43 45 47 49 51'); });
+t('letters are doors of their own, in order', () => { const r = D.pick('40', st(30, 50).concat({ n: '38A' }, { n: '40A' }, { n: '40b' }, { n: '41A' }), 20); eq(ns(r.own), '32 34 36 38 38A 40A 40B 42 44 46'); eq(ns(r.over), '31 33 35 37 39 41 41A 43 45 47'); });
+t('a home with a letter', () => { const r = D.pick('40a', st(30, 50).concat({ n: '40A' }, { n: '40B' }), 20); eq(ns(r.own), '32 34 36 38 40 40B 42 44 46 48'); eq(r.home.n, '40A'); });
+t('a home that is not on the list is still counted from', () => { const r = D.pick('40', st(1, 99, [40]), 20); eq(ns(r.own), '30 32 34 36 38 42 44 46 48 50'); eq(r.home, null); });
+t('numbers that don\'t face each other: over the road is counted from the nearest to it', () => { const r = D.pick('40', st(2, 60).filter(d => +d.n % 2 === 0).concat([{ n: '1' }, { n: '3' }, { n: '5' }, { n: '61' }, { n: '63' }]), 20); eq(ns(r.over), '1 3 5 61 63'); });
+t('a park over the road: none there', () => { const r = D.pick('40', st(2, 80).filter(d => +d.n % 2 === 0), 20); eq(r.over, []); eq(r.walk.length, 10); });
+t('a street numbered in one run on its one side: both groups are the nearest', () => { const r = D.pick('12', st(1, 30), 20); eq(r.walk.map(d => +d.n).sort((a, b) => a - b).join(' '), '2 3 4 5 6 7 8 9 10 11 13 14 15 16 17 18 19 20 21 22'); });
+t('a corner: only the numbers it was given', () => { const r = D.pick('1', st(1, 9), 20); eq(ns(r.own), '3 5 7 9'); eq(ns(r.over), '2 4 6 8'); });
+t('flats are one door, with how many', () => { const r = D.pick('40', [{ n: '38', flats: 6 }, { n: '42', flats: 1 }, { n: '42', flats: 3 }], 20); eq(r.own, [{ n: '38', flats: 6, side: 'own' }, { n: '42', side: 'own' }]); });
+t('a range is one door, and a home inside one is not its own neighbour', () => { const L = [{ n: '34' }, { n: '36', to: '38' }, { n: '42' }, { n: '37' }]; eq(D.pick('34', L, 20).own[0], { n: '36', to: '38', side: 'own' }); const r = D.pick('38', L, 20); eq(ns(r.own), '34 42'); eq(r.home.n, '36'); });
+t('nothing useful in, nothing out', () => { for (const r of [D.pick('x', st(1, 9), 20), D.pick('4', null, 20), D.pick('4', [{ n: 'Lot' }, {}, null], 20), D.pick('4', st(1, 9), 25), D.guess('', 20)]) eq(r.walk, []); });
+t('a guess: odd and even from its own number, none below 1', () => { const r = D.guess('4A', 20); eq(ns(r.own), '2 6 8 10 12 14'); eq(ns(r.over), '1 3 5 7 9 11 13'); eq(D.guess('40', 30).walk.length, 30); });
+t('reading an address', () => { const p = a => { const r = D.parse(a); return r && r.n + '|' + r.street; }; eq(['40 Sample Street, Kenmure', '40a Sample Street', '2/40 Sample Street', 'Flat 2, 40B Sample Street', 'Unit 3 40 Sample Street', '36-38 Sample Street', '36 \u2013 38 Sample Street', 'Sample Street', '', '0 Sample Street'].map(p), ['40|Sample Street', '40A|Sample Street', '40|Sample Street', '40B|Sample Street', '40|Sample Street', '36|Sample Street', '36|Sample Street', null, null, null]); });
+console.log(JSON.stringify({ out, errs }, null, 1));

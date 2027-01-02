@@ -198,6 +198,8 @@ __MIGRATION__
   j := public.agent_door_marks(h1, array['36 Rbell Street', '36A Rbell Street', '36B Rbell Street']); CHECK('36A''s mark is 36A''s when it is a door here', j->0->>'out' = 'false' and j->1->>'out' = 'true' and j->2->>'out' = 'false');
   j := public.agent_door_marks(h1, array['36B Rbell Street']); CHECK('and every door of that number''s when it isn''t', j->0->>'out' = 'true');
 
+  j := public.agent_door_marks(h1, array['16-20 Rbell Street', '14-16 Rbell Street']); CHECK('a door that is a range has every number in it', j->0->>'out' = 'true' and j->1->>'out' = 'false');
+
   -- ── what he knows ──
   insert into public.properties (address, profile_only) values ('34 Rbell Street, Maori Hill', true) returning id into x; insert into public.crm_contacts (display_name, first_name) values ('Patty Rbmet', 'Patty') returning id into c; insert into public.crm_property_links (contact_id, property_id, role) values (c, x, 'owner');
   insert into public.crm_communications (channel, direction, occurred_at, subject, source, client_key, met) values ('door_knock', 'out', now() - interval '60 days', 'Met', 'portal', 'rb-met-key-34', '{"place":"34 Rbell Street, Maori Hill"}') returning id into w; insert into public.crm_communication_links (communication_id, contact_id, property_id) values (w, c, x);

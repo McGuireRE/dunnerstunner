@@ -10,13 +10,16 @@
 //                       { mode: "tenure", address }   117: only how a comparable's land is owned (LINZ), for the appraisal's comparison.
 //                       Nothing kept here: the page files a certain answer with agent_comp_tenure, as Tim. { ok, status: "found", tenure }, or
 //                       { ok, status: "check", why } for Tim to say (why: address, unit, mixed, other, none), or ok false when nothing answered.
+//                       { mode: "doors", address }    the house numbers on that street in the Dunedin City Council's rating records, for a door
+//                       knock round a listing (LISTINGS-PLAN.md): { ok, status, doors: [{ n, to?, flats? }], cut? }. Numbers only, never an owner or a
+//                       value, and nothing kept. ok false when the council didn't answer: the page then offers plain numbers, marked as a guess.
 // A lookup reuses a stored one for the same address (and the same choice of address and unit) less than 30 days old, unless Tim
 // asks to look again (fresh). However asked, the same address is fetched from the councils at most once a minute: a repeat within
 // the minute gets the stored answer. Every fresh lookup is saved, so the page and agent_council_accept work from what was stored.
 // finder ("orc" or "dcc", 15 Dec 2026): which address finder's list a candidate or unit choice came from; part of "the same choices".
 // A lookup found the second way (finder "dcc", the regional council's address finder not answering) is reused only by the
 // once-a-minute rule, never by the 30-day one, so a later look tries the regional council again.
-import { health, lookup, suggest, type FinderMemo, type Route } from "./property_lookup_core.ts";
+import { doors, health, lookup, suggest, type FinderMemo, type Route } from "./property_lookup_core.ts";
 
 export type Stored = { id: string; created_at: string; status: string; property_id: string | null; result: any };
 export type HandlerDeps = {
@@ -87,6 +90,11 @@ export function makeHandler(d: HandlerDeps) {
 
       const body: any = await req.json().catch(() => ({}));
       if (body.mode === "suggest") return json(await suggest(String(body.text || ""), { fetch: d.fetch, routes: d.routes, routeMemo }));
+      if (body.mode === "doors") {
+        const address = String(body.address || "").replace(/\s+/g, " ").trim();
+        if (address.length < 3 || address.length > 300) return json({ error: "Add the address" }, 400);
+        return json(await doors(address, { fetch: d.fetch, routes: d.routes, routeMemo }));
+      }
       if (body.mode === "tenure") {
         const address = String(body.address || "").replace(/\s+/g, " ").trim();
         if (address.length < 3 || address.length > 300) return json({ error: "Add the address" }, 400);

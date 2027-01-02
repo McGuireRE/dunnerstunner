@@ -298,9 +298,9 @@ begin
   if y is not null then if y > x and y - x <= 20 then nums := array(select generate_series(x, y)); else nums := array[y, x]; letter := coalesce(nullif(m[4], ''), letter); end if; end if;
 end $$;
 
-create function public.door_fits(m_nums int[], m_letter text, m_street text, d_num int, d_letter text, d_street text, p_all text[]) returns boolean language sql immutable set search_path to 'public' as $$
-  select m_street <> '' and d_num = any (m_nums) and (m_street = d_street or starts_with(m_street, d_street || ' ') or starts_with(d_street, m_street || ' '))
-    and (m_letter = d_letter or not (d_num || m_letter) = any (p_all)) $$;
+create function public.door_fits(m_nums int[], m_letter text, m_street text, d_nums int[], d_letter text, d_street text, p_all text[]) returns boolean language sql immutable set search_path to 'public' as $$
+  select m_street <> '' and d_nums && m_nums and (m_street = d_street or starts_with(m_street, d_street || ' ') or starts_with(d_street, m_street || ' '))
+    and (m_letter = d_letter or not exists (select 1 from unnest(d_nums) q(n) where q.n = any (m_nums) and (q.n || m_letter) = any (p_all))) $$;
 
 create function public.door_person_no(p_contact uuid) returns boolean language plpgsql stable security definer set search_path to 'public' as $$
 declare k uuid := coalesce(public.person_kept(p_contact), p_contact); c public.crm_contacts;
@@ -317,7 +317,7 @@ declare res jsonb := '[]'; sb text := public.sales_suburb_norm(p_suburb); al tex
 begin
   if p_doors is null or cardinality(p_doors) = 0 then return res; end if;
   if cardinality(p_doors) > 60 then raise exception 'Too many doors at once'; end if;
-  select array_agg(d.nums[1] || d.letter), '(^|[^0-9])(' || string_agg(distinct d.nums[1]::text, '|') || ')([^0-9]|$)|[0-9]\s*[-–—‑]\s*[0-9]' into al, near from unnest(p_doors) u(a), public.door_read(u.a) d where d.nums <> '{}';
+  select array_agg(distinct q.n || d.letter), '(^|[^0-9])(' || string_agg(distinct q.n::text, '|') || ')([^0-9]|$)|[0-9]\s*[-–—‑]\s*[0-9]' into al, near from unnest(p_doors) u(a), public.door_read(u.a) d, unnest(d.nums) q(n);
   if al is null then raise exception 'Check the house numbers'; end if;
   with place as materialized (
       select 'home' as what, p.id, p.address as a, '' as s from public.properties p where p.address ~ near
@@ -329,7 +329,7 @@ begin
       union all select 'knock', k.id, k.address, g.suburb from public.door_knocks k join public.door_runs g on g.id = k.run_id where k.address ~ near),
     door as (select u.o, d.* from unnest(p_doors) with ordinality u(a, o), public.door_read(u.a) d where d.nums <> '{}')
   select coalesce(jsonb_agg(jsonb_build_object('o', door.o, 'what', place.what, 'id', place.id, 'here', z.s = '' or sb = '' or z.s = sb)), '[]') into hits
-    from place cross join lateral public.door_read(place.a) m join door on public.door_fits(m.nums, m.letter, m.street, door.nums[1], door.letter, door.street, al)
+    from place cross join lateral public.door_read(place.a) m join door on public.door_fits(m.nums, m.letter, m.street, door.nums, door.letter, door.street, al)
       cross join lateral (select public.sales_suburb_norm(coalesce(nullif(place.s, ''), public.appraisal_addr_parts(place.a)->>'suburb')) s) z where m.nums <> '{}';
   select coalesce(jsonb_agg(jsonb_build_object('id', q.id, 'f', to_jsonb(q.f))), '[]') into mk from (
     select s.id, s.folds f from public.outreach_stops s where s.lifted_at is null
@@ -807,6 +807,8 @@ end $grants$;
   -- 36 with 36A a door of its own: the mark is only 36A's
   j := public.agent_door_marks(h1, array['36 Rbell Street', '36A Rbell Street', '36B Rbell Street']); if coalesce(( j->0->>'out' = 'false' and j->1->>'out' = 'true' and j->2->>'out' = 'false'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('36A''s mark is 36A''s when it is a door here'); end if;
   j := public.agent_door_marks(h1, array['36B Rbell Street']); if coalesce(( j->0->>'out' = 'true'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and every door of that number''s when it isn''t'); end if;
+
+  j := public.agent_door_marks(h1, array['16-20 Rbell Street', '14-16 Rbell Street']); if coalesce(( j->0->>'out' = 'true' and j->1->>'out' = 'false'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a door that is a range has every number in it'); end if;
 
   -- ── what he knows ──
   insert into public.properties (address, profile_only) values ('34 Rbell Street, Maori Hill', true) returning id into x; insert into public.crm_contacts (display_name, first_name) values ('Patty Rbmet', 'Patty') returning id into c; insert into public.crm_property_links (contact_id, property_id, role) values (c, x, 'owner');

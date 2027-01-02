@@ -334,9 +334,9 @@ end $$;
 
 -- is this mark's address this door? The street the same, or one the start of the other ("sample st" and "sample st kenmure", a suburb with no comma). A flat is
 -- its building's door. A letter that is a door of its own here (36A beside 36) is only that door; one that isn't is the number's
-create function public.door_fits(m_nums int[], m_letter text, m_street text, d_num int, d_letter text, d_street text, p_all text[]) returns boolean language sql immutable set search_path to 'public' as $$
-  select m_street <> '' and d_num = any (m_nums) and (m_street = d_street or starts_with(m_street, d_street || ' ') or starts_with(d_street, m_street || ' '))
-    and (m_letter = d_letter or not (d_num || m_letter) = any (p_all)) $$;
+create function public.door_fits(m_nums int[], m_letter text, m_street text, d_nums int[], d_letter text, d_street text, p_all text[]) returns boolean language sql immutable set search_path to 'public' as $$
+  select m_street <> '' and d_nums && m_nums and (m_street = d_street or starts_with(m_street, d_street || ' ') or starts_with(d_street, m_street || ' '))
+    and (m_letter = d_letter or not exists (select 1 from unnest(d_nums) q(n) where q.n = any (m_nums) and (q.n || m_letter) = any (p_all))) $$;
 
 -- may this person's door be knocked? No, when any record that is them is marked, has died, is LockedOn's mark or a question about it, or has a stop on them
 create function public.door_person_no(p_contact uuid) returns boolean language plpgsql stable security definer set search_path to 'public' as $$
@@ -356,7 +356,7 @@ declare res jsonb := '[]'; sb text := public.sales_suburb_norm(p_suburb); al tex
 begin
   if p_doors is null or cardinality(p_doors) = 0 then return res; end if;
   if cardinality(p_doors) > 60 then raise exception 'Too many doors at once'; end if;
-  select array_agg(d.nums[1] || d.letter), '(^|[^0-9])(' || string_agg(distinct d.nums[1]::text, '|') || ')([^0-9]|$)|[0-9]\s*[-–—‑]\s*[0-9]' into al, near from unnest(p_doors) u(a), public.door_read(u.a) d where d.nums <> '{}';
+  select array_agg(distinct q.n || d.letter), '(^|[^0-9])(' || string_agg(distinct q.n::text, '|') || ')([^0-9]|$)|[0-9]\s*[-–—‑]\s*[0-9]' into al, near from unnest(p_doors) u(a), public.door_read(u.a) d, unnest(d.nums) q(n);
   if al is null then raise exception 'Check the house numbers'; end if;
   -- every address the portal holds that could be one of these doors, and which door it is
   with place as materialized (
@@ -369,7 +369,7 @@ begin
       union all select 'knock', k.id, k.address, g.suburb from public.door_knocks k join public.door_runs g on g.id = k.run_id where k.address ~ near),
     door as (select u.o, d.* from unnest(p_doors) with ordinality u(a, o), public.door_read(u.a) d where d.nums <> '{}')
   select coalesce(jsonb_agg(jsonb_build_object('o', door.o, 'what', place.what, 'id', place.id, 'here', z.s = '' or sb = '' or z.s = sb)), '[]') into hits
-    from place cross join lateral public.door_read(place.a) m join door on public.door_fits(m.nums, m.letter, m.street, door.nums[1], door.letter, door.street, al)
+    from place cross join lateral public.door_read(place.a) m join door on public.door_fits(m.nums, m.letter, m.street, door.nums, door.letter, door.street, al)
       cross join lateral (select public.sales_suburb_norm(coalesce(nullif(place.s, ''), public.appraisal_addr_parts(place.a)->>'suburb')) s) z where m.nums <> '{}';
   -- whose name is marked, wherever they live: each stop's, anybody marked who no sweep has put a stop on yet, and LockedOn's marked rows still waiting
   select coalesce(jsonb_agg(jsonb_build_object('id', q.id, 'f', to_jsonb(q.f))), '[]') into mk from (
