@@ -126,6 +126,13 @@ export function tell(tool: string, a: Answer): { text: string; bad: boolean } {
   if (r.ask) return { text: `Nothing filed yet. ${r.ask} ${DATA}${JSON.stringify(r.could_be)}`, bad: false };
   if (tool === "photo_link") return { text: `Give Tim this link to tap. It opens ${r.place || "that home"} on his portal, ready for photos: ${PORTAL}/properties/${r.home}/photos`, bad: false };
   if (!r.kind) return { text: DATA + JSON.stringify(r), bad: false };
+  // a listing alert (141): how many, and nothing else. Its homes' words came from an email, so none are said back
+  if (r.kind === "listings") {
+    const miss = Number(r.missing) > 0 ? ` ${r.missing} more were not in the email: Tim sees that on his Home.` : "";
+    if (tool === "undo") return { text: r.already ? "That email's homes were taken back already. Nothing else was changed." : "Undone: that email's homes are off Tim's list, but any he had touched stay.", bad: false };
+    if (r.already) return { text: "That email was filed before, so nothing was added.", bad: false };
+    return { text: `Filed: ${r.new} new, ${r.known} already there.${miss} (filing ${r.id})`, bad: false };
+  }
   const on = about(r), id = ` (filing ${r.id})`, was = r.already ? "That was already filed a moment ago, so it is there once. " : "";
   if (tool === "undo") {
     const b = r.before_it as Row | undefined;

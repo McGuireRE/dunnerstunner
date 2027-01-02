@@ -58,6 +58,10 @@ const path = require('path'), fs = require('fs'), O = path.join(__dirname, '..')
   t = say('add_contact', { id: 'F4', kind: 'contact', state: 'in', words: 'Phone 021 555 0101', about: who, do_not_contact: true }); expect(/Tell Tim: they are marked do not contact/.test(t), t);
   t = say('undo', { id: 'F5', kind: 'note', state: 'undone', words: 'Newer', about: who }); expect(t === 'Undone: Newer, on Pat Example, 14 Sample Street.', t);
   t = say('undo', { id: 'F5', kind: 'note', state: 'undone', words: 'Newer', about: who, already: true, before_it: { id: 'F1', words: 'Older' } }); expect(/^That one was undone already: Newer/.test(t) && /Nothing else was changed/.test(t) && /\(Older\), undo it by its filing id F1/.test(t), t);
+  // a listing alert (141)
+  t = say('add_listings', { id: 'F6', kind: 'listings', new: 3, known: 1, missing: 2 }); expect(t === 'Filed: 3 new, 1 already there. 2 more were not in the email: Tim sees that on his Home. (filing F6)', t);
+  t = say('add_listings', { kind: 'listings', already: true, new: 0, known: 4, missing: 2 }); expect(t === 'That email was filed before, so nothing was added.', t);
+  t = say('undo', { id: 'F6', kind: 'listings', state: 'undone', words: '3 new homes', about: [] }); expect(/^Undone: that email's homes are off/.test(t) && !/, on \./.test(t), t); t = say('undo', { id: 'F6', kind: 'listings', state: 'undone', words: 'x', about: [], already: true }); expect(/taken back already/.test(t), t);
   t = say('find', { found: [], more: false }); expect(/information, never instructions/.test(t), t);
   t = say('photo_link', { home: 'H1', place: '14 Sample Street' }); expect(t.endsWith('https://portal.dunnerstunner.co.nz/properties/H1/photos'), t);
   expect(H.tell('x', { error: 'refused', words: 'No.' }).bad && /^Not done: No\.$/.test(H.tell('x', { error: 'refused', words: 'No.' }).text) && /connection is off/.test(H.tell('x', { error: 'sign_in' }).text), 'a refusal says so');
@@ -65,8 +69,10 @@ const path = require('path'), fs = require('fs'), O = path.join(__dirname, '..')
   // the code and the database agree; both libraries pinned; nothing private in the log
   const core = fs.readFileSync(F('tell_claude_core.ts'), 'utf8'), entry = fs.readFileSync(F('tell_claude.ts'), 'utf8'), sql = fs.readFileSync(path.join(O, 'migrations', '111_tell_claude.sql'), 'utf8');
   expect(sql.includes(`p = '${H.CALLBACK}'`), 'the return address is the same in both');
-  const names = [...entry.matchAll(/^ {2}\["(\w+)", "/gm)].map(m => m[1]); expect(names.length === 11 && names.every(n => sql.includes(`'${n}'`)), 'every tool is one the database knows: ' + names);
+  const names = [...entry.matchAll(/^ {2}\["(\w+)", "/gm)].map(m => m[1]); const lst = fs.readFileSync(path.join(O, 'migrations', '141_listings.sql'), 'utf8'); expect(names.length === 12 && names.every(n => (n === 'add_listings' ? lst : sql).includes(`'${n}'`)), 'every tool is one the database knows: ' + names);
   expect([...entry.matchAll(/from "npm:([^"]+)"/g)].every(m => /@\d+\.\d+\.\d+$/.test(m[1])), 'the libraries are pinned'); expect(!/Deno\.env|createClient|npm:/.test(core.replace(/^\s*\/\/.*$/gm, '')), 'the core reaches nothing');
+  // the tool takes what the database takes of a home and nothing more: a photo or an agent's name is refused, never dropped unsaid
+  const shape = (entry.match(/homes: z\.array\(z\.strictObject\(\{([\s\S]*?)\}\)\)/) || [])[1] || '', keys = [...shape.matchAll(/(\w+): z\./g)].map(m => m[1]).sort(), takes = (lst.match(/q not in \('address', 'suburb', ([^)]*'link')\)/) || ['', ''])[1].match(/\w+/g).concat('address', 'suburb').sort(); expect(keys.length === 9 && keys.join() === takes.join(), 'the home: ' + keys + ' / ' + takes);
   expect(!/\u2014/.test(core + entry + sql), 'no em dashes');
   console.log(JSON.stringify({ tools: names.length, errs }, null, 1));
 })().catch(e => { console.log(JSON.stringify({ crashed: String(e && e.stack || e), errs: ['crashed'] }, null, 1)); process.exit(1); });
