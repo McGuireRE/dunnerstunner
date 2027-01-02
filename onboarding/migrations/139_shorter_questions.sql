@@ -124,21 +124,23 @@ end $f$;
 
 -- what is asked of a v 2 set, and all a seller is ever given: the same rule as ASK.face2
 create function public.ask_face2(p jsonb, p_tim boolean) returns jsonb language plpgsql immutable set search_path = public as $f$
-declare s constant jsonb := public.ask_set2(p); q jsonb; o jsonb; nx text; n text; on1 jsonb; i int := 0; qs jsonb := '[]'::jsonb; who jsonb := '[]'::jsonb; sign jsonb := '[]'::jsonb; gone text[] := '{}'; still boolean := false; st int := 0; lat boolean;
+declare s constant jsonb := public.ask_set2(p); q jsonb; o jsonb; nx text; n text; on1 jsonb; qs jsonb := '[]'::jsonb; who jsonb := '[]'::jsonb; sign jsonb := '[]'::jsonb; gone text[] := '{}'; still boolean := false; st int := 0; lat boolean;
 begin
   if s->>'mode' = 'none' then return jsonb_build_object('v', 2, 'mode', 'none', 'still', false, 'qs', '[]'::jsonb); end if;
   select coalesce(jsonb_agg(e order by z), '[]'::jsonb) into on1 from jsonb_array_elements(s->'qs') with ordinality as a(e, z) where e->'off' = 'false'::jsonb;
   for q in select e from jsonb_array_elements(on1) with ordinality as a(e, z) order by z loop
-    i := i + 1;
     if q->>'gate' = 'others' then st := greatest(st, case q->>'key' when 'pri_o_liked' then 1 when 'pri_o_fair' then 2 when 'pri_o_decide' then 2 else 0 end); end if;
     continue when q->>'key' = any(gone);
-    nx := coalesce((select e->>'key' from jsonb_array_elements(on1) with ordinality as a(e, z) where z > i and e->'gate' = q->'gate' order by z limit 1), '');
+    -- what "Then skip the next question" skips: the one straight after it in his list, on or off. Never who's here, or signing (ASK.skipsTo)
+    nx := ''; if q->>'type' = 'choice' and q->'choices' @> '[{"n":"skip"}]'::jsonb then
+      nx := coalesce((select case when x.e->'off' = 'false'::jsonb and x.e->>'type' <> 'who' and not (x.e->>'type' = 'choice' and x.e->'choices' @> '[{"n":"later"}]'::jsonb) then x.e->>'key' else '' end
+        from jsonb_array_elements(s->'qs') with ordinality as x(e, z), jsonb_array_elements(s->'qs') with ordinality as me(e, z) where me.e->'key' = q->'key' and x.z > me.z and x.e->'gate' = q->'gate' order by x.z limit 1), ''); end if;
     n := case when q ? 'known' then coalesce((select c->>'n' from jsonb_array_elements(q->'choices') c where q->>'type' = 'choice' and c->>'t' = q->'known'->>'pick'), 'go') else '' end;
     if n = 'skip' and nx <> '' then gone := gone || nx; end if; if n = 'others' then still := true; end if;
     continue when q ? 'known' and n <> 'later';
     lat := q->>'type' = 'choice' and q->'choices' @> '[{"n":"later"}]'::jsonb;
     o := jsonb_build_object('key', q->'key', 'gate', q->'gate', 'step', case when q->>'gate' = 'others' then st else 0 end, 'lead', q->'lead', 'text', q->'text', 'type', q->'type', 'choices', (select coalesce(jsonb_agg(c - 'm' order by z), '[]'::jsonb) from jsonb_array_elements(q->'choices') with ordinality as a(c, z)),
-      'other', q->'other', 'must', q->'must', 'again', q->'again', 'skips', case when q->>'type' = 'choice' and q->'choices' @> '[{"n":"skip"}]'::jsonb then nx else '' end, 'keep', q->>'type' = 'who');
+      'other', q->'other', 'must', q->'must', 'again', q->'again', 'skips', nx, 'keep', q->>'type' = 'who');
     if n = 'later' then o := o || jsonb_build_object('gate', 'fee', 'step', 0, 'lead', case when q->>'again' <> '' then q->'again' else q->'lead' end); end if;
     if not coalesce(p_tim, false) and (q->>'type' = 'who' or (q->>'key' = 'pri_close' and lat)) then
       o := o || '{"gate":"fee","step":0,"keep":true}'::jsonb || coalesce(q->'link', '{}'::jsonb); if q->>'type' = 'who' then who := who || jsonb_build_array(o); else sign := sign || jsonb_build_array(o); end if;
@@ -171,7 +173,7 @@ begin$a$),
     ('public.ask_answer(jsonb,jsonb)', '', $b$'FM999,999,999')); end if;
     end if;$b$, $a$'FM999,999,999')); end if;
     end if;
-    m := left(case when jsonb_typeof(v->'more') = 'string' then btrim(v->>'more', E' \t\n\r') else '' end, 2000);   -- 139: a few words beside the figure
+    m := left(case when jsonb_typeof(v->'more') = 'string' then btrim(v->>'more', E' \t\n\r') else '' end, 1900);   -- 139: a few words beside the figure
     if m <> '' then o := o || jsonb_build_object('more', m, 'text', coalesce(o->>'text' || '. ', '') || m); end if;$a$),
     ('public.agent_ask_defaults_save(jsonb)', '58fc39e2b11bc67149c734c5e48c75a3', $b$bad := public.ask_problem(p);$b$, $a$if p->'v' is distinct from '2'::jsonb then raise exception 'The questions have changed since this page was opened. Reload it first'; end if;   -- 139
   bad := public.ask_problem(p);$a$),

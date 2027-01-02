@@ -16,7 +16,7 @@
   const one = v => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '', isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
   const MODES = [['must', 'Must be answered'], ['skip', 'Can be skipped'], ['none', 'Not asked at all']], GATES = ['price', 'campaign', 'fee', 'others'], TYPES = ['text', 'choice', 'many', 'date', 'money'];
   const TYPE_NAMES = { text: 'Typed answer', choice: 'Tap one', many: 'Tick any', date: 'A date', money: 'A dollar figure' };
-  const LEN = { lead: 200, text: 300, choice: 80, about: 200, note: 300, answer: 2000 }, MAX_QS = 40, MIN_CH = 2, MAX_CH = 12, MAX_AMOUNT = 100000000;
+  const LEN = { lead: 200, text: 300, choice: 80, about: 200, note: 300, answer: 2000, more: 1900 }, MAX_QS = 40, MIN_CH = 2, MAX_CH = 12, MAX_AMOUNT = 100000000;
   // the button each gate is on, the popup's heading, and the page it opens
   const GATE = { price: { button: 'See price estimate', head: 'Before we get to price', page: 'price' }, campaign: { button: 'Customising Your Campaign', head: 'Exactly what you want', page: '2' },
     open: { button: 'Opening the appraisal', head: 'Before we start', page: '1' }, fee: { button: 'I\'m ready to go through the agreement', head: 'Where you\'re at', page: '3' }, others: { button: 'Still one or two to go', head: 'What you\'ve heard so far', page: 'others' } };
@@ -117,13 +117,15 @@
   const leads = (q, pick) => ((q.type === 'choice' && (q.choices || []).find(x => x.t === pick)) || {}).n || 'go', leadsAny = (q, n) => q.type === 'choice' && (q.choices || []).some(x => x.n === n);
   // about meeting Tim, so on a seller's own link it waits for the agreement's button, and isn't kept as an answer
   const meeting = q => q.type === 'who' || (q.key === 'pri_close' && leadsAny(q, 'later'));
+  // what "Then skip the next question" skips: the one straight after it in his list, on or off, so switching that one off never makes it skip the one after. Never who's here, or signing
+  const skipsTo = (S, q) => { const x = S.qs.slice(S.qs.indexOf(q) + 1).find(y => y.gate === q.gate); return leadsAny(q, 'skip') && x && !x.off && x.type !== 'who' && !leadsAny(x, 'later') ? x : null; };
   // v 2, what is asked (the database's ask_face2)
   function face2(S, withTim) {
     const out = { v: 2, mode: S.mode, still: false, qs: [] }, ends = [], drop = []; if (S.mode === 'none') return out; const on = S.qs.filter(q => !q.off); let step = 0;
-    on.forEach((q, i) => {
-      if (q.gate === 'others') step = Math.max(step, STEP2[q.key] || 0); if (drop.includes(q.key)) return; const next = (on.slice(i + 1).find(x => x.gate === q.gate) || {}).key || '', n = q.known ? leads(q, q.known.pick) : '';
+    on.forEach(q => {
+      if (q.gate === 'others') step = Math.max(step, STEP2[q.key] || 0); if (drop.includes(q.key)) return; const next = (skipsTo(S, q) || {}).key || '', n = q.known ? leads(q, q.known.pick) : '';
       if (n === 'skip' && next) drop.push(next); if (n === 'others') out.still = true; if (q.known && n !== 'later') return;
-      const o = { key: q.key, gate: q.gate, step: q.gate === 'others' ? step : 0, lead: q.lead, text: q.text, type: q.type, choices: q.choices.map(x => ({ t: x.t, d: x.d, n: x.n })), other: q.other, must: q.must, again: q.again, skips: leadsAny(q, 'skip') ? next : '', keep: q.type === 'who' };
+      const o = { key: q.key, gate: q.gate, step: q.gate === 'others' ? step : 0, lead: q.lead, text: q.text, type: q.type, choices: q.choices.map(x => ({ t: x.t, d: x.d, n: x.n })), other: q.other, must: q.must, again: q.again, skips: next, keep: q.type === 'who' };
       if (n === 'later') Object.assign(o, { gate: 'fee', step: 0, lead: q.again || q.lead });   // he knows it was not today: once more before the agreement
       if (!withTim && meeting(q)) { Object.assign(o, { gate: 'fee', step: 0, keep: true }, q.link || {}); ends.push(o); } else out.qs.push(o);
     });
@@ -188,7 +190,7 @@
     if (q.type === 'date') { if (v.choice === NO_DATE) o.choice = NO_DATE; else { if (/^\d{4}-\d{2}-\d{2}$/.test(String(v.date || '')) && !isNaN(new Date(v.date + 'T12:00:00Z'))) o.date = v.date; if (text) o.text = text; } }
     if (q.type === 'money') { const n = v.amount; if (v.choice === NOT_SURE) o.choice = NOT_SURE; else if (Number.isInteger(n) && n > 0 && n <= MAX_AMOUNT) { o.amount = n; o.text = comma(n); }
       // the few words beside a figure
-      const more = (typeof v.more === 'string' ? v.more : '').trim().slice(0, LEN.answer); if (more) { o.more = more; o.text = o.text ? o.text + '. ' + more : more; } }
+      const more = (typeof v.more === 'string' ? v.more : '').trim().slice(0, LEN.more); if (more) { o.more = more; o.text = o.text ? o.text + '. ' + more : more; } }
     return Object.keys(o).length > 2 ? o : null;
   }
   const same = (a, b) => ['text', 'choice', 'date', 'amount'].every(f => ((a || {})[f] || '') === ((b || {})[f] || ''));
@@ -261,6 +263,6 @@
       out[corner] = best ? { met: best.met, why: best.why } : { met: null, why: 'Not answered yet' }; });
     return out;
   }
-  const API = { MODES, GATES, TYPES, TYPE_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, MAX_AMOUNT, GATE, STEPS, STILL, NO_DATE, NOT_SURE, QUOTE, READY, STANDARD, STANDARD2, THEN, GATES2, TYPES2, TYPE2, ONLY, shorter, leads, leadsAny, later, meeting, newKey, lacks, clean, asDefault, face, needed, answerOf, same, words, comma, pick, saidNo, saidYes, stillSeeing, live, waiting, closedOn, leadsTo, joinGates, refused, skipped, told, triangle };
+  const API = { skipsTo, MODES, GATES, TYPES, TYPE_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, MAX_AMOUNT, GATE, STEPS, STILL, NO_DATE, NOT_SURE, QUOTE, READY, STANDARD, STANDARD2, THEN, GATES2, TYPES2, TYPE2, ONLY, shorter, leads, leadsAny, later, meeting, newKey, lacks, clean, asDefault, face, needed, answerOf, same, words, comma, pick, saidNo, saidYes, stillSeeing, live, waiting, closedOn, leadsTo, joinGates, refused, skipped, told, triangle };
   root.ASK = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

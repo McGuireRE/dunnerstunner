@@ -1,4 +1,5 @@
--- Undoes 139: back to the 24 questions of 128 and 134. Put the old page back FIRST, then run this; before 138's, 134's or 128's undo, if those go too.
+-- Undoes 139: back to the 24 questions of 128 and 134. Put the old page back FIRST, then reload every device Tim has it open on
+-- (a page still open from 139 would save a shorter list that the older rule reads as the longer one), then run this; before 138's, 134's or 128's undo, if those go too.
 -- It stops if an appraisal, sent or not, holds the shorter list: the old page can't ask it, and a sent copy is never changed. Before the first one is sent, tap "Go back to your defaults" on a
 -- draft to take it off. His defaults go back to the questions he had before. Answers already given stay on file.
 set local lock_timeout = '5s';
@@ -16,9 +17,9 @@ begin
     ('public.agent_ask_defaults_save(jsonb)', '5ac511695dd1f02765f62c53fe869209', '', $b$set asks = s || jsonb_build_object('was', case when asks->'v' = '2'::jsonb then coalesce(asks->'was', '{}'::jsonb) else asks end), updated_by$b$, $a$set asks = s, updated_by$a$),
     ('public.agent_ask_defaults_save(jsonb)', '', '58fc39e2b11bc67149c734c5e48c75a3', $b$if p->'v' is distinct from '2'::jsonb then raise exception 'The questions have changed since this page was opened. Reload it first'; end if;   -- 139
   bad := public.ask_problem(p);$b$, $a$bad := public.ask_problem(p);$a$),
-    ('public.ask_answer(jsonb,jsonb)', '587beee0184ac989c6f5bc02a8ad50cd', '', $b$'FM999,999,999')); end if;
+    ('public.ask_answer(jsonb,jsonb)', '285dd58695e31c924daf4c45784d1f52', '', $b$'FM999,999,999')); end if;
     end if;
-    m := left(case when jsonb_typeof(v->'more') = 'string' then btrim(v->>'more', E' \t\n\r') else '' end, 2000);   -- 139: a few words beside the figure
+    m := left(case when jsonb_typeof(v->'more') = 'string' then btrim(v->>'more', E' \t\n\r') else '' end, 1900);   -- 139: a few words beside the figure
     if m <> '' then o := o || jsonb_build_object('more', m, 'text', coalesce(o->>'text' || '. ', '') || m); end if;$b$, $a$'FM999,999,999')); end if;
     end if;$a$),
     ('public.ask_answer(jsonb,jsonb)', '', '', $b$then o := o || jsonb_build_object('choice', c);

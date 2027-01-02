@@ -152,21 +152,23 @@ end $f$;
 
 -- what is asked of a v 2 set, and all a seller is ever given: the same rule as ASK.face2
 create function public.ask_face2(p jsonb, p_tim boolean) returns jsonb language plpgsql immutable set search_path = public as $f$
-declare s constant jsonb := public.ask_set2(p); q jsonb; o jsonb; nx text; n text; on1 jsonb; i int := 0; qs jsonb := '[]'::jsonb; who jsonb := '[]'::jsonb; sign jsonb := '[]'::jsonb; gone text[] := '{}'; still boolean := false; st int := 0; lat boolean;
+declare s constant jsonb := public.ask_set2(p); q jsonb; o jsonb; nx text; n text; on1 jsonb; qs jsonb := '[]'::jsonb; who jsonb := '[]'::jsonb; sign jsonb := '[]'::jsonb; gone text[] := '{}'; still boolean := false; st int := 0; lat boolean;
 begin
   if s->>'mode' = 'none' then return jsonb_build_object('v', 2, 'mode', 'none', 'still', false, 'qs', '[]'::jsonb); end if;
   select coalesce(jsonb_agg(e order by z), '[]'::jsonb) into on1 from jsonb_array_elements(s->'qs') with ordinality as a(e, z) where e->'off' = 'false'::jsonb;
   for q in select e from jsonb_array_elements(on1) with ordinality as a(e, z) order by z loop
-    i := i + 1;
     if q->>'gate' = 'others' then st := greatest(st, case q->>'key' when 'pri_o_liked' then 1 when 'pri_o_fair' then 2 when 'pri_o_decide' then 2 else 0 end); end if;
     continue when q->>'key' = any(gone);
-    nx := coalesce((select e->>'key' from jsonb_array_elements(on1) with ordinality as a(e, z) where z > i and e->'gate' = q->'gate' order by z limit 1), '');
+    -- what "Then skip the next question" skips: the one straight after it in his list, on or off. Never who's here, or signing (ASK.skipsTo)
+    nx := ''; if q->>'type' = 'choice' and q->'choices' @> '[{"n":"skip"}]'::jsonb then
+      nx := coalesce((select case when x.e->'off' = 'false'::jsonb and x.e->>'type' <> 'who' and not (x.e->>'type' = 'choice' and x.e->'choices' @> '[{"n":"later"}]'::jsonb) then x.e->>'key' else '' end
+        from jsonb_array_elements(s->'qs') with ordinality as x(e, z), jsonb_array_elements(s->'qs') with ordinality as me(e, z) where me.e->'key' = q->'key' and x.z > me.z and x.e->'gate' = q->'gate' order by x.z limit 1), ''); end if;
     n := case when q ? 'known' then coalesce((select c->>'n' from jsonb_array_elements(q->'choices') c where q->>'type' = 'choice' and c->>'t' = q->'known'->>'pick'), 'go') else '' end;
     if n = 'skip' and nx <> '' then gone := gone || nx; end if; if n = 'others' then still := true; end if;
     continue when q ? 'known' and n <> 'later';
     lat := q->>'type' = 'choice' and q->'choices' @> '[{"n":"later"}]'::jsonb;
     o := jsonb_build_object('key', q->'key', 'gate', q->'gate', 'step', case when q->>'gate' = 'others' then st else 0 end, 'lead', q->'lead', 'text', q->'text', 'type', q->'type', 'choices', (select coalesce(jsonb_agg(c - 'm' order by z), '[]'::jsonb) from jsonb_array_elements(q->'choices') with ordinality as a(c, z)),
-      'other', q->'other', 'must', q->'must', 'again', q->'again', 'skips', case when q->>'type' = 'choice' and q->'choices' @> '[{"n":"skip"}]'::jsonb then nx else '' end, 'keep', q->>'type' = 'who');
+      'other', q->'other', 'must', q->'must', 'again', q->'again', 'skips', nx, 'keep', q->>'type' = 'who');
     if n = 'later' then o := o || jsonb_build_object('gate', 'fee', 'step', 0, 'lead', case when q->>'again' <> '' then q->'again' else q->'lead' end); end if;
     if not coalesce(p_tim, false) and (q->>'type' = 'who' or (q->>'key' = 'pri_close' and lat)) then
       o := o || '{"gate":"fee","step":0,"keep":true}'::jsonb || coalesce(q->'link', '{}'::jsonb); if q->>'type' = 'who' then who := who || jsonb_build_array(o); else sign := sign || jsonb_build_array(o); end if;
@@ -199,7 +201,7 @@ begin$a$),
     ('public.ask_answer(jsonb,jsonb)', '', $b$'FM999,999,999')); end if;
     end if;$b$, $a$'FM999,999,999')); end if;
     end if;
-    m := left(case when jsonb_typeof(v->'more') = 'string' then btrim(v->>'more', E' \t\n\r') else '' end, 2000);   -- 139: a few words beside the figure
+    m := left(case when jsonb_typeof(v->'more') = 'string' then btrim(v->>'more', E' \t\n\r') else '' end, 1900);   -- 139: a few words beside the figure
     if m <> '' then o := o || jsonb_build_object('more', m, 'text', coalesce(o->>'text' || '. ', '') || m); end if;$a$),
     ('public.agent_ask_defaults_save(jsonb)', '58fc39e2b11bc67149c734c5e48c75a3', $b$bad := public.ask_problem(p);$b$, $a$if p->'v' is distinct from '2'::jsonb then raise exception 'The questions have changed since this page was opened. Reload it first'; end if;   -- 139
   bad := public.ask_problem(p);$a$),
@@ -267,7 +269,8 @@ end $x$;
     perform set_config('request.jwt.claims', agent, true); begin execute  format('select public.agent_ask_save(%L, %L)', aid3, public.ask_set2('{"v":2}')); bad := bad || E'\n' || upper('a sent one stays as it is') || ' WAS ALLOWED'; exception when others then if position('has been sent' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a sent one stays as it is') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
     j := public.agent_appraisal_new_version(aid3); if coalesce(( (select asks = public.ask_set2('{"v":2}') and status = 'draft' from public.appraisal_views where id = (j->>'appraisal_id')::uuid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an updated version starts with the same questions'); end if;
     j := public.agent_appraisal_new_version(aid); if coalesce(( (select asks = old_set from public.appraisal_views where id = (j->>'appraisal_id')::uuid)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and one of an older copy with the older ones'); end if;
-    perform set_config('request.jwt.claims', '', true); begin execute $u139$-- Undoes 139: back to the 24 questions of 128 and 134. Put the old page back FIRST, then run this; before 138's, 134's or 128's undo, if those go too.
+    perform set_config('request.jwt.claims', '', true); begin execute $u139$-- Undoes 139: back to the 24 questions of 128 and 134. Put the old page back FIRST, then reload every device Tim has it open on
+-- (a page still open from 139 would save a shorter list that the older rule reads as the longer one), then run this; before 138's, 134's or 128's undo, if those go too.
 -- It stops if an appraisal, sent or not, holds the shorter list: the old page can't ask it, and a sent copy is never changed. Before the first one is sent, tap "Go back to your defaults" on a
 -- draft to take it off. His defaults go back to the questions he had before. Answers already given stay on file.
 set local lock_timeout = '5s';
@@ -285,9 +288,9 @@ begin
     ('public.agent_ask_defaults_save(jsonb)', '5ac511695dd1f02765f62c53fe869209', '', $b$set asks = s || jsonb_build_object('was', case when asks->'v' = '2'::jsonb then coalesce(asks->'was', '{}'::jsonb) else asks end), updated_by$b$, $a$set asks = s, updated_by$a$),
     ('public.agent_ask_defaults_save(jsonb)', '', '58fc39e2b11bc67149c734c5e48c75a3', $b$if p->'v' is distinct from '2'::jsonb then raise exception 'The questions have changed since this page was opened. Reload it first'; end if;   -- 139
   bad := public.ask_problem(p);$b$, $a$bad := public.ask_problem(p);$a$),
-    ('public.ask_answer(jsonb,jsonb)', '587beee0184ac989c6f5bc02a8ad50cd', '', $b$'FM999,999,999')); end if;
+    ('public.ask_answer(jsonb,jsonb)', '285dd58695e31c924daf4c45784d1f52', '', $b$'FM999,999,999')); end if;
     end if;
-    m := left(case when jsonb_typeof(v->'more') = 'string' then btrim(v->>'more', E' \t\n\r') else '' end, 2000);   -- 139: a few words beside the figure
+    m := left(case when jsonb_typeof(v->'more') = 'string' then btrim(v->>'more', E' \t\n\r') else '' end, 1900);   -- 139: a few words beside the figure
     if m <> '' then o := o || jsonb_build_object('more', m, 'text', coalesce(o->>'text' || '. ', '') || m); end if;$b$, $a$'FM999,999,999')); end if;
     end if;$a$),
     ('public.ask_answer(jsonb,jsonb)', '', '', $b$then o := o || jsonb_build_object('choice', c);
@@ -320,7 +323,8 @@ delete from public.qa_questions q where key = 'pri_o_offer' and not exists (sele
 
   -- ── and back ──
   perform set_config('request.jwt.claims', agent, true); perform public.agent_ask_defaults_save(public.agent_ask_defaults()); perform set_config('request.jwt.claims', '', true);
-  execute $u139$-- Undoes 139: back to the 24 questions of 128 and 134. Put the old page back FIRST, then run this; before 138's, 134's or 128's undo, if those go too.
+  execute $u139$-- Undoes 139: back to the 24 questions of 128 and 134. Put the old page back FIRST, then reload every device Tim has it open on
+-- (a page still open from 139 would save a shorter list that the older rule reads as the longer one), then run this; before 138's, 134's or 128's undo, if those go too.
 -- It stops if an appraisal, sent or not, holds the shorter list: the old page can't ask it, and a sent copy is never changed. Before the first one is sent, tap "Go back to your defaults" on a
 -- draft to take it off. His defaults go back to the questions he had before. Answers already given stay on file.
 set local lock_timeout = '5s';
@@ -338,9 +342,9 @@ begin
     ('public.agent_ask_defaults_save(jsonb)', '5ac511695dd1f02765f62c53fe869209', '', $b$set asks = s || jsonb_build_object('was', case when asks->'v' = '2'::jsonb then coalesce(asks->'was', '{}'::jsonb) else asks end), updated_by$b$, $a$set asks = s, updated_by$a$),
     ('public.agent_ask_defaults_save(jsonb)', '', '58fc39e2b11bc67149c734c5e48c75a3', $b$if p->'v' is distinct from '2'::jsonb then raise exception 'The questions have changed since this page was opened. Reload it first'; end if;   -- 139
   bad := public.ask_problem(p);$b$, $a$bad := public.ask_problem(p);$a$),
-    ('public.ask_answer(jsonb,jsonb)', '587beee0184ac989c6f5bc02a8ad50cd', '', $b$'FM999,999,999')); end if;
+    ('public.ask_answer(jsonb,jsonb)', '285dd58695e31c924daf4c45784d1f52', '', $b$'FM999,999,999')); end if;
     end if;
-    m := left(case when jsonb_typeof(v->'more') = 'string' then btrim(v->>'more', E' \t\n\r') else '' end, 2000);   -- 139: a few words beside the figure
+    m := left(case when jsonb_typeof(v->'more') = 'string' then btrim(v->>'more', E' \t\n\r') else '' end, 1900);   -- 139: a few words beside the figure
     if m <> '' then o := o || jsonb_build_object('more', m, 'text', coalesce(o->>'text' || '. ', '') || m); end if;$b$, $a$'FM999,999,999')); end if;
     end if;$a$),
     ('public.ask_answer(jsonb,jsonb)', '', '', $b$then o := o || jsonb_build_object('choice', c);
