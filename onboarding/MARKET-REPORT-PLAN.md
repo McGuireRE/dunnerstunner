@@ -21,7 +21,8 @@ whether fun look or my serious look" (9:07am). Files, tables and the address kee
 - **Never**: an address, an id or a photo; the method of sale (REINZ has no "deadline sale", so a comparison would mislead: Tim, 8:35am); an
   automated value.
 - **His words**: seven places. They save as he types and only he sees them until "Show readers these words".
-- **Honest wording**: "held steady" only when the whole likely range is within 3%; a change only when the range is all on one side; otherwise nothing is claimed. Each
+- **Honest wording**: "held steady" only when the whole likely range is within 3%; a change only when the range is all on one side; otherwise the heading is Tim's
+  "a balanced market", with "Plenty of opportunity" in the line under it (10:44am and 10:45am, 3 January), and the year's section says the gap is too small to call a change. Each
   of his notes shows the day he showed it, because the figures move on and his words don't.
 - **Looks**: fun or elegant, whichever the reader has chosen (`front/look.js`, kept on their device, shared with the sales report). The fun colours, letters, sky,
   scenes and weather are cut from the built sales report by `build-market-report.py`, and the scene script from `sales-report.js`; nothing is copied by hand.

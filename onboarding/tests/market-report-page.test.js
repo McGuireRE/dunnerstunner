@@ -61,7 +61,7 @@ const srRows = Array.from({ length: 30 }, (_, i) => ['00000000-0000-4000-8000-' 
   let p = await mk(); await p.goto(PORTAL + '/market/' + CODE); await ready(p);
   expect(p.url() === PORTAL + '/market/' + CODE, 'the link keeps its own address: ' + p.url());
   expect(calls.filter(c => c[1].action === 'open').length === 1 && calls[0][1].code === CODE && !calls[0][2], 'one open, no referrer: ' + JSON.stringify(calls));
-  expect(/ in 2026$/.test(await T_(p, '#h1')), 'a calendar year is called 2026: ' + await T_(p, '#h1')); expect((await p.textContent('#about1')).includes('from 1 December 2025 to the end of December 2026') && (await T_(p, '#shsay')).startsWith('July to December against January to June'), 'its months said');
+  expect(/ in 2026(: a balanced market)?$/.test(await T_(p, '#h1')) && /balanced/.test(await T_(p, '#h1')) === /^Plenty of opportunity\. Every/.test(await T_(p, '#h1s')), 'a calendar year is called 2026: ' + await T_(p, '#h1')); expect((await p.textContent('#about1')).includes('from 1 December 2025 to the end of December 2026') && (await T_(p, '#shsay')).startsWith('July to December against January to June'), 'its months said');
   expect(!(await p.isVisible('#parts')) && !(await p.isVisible('#tbar')) && !(await p.isVisible('#suball')), 'the link is the market alone: no tabs, nothing of Tim\'s');
   expect((await p.evaluate(() => document.querySelector('[data-note=open] .txt').textContent)) === notes.open.text && !(await p.isVisible('[data-note=year]')) && (await T_(p, '[data-note=time]')).includes('Rb’s view, 3 January 2027'), 'his words as shown, as plain text, and an empty place takes no room');
   // every suburb, kind, bedroom count, split and compare: no broken figure
