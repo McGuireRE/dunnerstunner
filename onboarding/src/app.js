@@ -5057,6 +5057,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // was a campaign from the packages page (T.brought: the address it was put together for) put together for this address?
   const ANY_HOME = 'Any address', campFor = (b, addr) => !b || b === ANY_HOME || addrNorm(b) === addrNorm(addr) || !!APPR.addrMatch(b, addr);
   const NO_CAT = 'The price list could not be loaded, so your campaign can\'t be used yet. Refresh the page and try again.';   // never put on an agreement unpriced
+  // 138: an agreement begun from an appraisal takes the package in Your campaign, once, as it opens just after it was begun (QKU.fresh). It is written on the agreement then and there,
+  // before the page is drawn, so this page, his other device and whatever goes out all say the same, and it is changed from there like anything else on it. Opening one by itself never
+  // writes, only coming on to it from the appraisal: every change to an agreement copies its details over the home's file (agreement_after). quick.mk: 'camp' once it has been taken, or true once
+  // he has answered about the marketing himself. Never with something of his waiting on this device, and the database refuses it once a lawyer or an owner can see it
+  // True when it was taken. With no clear answer the agreement is read again, and the page is drawn only from what it says: a reply that never came may have been a yes. Still not known, or
+  // what is in Your campaign can't be read: this throws, and the agreement hasn't opened, rather than leaving the package off without a word
+  async function tCampIn(ag, people) {
+    const g = ag.config || {}, q = g.quick || {}; if (q.v !== 2 || q.mk || g.mktMode !== 'later' || g.campaign || ag.status !== 'draft' || ag.sent_at || people.some(p => p.signed_at) || !okId(ag.property_id) || KEEP.peek('agr', ag.id)) return false;
+    const kept = await campOwn(ag.property_id); if (!kept || !(kept.pkg || Object.keys(kept.items || {}).some(k => k !== 'lim_own') || (kept.extras || []).length)) return false; if (!HAS_CAT) throw new Error(NO_CAT); if (APL.onlyLim(kept)) return false;
+    const camp = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); camp.items = Object.assign({}, camp.items); delete camp.items.lim_own;   // who supplies the LIM is asked below
+    for (let n = 0, r; n < 2; n++) {
+      try { r = await agKeepSend(ag.id, { p: { 'c:mktMode': 'build', campaign: camp, 'c:quick': Object.assign({}, q, { mk: 'camp' }) }, was: { 'c:mktMode': 'later', campaign: null, 'c:quick': q } }); } catch (e) { r = { error: e }; }
+      if (!r.error && r.data && r.data.ok) { Object.assign(ag, r.data.row); return true; }
+      Object.assign(ag, await must(sb.from('agreements').select('*').eq('id', ag.id).single())); const c = ag.config || {}; if ((c.quick || {}).mk || c.mktMode !== 'later' || c.campaign) return (c.quick || {}).mk === 'camp';   // it went on, or he has answered on his other device
+      if (ag.status !== 'draft' || ((await must(sb.from('lawyer_links').select('id').eq('agreement_id', ag.id))) || []).length) return false;   // someone else can see it now: it stays as they have it
+    }
+    throw new Error('The package in Your campaign didn\'t come across. Try again.');
+  }
   async function viewTable(id, preset, page, fromProp, carry) {
     let ag = { address: '', status: 'draft', config: { appr: 'done', ask: '', aboveType: 'whole', pct: '', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {} };
     let people = []; const days = {};   // the day each of our appraisal links was sent, as far as this page knows
@@ -5093,15 +5111,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const tp = (carry.people || []).filter(x => String(x.legal_name || '').trim() || String(x.email || '').trim());
       if (tp.length) people = tp.map(x => ({ legal_name: x.legal_name || '', pref_name: x.pref_name || '', email: x.email || '', phone: x.phone || '' }));
     }
+    const took = !!id && PORTAL && QKU.fresh(id) && await tCampIn(ag, people); if (id && PORTAL) QKU.opened(id);
     const c = Object.assign({}, ag.config || {}), an = Object.assign({}, ag.answers || {});
-    let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null, fromCamp = false, campPut = false;
+    let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null, fromCamp = took;
     if (CAMP) delete CAMP.snapshot;
     if (!CAMP && HAS_CAT) {
       // 098: a new agreement starts from the package chosen in Your campaign, when there is one. A choice only: he can change it here
-      // 138: one begun from an appraisal takes it too, when it is first opened: until he has answered about the marketing here (quick.mk), or anyone has signed or been sent it
-      const q = c.quick || {}, fresh = !!id && q.v === 2 && !q.mk && c.mktMode === 'later' && (ag.status || 'draft') === 'draft' && !ag.sent_at && !people.some(p => p.signed_at);
-      let kept = null; if (!preset && (!id || fresh) && okId(ag.property_id)) { try { kept = await campOwn(ag.property_id); } catch (_) { } }
-      if (fresh && kept) { try { if (((await must(sb.from('lawyer_links').select('id').eq('agreement_id', id))) || []).length) kept = null; } catch (_) { kept = null; } } if (fresh && kept && !APL.onlyLim(kept)) { c.mktMode = 'build'; campPut = true; }   // a lawyer has it: it stays as they were given it
+      let kept = null; if (!preset && !id && okId(ag.property_id)) { try { kept = await campOwn(ag.property_id); } catch (_) { } }
       if (preset) CAMP = campaignFromPending(preset);
       else if (carry && carry.camp) CAMP = JSON.parse(JSON.stringify(carry.camp));   // the home has no package of its own (tBind1)
       else if (kept && !APL.onlyLim(kept)) { CAMP = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); fromCamp = true; }
@@ -5124,7 +5140,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the quick listing's two pages (quick-ui.js) are this same appointment, laid out short: page is 'table' or 'sign' in place of a number. One owner has signed here and
     // another is still to: opened again, the next one can sign, as they can without leaving the page (the agreement is read again before each signs)
     const quick = typeof page === 'string', half = quick && page === 'sign' && ag.status === 'sent' && people.some(p => p.signed_at) && people.some(p => p.legal_name && !p.signed_at);
-    T = { id, ag, c, an, people, CAMP, fromCamp, limPut, campPut, SCH, del: [], pads: {}, props, pick: null, brought: !id && (preset || (carry && carry.camp)) ? ag.address || ANY_HOME : '', quick, locked: !half && (!!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at)) };
+    T = { id, ag, c, an, people, CAMP, fromCamp, limPut, SCH, del: [], pads: {}, props, pick: null, brought: !id && (preset || (carry && carry.camp)) ? ag.address || ANY_HOME : '', quick, locked: !half && (!!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at)) };
     T.apprDays = days; const dayOf = () => { const d = days[T.c.apprUrl] || ''; if ((T.c.apprOn || '') !== d) T.c.apprOn = d; }; dayOf();   // (an address of his own, typed before he chose the home's file, has no day)
     if (quick) QKU.start(T);
     // 113: what he typed here that isn't saved yet, from this device
@@ -5194,13 +5210,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!T.people.length) T.people = [{ legal_name: '', pref_name: '', email: '', phone: '' }]; }
       else { const o = k[0] === 'c' ? T.c : T.an, n = k.slice(2); if (x == null) delete o[n]; else o[n] = x; } }); }
   const LIM_KEEP = ['c:limOn', 'c:limOwn', 'schedule'];   // who supplies the LIM, taken from Your campaign: saved with the first change he makes here, never by just opening it
-  // 138: the same for the package this page took from Your campaign, while the agreement still says "later" and he hasn't said otherwise. It goes on with any Save of his too, so
-  // what he saw is what the agreement says
-  const CAMP_KEEP = ['c:mktMode', 'campaign'], campDue = () => !!T.campPut && tAuto() && T.db.config.mktMode === 'later' && T.c.mktMode === 'build' ? CAMP_KEEP : [];
-  const tDue = () => (!!T.limPut && tAuto() && T.db.config.limOn === undefined ? LIM_KEEP : []).concat(campDue());
-  // before it goes to anyone or is opened as a PDF: with nothing changed here since it opened, those answers aren't on the agreement yet. True when they had to be put there
-  const limSure = () => { const due = tDue(); if (due.length) tKeep(due); return due.length > 0; };
-  // he has said something about the marketing himself: what is in Your campaign is never put in its place again
+  // before it goes to anyone or is opened as a PDF: with nothing changed here since it opened, that answer isn't on the agreement yet. True when it had to be put there
+  const limSure = () => { const due = !!T.limPut && tAuto() && T.db.config.limOn === undefined; if (due) tKeep(true); return due; };
+  // 138: he has said something about the marketing himself: what is in Your campaign is never put in its place again
   const tMkSaid = () => { const q = T.c.quick || {}; if (q.v === 2 && !q.mk) T.c.quick = Object.assign({}, q, { mk: true }); };
   function tKeep(send) {
     if (!PORTAL || T.locked) return; const at = {}, L = (a, p) => $$(`[data-${a}]`, main()).forEach(el => { const k = p + el.getAttribute('data-' + a), box = el.matches('[type=radio], [type=checkbox]') ? el.closest('.choices, .chip-row') : el; if (!at[k] && box) at[k] = box; });
@@ -5210,7 +5222,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // carry: this page drawn again by the page itself, with something put in for him (a document's facts, the appraisal's link): that is a change too
     const same = T.page, drawn = T, carry = T.keepPage === same && !T.undone; T.keepPage = same; T.undone = false; const mine = () => T === drawn && T.page === same;
     if (tAuto()) { const read = () => { tCollect(); return agTerms(T.c, T.an, T.CAMP, T.SCH); };
-      KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), db()), slot: '#tKeepSlot', area, top, at, read, carry, also: (T.limPut ? LIM_KEEP : []).concat(T.campPut ? CAMP_KEEP : []), put: send === true ? tDue() : send || null, saved: (v, ks, srv, data) => { if (T === drawn) { T.db = data.row; tSeen(data.row, ks); } },
+      KEEP.mount({ kind: 'agr', id: T.id, name, path, srv: Object.assign(full(read), db()), slot: '#tKeepSlot', area, top, at, read, carry, also: T.limPut ? LIM_KEEP : null, put: send && T.limPut ? LIM_KEEP : null, saved: (v, ks, srv, data) => { if (T === drawn) { T.db = data.row; tSeen(data.row, ks); } },
         draw: () => { if (!mine()) return; const y = scrollY; tCollect(); tPut(KEEP.held('agr', T.id)); T.feeOpen = T.feeOn = null; T.undone = true; tShow(same); scrollTo(0, y); } }); }
     { const read = () => { tCollect(); return tHere(); }, was = T.id ? Object.assign({ address: T.db.address || '', people: agPeople(T.dbPeople) }, tAuto() ? {} : db()) : {};
       const put = T.put; T.put = null;
@@ -5357,7 +5369,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function tSaveNow(seal, leaving, n1) {
     const must = q => tSoon(mustNow(q)); if (T.picking) return tErr('The file you chose is opening.');   // it takes this page's place
-    if (!seal && !leaving && tOn()) { const k = campDue(); if (k.length) tKeep(k); }   // 138: a Save of his own
     if (seal && T.c.limOn === undefined && !T.people.some(p => p.signed_at)) T.c.limOn = true;   // the short page has no tick for it: who orders the LIM is written on what they sign, as the full page does
     if (!T.ag.address) return tErr('Add the property address first.');
     // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
