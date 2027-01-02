@@ -26811,7 +26811,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <nav class="cp-nav no-print" aria-label="The parts of your campaign">${CP_STEPS.map(([k, t]) => `<button type="button" data-cpstep="${k}"${k === C.at ? ' aria-current="step"' : ''}>${t}</button>`).join('')}</nav>
       ${pr ? '' : cpLinkHTML(C) + cpMovedHTML(C)}<div id="cpBody"></div>
       <div class="toolbar cp-foot no-print">${next ? `<button class="btn primary" type="button" data-cpstep="${next[0]}">Next: ${next[1]}</button>` : ''}${pr ? '' : '<button class="btn ghost" type="button" id="cpShow">Show it to the sellers</button>'}</div>`;
-    const q = s => C.host.querySelector(s), d = q('#cpDone'), sh = q('#cpShow'), ko = q('#cpKeepOld'); if (ko) ko.addEventListener('click', () => tlOnce(ko, () => cpKeepOld(C, ko)));
+    const q = s => C.host.querySelector(s), d = q('#cpDone'), sh = q('#cpShow'), ko = q('#cpKeepOld'), mo = q('#cpMovedOk'); if (mo) mo.addEventListener('click', () => cpMovedOff(C)); if (ko) ko.addEventListener('click', () => tlOnce(ko, () => cpKeepOld(C, ko)));
     C.host.querySelectorAll('[data-cpstep]').forEach(b => b.addEventListener('click', () => cpStep(b.dataset.cpstep)));
     if (d) d.addEventListener('click', () => C.o.close());
     // over this page, which is emptied meanwhile: nothing of his is anywhere behind it
@@ -26938,22 +26938,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a package chosen from an earlier price list that no seller has been sent moves to today's by itself the next time anything uses it (Your campaign, a new agreement,
   // presenting), saved before any of it is drawn, so every page has the same one. Your campaign says what moved, to him alone. Not saved: it stays as it is, everywhere.
   // Gives the home's package as it is now saved
-  const CP_MOVED = {};   // by property, while this page is open: { say, was }
+  // what to say is kept on this device until he has read it, as a new agreement or presenting can be what moved it: { say, was, now }. Only while the home's package is still the one it moved to
+  const CP_MOVED = { key: pid => 'cpMoved:' + pid, get: (pid, pk) => { try { const m = JSON.parse(localStorage.getItem(CP_MOVED.key(pid))); return m && m.was && m.say && SIGN.canon(m.now) === SIGN.canon(pk) ? m : null; } catch (_) { return null; } },
+    put: (pid, m) => { try { localStorage.setItem(CP_MOVED.key(pid), JSON.stringify(m)); } catch (_) { } }, off: pid => { try { localStorage.removeItem(CP_MOVED.key(pid)); } catch (_) { } } };
   async function campMove(pid, t) {
     const k = (t && t.campaign_package) || null, K = CP_PK[pid]; if (!k || (K && K.wait) || !(await campFree(pid, t))) return k;
     const to = APL.campToday(k); let now, stale = false; try { const r = await sb.rpc('agent_campaign_package', { p_timeline: t.id, p_package: to, p_was: k }); if (r.error || !r.data) throw r.error || new Error(''); now = r.data.package; stale = !!r.data.stale; }
     catch (_) { try { now = (await must(sb.from('property_timelines').select('id,campaign_package').eq('id', t.id)))[0].campaign_package; stale = !now || APL.bookOf(now) < APL.now(); } catch (e) { return k; } }   // it may have landed with the answer lost on the way back
     t.campaign_package = now; if (stale) return now;
     const all = k => { const c = computeCampaign(k); return c.lines.length ? c.total + (APL.limOwn({ sel: k.items }) ? 0 : LIM_IN_PACKAGE) : 0; }, a = all(k), b = all(to), less = (x, y) => Object.keys(x).filter(i => ITEMS[i] && !/^lim/.test(i) && (x[i] || 0) > (y[i] || 0)).map(i => ITEMS[i].name + (ITEMS[i].qty ? ` × ${x[i] - (y[i] || 0)}` : '')), out = less(k.items || {}, to.items), put = less(to.items, k.items || {});
-    const same = Math.abs(a - b) < 0.01; if (!same || out.length || put.length) CP_MOVED[pid] = { was: k, say: `This hadn't gone to the sellers, so it has moved to today's price list${same ? ', at the same price' : `: ${money(b, 2)}${APL.limOwn({ sel: to.items }) ? '' : ' with the LIM'}, and it was ${money(a, 2)}`}.${out.length ? ` Taken out: ${out.join(', ')}.` : ''}${put.length ? ` Put in: ${put.join(', ')}.` : ''}` };
+    const same = Math.abs(a - b) < 0.01; if (!same || out.length || put.length) CP_MOVED.put(pid, { was: k, now, say: `This hadn't gone to the sellers, so it has moved to today's price list${same ? ', at the same price' : `: ${money(b, 2)}${APL.limOwn({ sel: to.items }) ? '' : ' with the LIM'}, and it was ${money(a, 2)}`}.${out.length ? ` Taken out: ${out.join(', ')}.` : ''}${put.length ? ` Put in: ${put.join(', ')}.` : ''}` });
     return now;
   }
-  const cpMovedHTML = C => CP_MOVED[C.pid] && (C.at === 'package' || C.at === 'programme') ? `<section class="card cp-warn no-print" id="cpMoved"><p>${esc(CP_MOVED[C.pid].say)}</p><div class="toolbar"><button class="btn ghost" type="button" id="cpKeepOld">I'd already agreed the old one: keep it</button></div></section>` : '';
-  const cpMovedOff = C => { delete CP_MOVED[C.pid]; const e = C.host.querySelector('#cpMoved'); if (e) e.remove(); };
+  const cpMovedHTML = C => { const m = C.at === 'package' || C.at === 'programme' ? CP_MOVED.get(C.pid, C.T.timeline.campaign_package) : null; return m ? `<section class="card cp-warn no-print" id="cpMoved"><p>${esc(m.say)}</p><div class="toolbar"><button class="btn ghost" type="button" id="cpMovedOk">OK</button><button class="btn ghost" type="button" id="cpKeepOld">I'd already agreed the old one: keep it</button></div></section>` : ''; };
+  const cpMovedOff = C => { CP_MOVED.off(C.pid); const e = C.host.querySelector('#cpMoved'); if (e) e.remove(); };
   // he had agreed it with them out loud: back as it was, with its price as the agreed total, which never moves by itself again
   async function cpKeepOld(C, b) {
-    const M = CP_MOVED[C.pid], t = C.T.timeline; if (!M) return; const back = Object.assign({}, M.was, { override: String(computeCampaign(M.was).total) });
-    const r = await tlCall(b, 'agent_campaign_package', { p_timeline: t.id, p_package: back, p_was: t.campaign_package }); if (!r) return; t.campaign_package = r.package; delete CP_PK[C.pid]; cpMovedOff(C); if (CP === C) { cpDraw(); toast(r.stale ? 'It was changed on another device since, so that one is kept.' : 'Kept as you agreed it.'); }
+    const t = C.T.timeline, M = CP_MOVED.get(C.pid, t.campaign_package); if (!M) return; const c = computeCampaign(M.was), back = Object.assign({}, M.was, { override: String(c.total) });
+    const r = await tlCall(b, 'agent_campaign_package', { p_timeline: t.id, p_package: back, p_was: t.campaign_package }); if (!r) return; t.campaign_package = r.package; delete CP_PK[C.pid]; cpMovedOff(C); if (CP === C) { cpDraw(); toastOnly(r.stale ? 'It was changed on another device since, so that one is kept.' : `Kept at ${money(c.total, 2)}${APL.limOwn({ sel: M.was.items }) ? '' : `, and the $${LIM_IN_PACKAGE} LIM on top`}.${c.lines.some(l => l.poa) ? ' Something in it has no price yet: add it to Agreed campaign total when you have it.' : ''}`, 8000); }
   }
   const cpHeldHTML = held => held.length ? `<div class="card cp-warn no-print" id="cpHeldX"><p><strong>Held back from the sellers:</strong> ${held.map(x => `"${esc(x)}"`).join(', ')}. ${held.length === 1 ? 'The name reads' : 'The names read'} like a price or a fee, and they never see those here. Change the name in Marketing package and they'll see it.</p></div>` : '';
   // where the package has got to, on the page if it is open there

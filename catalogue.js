@@ -30,7 +30,7 @@ var CATALOGUE = [
     { id: 'audience', name: 'Trade Me Audience Boost', desc: 'Extra exposure for your Trade Me listing', sup: 'Trade Me', price: 199 },
   ]},
   { sec: 'realestate.co.nz', items: [
-    { id: 'rc_std', name: 'realestate.co.nz listing', desc: 'Your home listed on realestate.co.nz', sup: 'realestate.co.nz', price: 85, from: 4 },
+    { id: 'rc_std', name: 'realestate.co.nz listing', desc: 'Your home listed on the site', sup: 'realestate.co.nz', price: 85, from: 4 },
   ]},
   { sec: 'realestate.co.nz upgrades', note: 'Standard listing included. Choose one upgrade', items: [
     { id: 'rc_bronze', group: 'rc', name: 'realestate.co.nz Bronze', desc: 'Feature until sold, Showcase Carousel 3 weeks, 3 refreshes', sup: 'realestate.co.nz', price: 85, last: 3, then: 'rc_std' },
