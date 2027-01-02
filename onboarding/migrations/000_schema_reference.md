@@ -2980,3 +2980,9 @@ Tests: `kicker-beside-local.js`, `kicker-beside-practice.sql` (made by `sign-up-
   No foreign key, on purpose: `claude_seen` (111) and `double_strangers` (097) read every table that points at a lead. It never waits for a lock. Not counted: deleting an entry, renaming or archiving a file.
 - A new table about leads that keeps its own day and writer: add it to the read in `agent_lead_updates`. One that doesn't: give it the trigger.
 - Without 137 the page doesn't offer the two choices. Tests: `last-updated.test.js`; `last-updated-practice.sql` (made by `people-time-rollback.js 137_last_updated.sql last-updated-rollback.sql`).
+
+## The Dunedin market report (140, NOT live)
+- `market_report` (one row): `code` (the link for sellers, `/market/<code>`), `is_on` (that link), `in_report` (part two of the dunnerstunner report). Both switches start off.
+- `market_report_notes` (seven rows, one a place): `draft` is what Tim is typing, `shown` is what readers see, changed only by his tap. `market_report_cache`: the figures, at most five minutes old.
+- No grants on any of them. The door (service role): `market_report_public_open(code, net)`, `market_report_public_part(token, tag, net)` (only whom the sales report itself opens for), `market_report_public_on()`, `market_report_public_ok(code)`. Tim: `agent_market_report()`, `agent_market_report_note(place, text, was)`, `agent_market_report_show(place, text)`, `agent_market_report_link('on' | 'off' | 'new' | 'join' | 'part')`.
+- Figures are read only through `sales_library_read`, and never hold an address, an id, a photo or the method of sale. Asking for a call uses `report_public_signup` and `report_public_more`, tag `market-report`.
