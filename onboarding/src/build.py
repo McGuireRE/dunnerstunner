@@ -336,7 +336,10 @@ __THEME_JS__
   // Any address under /area/ goes there, badly typed ones too: that page says "This link isn't working", never the portal's sign-in.
   var area = /^\\/(?:portal\\/)?area(?:\\/([^\\/]*).*)?$/.exec(path);
   if (area) { location.replace('/area-report/#' + (area[1] || '').slice(0, 200)); return; }
-  var own = /^\\/(?:portal\\/)?(sales-report|sale-texts|area-report)(?:\\/|$)/.exec(path);
+  // 140: the Dunedin market report's link, /market/<code>, opens its own page (market-report/) the same way.
+  var market = /^\\/(?:portal\\/)?market(?:\\/([^\\/]*).*)?$/.exec(path);
+  if (market) { location.replace('/market-report/#' + (market[1] || 'none').slice(0, 200)); return; }
+  var own = /^\\/(?:portal\\/)?(sales-report|sale-texts|area-report|market-report)(?:\\/|$)/.exec(path);
   if (own) {
     location.replace((host.indexOf('portal.') === 0 ? 'https://packages.dunnerstunner.co.nz' : '') + '/' + own[1] + '/' + location.search + location.hash);
     return;
@@ -503,7 +506,7 @@ rcss, cut_name = re.subn(r'/\* "dunnerstunner report".*?/\* \(the name, end\) \*
 assert cut_name == 1, 'sale texts: the name\'s rules moved in sales-report.html'
 rcss = rcss[rcss.index('__SHARED_CSS__'):]
 # the parts only the report draws (its header picture and scenes, the weather, the pinned bar, tiles, tables, suburb list) are left out
-drop = re.compile(r'^(?:\[data-look="(?:fun|elegant)"\] )?(?:\.hero|\.own|\.early|#hero|#poster|\.hs|\.pin|\.tq|\.tile|\.subs|\.find|\.figs|\.fg|table\.t|\.who|\.scroll|\.saleat|\.me-pic|\.note|\.two|\.more-steps|\.upd-first|\.vbtn|details|\.seg|fieldset|legend|\.chk|#callWords)')
+drop = re.compile(r'^(?:\[data-look="(?:fun|elegant)"\] )?(?:\.hero|\.own|\.early|#hero|#poster|\.hs|\.pin|\.parts|\.tq|\.tile|\.subs|\.find|\.figs|\.fg|table\.t|\.who|\.scroll|\.saleat|\.me-pic|\.note|\.two|\.more-steps|\.upd-first|\.vbtn|details|\.seg|fieldset|legend|\.chk|#callWords)')
 keep, taking = [], True
 for line in rcss.split('\n'):
     if line[:1] not in (' ', '\t'): taking = not (drop.match(line) and line.count('{') == line.count('}') and ',' not in line.split('{')[0]) if '{' in line else True
@@ -537,3 +540,7 @@ os.makedirs(os.path.join(root, 'area-report'), exist_ok=True)
 aout = os.path.join(root, 'area-report', 'index.html')
 open(aout, 'w').write(arp)
 print('built', os.path.normpath(aout), len(arp), 'bytes')
+
+# The Dunedin market report's page (140): market-report/index.html, last, because it takes the shared parts from the page just built
+import subprocess, sys
+subprocess.run([sys.executable, os.path.join(here, 'build-market-report.py')], check=True)

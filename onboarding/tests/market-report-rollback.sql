@@ -38,7 +38,7 @@ begin
   n := n + 1; if j->>'reason' is distinct from 'changed' or j->>'draft' <> 'Rb one' then bad := bad + 1; out := out || ' WROTE OVER ANOTHER SCREEN;'; end if;
   n := n + 1; if (public.agent_market_report_show('open', 'Rb other'))->>'reason' is distinct from 'changed' then bad := bad + 1; out := out || ' SHOWED WORDS NOT ON HIS SCREEN;'; end if;
   perform public.agent_market_report_show('open', 'Rb one'); perform public.agent_market_report_note('open', 'Rb half typ', 'Rb one');
-  n := n + 1; if (public.market_report_public_open(c2, '203.0.113.9'))->'notes' <> '{"open": "Rb one"}'::jsonb then bad := bad + 1; out := out || ' READERS SEE THE WRONG WORDS;'; end if;
+  n := n + 1; if (public.market_report_public_open(c2, '203.0.113.9'))->'notes' <> jsonb_build_object('open', jsonb_build_object('text', 'Rb one', 'on', (now() at time zone 'Pacific/Auckland')::date)) then bad := bad + 1; out := out || ' READERS SEE THE WRONG WORDS;'; end if;
   foreach v_x in array array['select public.agent_market_report_note(''nowhere'', ''x'', '''')', 'select public.agent_market_report_note(''year'', repeat(''x'', 4001), '''')'] loop
     n := n + 1; ok := false; begin execute v_x; exception when others then ok := true; end; if not ok then bad := bad + 1; out := out || ' TOOK A BAD NOTE;'; end if;
   end loop;
@@ -71,6 +71,15 @@ begin
     then bad := bad + 1; out := out || ' THE CALL;'; end if;
   k := public.report_public_more(j->>'phone', '203.0.113.77', '{"call": "true"}'::jsonb);
   n := n + 1; if k->>'call_new' is not distinct from 'true' then bad := bad + 1; out := out || ' TOLD TIM TWICE;'; end if;
+
+  -- part two of the dunnerstunner report: its own switch, and only for the readers the report itself opens for
+  n := n + 1; if (public.market_report_public_part(j->>'phone', null, '203.0.113.11'))->>'reason' is distinct from 'closed' or (public.market_report_public_part(null, 'newsletter', '203.0.113.11'))->>'reason' is distinct from 'closed' then bad := bad + 1; out := out || ' PART TWO BEFORE HE TURNED IT ON;'; end if;
+  k := public.agent_market_report_link('join'); n := n + 1; if k->>'in_report' <> 'true' or k->>'on' <> 'true' or not public.market_report_public_on() then bad := bad + 1; out := out || ' TURNING PART TWO ON;'; end if;
+  n := n + 1; if (public.market_report_public_part(j->>'phone', null, '203.0.113.11'))->'figures' is null or (public.market_report_public_part('', 'newsletter', '203.0.113.11'))->>'ok' <> 'true' then bad := bad + 1; out := out || ' PART TWO SHUT TO A READER;'; end if;
+  n := n + 1; if (public.market_report_public_part(repeat('a', 43), 'print', '203.0.113.11'))->>'ok' <> 'false' or (public.market_report_public_part(null, null, '203.0.113.11'))->>'ok' <> 'false' or (public.market_report_public_part('', '', '203.0.113.11'))->>'ok' <> 'false' then bad := bad + 1; out := out || ' PART TWO OPEN TO ANYONE;'; end if;
+  update public.report_signups set instant_at = null, email = null, email_proven_at = null, way_in = 'texts_page' where id = (j->>'id')::uuid;
+  n := n + 1; if (public.market_report_public_part(j->>'phone', null, '203.0.113.11'))->>'ok' <> 'false' then bad := bad + 1; out := out || ' PART TWO PAST THE EMAIL STEP;'; end if;
+  perform public.agent_market_report_link('off'); n := n + 1; if (public.market_report_public_open(c2, '203.0.113.9'))->>'ok' <> 'false' or (public.market_report_public_part('', 'newsletter', '203.0.113.11'))->>'ok' <> 'true' then bad := bad + 1; out := out || ' THE TWO SWITCHES ARE TIED;'; end if;
 
   -- a busy network is slowed down
   for i in 1 .. 130 loop k := public.market_report_public_open('AAAAAAAAAAAAAA', '203.0.113.10'); end loop;

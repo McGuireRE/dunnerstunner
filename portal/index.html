@@ -35,7 +35,10 @@
   // Any address under /area/ goes there, badly typed ones too: that page says "This link isn't working", never the portal's sign-in.
   var area = /^\/(?:portal\/)?area(?:\/([^\/]*).*)?$/.exec(path);
   if (area) { location.replace('/area-report/#' + (area[1] || '').slice(0, 200)); return; }
-  var own = /^\/(?:portal\/)?(sales-report|sale-texts|area-report)(?:\/|$)/.exec(path);
+  // 140: the Dunedin market report's link, /market/<code>, opens its own page (market-report/) the same way.
+  var market = /^\/(?:portal\/)?market(?:\/([^\/]*).*)?$/.exec(path);
+  if (market) { location.replace('/market-report/#' + (market[1] || 'none').slice(0, 200)); return; }
+  var own = /^\/(?:portal\/)?(sales-report|sale-texts|area-report|market-report)(?:\/|$)/.exec(path);
   if (own) {
     location.replace((host.indexOf('portal.') === 0 ? 'https://packages.dunnerstunner.co.nz' : '') + '/' + own[1] + '/' + location.search + location.hash);
     return;

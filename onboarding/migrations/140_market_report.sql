@@ -1,11 +1,14 @@
--- 140: The Dunedin market report, a page of its own (onboarding/MARKET-REPORT-PLAN.md; Tim, 3 January 2027, 8:34am to 8:38am NZDT).
+-- 140: The Dunedin market report (onboarding/MARKET-REPORT-PLAN.md; Tim, 3 January 2027, 8:34am to 8:44am NZDT): part two of the dunnerstunner
+-- report ("The market"), and a page with a link of its own for the sellers he chooses.
 -- NOT applied. The number is settled at go-live.
 --
 -- Additive: three small new tables and new functions. No existing table, function, trigger, policy, check or stored row changes.
 --
 --   market_report        one row: the code in the report's link (14 letters and numbers, from a secure random source) and whether the link is on.
 --                        One link for everyone Tim sends it to. It names nobody, so it is kept as it is and he can copy it again. "Make a new
---                        link" changes the code, and the old link then opens nothing.
+--                        link" changes the code, and the old link then opens nothing. in_report: whether it shows as part two of the
+--                        dunnerstunner report, a switch of its own. Part two opens for the readers the sales report opens for, and no one else:
+--                        someone with a report link of their own (not one still at the email step), or from one of Tim's emails.
 --   market_report_notes  Tim's words, one row a place on the page. draft is what he is typing (saved as he types, only he sees it). shown is what
 --                        readers see, and changes only when he taps "Show readers these words".
 --   market_report_cache  the page's figures, made again at most every five minutes, as report_cache (068) is for the sales report. So a Friday
@@ -24,6 +27,7 @@ create table public.market_report (
   id integer primary key default 1 check (id = 1),
   code text not null check (code ~ '^[A-Za-z0-9]{14}$'),
   is_on boolean not null default false,
+  in_report boolean not null default false,
   code_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -57,7 +61,7 @@ begin
   end loop;
   return c;
 end $$;
-insert into public.market_report (id, code) values (1, public.market_report_new_code());   -- off until Tim turns it on
+insert into public.market_report (id, code) values (1, public.market_report_new_code());   -- both off until Tim turns them on
 insert into public.market_report_notes (place) select unnest(array['open', 'year', 'kinds', 'features', 'places', 'time', 'end']);
 
 -- the last 13 full months: the first is there to compare with, the other 12 are the year the report is about
@@ -97,18 +101,41 @@ begin
 end $$;
 
 -- ═══════════════ the door (service role only) ═══════════════
+-- what a reader is given, either way in
+create function public.market_report_page() returns jsonb language sql volatile security definer set search_path = public as $$
+  select jsonb_build_object('ok', true, 'figures', public.market_report_fresh(),
+    'notes', (select coalesce(jsonb_object_agg(x.place, jsonb_build_object('text', x.shown, 'on', (x.shown_at at time zone 'Pacific/Auckland')::date)), '{}'::jsonb) from public.market_report_notes x where btrim(x.shown) <> ''),
+    'contact', (public.report_look()->'contact') - 'about' - 'card',
+    'stamp', public.report_stamp((extract(epoch from clock_timestamp()) * 1000)::bigint))
+$$;
 create function public.market_report_public_open(p_code text, p_net text) returns jsonb language plpgsql security definer set search_path = public as $$
-declare n text := public.offer_net('market:' || coalesce(p_net, '')); m public.market_report;
+declare n text := public.offer_net('market:' || coalesce(p_net, ''));
 begin
   if public.offer_hit_count('report_info', n, null, interval '10 minutes') >= 120 then return jsonb_build_object('ok', false, 'reason', 'busy_network'); end if;
   perform public.report_hit('report_info', n);
-  select * into m from public.market_report where id = 1;
-  if m.id is null or not m.is_on or p_code is distinct from m.code then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
-  return jsonb_build_object('ok', true, 'figures', public.market_report_fresh(),
-    'notes', (select coalesce(jsonb_object_agg(x.place, x.shown), '{}'::jsonb) from public.market_report_notes x where btrim(x.shown) <> ''),
-    'contact', (public.report_look()->'contact') - 'about' - 'card',
-    'stamp', public.report_stamp((extract(epoch from clock_timestamp()) * 1000)::bigint));
+  if not public.market_report_public_ok(p_code) then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
+  return public.market_report_page();
 end $$;
+-- part two of the dunnerstunner report. p_token: the reader's own report link; p_tag: the tag of one of Tim's emails. Nothing is kept about the visit
+create function public.market_report_public_part(p_token text, p_tag text, p_net text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare n text := public.offer_net('market:' || coalesce(p_net, '')); s public.report_signups; fine boolean := false;
+begin
+  if public.offer_hit_count('report_info', n, null, interval '10 minutes') >= 120 then return jsonb_build_object('ok', false, 'reason', 'busy_network'); end if;
+  perform public.report_hit('report_info', n);
+  if public.market_report_public_on() then
+    if coalesce(p_token, '') <> '' then
+      s := public.report_by_token(p_token);
+      if public.report_joined(s) then s := public.report_by_token(public.report_mail_code(s)); end if;   -- as the report itself (110)
+      fine := s.id is not null and s.opened_at is not null and not public.report_signup_wall(s);
+    end if;
+    fine := fine or coalesce(public.report_tag_reader(p_tag), false);
+  end if;
+  if not fine then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
+  return public.market_report_page();
+end $$;
+create function public.market_report_public_on() returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select m.in_report from public.market_report m where m.id = 1), false)
+$$;
 -- is this the report's own link, and on: asked again before a call is taken
 create function public.market_report_public_ok(p_code text) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.market_report m where m.id = 1 and m.is_on and m.code = p_code)
@@ -120,7 +147,7 @@ declare m public.market_report;
 begin
   if not public.is_agent() then raise exception 'Not allowed'; end if;
   select * into m from public.market_report where id = 1;
-  return jsonb_build_object('code', m.code, 'on', m.is_on, 'figures', public.market_report_fresh(), 'contact', (public.report_look()->'contact') - 'about' - 'card',
+  return jsonb_build_object('code', m.code, 'on', m.is_on, 'in_report', m.in_report, 'figures', public.market_report_fresh(), 'contact', (public.report_look()->'contact') - 'about' - 'card',
     'notes', (select jsonb_object_agg(x.place, jsonb_build_object('draft', x.draft, 'shown', x.shown, 'shown_at', x.shown_at)) from public.market_report_notes x));
 end $$;
 -- his words as he types. p_was is what this screen last had: if another screen has changed them since, nothing is written over
@@ -148,21 +175,21 @@ begin
   update public.market_report_notes set shown = draft, shown_at = now() where place = p_place;
   return jsonb_build_object('ok', true, 'draft', x.draft, 'shown', x.draft);
 end $$;
--- the link: on, off, or a new one (the old one stops)
+-- the link: on, off, or a new one (the old one stops). join and part: show it in the dunnerstunner report, or not
 create function public.agent_market_report_link(p_do text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare m public.market_report;
 begin
   if not public.is_agent() then raise exception 'Not allowed'; end if;
-  if p_do is null or p_do not in ('on', 'off', 'new') then raise exception 'Not found'; end if;
-  update public.market_report set is_on = case p_do when 'on' then true when 'off' then false else is_on end,
+  if p_do is null or p_do not in ('on', 'off', 'new', 'join', 'part') then raise exception 'Not found'; end if;
+  update public.market_report set is_on = case p_do when 'on' then true when 'off' then false else is_on end, in_report = case p_do when 'join' then true when 'part' then false else in_report end,
     code = case when p_do = 'new' then public.market_report_new_code() else code end, code_at = case when p_do = 'new' then now() else code_at end
    where id = 1 returning * into m;
-  return jsonb_build_object('ok', true, 'code', m.code, 'on', m.is_on);
+  return jsonb_build_object('ok', true, 'code', m.code, 'on', m.is_on, 'in_report', m.in_report);
 end $$;
 
 revoke all on function public.market_report_new_code(), public.market_report_window(), public.market_report_figures(), public.market_report_fresh(),
-  public.market_report_public_open(text, text), public.market_report_public_ok(text), public.agent_market_report(), public.agent_market_report_note(text, text, text),
+  public.market_report_page(), public.market_report_public_open(text, text), public.market_report_public_part(text, text, text), public.market_report_public_on(), public.market_report_public_ok(text), public.agent_market_report(), public.agent_market_report_note(text, text, text),
   public.agent_market_report_show(text, text), public.agent_market_report_link(text) from public, anon, authenticated, service_role;
-grant execute on function public.market_report_public_open(text, text), public.market_report_public_ok(text) to service_role;
+grant execute on function public.market_report_public_open(text, text), public.market_report_public_part(text, text, text), public.market_report_public_on(), public.market_report_public_ok(text) to service_role;
 grant execute on function public.agent_market_report(), public.agent_market_report_note(text, text, text), public.agent_market_report_show(text, text),
   public.agent_market_report_link(text) to authenticated;

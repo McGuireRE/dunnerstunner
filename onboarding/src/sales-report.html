@@ -314,6 +314,14 @@ html:not([data-look="fun"]) .hd-brand .wmk { border-left: 1px solid var(--line);
 /* (the name, end) */
 @media print { .pin { display: none !important; } }
 [data-look="fun"] .pw-a { display: block; width: max-content; }
+.parts { border-bottom: 1px solid var(--line); background: var(--bg); padding: 0 max(16px, 5vw, env(safe-area-inset-right, 0px)) 0 max(16px, 5vw, env(safe-area-inset-left, 0px)); }   /* (140) the report's two parts */
+.parts .wrap { display: flex; gap: 6px; }
+.parts a { color: var(--muted); text-decoration: none; font-weight: 600; font-size: 16.5px; padding: 12px 10px; min-height: 48px; }
+.parts a:first-child { margin-left: -10px; }
+.parts a[aria-current] { color: var(--ink); box-shadow: inset 0 -3px var(--accent); }
+.parts a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+[data-look="fun"] .parts { border-bottom: 2px solid var(--ink); }
+.early .parts { display: none !important; }
 </style>
 </head>
 <body>
@@ -324,6 +332,7 @@ html:not([data-look="fun"]) .hd-brand .wmk { border-left: 1px solid var(--line);
     <button type="button" class="mood-btn" data-look-btn><span class="lk-fun">Less fun please</span><span class="lk-el">More fun please</span></button>
   </div>
 </div></header>
+<nav class="parts" id="parts" aria-label="Your report" hidden><div class="wrap"><a href="#" aria-current="page" onclick="return false">What sold</a><a href="/market-report/" id="partM">The market</a></div></nav>
 <div class="pin" id="pin" hidden><div class="wrap pin-in"><a class="wmk" href="https://dunnerstunner.co.nz/" target="_blank" rel="noopener" data-look-link aria-label="dunnerstunner report (opens in a new tab)">dunnerstunner <span class="wmk-r">report</span></a><a class="pin-mg" href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="McGuire Real Estate (opens in a new tab)">__PIN_LOGO__</a></div></div>
 
 <div class="hero" id="hero">

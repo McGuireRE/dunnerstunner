@@ -305,7 +305,17 @@
     if (landOn) { const e = E.find(x => x.name === landOn); if (e && !hashSlug()) history.replaceState(null, '', location.pathname + location.search + '#' + e.slug); landOn = ''; }
     dropFrom(); welcome();
     route();
-    moreSteps();
+    moreSteps(); partTwo();
+  }
+  // (140) part two, "The market" (market-report/, a page of its own beside this one): two tabs under the top bar, while Tim has it on. It opens with what
+  // this phone already holds (their link, or the tag of one of Tim's emails), on the suburb they are looking at
+  let twoAsked = false;
+  async function partTwo() {
+    if (twoAsked) { $('parts').hidden = !$('parts').dataset.on; return; } twoAsked = true;
+    let t = null; try { const r = await fetch(C.fn.replace(/sales-report$/, 'market-report'), { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.key }, body: '{"action":"part"}' }); t = await r.json(); } catch (e) { }
+    if (!t || t.on !== true || mode !== 'report') return;
+    $('parts').dataset.on = '1'; $('parts').hidden = false;
+    $('partM').addEventListener('click', () => { try { if (cur) sessionStorage.setItem('mreMarketSuburb', cur.name); else sessionStorage.removeItem('mreMarketSuburb'); } catch (e) { } });
   }
   /* ───────── (110) "You're in": at the top of the report on the phone that gave the email, until it is closed or this phone opens the emailed link ───────── */
   const HI = 'mreSalesHi', hiKey = m => token.slice(0, 8) + ':' + m.to;

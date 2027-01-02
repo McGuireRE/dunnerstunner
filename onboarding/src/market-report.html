@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dunedin market report · McGuire Real Estate</title>
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="__SB_URL__" crossorigin>
+__THEME_JS__
+<style>
+/* The Dunedin market report (140, onboarding/MARKET-REPORT-PLAN.md). Built by onboarding/src/build-market-report.py with the portal's own colours,
+   fonts, charts and contact bar. Do not edit market-report/index.html by hand. Nothing in this file names a reader, or holds a figure. */
+__SHARED_CSS__
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:70px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--body);overflow-x:clip;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}p{margin:0 0 12px}h1,h2,h3{font-family:var(--display);font-weight:600;text-wrap:balance;margin:0}
+h2{font-size:clamp(32px,5vw,46px);line-height:1.05;margin-bottom:10px}h3{font-size:26px;line-height:1.12;margin-bottom:4px}
+.wrap{max-width:1160px;margin:0 auto;padding-inline:max(16px,4vw)}.band{padding-block:clamp(44px,7vw,84px)}
+.lede{font-size:19px;color:var(--muted);max-width:40em}.small{font-size:14.5px;color:var(--muted)}
+:is(button,a,select,input,summary,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header .wrap{display:flex;align-items:center;gap:12px;padding-block:12px}header img{height:30px;width:auto;display:block}header .wmk{font:500 23px/1.1 var(--display);color:var(--ink);white-space:nowrap;text-decoration:none;border-left:1px solid var(--line);padding:1px 0 4px 12px}@media(max-width:359px){header .wmk{font-size:19px}}
+#parts{border-top:1px solid var(--line)}#parts .wrap{display:flex;gap:6px}#parts a{flex:0 1 auto;color:var(--muted);text-decoration:none;font-weight:600;font-size:16.5px;padding:12px 10px;min-height:48px}#parts a:first-child{margin-left:-10px}#parts a[aria-current]{color:var(--ink);box-shadow:inset 0 -3px var(--accent)}
+.plain{max-width:34em;margin:12vh auto 0;padding:0 16px}.plain h1{font-size:34px;line-height:1.1;margin-bottom:10px}.plain .btn{margin-top:6px}
+#tbar{background:#FFD98A;color:#2B2A28;font-size:15.5px;padding-block:10px}#tbar p{margin:0}#tbar .tl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}#tbar .tl:empty{display:none}#tbar button{font:600 15px var(--body);min-height:44px;padding:4px 14px;border-radius:8px;border:1px solid #2B2A28;background:none;color:inherit;cursor:pointer}.tsw{display:grid;gap:0 24px;margin:4px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}.tsw label{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:500;cursor:pointer}.tsw input{width:22px;height:22px;flex:none;accent-color:#2B2A28}#tbar .lk{overflow-wrap:anywhere}#tbar :focus-visible{outline-color:#2B2A28}
+.dk{display:none!important}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .lt{display:none!important}:root:not([data-theme=light]) .dk{display:block!important}}:root[data-theme=dark] .lt{display:none!important}:root[data-theme=dark] .dk{display:block!important}
+.deep{--bg:#12323F;--surface:#1A4050;--ink:#fff;--muted:#B9CDD4;--line:#2F5462;--accent:#FF7A5E;--accent-soft:#3C3F47;--accent-fill:#FF7A5E;--on-accent:#12232B;background:#12323F;color:#fff;color-scheme:dark}
+.hero{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}.hero .pic{position:relative;min-height:230px;background:#2c6f86 url(https://packages.dunnerstunner.co.nz/market-report/harbour.jpg) center 60%/cover}.hero .pic span{position:absolute;right:10px;top:8px;font-size:13px;color:#fff;text-shadow:0 1px 3px #0008}
+.hero .in{padding:clamp(28px,5vw,64px) max(16px,4vw);padding-left:max(16px,4vw,calc((100vw - 1160px)/2 + 46px));max-width:none}
+.hero h1{font-size:clamp(40px,6.4vw,68px);line-height:1;max-width:11em}.hero .lede{color:#D5E2E6;margin-top:16px;font-size:18px}
+.figs{display:flex;flex-wrap:wrap;gap:18px 34px;margin-top:26px}.figs b{display:block;font:600 clamp(28px,4vw,38px)/1.05 var(--body)}.figs span{font-size:14.5px;color:#B9CDD4}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}.hero .pic{order:-1;min-height:52vw}}
+#jump{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}#jump .wrap{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}#jump a{flex:none;color:var(--ink);text-decoration:none;font-weight:500;font-size:15.5px;padding:13px 10px;white-space:nowrap}#jump a.on{box-shadow:inset 0 -3px var(--accent)}
+.btn{font:600 16px var(--body);min-height:46px;padding:10px 20px;border-radius:10px;border:0;background:var(--accent-fill);color:var(--on-accent);cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}.ghost{background:none;color:var(--ink);border:1px solid var(--muted)}
+/* your home */
+.yh{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:clamp(22px,4vw,52px);align-items:start;margin-top:22px}@media(max-width:860px){.yh{grid-template-columns:minmax(0,1fr)}}
+.f{display:block;font-size:14.5px;color:var(--muted);margin:0 0 4px}.fld{margin-bottom:16px}select,input.t{font:500 17px var(--body);width:100%;min-height:48px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button{font:500 15.5px var(--body);min-height:44px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}.deep .seg button[aria-pressed=true]{background:#fff;color:#12323F}
+.row2{display:flex;justify-content:space-between;align-items:baseline}.row2 output{font-weight:600;font-size:18px}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--accent);background:none}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px;margin:6px 0 20px}.res div{border-top:2px solid var(--accent);padding-top:8px}.res b{display:block;font-size:27px;line-height:1.15;font-weight:600}.res span{font-size:14.5px;color:var(--muted)}
+.say-so{font-size:18px;max-width:40em}.facts{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px 30px}.facts li{border-top:1px solid var(--line);padding-top:10px}
+/* charts */
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px clamp(24px,4vw,52px);align-items:start;margin-top:26px}@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.ch{margin:26px 0 0}.two .ch{margin:0}.ch>p{color:var(--muted);font-size:16px;margin-bottom:10px}.ch svg{display:block;max-width:100%;height:auto;overflow:visible}
+/* the shared charts, as this page sets them out */
+.apv-note{font-size:14.5px;color:var(--muted)}.apv-tbl{width:100%;border-collapse:collapse;margin:10px 0 18px;background:var(--surface);border:1px solid var(--line)}.apv-tbl :is(th,td){text-align:left;border-bottom:1px solid var(--line)}
+.mk-fig{border:0;background:none;padding:0;margin:0}.mk-fig figcaption strong{font:600 26px/1.12 var(--display)}.mk-fig figcaption span{font-size:16px;margin:4px 0 10px}.mk-report .mk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:34px clamp(24px,4vw,52px)}.mk-report .mk-lede{display:none}.mk-tick{font-size:13px}.ch .mk-grid,.deep .mk-grid{display:inline}
+.mk-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px;margin:22px 0 34px}.mk-tile{border-top:2px solid var(--ink);padding-top:8px}.mk-tile .k,.mk-tile .s{font-size:14.5px;color:var(--muted)}.mk-tile .v{font-size:28px;font-weight:600;line-height:1.2}
+@media(max-width:600px){.mk-table .apv-tbl{font-size:13px}.apv-tbl th,.apv-tbl td{padding:7px 6px}}
+div.mk-grid{stroke:none}.mk-key.line{height:0;width:18px;border-radius:0;border-top:3px solid var(--accent)}.mk-key.spread{border-radius:3px;background:var(--accent);opacity:.2}::placeholder{color:var(--muted);opacity:1}.sp-lab,.sp-val,.halo{paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}.sp-lab .sub{stroke:var(--bg)}
+.hit{fill:transparent;cursor:pointer}.sk-all{fill:#9FC0CB;opacity:.5}.sk-on,.sz-on{fill:var(--accent);stroke:var(--bg);stroke-width:1}.sk-at{fill:none;stroke:var(--ink);stroke-width:2}
+.sz-all{fill:var(--muted);opacity:.38}.sz-at{stroke:var(--ink);stroke-width:1.5;stroke-dasharray:6 4}
+.sp-lab{font:500 15.5px var(--body);fill:var(--ink)}.sp-lab .sub{font-weight:400;font-size:13.5px;fill:var(--muted)}.sp-val{font:600 15.5px var(--body);fill:var(--ink)}.sp-lab.mine{font-weight:600}
+.sp rect:first-child{fill:var(--muted);opacity:.32}.sp circle{fill:var(--ink);stroke:var(--bg);stroke-width:2}.sp.mine rect:first-child{fill:var(--accent);opacity:.35}.sp.mine circle{fill:var(--accent)}
+.fo line{stroke:var(--muted);stroke-width:3;stroke-linecap:round;opacity:.5}.fo circle{fill:var(--bg);stroke:var(--muted);stroke-width:2.5}.fo.clear circle{fill:var(--ink);stroke:var(--ink)}.fo.clear line{stroke:var(--ink);opacity:.45}.fo.mine line{stroke:var(--accent)}.fo.mine circle{stroke:var(--accent)}.fo.mine.clear circle{fill:var(--accent)}
+.ix-raw{fill:none;stroke:var(--muted);stroke-width:2;stroke-dasharray:2 5;stroke-linecap:round}.cv-all{fill:none;stroke:var(--muted);stroke-width:2.5}.cv-on{fill:none;stroke:var(--accent);stroke-width:3}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14.5px;color:var(--muted);margin:8px 0 0}.key i{display:inline-block;width:20px;height:0;border-top:3px solid var(--accent);vertical-align:middle;margin-right:7px}.key i.m{border-color:var(--muted)}.key i.d{border-top-style:dotted;border-color:var(--muted)}.key i.o{width:11px;height:11px;border:0;border-radius:50%;background:var(--ink)}.key i.h{width:11px;height:11px;border:2.5px solid var(--muted);border-radius:50%}.key i.b{height:10px;border:0;border-radius:5px;background:var(--muted);opacity:.4}
+.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:20px 22px;margin-top:14px}.mini b{font-weight:500;font-size:15.5px;display:block}.mini span{font-size:14px;color:var(--muted)}.mini.mine b{font-weight:600}.mn-l{fill:none;stroke:var(--ink);stroke-width:2}.mn-p{fill:var(--ink);stroke:var(--bg);stroke-width:2}.mini.mine .mn-l{stroke:var(--accent)}.mini.mine .mn-p{fill:var(--accent)}
+.pick{display:grid;gap:12px;margin:22px 0 4px}.stand{font-size:20px;line-height:1.45;max-width:38em;margin:22px 0 0}
+#tip{position:fixed;z-index:20;left:0;top:0;max-width:min(300px,calc(100vw - 24px));background:#1B1A19;color:#fff;font-size:14.5px;line-height:1.4;padding:9px 12px;border-radius:8px;pointer-events:none;box-shadow:0 4px 18px #0005}
+/* the suburb table */
+.scroll{overflow-x:auto}table.t{width:100%;border-collapse:collapse;font-size:16px}table.t :is(th,td){padding:9px 12px 9px 0;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}table.t :is(th,td):first-child{text-align:left;position:sticky;left:0;background:var(--bg);white-space:normal}table.t th button{font:600 14.5px var(--body);color:var(--muted);background:none;border:0;padding:8px 0;min-height:40px;cursor:pointer}table.t th[aria-sort] button{color:var(--ink);text-decoration:underline;text-underline-offset:4px}table.t tr.mine td{font-weight:600;color:var(--accent-fill)}
+/* commentary */
+.note{display:grid;grid-template-columns:64px minmax(0,1fr);gap:18px;margin:34px 0 0;max-width:46em}.note img{width:64px;height:64px;border-radius:50%;object-fit:cover}.note .who{font-weight:600;margin:0 0 2px}.note .txt{font:500 clamp(21px,2.6vw,25px)/1.4 var(--display);white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.note textarea{font:17px/1.5 var(--body);width:100%;min-height:118px;border:2px dashed var(--accent);border-radius:12px;padding:12px 14px;background:var(--surface);color:var(--ink);resize:vertical;display:block}.note.nopic{grid-template-columns:minmax(0,1fr)}.note .ac{margin:4px 0 0}.note .lnk{font:600 14.5px var(--body);color:var(--ink);background:none;border:0;padding:8px 4px;min-height:44px;text-decoration:underline;cursor:pointer}@media(max-width:520px){.note{grid-template-columns:minmax(0,1fr);gap:8px}}.note .st{font-size:14px;color:var(--muted);margin:4px 0 0;min-height:1.5em}
+.end{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:30px clamp(24px,5vw,70px);align-items:center}@media(max-width:760px){.end{grid-template-columns:minmax(0,1fr)}}.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+#askf{margin-top:18px;max-width:30em}#askf .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}.err{color:var(--accent);font-weight:600}details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}details p{max-width:44em}footer{padding-bottom:60px}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}.sk-on{animation:lit .5s}@keyframes lit{from{opacity:0}}}
+</style>
+</head>
+<body>
+<noscript><div class="plain"><h1>Please switch on JavaScript</h1><p>This page needs JavaScript to run.</p></div></noscript>
+<div id="tbar" hidden></div>
+<header><div class="wrap"><a href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="McGuire Real Estate (opens in a new tab)"><img class="lt" src="__LOGO_LIGHT__" alt="" width="150" height="30"><img class="dk" src="__LOGO_DARK__" alt="" width="150" height="30"></a><a class="wmk" href="https://dunnerstunner.co.nz/" target="_blank" rel="noopener" aria-label="dunnerstunner report (opens in a new tab)">dunnerstunner report</a></div>
+<nav id="parts" aria-label="Your report" hidden><div class="wrap"><a href="/sales-report/">What sold</a><a href="/market-report/" aria-current="page">The market</a></div></nav></header>
+<div class="plain" id="plain" role="status"><p>Opening the report…</p></div>
+<div id="page" hidden>
+<section class="deep hero"><div class="in"><h1 id="h1"></h1><p class="lede" id="h1s"></p><div class="figs" id="figs"></div><p style="margin:28px 0 0"><a class="btn" href="#home">See how it applies to your home</a></p></div><div class="pic" role="img" aria-label="Dunedin from above the harbour"><span>Photo: DunedinNZ</span></div></section>
+<nav id="jump" aria-label="Sections"><div class="wrap"><a href="#home">Your home</a><a href="#year">The year</a><a href="#kinds">Kinds of home</a><a href="#features">Size and features</a><a href="#places">Suburbs</a><a href="#time">Time to sell</a></div></nav>
+<main>
+<section style="padding-top:10px" data-wrapnote><div class="wrap" data-note="open"></div></section>
+<section class="band" id="home"><div class="deep" style="padding-block:clamp(36px,5vw,64px)"><div class="wrap">
+<h2>What sold that’s like yours?</h2><p class="lede">Describe your home. The rest of the report turns to it.</p>
+<div class="yh"><form id="hf" onsubmit="return false">
+<div class="fld"><label class="f" for="hs">Suburb</label><select id="hs"></select></div>
+<div class="fld"><span class="f" id="lk">Kind of home</span><div class="seg" id="hk" role="group" aria-labelledby="lk"></div></div>
+<div class="fld"><span class="f" id="lb">Bedrooms</span><div class="seg" id="hb" role="group" aria-labelledby="lb"></div></div>
+<div class="fld"><div class="row2"><label class="f" for="hfl">Floor area</label><output id="hfo" for="hfl"></output></div><input type="range" id="hfl" min="40" max="320" step="5"></div>
+<div class="fld" id="lw"><div class="row2"><label class="f" for="hl">Land</label><output id="hlo" for="hl"></output></div><input type="range" id="hl" min="0" max="2000" step="50"></div>
+</form><div><p class="say-so" id="hsay" aria-live="polite"></p><div class="res" id="hres"></div><div id="csky"></div><p class="key"><span><i class="o" style="background:#FF7A5E"></i>Like yours</span><span><i class="o" style="background:#9FC0CB;opacity:.6"></i>Every other home sold</span><span>Tap a dot</span></p></div></div>
+<ul class="facts" id="hfacts"></ul></div></div></section>
+<section class="band" id="year" style="padding-top:0"><div class="wrap"><h2>The year, month by month</h2><p class="lede" id="ysay"></p>
+<div class="ch"><h3>Same home, different month</h3><p>The median moves when more big homes, or small ones, happen to sell. This line compares like with like: same size, same suburb, same kind of home.</p><div id="cindex"></div><p class="key"><span><i></i>Like for like, with its likely range</span><span><i class="d"></i>Plain median</span></p></div>
+<div id="creport" style="margin-top:30px"></div><div data-note="year"></div></div></section>
+<section class="band" id="kinds" style="background:var(--surface);--bg:var(--surface)"><div class="wrap"><h2>Which homes sold, and for what</h2>
+<div class="pick"><div class="seg" id="dim" role="group" aria-label="Split the market by"></div><div class="seg" id="mea" role="group" aria-label="Show"></div></div>
+<p class="stand" id="stand" aria-live="polite"></p>
+<div class="two"><div class="ch"><h3 id="sph"></h3><p>The bar is the middle half of sales. The dot is the median.</p><div id="cspan"></div></div><div class="ch" id="shbox"><h3>Did prices move?</h3><p id="shsay"></p><div id="cshift"></div><p class="key"><span><i class="o"></i>A clear change</span><span><i class="h"></i>Too close to call</span></p></div></div>
+<div class="ch" id="mibox"><h3>Quarter by quarter</h3><p>Each median against its own year, all on one scale.</p><div class="minis" id="cmini"></div></div>
+<div data-note="kinds"></div></div></section>
+<section class="band" id="features"><div class="wrap"><h2>What buyers pay more for</h2><p class="lede" id="fsay"></p>
+<div class="two"><div class="ch"><h3>What goes with each feature</h3><p>The difference in price with everything else the same. It shows what sold, not what a renovation adds.</p><div id="ceff"></div><p class="key"><span><i class="o"></i>A clear difference</span><span><i class="h"></i>Too close to call</span></p></div>
+<div class="ch"><h3>Floor area and price</h3><p id="szsay" aria-live="polite"></p><div id="csize"></div><div class="row2" style="margin-top:6px"><label class="f" for="szr">Slide to a size</label><output id="szo"></output></div><input type="range" id="szr" min="50" max="300" step="5"></div></div>
+<div data-note="features"></div></div></section>
+<section class="band" id="places" style="background:var(--surface);--bg:var(--surface)"><div class="wrap"><h2>The same home, suburb by suburb</h2><p class="lede" id="psay"></p>
+<div class="ch" id="cplace"></div><p style="margin-top:12px"><button class="btn ghost" type="button" id="pmore"></button></p>
+<div class="ch"><h3>Every suburb’s year</h3><p>Suburbs with ten or more sales. Tap a heading to sort.<span id="suball" hidden> Every one of these sales is under <a href="/sales-report/" style="color:inherit">What sold</a>.</span></p><div class="scroll"><table class="t" id="ptab"></table></div><p style="margin-top:14px"><button class="btn ghost" type="button" id="tmore"></button></p></div>
+<div data-note="places"></div></div></section>
+<section class="band" id="time"><div class="wrap"><h2>How long it takes to sell</h2><p class="lede" id="tsay" aria-live="polite"></p><div class="pick"><div class="seg" id="tpick" role="group" aria-label="Compare"></div></div>
+<div class="ch" id="ccurve"></div><p class="key"><span><i id="tk1"></i><span id="tk1t"></span></span><span><i class="m"></i>All homes</span></p>
+<div data-note="time"></div></div></section>
+<section class="deep band"><div class="wrap end"><div><h2>Thinking of selling?</h2><p class="lede" id="endsay"></p><div class="acts"><a class="btn" id="tel" hidden></a><button class="btn ghost" type="button" id="ask">Ask <span id="tim">Tim</span> to call me</button></div><form id="askf" novalidate hidden></form><p id="asked" tabindex="-1" role="status" hidden style="margin-top:16px;font-weight:600"></p></div><div data-note="end"></div></div></section>
+</main>
+<footer class="wrap" style="padding-top:34px"><details><summary>About the figures</summary><p id="about1"></p><p>“Like for like” compares homes of the same size, bedrooms, land, kind and suburb. The likely range is where the true figure falls about 19 times in 20. With many comparisons side by side, one or two will look like a change by chance alone.</p><p>Differences between features describe what sold. Homes with a second bathroom, for instance, are often newer or done up. Sale records don’t show condition, sun, outlook or layout. This is not an appraisal of your home.</p><p id="about2"></p></details>
+<p class="small" id="foot"></p></footer></div>
+<div id="tip" role="status" hidden></div>
+<script>
+window.MR_CONF = { url: '__SB_URL__', fn: '__SB_URL__/functions/v1/', key: '__SB_KEY__', pub: '__SB_URL__/storage/v1/object/public/site-public/',
+  sbjs: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js', lock: 'https://packages.dunnerstunner.co.nz/onboarding/src/lock-core.js' };
+</script>
+<script>
+__MKT__
+</script>
+<script>
+__DEEP__
+</script>
+<script>
+__STATS__
+</script>
+<script>
+__CBAR__
+</script>
+<script>
+__WRITE__
+</script>
+<script>
+__PAGE_JS__
+</script>
+</body>
+</html>

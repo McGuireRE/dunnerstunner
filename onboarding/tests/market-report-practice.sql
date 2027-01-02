@@ -11,6 +11,7 @@ begin
   id integer primary key default 1 check (id = 1),
   code text not null check (code ~ '^[A-Za-z0-9]{14}$'),
   is_on boolean not null default false,
+  in_report boolean not null default false,
   code_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -43,7 +44,7 @@ begin
   end loop;
   return c;
 end $$;
-insert into public.market_report (id, code) values (1, public.market_report_new_code());   -- off until Tim turns it on
+insert into public.market_report (id, code) values (1, public.market_report_new_code());   -- both off until Tim turns them on
 insert into public.market_report_notes (place) select unnest(array['open', 'year', 'kinds', 'features', 'places', 'time', 'end']);
 
 create function public.market_report_window(out from_on date, out to_on date) language sql stable set search_path = public as $$
@@ -79,18 +80,39 @@ begin
   return f;
 end $$;
 
+create function public.market_report_page() returns jsonb language sql volatile security definer set search_path = public as $$
+  select jsonb_build_object('ok', true, 'figures', public.market_report_fresh(),
+    'notes', (select coalesce(jsonb_object_agg(x.place, jsonb_build_object('text', x.shown, 'on', (x.shown_at at time zone 'Pacific/Auckland')::date)), '{}'::jsonb) from public.market_report_notes x where btrim(x.shown) <> ''),
+    'contact', (public.report_look()->'contact') - 'about' - 'card',
+    'stamp', public.report_stamp((extract(epoch from clock_timestamp()) * 1000)::bigint))
+$$;
 create function public.market_report_public_open(p_code text, p_net text) returns jsonb language plpgsql security definer set search_path = public as $$
-declare n text := public.offer_net('market:' || coalesce(p_net, '')); m public.market_report;
+declare n text := public.offer_net('market:' || coalesce(p_net, ''));
 begin
   if public.offer_hit_count('report_info', n, null, interval '10 minutes') >= 120 then return jsonb_build_object('ok', false, 'reason', 'busy_network'); end if;
   perform public.report_hit('report_info', n);
-  select * into m from public.market_report where id = 1;
-  if m.id is null or not m.is_on or p_code is distinct from m.code then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
-  return jsonb_build_object('ok', true, 'figures', public.market_report_fresh(),
-    'notes', (select coalesce(jsonb_object_agg(x.place, x.shown), '{}'::jsonb) from public.market_report_notes x where btrim(x.shown) <> ''),
-    'contact', (public.report_look()->'contact') - 'about' - 'card',
-    'stamp', public.report_stamp((extract(epoch from clock_timestamp()) * 1000)::bigint));
+  if not public.market_report_public_ok(p_code) then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
+  return public.market_report_page();
 end $$;
+create function public.market_report_public_part(p_token text, p_tag text, p_net text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare n text := public.offer_net('market:' || coalesce(p_net, '')); s public.report_signups; fine boolean := false;
+begin
+  if public.offer_hit_count('report_info', n, null, interval '10 minutes') >= 120 then return jsonb_build_object('ok', false, 'reason', 'busy_network'); end if;
+  perform public.report_hit('report_info', n);
+  if public.market_report_public_on() then
+    if coalesce(p_token, '') <> '' then
+      s := public.report_by_token(p_token);
+      if public.report_joined(s) then s := public.report_by_token(public.report_mail_code(s)); end if;   -- as the report itself (110)
+      fine := s.id is not null and s.opened_at is not null and not public.report_signup_wall(s);
+    end if;
+    fine := fine or coalesce(public.report_tag_reader(p_tag), false);
+  end if;
+  if not fine then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
+  return public.market_report_page();
+end $$;
+create function public.market_report_public_on() returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select m.in_report from public.market_report m where m.id = 1), false)
+$$;
 create function public.market_report_public_ok(p_code text) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.market_report m where m.id = 1 and m.is_on and m.code = p_code)
 $$;
@@ -100,7 +122,7 @@ declare m public.market_report;
 begin
   if not public.is_agent() then raise exception 'Not allowed'; end if;
   select * into m from public.market_report where id = 1;
-  return jsonb_build_object('code', m.code, 'on', m.is_on, 'figures', public.market_report_fresh(), 'contact', (public.report_look()->'contact') - 'about' - 'card',
+  return jsonb_build_object('code', m.code, 'on', m.is_on, 'in_report', m.in_report, 'figures', public.market_report_fresh(), 'contact', (public.report_look()->'contact') - 'about' - 'card',
     'notes', (select jsonb_object_agg(x.place, jsonb_build_object('draft', x.draft, 'shown', x.shown, 'shown_at', x.shown_at)) from public.market_report_notes x));
 end $$;
 create function public.agent_market_report_note(p_place text, p_text text, p_was text) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -130,17 +152,17 @@ create function public.agent_market_report_link(p_do text) returns jsonb languag
 declare m public.market_report;
 begin
   if not public.is_agent() then raise exception 'Not allowed'; end if;
-  if p_do is null or p_do not in ('on', 'off', 'new') then raise exception 'Not found'; end if;
-  update public.market_report set is_on = case p_do when 'on' then true when 'off' then false else is_on end,
+  if p_do is null or p_do not in ('on', 'off', 'new', 'join', 'part') then raise exception 'Not found'; end if;
+  update public.market_report set is_on = case p_do when 'on' then true when 'off' then false else is_on end, in_report = case p_do when 'join' then true when 'part' then false else in_report end,
     code = case when p_do = 'new' then public.market_report_new_code() else code end, code_at = case when p_do = 'new' then now() else code_at end
    where id = 1 returning * into m;
-  return jsonb_build_object('ok', true, 'code', m.code, 'on', m.is_on);
+  return jsonb_build_object('ok', true, 'code', m.code, 'on', m.is_on, 'in_report', m.in_report);
 end $$;
 
 revoke all on function public.market_report_new_code(), public.market_report_window(), public.market_report_figures(), public.market_report_fresh(),
-  public.market_report_public_open(text, text), public.market_report_public_ok(text), public.agent_market_report(), public.agent_market_report_note(text, text, text),
+  public.market_report_page(), public.market_report_public_open(text, text), public.market_report_public_part(text, text, text), public.market_report_public_on(), public.market_report_public_ok(text), public.agent_market_report(), public.agent_market_report_note(text, text, text),
   public.agent_market_report_show(text, text), public.agent_market_report_link(text) from public, anon, authenticated, service_role;
-grant execute on function public.market_report_public_open(text, text), public.market_report_public_ok(text) to service_role;
+grant execute on function public.market_report_public_open(text, text), public.market_report_public_part(text, text, text), public.market_report_public_on(), public.market_report_public_ok(text) to service_role;
 grant execute on function public.agent_market_report(), public.agent_market_report_note(text, text, text), public.agent_market_report_show(text, text),
   public.agent_market_report_link(text) to authenticated;$mig$;
   select md5(string_agg(md5(pg_get_functiondef(p.oid)), '' order by p.oid)) into v_x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname !~ '^(agent_)?market_report(_|$)' or p.proname = 'market_report_months' or p.proname = 'agent_market_report_months';
@@ -173,7 +195,7 @@ grant execute on function public.agent_market_report(), public.agent_market_repo
   n := n + 1; if j->>'reason' is distinct from 'changed' or j->>'draft' <> 'Rb one' then bad := bad + 1; out := out || ' WROTE OVER ANOTHER SCREEN;'; end if;
   n := n + 1; if (public.agent_market_report_show('open', 'Rb other'))->>'reason' is distinct from 'changed' then bad := bad + 1; out := out || ' SHOWED WORDS NOT ON HIS SCREEN;'; end if;
   perform public.agent_market_report_show('open', 'Rb one'); perform public.agent_market_report_note('open', 'Rb half typ', 'Rb one');
-  n := n + 1; if (public.market_report_public_open(c2, '203.0.113.9'))->'notes' <> '{"open": "Rb one"}'::jsonb then bad := bad + 1; out := out || ' READERS SEE THE WRONG WORDS;'; end if;
+  n := n + 1; if (public.market_report_public_open(c2, '203.0.113.9'))->'notes' <> jsonb_build_object('open', jsonb_build_object('text', 'Rb one', 'on', (now() at time zone 'Pacific/Auckland')::date)) then bad := bad + 1; out := out || ' READERS SEE THE WRONG WORDS;'; end if;
   foreach v_x in array array['select public.agent_market_report_note(''nowhere'', ''x'', '''')', 'select public.agent_market_report_note(''year'', repeat(''x'', 4001), '''')'] loop
     n := n + 1; ok := false; begin execute v_x; exception when others then ok := true; end; if not ok then bad := bad + 1; out := out || ' TOOK A BAD NOTE;'; end if;
   end loop;
@@ -206,6 +228,15 @@ grant execute on function public.agent_market_report(), public.agent_market_repo
     then bad := bad + 1; out := out || ' THE CALL;'; end if;
   k := public.report_public_more(j->>'phone', '203.0.113.77', '{"call": "true"}'::jsonb);
   n := n + 1; if k->>'call_new' is not distinct from 'true' then bad := bad + 1; out := out || ' TOLD TIM TWICE;'; end if;
+
+  -- part two of the dunnerstunner report: its own switch, and only for the readers the report itself opens for
+  n := n + 1; if (public.market_report_public_part(j->>'phone', null, '203.0.113.11'))->>'reason' is distinct from 'closed' or (public.market_report_public_part(null, 'newsletter', '203.0.113.11'))->>'reason' is distinct from 'closed' then bad := bad + 1; out := out || ' PART TWO BEFORE HE TURNED IT ON;'; end if;
+  k := public.agent_market_report_link('join'); n := n + 1; if k->>'in_report' <> 'true' or k->>'on' <> 'true' or not public.market_report_public_on() then bad := bad + 1; out := out || ' TURNING PART TWO ON;'; end if;
+  n := n + 1; if (public.market_report_public_part(j->>'phone', null, '203.0.113.11'))->'figures' is null or (public.market_report_public_part('', 'newsletter', '203.0.113.11'))->>'ok' <> 'true' then bad := bad + 1; out := out || ' PART TWO SHUT TO A READER;'; end if;
+  n := n + 1; if (public.market_report_public_part(repeat('a', 43), 'print', '203.0.113.11'))->>'ok' <> 'false' or (public.market_report_public_part(null, null, '203.0.113.11'))->>'ok' <> 'false' or (public.market_report_public_part('', '', '203.0.113.11'))->>'ok' <> 'false' then bad := bad + 1; out := out || ' PART TWO OPEN TO ANYONE;'; end if;
+  update public.report_signups set instant_at = null, email = null, email_proven_at = null, way_in = 'texts_page' where id = (j->>'id')::uuid;
+  n := n + 1; if (public.market_report_public_part(j->>'phone', null, '203.0.113.11'))->>'ok' <> 'false' then bad := bad + 1; out := out || ' PART TWO PAST THE EMAIL STEP;'; end if;
+  perform public.agent_market_report_link('off'); n := n + 1; if (public.market_report_public_open(c2, '203.0.113.9'))->>'ok' <> 'false' or (public.market_report_public_part('', 'newsletter', '203.0.113.11'))->>'ok' <> 'true' then bad := bad + 1; out := out || ' THE TWO SWITCHES ARE TIED;'; end if;
 
   -- a busy network is slowed down
   for i in 1 .. 130 loop k := public.market_report_public_open('AAAAAAAAAAAAAA', '203.0.113.10'); end loop;
