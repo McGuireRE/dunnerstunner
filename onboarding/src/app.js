@@ -10289,12 +10289,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     const ng = st[0] || {}, wording = {}; cl.forEach(x => { if (x.wording) wording[x.key] = x.wording; });
     main().innerHTML = `<div class="view-pad" id="ofSet">${top_}<p class="small">These hold for every property.</p>
-      <section class="card tight"><label class="f" for="offKs" style="margin-top:0">KiwiSaver warning when settlement is fewer than this many working days after unconditional <span class="opt">(every property)</span></label>
+      <section class="card tight"><label class="f" for="offKs" style="margin-top:0">KiwiSaver warning when settlement is fewer than this many working days after unconditional</label>
         <div class="toolbar"><input type="number" id="offKs" min="1" max="60" value="${ng.ks_warn_working_days || OF.KS_DAYS_DEFAULT}" style="max-width:100px"><button class="btn ghost" type="button" id="offKsSave">Save</button></div></section>
-      <section class="card tight"><p class="small" style="margin:0 0 4px"><strong>Negotiation</strong> <span class="opt">(every property)</span></p>
+      <section class="card tight"><p class="small" style="margin:0 0 4px"><strong>Negotiation</strong></p>
         <label class="choice cb"><input type="checkbox" id="offNgLink" ${ng.link_changes_default === true ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Let the other side make changes from their link</span><span class="cd">The starting choice when you present a round; you can change it each time</span></span></label>
         <label class="choice cb"><input type="checkbox" id="offNgResign" ${ng.resign_every_round ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Everyone signs again every round</span><span class="cd">Off: a signature stands unless a change lifts it</span></span></label></section>
-      <section class="card tight"><p class="small" style="margin:0 0 4px"><strong>Your own clause wording</strong> <span class="opt">(every property; buyers see it when they tap the condition)</span></p>
+      <section class="card tight"><p class="small" style="margin:0 0 4px"><strong>Your own clause wording</strong> <span class="opt">(buyers see it when they tap the condition)</span></p>
         ${['electrical', 'technical', 'sale', 'sdd'].map(k => `<label class="f" for="offW_${k}">${esc(OF.condInfo(k).label)}</label><textarea id="offW_${k}" rows="3" maxlength="4000" data-offw="${k}">${esc(wording[k] || '')}</textarea>`).join('')}
         <div class="toolbar"><button class="btn ghost" type="button" id="offWSave">Save wording</button></div></section></div>`;
     ofSettingsWire(wording);
