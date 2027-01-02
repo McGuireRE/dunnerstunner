@@ -27904,12 +27904,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // the package a home's own campaign holds (098), or null
   const campOwn = async pid => { const { data, error } = await sb.from('property_timelines').select('campaign_package,campaign_shared_at').eq('property_id', pid).is('closed_at', null); if (error) throw error; const t = (data || [])[0] || {}, k = t.campaign_package || null; return k && APL.bookOf(k) < APL.now() && !(await campShown(pid, t)) ? APL.campToday(k) : k; };
-  // has any seller been shown this home's marketing at its prices: shared with them, a plan he settled on their appraisal, or an agreement sent? One nobody has seen
-  // moves to today's price list by itself (Tim, 2 January 2027, through the project chat). If that can't be read, it counts as shown, and stays as it is
+  // has any seller been shown this home's marketing at its prices: shared with them, an appraisal sent with that price list, a plan he settled on it, or an agreement
+  // sent? One nobody has seen moves to today's price list by itself (Tim, 2 January 2027, through the project chat). If that can't be read, it counts as shown, and stays as it is
   async function campShown(pid, t) {
-    if (t.campaign_shared_at) return true;
-    try { const [a, b] = await Promise.all([sb.from('appraisal_vendor_plans').select('id').eq('property_id', pid).eq('email', 'from-tim').is('superseded_at', null), sb.from('agreements').select('id,status').eq('property_id', pid)]);
-      return !!(a.error || b.error || (a.data || []).length || (b.data || []).some(x => x.status !== 'draft')); } catch (_) { return true; }
+    if (t.campaign_shared_at) return true; const at = APL.bookOf(t.campaign_package), sawIn = r => r.status !== 'draft' && r.status !== 'ready' && (r.sections || []).some(s => s && s.type === 'plans' && (s.book || 1) === at);
+    try { const [a, b, v] = await Promise.all([sb.from('appraisal_vendor_plans').select('id').eq('property_id', pid).eq('email', 'from-tim').is('superseded_at', null), sb.from('agreements').select('id,status').eq('property_id', pid), sb.from('appraisal_views').select('id,status,sections').eq('property_id', pid)]);
+      return !!(a.error || b.error || v.error || (a.data || []).length || (b.data || []).some(x => x.status !== 'draft') || (v.data || []).some(sawIn)); } catch (_) { return true; }
   }
   // a campaign someone put together, and not the one every new agreement starts from (which only follows the price)
   const campMade = c => !!c && HAS_CAT && !(c.pkg === 'premium' && computeCampaign(c).pkgMatch && !c.override);
