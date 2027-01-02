@@ -402,7 +402,7 @@
   function itemPrice(i, items, camp) { if (i.id === 'rc_dx') return DX_PRICE[rcTierOf(items)] || 0; if (i.poa) return num((camp.quoted || {})[i.id]); return APL.unit(i.id, items, APL.bookOf(camp)); }   // at the price list it was chosen from (catalogue.js)
   function computeCampaign(camp) {
     if (!HAS_CAT || !camp) return { lines: [], included: [], itemsTotal: 0, total: 0, title: 'Custom campaign', pkgMatch: false };
-    const items = camp.items || {};
+    const items = camp.book ? Object.fromEntries(Object.entries(camp.items || {}).filter(([id]) => !ITEMS[id] || APL.listed(ITEMS[id], APL.bookOf(camp)))) : camp.items || {};   // an old page left open can put on one this list doesn't have
     const order = Object.keys(ITEMS), boxed = !!camp.book && APL.boxed(camp);
     let lines = Object.entries(items).filter(([id]) => ITEMS[id] && id !== 'lim').sort((x, y) => order.indexOf(x[0]) - order.indexOf(y[0])).map(([id, q]) => {
       const i = ITEMS[id], unit = itemPrice(i, items, camp);
@@ -4658,7 +4658,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function cpMount(host, pid, o) {
     const C = CP = { pid, host, o, at: CP_STEPS.some(s => s[0] === o.step) ? o.step : 'calendar', undo: null, plan: null };
     host.dataset.nodirty = '1'; host.innerHTML = '<div class="loading">Loading...</div>'; let bad = null; const K0 = CP_PK[pid]; if (K0 && K0.run) await K0.run;
-    try { await cpRead(C); } catch (e) { bad = e || new Error(''); }
+    try { await cpRead(C); if (CP === C && host.isConnected) await cpToday(C); } catch (e) { bad = e || new Error(''); }
     if (CP !== C || !host.isConnected) return;
     if (bad || !C.T) { host.innerHTML = `<div id="cpMissing"><h1 tabindex="-1">Your campaign</h1><p class="lede">${bad ? (netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t open: ' + esc(bad.message || 'try again.')) : 'This home has no timeline yet. One starts by itself when it is a lead, an appraisal or a property file.'}</p><div class="toolbar">${bad ? '<button class="btn primary" type="button" id="cpAgain">Try again</button>' : ''}${o.over ? '<button class="btn ghost" type="button" id="cpShut">Close</button>' : ''}</div></div>`;
       const a = host.querySelector('#cpAgain'), s = host.querySelector('#cpShut'); if (a) a.addEventListener('click', () => cpMount(host, pid, o)); if (s) s.addEventListener('click', () => o.close()); return; }
@@ -4671,7 +4671,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="bd-top no-print"><h1 tabindex="-1" id="cpH1">Your campaign</h1>${C.o.over ? '<button class="btn primary" type="button" id="cpDone">Done</button>' : ''}</div>
       <p class="lede no-print">${nt(C.T.address || 'Your home')}</p>
       <nav class="cp-nav no-print" aria-label="The parts of your campaign">${CP_STEPS.map(([k, t]) => `<button type="button" data-cpstep="${k}"${k === C.at ? ' aria-current="step"' : ''}>${t}</button>`).join('')}</nav>
-      ${pr ? '' : cpLinkHTML(C)}<div id="cpBody"></div>
+      ${pr ? '' : cpLinkHTML(C) + (CP_MOVED[C.pid] && (C.at === 'package' || C.at === 'programme') ? `<section class="card cp-warn no-print" id="cpMoved"><p>${esc(CP_MOVED[C.pid])}</p></section>` : '')}<div id="cpBody"></div>
       <div class="toolbar cp-foot no-print">${next ? `<button class="btn primary" type="button" data-cpstep="${next[0]}">Next: ${next[1]}</button>` : ''}${pr ? '' : '<button class="btn ghost" type="button" id="cpShow">Show it to the sellers</button>'}</div>`;
     const q = s => C.host.querySelector(s), d = q('#cpDone'), sh = q('#cpShow');
     C.host.querySelectorAll('[data-cpstep]').forEach(b => b.addEventListener('click', () => cpStep(b.dataset.cpstep)));
@@ -4794,12 +4794,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (recP) { body.querySelector('#cpPkg').insertAdjacentHTML('beforebegin', `<div class="toolbar" id="cpRec"><button class="btn ghost" type="button">Start with ${recP.base ? esc(APL.title(recP)) + ', as' : 'what'} the appraisal recommends</button></div>`);
       body.querySelector('#cpRec button').addEventListener('click', () => { body.querySelector('#cpRec').remove(); K.take(APL.toPackage(APL.withLim(recP, APL.limOwn({ sel: K.pkg.items }) || APL.limOwn(recP)))); cpSave(K); }); }
     const limNote = () => { const e = body.querySelector('#cpPkgLim'); if (e) e.hidden = APL.limOwn({ sel: K.pkg.items }); };
-    const ed = () => { campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => { limNote(); cpSave(K); }, C.o.present); limNote(); }; K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
-    // chosen from an earlier price list, and no seller has been shown it: it moves to today's by itself, and his own page says so
-    const movedSay = () => { const e = body.querySelector('#cpPkgState'); if (e && K.moved && !C.o.present && !body.querySelector('#cpMoved')) e.insertAdjacentHTML('afterend', `<p class="small" id="cpMoved">${esc(K.moved)}</p>`); }; movedSay();
-    if (HAS_CAT && K.was && !K.wait && APL.bookOf(K.pkg) < APL.now()) campShown(C.pid, C.T.timeline).then(shown => { if (shown || K.wait || APL.bookOf(K.pkg) >= APL.now() || CP !== C || C.at !== 'package' || !body.isConnected) return;
-      const all = k => { const c = computeCampaign(k); return c.overridden || !c.lines.length ? c.total : c.total + (APL.limOwn({ sel: k.items }) ? 0 : LIM_IN_PACKAGE); }, a = all(K.pkg), to = APL.campToday(K.pkg), b = all(to);
-      K.moved = `The sellers haven't been shown this, so it has moved to today's price list${Math.abs(a - b) < 0.01 ? '' : `: ${money(b, 2)}, and it was ${money(a, 2)}`}.`; K.take(to); cpSave(K); movedSay(); });
+    const ed = () => { campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => { limNote(); delete CP_MOVED[C.pid]; cpSave(K); }, C.o.present); limNote(); }; K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
+  }
+  // a package chosen from an earlier price list that no seller has been sent moves to today's by itself, before his own page is drawn (so it is never under his
+  // fingers, never in front of the sellers, and done before he can share it), and the page says what moved. Not saved: it stays as it is until it is next opened
+  const CP_MOVED = {};   // what to say about it, by property, while this page is open
+  async function cpToday(C) {
+    const t = C.T && C.T.timeline, k = t && t.campaign_package, K = CP_PK[C.pid]; if (!HAS_CAT || C.o.present || !k || (K && K.wait) || !(await campFree(C.pid, t))) return;
+    const to = APL.campToday(k); let r; try { r = await sb.rpc('agent_campaign_package', { p_timeline: t.id, p_package: to, p_was: k }); } catch (_) { return; } if (r.error || !r.data) return;
+    t.campaign_package = r.data.package; if (r.data.stale) return;
+    const all = k => { const c = computeCampaign(k); return c.lines.length ? c.total + (APL.limOwn({ sel: k.items }) ? 0 : LIM_IN_PACKAGE) : 0; }, a = all(k), b = all(to), less = (x, y) => Object.keys(x).filter(i => ITEMS[i] && !/^lim/.test(i) && (x[i] || 0) > (y[i] || 0)).map(i => ITEMS[i].name + (ITEMS[i].qty ? ` × ${x[i] - (y[i] || 0)}` : '')), out = less(k.items || {}, to.items), put = less(to.items, k.items || {});
+    CP_MOVED[C.pid] = `This hasn't gone to the sellers yet, so it has moved to today's price list${Math.abs(a - b) < 0.01 ? ', at the same price' : `: ${money(b, 2)}${APL.limOwn({ sel: to.items }) ? '' : ' with the LIM'}, and it was ${money(a, 2)}`}.${out.length ? ` Taken out: ${out.join(', ')}.` : ''}${put.length ? ` Put in: ${put.join(', ')}.` : ''} If you've already agreed a price with them, type it in Agreed campaign total.`;
   }
   const cpHeldHTML = held => held.length ? `<div class="card cp-warn no-print" id="cpHeldX"><p><strong>Held back from the sellers:</strong> ${held.map(x => `"${esc(x)}"`).join(', ')}. ${held.length === 1 ? 'The name reads' : 'The names read'} like a price or a fee, and they never see those here. Change the name in Marketing package and they'll see it.</p></div>` : '';
   // where the package has got to, on the page if it is open there
@@ -5765,13 +5770,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['#t_method', '#t_ask', '#t_start'].forEach(s => { const el = $(s); if (el) el.addEventListener('input', draw); if (el) el.addEventListener('change', draw); });
   }
   // the package a home's own campaign holds (098), or null
-  const campOwn = async pid => { const { data, error } = await sb.from('property_timelines').select('campaign_package,campaign_shared_at').eq('property_id', pid).is('closed_at', null); if (error) throw error; const t = (data || [])[0] || {}, k = t.campaign_package || null; return k && APL.bookOf(k) < APL.now() && !(await campShown(pid, t)) ? APL.campToday(k) : k; };
-  // has any seller been shown this home's marketing at its prices: shared with them, an appraisal sent with that price list, a plan he settled on it, or an agreement
-  // sent? One nobody has seen moves to today's price list by itself (Tim, 2 January 2027, through the project chat). If that can't be read, it counts as shown, and stays as it is
-  async function campShown(pid, t) {
-    if (t.campaign_shared_at) return true; const at = APL.bookOf(t.campaign_package), sawIn = r => r.status !== 'draft' && r.status !== 'ready' && (r.sections || []).some(s => s && s.type === 'plans' && (s.book || 1) === at);
-    try { const [a, b, v] = await Promise.all([sb.from('appraisal_vendor_plans').select('id').eq('property_id', pid).eq('email', 'from-tim').is('superseded_at', null), sb.from('agreements').select('id,status').eq('property_id', pid), sb.from('appraisal_views').select('id,status,sections').eq('property_id', pid)]);
-      return !!(a.error || b.error || v.error || (a.data || []).length || (b.data || []).some(x => x.status !== 'draft') || (v.data || []).some(sawIn)); } catch (_) { return true; }
+  const campOwn = async pid => { const { data, error } = await sb.from('property_timelines').select('campaign_package,campaign_shared_at').eq('property_id', pid).is('closed_at', null); if (error) throw error; const t = (data || [])[0] || {}, k = t.campaign_package || null; return k && (await campFree(pid, t)) ? APL.campToday(k) : k; };
+  // may this home's package move to today's price list by itself (Tim, 2 January 2027, through the project chat)? Only one from an earlier list that these sellers have never been
+  // sent: no agreed total, never shared (even if he has stopped since), no appraisal sent with that price list, no plan settled, and no agreement gone to them or to a lawyer.
+  // An earlier round of owners doesn't count. If any of it can't be read, the answer is no, and it stays as it is
+  async function campFree(pid, t) {
+    const k = t && t.campaign_package; if (!HAS_CAT || !k || APL.bookOf(k) >= APL.now() || t.campaign_shared_at || String(k.override || '').trim()) return false;
+    try { const at = APL.bookOf(k), [ps, ev, pl, ags, av] = await Promise.all([must(sb.from('properties').select('id,cycle_at').eq('id', pid)), must(sb.from('property_events').select('at,kind').eq('property_id', pid).eq('kind', 'campaign_shared')), must(sb.from('appraisal_vendor_plans').select('id,created_at').eq('property_id', pid).eq('email', 'from-tim').is('superseded_at', null)),
+        must(sb.from('agreements').select('id,status,created_at').eq('property_id', pid)), must(sb.from('appraisal_views').select('id,status,sections,updated_at').eq('property_id', pid))]), cy = ((ps || [])[0] || {}).cycle_at || '', now = (x, d) => !cy || String(x[d] || '') >= cy;
+      if (!(ps || []).length || (ev || []).some(x => now(x, 'at')) || (pl || []).some(x => now(x, 'created_at'))) return false; const A = (ags || []).filter(x => now(x, 'created_at')); if (A.some(x => x.status !== 'draft')) return false;
+      if ((av || []).some(x => now(x, 'updated_at') && !['draft', 'ready'].includes(x.status) && (x.sections || []).some(s => s && s.type === 'plans' && (s.book || 1) === at))) return false;
+      return !A.length || !((await must(sb.from('lawyer_links').select('id').in('agreement_id', A.map(x => x.id)))) || []).length; } catch (_) { return false; }
   }
   // a campaign someone put together, and not the one every new agreement starts from (which only follows the price)
   const campMade = c => !!c && HAS_CAT && !(c.pkg === 'premium' && computeCampaign(c).pkgMatch && !c.override);
@@ -14254,7 +14263,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const PLU = window.PLANUI({ $, $$, esc, sb, must, main, top, header, actions, netErr, okId, toast, plink: (p, t, c) => plink(p, t, c), seq: () => NAV_SEQ, when: t => fmtDT(t), look: o => window.LBX && LBX.open(o), pubUrl: p => sitePublicUrl(p), image: (f, edge) => rqImage(f, edge),
     rand: () => crypto.randomUUID().replace(/-/g, '').slice(0, 20), sentData: id => apSentData(id, true), campTotal: k => Math.round((computeCampaign(k).total + (APL.limOwn({ sel: k.items }) ? 0 : LIM_IN_PACKAGE)) * 100) / 100, who: (snap, em) => apWho(snap, em), withdrawn: (sd, s) => !!apWithdrawalOf(sd, s),
     // an agreement for this round of owners has gone out to be signed (the database's appraisal_plan_closed)
-    outForSigning: async pid => { const [ags, ps] = await Promise.all([must(sb.from('agreements').select('id,status,created_at').eq('property_id', pid)), must(sb.from('properties').select('id,cycle_at').eq('id', pid))]), c = ((ps || [])[0] || {}).cycle_at; return (ags || []).some(a => AG_OUT.includes(a.status) && (!c || a.created_at >= c)); } });
+    campFree: (pid, t) => campFree(pid, t), outForSigning: async pid => { const [ags, ps] = await Promise.all([must(sb.from('agreements').select('id,status,created_at').eq('property_id', pid)), must(sb.from('properties').select('id,cycle_at').eq('id', pid))]), c = ((ps || [])[0] || {}).cycle_at; return (ags || []).some(a => AG_OUT.includes(a.status) && (!c || a.created_at >= c)); } });
   // the same open list on the agreement, Your campaign and the appraisal's set-up (pack-ui.js)
   const PKU = window.PACKUI({ esc, look: o => window.LBX && LBX.open(o), pill: (a, t) => ADDER.pill(a, t) });
   const AG_OUT = ['sent', 'parked', 'signed', 'countersigned'];
