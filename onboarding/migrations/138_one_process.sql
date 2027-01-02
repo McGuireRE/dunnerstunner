@@ -186,12 +186,12 @@ end $$;
 -- him saying anything about the home, so it never copies the agreement's older title, owners and answers over what the file has had put right since. Only these lines are added
 do $x$ declare d text := pg_get_functiondef('public.agreement_after()'::regprocedure); a text := $a$  if new.property_id is null then return new; end if;
 $a$; b text := $b$  if new.property_id is null then return new; end if;
-  if tg_op = 'UPDATE' and new.config->'quick'->>'mk' = 'camp' and old.config->'quick'->>'mk' is null and (new.config - '{campaign,mktMode,quick}'::text[]) is not distinct from (old.config - '{campaign,mktMode,quick}'::text[])
+  if tg_op = 'UPDATE' and new.config->'quick'->>'mk' = 'camp' and old.config->'quick'->>'mk' is null and row(coalesce(new.config->>'title', ''), coalesce(new.config->>'owners', '')) is not distinct from row(coalesce(old.config->>'title', ''), coalesce(old.config->>'owners', ''))
      and row(new.property_id, new.status, new.address, new.answers) is not distinct from row(old.property_id, old.status, old.address, old.answers) then return new; end if;   -- the package in Your campaign coming across by itself (138), as above
 $b$; begin
   if md5((select prosrc from pg_proc where oid = 'public.agreement_after()'::regprocedure)) <> '9fc919656afb9193d2b1cd5b4430e9e0' then raise exception 'agreement_after has changed since 138 was written. Bring its new lines in first'; end if;
   execute replace(d, a, b);
-  if md5((select prosrc from pg_proc where oid = 'public.agreement_after()'::regprocedure)) <> 'af0ffb739664e91b72ce3b94f48a689f' then raise exception '138: agreement_after did not come out as written'; end if;
+  if md5((select prosrc from pg_proc where oid = 'public.agreement_after()'::regprocedure)) <> 'd1221c6bf5f2775ffb6b39dff08f192b' then raise exception '138: agreement_after did not come out as written'; end if;
 end $x$;
 
 -- and the other side of that: an agreement begun this way never goes to a lawyer, to the owners or to be signed before its fee is on it, whatever the page does. Only ever a draft's first

@@ -21,7 +21,7 @@ drop function public.agreement_fee_first();
 drop function public.agent_home_start(uuid, uuid, text, boolean, jsonb, uuid, boolean);
 drop function public.agent_home_agree(uuid);
 -- last: the home's file goes back to taking everything from an agreement when its package comes across
-do $x$ declare d text := pg_get_functiondef('public.agreement_after()'::regprocedure); a text := $a$  if tg_op = 'UPDATE' and new.config->'quick'->>'mk' = 'camp' and old.config->'quick'->>'mk' is null and (new.config - '{campaign,mktMode,quick}'::text[]) is not distinct from (old.config - '{campaign,mktMode,quick}'::text[])
+do $x$ declare d text := pg_get_functiondef('public.agreement_after()'::regprocedure); a text := $a$  if tg_op = 'UPDATE' and new.config->'quick'->>'mk' = 'camp' and old.config->'quick'->>'mk' is null and row(coalesce(new.config->>'title', ''), coalesce(new.config->>'owners', '')) is not distinct from row(coalesce(old.config->>'title', ''), coalesce(old.config->>'owners', ''))
      and row(new.property_id, new.status, new.address, new.answers) is not distinct from row(old.property_id, old.status, old.address, old.answers) then return new; end if;   -- the package in Your campaign coming across by itself (138), as above
 $a$; begin
   if length(d) - length(replace(d, a, '')) <> length(a) then raise exception 'agreement_after has been changed again since 138. Nothing was undone: take its words out by hand'; end if;
