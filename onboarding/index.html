@@ -17102,7 +17102,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const a = num(f.thr2) > 0, b = num(f.pct2) > 0; return a === b ? a && num(f.thr2) <= num(f.thr) ? 'a second price above the first' : '' : a ? 'the second rate' : 'the price the second rate starts at';
   }
   // an agreement with neither a second rate nor a minimum reads exactly as it always has
+  // (one with no figure in it at all has none to say: one short process, 138, starts an agreement without his fee)
   function words(f) {
+    if (!f || !['flat', 'pct', 'aboveAmt', 'pct2'].some(k => String(f[k] == null ? '' : f[k]).trim())) return 'Not filled in yet';
     const t = type(f); if (t === 'none') return `${money(num(f.flat))} flat fee, whatever the sale price, plus GST`; if (t === 'whole') return `${num(f.pct)}% of the sale price, plus GST`;
     if (t === 'split') return `${num(f.pct)}% of the first ${money(num(f.thr))} of the sale price, plus ${num(f.pct2)}% of any part above ${money(num(f.thr))}, plus GST`;
     const base = `${money(num(f.flat))} for a sale price up to ${money(num(f.thr))}`; if (t === 'amount') return `${base}, plus a further ${money(num(f.aboveAmt))} if the sale price is above that, plus GST`;
@@ -18613,8 +18615,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       const gave = await givenOf(ag); if (seq !== H.seq()) return; H.setAddr(`appraisals/${id}/basic`, 'replace'); return draw({ rec, ag, people: people || [], sd, given: gave, path: `appraisals/${id}/basic` });
     }
     // the home's own agreement, started if there is none (138): the home's file and its owners go onto it, and no fee. P.ag and P.people once it is there; { bad, err } when it can't be
-    // come on to from its appraisal, and not opened yet: it takes the package in Your campaign as it opens (tCampIn, in app.js). Kept for this tab, so a refresh after no signal still does
-    const FK = 'qkFresh', freshL = () => { try { return JSON.parse(sessionStorage.getItem(FK)) || []; } catch (_) { return []; } }, freshPut = l => { try { sessionStorage.setItem(FK, JSON.stringify(l.slice(-20))); } catch (_) { } };
+    // come on to from its appraisal, and not opened yet: it takes the package in Your campaign as it opens (tCampIn, in app.js). Kept on this device until then, so a refresh, or the app closed after no signal, still does
+    const FK = 'qkFresh', freshL = () => { try { return JSON.parse(localStorage.getItem(FK)) || []; } catch (_) { return []; } }, freshPut = l => { try { localStorage.setItem(FK, JSON.stringify(l.slice(-20))); } catch (_) { } };
     async function ensure(P) {
       if (P.ag) return {}; let r; try { r = await sb.rpc('agent_home_agree', { p_appraisal: P.rec.id }); } catch (e) { r = { error: e }; }
       if (r.error || !r.data) return { err: r.error || {}, bad: busy(r.error) ? 'This home is being changed on your other device. Try again.' : H.netErr(r.error) ? 'The agreement isn\'t started yet: no signal. Try again when you have it.' : why(r.error, '').trim() };
@@ -27567,7 +27569,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const NO_CAT = 'The price list could not be loaded, so your campaign can\'t be used yet. Refresh the page and try again.';   // never put on an agreement unpriced
   // 138: an agreement begun from an appraisal takes the package in Your campaign, once, as it opens just after it was begun (QKU.fresh). It is written on the agreement then and there,
   // before the page is drawn, so this page, his other device and whatever goes out all say the same, and it is changed from there like anything else on it. Opening one by itself never
-  // writes, only coming on to it from the appraisal: every change to an agreement copies its details over the home's file (agreement_after). quick.mk: 'camp' once it has been taken, or true once
+  // writes, only coming on to it from the appraisal: a change to an agreement copies its details over the home's file (agreement_after), and 138 leaves out just this one. quick.mk: 'camp' once it has been taken, or true once
   // he has answered about the marketing himself. Never with something of his waiting on this device, and the database refuses it once a lawyer or an owner can see it
   // { own } when it was taken: whether they supply the LIM, as that package has it. With no clear answer the agreement is read again, and the page is drawn only from what it says: a reply that never came may have been a yes. Still not known, or
   // what is in Your campaign can't be read: this throws, and the agreement hasn't opened, rather than leaving the package off without a word
@@ -28320,9 +28322,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const campOwn = async pid => { const { data, error } = await sb.from('property_timelines').select('id,campaign_package,campaign_shared_at').eq('property_id', pid).is('closed_at', null); if (error) throw error; return campMove(pid, (data || [])[0]); };
   // 138: the same for an agreement being begun from it, where the two must never differ: a change to Your campaign still waiting on this device is saved first, and a move to today's
   // list that can't be made or checked isn't passed over. It throws, with what to tell him in say
-  const campErr = t => Object.assign(new Error(t), { say: t }), CAMP_NO = 'The package in Your campaign didn\'t come across. Check you have signal, then open this page again.';
+  const campErr = (t, to) => Object.assign(new Error(t), { say: t, to }), CAMP_NO = 'The package in Your campaign didn\'t come across. Check you have signal, then tap Try again.';
   async function campSure(pid) {
-    const K = CP_PK[pid]; if (K && K.wait && !(await cpSave(K))) throw campErr('Your campaign has a change that isn\'t saved yet. Open Your campaign first, then come back to the agreement.');
+    const K = CP_PK[pid]; if (K && K.wait && !(await cpSave(K))) throw campErr('Your campaign has a change that isn\'t saved yet. Save it there first, then come back to the agreement.', [`properties/${pid}/campaign/package`, 'Your campaign']);
     try { const t = (await must(sb.from('property_timelines').select('id,campaign_package,campaign_shared_at').eq('property_id', pid).is('closed_at', null)) || [])[0]; return await campMove(pid, t, true); } catch (e) { console.error(e); throw campErr(CAMP_NO); }
   }
   // may this home's package move to today's price list by itself (Tim, 2 January 2027, through the project chat)? Only one from an earlier list that these sellers have never been
@@ -36041,7 +36043,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
       if (pm && !OFF.on) { const gone = (await propsGoneQuick()).has(pm[1]); if (!on() || (gone && await propGoneShow(pm[1])) || !on()) return; }   // (060: opened with no signal, a First visit on the phone opens as it is)
       await hit[2](...hit[0].slice(1)); if (ROUTE_OPENING === tok || CUR === path) { KEEP.wordsOpen(CUR); if (!$('#pMissing')) SHI.opened(path, CUR); } }
-    catch (e) { if (SHUT) return; console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing((e && e.say) || 'This page didn\'t open. Check you have signal, then try again.'); }   // 138: say: the page's own words for why
+    catch (e) { if (SHUT) return; console.error(e); if (CUR === path) { tlShowEnd(); viewPortalMissing((e && e.say) || 'This page didn\'t open. Check you have signal, then try again.');
+      // 138: say: the page's own words for why, with Try again, and to: where he can put it right ([address, name])
+      const m = e && e.say && $('#pMissing'); if (m) { const h = $('#main h1'), b = $('.btn', m); if (h) h.textContent = 'This page didn\'t open'; if (b) b.classList.replace('primary', 'ghost'); m.insertAdjacentHTML('beforeend', `<div class="toolbar"><button class="btn primary" type="button" id="pAgain">Try again</button>${e.to ? plink(e.to[0], e.to[1], 'btn ghost') : ''}</div>`); $('#pAgain').addEventListener('click', () => { if (CUR === path) portalOpen(path); }); } } }
     finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; dyMissing(); portalChrome(); }
   }
   // the page can be used unless the next one is waiting to open, or a page stands over it (pageOver)

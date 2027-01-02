@@ -11,7 +11,7 @@ begin
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_people from public.agreement_people q; select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_pp from public.property_people q;
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_snaps from public.appraisal_snapshots q; select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into b_views from public.appraisal_views q;
   select md5(coalesce(string_agg(public.ask_for(q)::text, '|' order by q.id), '')) into b_asks from public.appraisal_views q;
-  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('ask_for', 'appraisal_asks_kept');
+  select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into b_funcs from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('ask_for', 'appraisal_asks_kept', 'agreement_after');
   select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) into b_trg from pg_trigger where not tgisinternal; select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) into b_pol from pg_policies q where schemaname = 'public';
   select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) into b_tab from information_schema.columns c where c.table_schema = 'public';
 
@@ -26,7 +26,7 @@ __MIGRATION__
   CHECK('no appraisal changed', b_views = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.appraisal_views q));
   CHECK('every appraisal asks what it asked', b_asks = (select md5(coalesce(string_agg(public.ask_for(q)::text, '|' order by q.id), '')) from public.appraisal_views q));
   CHECK('no other function changed', b_funcs = (select md5(string_agg(p.oid::text || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not in ('ask_for', 'appraisal_asks_kept', 'agent_home_start', 'agent_home_agree', 'agreement_fee_first')));
+    and p.proname not in ('ask_for', 'appraisal_asks_kept', 'agreement_after', 'agent_home_start', 'agent_home_agree', 'agreement_fee_first')));
   CHECK('no trigger changed', b_trg = (select md5(string_agg(md5(pg_get_triggerdef(oid)), ',' order by oid)) from pg_trigger where not tgisinternal and tgname <> 'agreements_offers_then_fee'));
   CHECK('no policy changed', b_pol = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.tablename, q.policyname)) from pg_policies q where schemaname = 'public'));
   CHECK('no table and no column added', b_tab = (select md5(string_agg(c.table_name || c.column_name || c.data_type, ',' order by c.table_name, c.ordinal_position)) from information_schema.columns c where c.table_schema = 'public'));
@@ -123,6 +123,16 @@ __MIGRATION__
   update public.agreements set status = 'sent' where id = ag; REFUSED('one already with them', format('select public.agent_home_agree(%L)', aid), 'already with them to sign');
   insert into public.appraisal_views (title, setup) values ('RB no home', '{"v":1}') returning id into a2; REFUSED('an appraisal with no home', format('select public.agent_home_agree(%L)', a2), 'Choose the home'); REFUSED('one that isn''t there', format('select public.agent_home_agree(%L)', gen_random_uuid()), 'isn''t on file');
   insert into public.properties (address) values ('4 Rbone Street, Rbvale') returning id into p2; insert into public.appraisal_views (property_id, title, setup) values (p2, 'RB full', '{"v":1}') returning id into a2; REFUSED('a home with no owner', format('select public.agent_home_agree(%L)', a2), 'full legal name');
+
+  -- ── the package coming across by itself never puts old details back on the home's file ──
+  insert into public.properties (address, title_ref, owners_on_title) values ('7 Rbone Street, Rbvale', 'RB1/1', 'Bo Rbold') returning id into p2; insert into public.property_people (property_id, position, legal_name) values (p2, 1, 'Bo Rbpack'); insert into public.appraisal_views (property_id, title, setup) values (p2, 'RB pack', '{"v":1}') returning id into a2;
+  ag := (public.agent_home_agree(a2)->>'agreement_id')::uuid; update public.properties set title_ref = 'RB2/2', owners_on_title = 'Bo Rbpack' where id = p2;
+  -- as the page saves it: its price, its schedule and how it is signed go on in the same save
+  j2 := public.agent_agreement_keep(ag, (select updated_at from public.agreements where id = ag), (select config || jsonb_build_object('campaign', '{"pkg":"digital"}'::jsonb, 'mktMode', 'build', 'pkg', 'Campaign|10000', 'schedule', null, 'custom', '', 'sign', 'On screen', 'quick', config->'quick' || '{"mk":"camp"}') from public.agreements where id = ag), (select answers from public.agreements where id = ag));
+  CHECK('the package is on it, and the file keeps what was put right', j2->'ok' = 'true'::jsonb and (select config->'campaign'->>'pkg' = 'digital' and config->>'title' = 'RB1/1' and config->>'owners' = 'Bo Rbold' from public.agreements where id = ag) and (select title_ref = 'RB2/2' and owners_on_title = 'Bo Rbpack' and stage = 'agreement' from public.properties where id = p2));
+  update public.agreements set config = config || '{"title":"RB3/3"}' where id = ag; CHECK('what he then types on it still goes to the file', (select title_ref = 'RB3/3' from public.properties where id = p2));
+  update public.properties set title_ref = 'RB4/4' where id = p2; update public.agreements set config = jsonb_set(config, '{quick}', (config->'quick') - 'mk') || '{"mktMode":"later"}' where id = ag; update public.properties set title_ref = 'RB5/5' where id = p2;
+  update public.agreements set config = config || jsonb_build_object('title', 'RB6/6', 'mktMode', 'build', 'quick', config->'quick' || '{"mk":"camp"}') where id = ag; CHECK('and so does anything that comes with the package', (select title_ref = 'RB6/6' from public.properties where id = p2));
 
   -- ── never out without its fee, and only one begun this way is asked ──
   CHECK('the fee check is nobody''s to call', not has_function_privilege('anon', 'public.agreement_fee_first()', 'execute') and not has_function_privilege('authenticated', 'public.agreement_fee_first()', 'execute'));

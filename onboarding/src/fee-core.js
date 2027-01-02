@@ -34,7 +34,9 @@
     const a = num(f.thr2) > 0, b = num(f.pct2) > 0; return a === b ? a && num(f.thr2) <= num(f.thr) ? 'a second price above the first' : '' : a ? 'the second rate' : 'the price the second rate starts at';
   }
   // an agreement with neither a second rate nor a minimum reads exactly as it always has
+  // (one with no figure in it at all has none to say: one short process, 138, starts an agreement without his fee)
   function words(f) {
+    if (!f || !['flat', 'pct', 'aboveAmt', 'pct2'].some(k => String(f[k] == null ? '' : f[k]).trim())) return 'Not filled in yet';
     const t = type(f); if (t === 'none') return `${money(num(f.flat))} flat fee, whatever the sale price, plus GST`; if (t === 'whole') return `${num(f.pct)}% of the sale price, plus GST`;
     if (t === 'split') return `${num(f.pct)}% of the first ${money(num(f.thr))} of the sale price, plus ${num(f.pct2)}% of any part above ${money(num(f.thr))}, plus GST`;
     const base = `${money(num(f.flat))} for a sale price up to ${money(num(f.thr))}`; if (t === 'amount') return `${base}, plus a further ${money(num(f.aboveAmt))} if the sale price is above that, plus GST`;

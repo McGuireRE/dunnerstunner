@@ -3,7 +3,7 @@
 -- NOT applied. Tests: tests/one-process-rollback.js, tests/one-process-local.js (with the two-at-once test). Undo: 138_one_process_undo.sql.
 --
 -- No new table or column, and no stored row is changed by this file. No signed-record trigger is touched, and nothing sealed or signed is read differently.
--- New: agent_home_start and agent_home_agree (Tim's only), and agreements_offers_then_fee, a trigger that stops an agreement begun this way going out with no fee. Replaced, checked first: ask_for and appraisal_asks_kept, for one kind of appraisal that doesn't exist until this is live
+-- New: agent_home_start and agent_home_agree (Tim's only), and agreements_offers_then_fee, a trigger that stops an agreement begun this way going out with no fee. Replaced, checked first: agreement_after, for the one moment a package comes across by itself, and ask_for and appraisal_asks_kept, for one kind of appraisal that doesn't exist until this is live
 -- (setup.basic with setup.extras, a list): its questions are asked only once he adds them, and it is sent saying so. agent_quick_list (122) stays as it is: the page that called it may still be open somewhere.
 set local lock_timeout = '5s';
 do $x$ begin
@@ -181,6 +181,18 @@ begin
   if made or n > 0 then insert into public.agreement_events (agreement_id, actor, kind, detail) values (ag.id, me, case when made then 'created' else 'quick_list' end, jsonb_build_object('via', 'quick listing', 'answer', j)); end if;
   return j;
 end $$;
+
+-- the package in Your campaign goes onto an agreement begun this way by itself, as he first opens it, which can be days after it was begun. Like the appraisal's link (135), that is not
+-- him saying anything about the home, so it never copies the agreement's older title, owners and answers over what the file has had put right since. Only these lines are added
+do $x$ declare d text := pg_get_functiondef('public.agreement_after()'::regprocedure); a text := $a$  if new.property_id is null then return new; end if;
+$a$; b text := $b$  if new.property_id is null then return new; end if;
+  if tg_op = 'UPDATE' and new.config->'quick'->>'mk' = 'camp' and old.config->'quick'->>'mk' is null and row(coalesce(new.config->>'title', ''), coalesce(new.config->>'owners', '')) is not distinct from row(coalesce(old.config->>'title', ''), coalesce(old.config->>'owners', ''))
+     and row(new.property_id, new.status, new.address, new.answers) is not distinct from row(old.property_id, old.status, old.address, old.answers) then return new; end if;   -- the package in Your campaign coming across by itself (138), as above
+$b$; begin
+  if md5((select prosrc from pg_proc where oid = 'public.agreement_after()'::regprocedure)) <> '9fc919656afb9193d2b1cd5b4430e9e0' then raise exception 'agreement_after has changed since 138 was written. Bring its new lines in first'; end if;
+  execute replace(d, a, b);
+  if md5((select prosrc from pg_proc where oid = 'public.agreement_after()'::regprocedure)) <> 'd1221c6bf5f2775ffb6b39dff08f192b' then raise exception '138: agreement_after did not come out as written'; end if;
+end $x$;
 
 -- and the other side of that: an agreement begun this way never goes to a lawyer, to the owners or to be signed before its fee is on it, whatever the page does. Only ever a draft's first
 -- step out, and only one begun this way (config.quick.v is 2, which nothing had before this). After 119's own look at a choice of fees, which says more (triggers go by name)
