@@ -175,8 +175,8 @@
       const live = () => sd && sd.snaps[0] && sd.snaps[0].appraisal_id === rec.id ? sd.snaps[0] : null;
       const load = async () => { if (!home) return {}; const [d, closed, t] = await Promise.all([H.sentData(rec.id), H.outForSigning(rec.property_id), timeline(rec.property_id)]); sd = d; const last = live() && sd.plans.find(p => p.email === 'from-tim');
                 // pkg: the package, only when what shows is that package. The newest thing agreed shows: the package, when it has changed since he settled one
-        // one no seller has been sent is at today's list, as in Your campaign (the same check)
-        const k = t.campaign_package || null, p = A.fromPackage(last || closed || !k || !(await H.campFree(rec.property_id, t)) ? k : A.campToday(k), prep), kept = last && (!k || samePack(k, A.clean(last.plan)));
+        // one no seller has been sent moves to today's list first, as in Your campaign (the same check, and saved), so every page has the same one
+        const k = last || closed ? t.campaign_package || null : await H.campMove(rec.property_id, t), p = A.fromPackage(k, prep), kept = last && (!k || samePack(k, A.clean(last.plan)));
         if (last && (kept || !p)) return { settled: last.plan, settled_id: last.id, settled_at: last.created_at, closed, pkg: kept ? k : null };
         return { own: A.onlyLim(k) && A.limOwn({ sel: k.items }), settled: p && settledForm(p), quotes: k ? A.packageQuotes(k, prep) : {}, settled_id: p ? JSON.stringify(canon(k)) : '', sofar: true, closed, pkg: p ? k : null }; };
       const send = async (plan, st) => {
