@@ -18,6 +18,8 @@
   const inBook = (kind, key, book) => typeof bookPrice !== 'undefined' ? bookPrice(kind, key, book) : ((kind === 'packages' ? cat().P : cat().I)[key] || {}).price || 0;
   // boxed: from list 3, a package is whole and shows no price on what is in it. packPrice: as it is named to people, without the LIM from list 3. packAll: with it
   const boxed = p => (typeof p === 'number' ? p : bookOf(p)) >= 3, packPrice = (key, book) => inBook('packages', key, book == null ? now() : book), packAll = (key, book) => packPrice(key, book) + (boxed(book) ? inBook('items', 'lim', book) : 0);
+  // what is on a price list: an item can come (from) or go (last), and a list chosen before then keeps showing it
+  const listed = (i, book) => { const b = book == null ? now() : book >= 1 ? Math.floor(book) : 1; return !!i && !(i.from > b) && !(i.last < b); }, secs = book => cat().C.map(s => Object.assign({}, s, { items: s.items.filter(i => listed(i, book)) })).filter(s => s.items.length);
   const cents = n => Math.round(n * 100) / 100, has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   // the Trade Me price goes by what the home is expected to sell for: the middle of the first range,
   // as Your campaign works it out
@@ -36,13 +38,13 @@
   const bandIn = plan => Object.keys(plan.sel).find(k => /^tm_/.test(k)) || plan.band;
   const ticksOf = plan => boxed(plan) && has(cat().P, plan.base) ? Object.assign(limOwn(plan) ? { lim_own: 1 } : {}, extra(plan)) : Object.fromEntries(Object.entries(plan.sel).map(([k, n]) => [/^tm_/.test(k) ? 'TM' : k, n]));
   // can it go on top of a package? Not a second of something it has one of (an upgrade, the photos, the social campaign, Trade Me)
-  const fits = (plan, id) => { const { I } = cat(), i = I[id] || {}, b = planItems(plan.base, bandIn(plan), bookOf(plan)); return !(i.fixed || i.required) && open(plan.sel, id) && !(i.group ? Object.keys(b).some(k => (I[k] || {}).group === i.group) : b[id] && !i.qty); };
+  const fits = (plan, id) => { const { I } = cat(), i = I[id] || {}, b = planItems(plan.base, bandIn(plan), bookOf(plan)); return !(i.fixed || i.required) && listed(i, bookOf(plan)) && open(plan.sel, id) && !(i.group ? Object.keys(b).some(k => (I[k] || {}).group === i.group) : b[id] && !i.qty); };
   const tier = sel => Object.keys(sel).find(k => (cat().I[k] || {}).group === 'rc');
   // can this one be ticked now? Digital Exposure only goes with Bronze, Silver or Gold
   const open = (sel, id) => id !== 'rc_dx' || !!cat().D[tier(sel)];
   const unit = (id, sel, book) => id === 'rc_dx' ? cat().D[tier(sel)] || 0 : inBook('items', id, book == null ? now() : book);
   function set(plan, id, n) {
-    const { I, D } = cat(), i = I[id]; if (!i || i.fixed || i.required) return plan; const pk = boxed(plan) && has(cat().P, plan.base) ? planItems(plan.base, bandIn(plan), bookOf(plan)) : null; if (pk && !fits(plan, id)) return plan;
+    const { I, D } = cat(), i = I[id]; if (!i || i.fixed || i.required || (n > 0 && !listed(i, bookOf(plan)))) return plan; const pk = boxed(plan) && has(cat().P, plan.base) ? planItems(plan.base, bandIn(plan), bookOf(plan)) : null; if (pk && !fits(plan, id)) return plan;
     const sel = Object.assign({}, plan.sel), q = Math.max(pk && pk[id] || 0, Math.min(i.qty ? i.max : 1, Math.round(+n) || 0));
     if (!q) delete sel[id]; else { if (!open(sel, id)) return plan; if (i.group) Object.keys(sel).forEach(k => { if ((I[k] || {}).group === i.group) delete sel[k]; }); sel[id] = q; }
     if (!D[tier(sel)]) delete sel.rc_dx;
@@ -50,7 +52,7 @@
   }
   // only what the list has now, in its order, so a plan saved before an item was dropped still opens
   function clean(p, band) {
-    const { C, I, P } = cat(), src = (p && p.sel) || {}, sel = limOwn(p) ? { lim_own: 1 } : { lim: 1 }; C.forEach(s => s.items.forEach(i => { const n = Math.round(+src[i.id]); if (!i.fixed && i.id !== 'lim' && n > 0) sel[i.id] = Math.min(i.qty ? i.max : 1, n); }));
+    const { C, I, P } = cat(), src = (p && p.sel) || {}, sel = limOwn(p) ? { lim_own: 1 } : { lim: 1 }; C.forEach(s => s.items.forEach(i => { const n = Math.round(+src[i.id]); if (!i.fixed && i.id !== 'lim' && n > 0 && listed(i, bookOf(p))) sel[i.id] = Math.min(i.qty ? i.max : 1, n); }));
     const base = p && has(P, p.base) && (!boxed(p) || Object.entries(planItems(p.base, bandIn({ sel, band }), bookOf(p))).every(([k, q]) => k === 'lim' || (sel[k] || 0) >= q)) ? p.base : null;   // from list 3, one with something missing is a list of their own
     return { ...(p && p.book ? { book: bookOf(p) } : {}), base, band: p && /^tm_(lo|mid|hi)$/.test(p.band || '') ? p.band : band || 'tm_mid', sel, prep: Array.isArray(p && p.prep) ? p.prep.map(String) : [], quoted: Object.assign({}, p && p.quoted) };
   }
@@ -78,9 +80,14 @@
     return { total: cents(best + quotes), items: cents(own + quotes), saving: cents(own - best), kept: has(P, plan.base) && cents(best) < cents(own), ask };
   }
   // the same list at today's prices, and whether that would move its total
-  // An earlier package, whole, is today's with the same extras on it; one he had taken something out of is a list of their own
-  const today = plan => { const to = now(); if (!boxed(to) || boxed(plan) || !has(cat().P, plan.base)) return Object.assign({}, plan, { book: to }); if (!whole(plan)) return Object.assign({}, plan, { book: to, base: null });
-    let p = Object.assign({}, plan, start(plan.base, bandIn(plan), to, limOwn(plan)), { prep: plan.prep || [], quoted: plan.quoted || {} }); Object.entries(extra(plan)).forEach(([k, n]) => { p = set(p, k, (p.sel[k] || 0) + n); }); return p; }, stale = plan => bookOf(plan) < now() && price(plan).total !== price(today(plan)).total;
+  // An earlier package, whole, is today's with the same extras on it; one he had taken something out of is a list of their own. An item no longer on the list gives
+  // way to what took its place (a realestate.co.nz upgrade to the basic listing), or comes off
+  const carry = (sel, to) => { const o = {}; Object.entries(sel).forEach(([k, n]) => { const i = cat().I[k]; if (!i || listed(i, to)) o[k] = n; else if (i.then) o[i.then] = 1; }); return o; };
+  const today = plan => { const to = now(); if (bookOf(plan) >= to) return Object.assign({}, plan, { book: to }); const sel = carry(plan.sel, to); if (!boxed(to) || !has(cat().P, plan.base)) return Object.assign({}, plan, { book: to, sel }); if (!whole(plan)) return Object.assign({}, plan, { book: to, base: null, sel });
+    let p = Object.assign({}, plan, start(plan.base, bandIn(plan), to, limOwn(plan)), { prep: plan.prep || [], quoted: plan.quoted || {} }); Object.entries(carry(extra(plan), to)).forEach(([k, n]) => { p = set(p, k, (p.sel[k] || 0) + n); }); return p; }, stale = plan => bookOf(plan) < now() && price(plan).total !== price(today(plan)).total;
+  // a campaign as Your campaign keeps it, brought on to today's list: its package or items, with its own extras, quotes and agreed total as they were. None stays none
+  const campToday = k => { if (!k || bookOf(k) >= now()) return k || null; const p = today({ base: has(cat().P, k.pkg) ? k.pkg : null, band: k.band || 'tm_mid', book: k.book, sel: withLim({ sel: k.items || {} }, limOwn({ sel: k.items })).sel }), items = Object.assign({}, p.sel); delete items.lim;
+    return Object.assign({}, k, { pkg: p.base, band: bandIn(p), items, book: now() }); };
   // what a whole package comes to, as the list adds it up: never more than its items at their own prices
   const packTotal = (key, band, book, own) => price(start(key, band || 'tm_mid', book, own)).total;
   // what the button for a package says: from list 3, its price without the LIM
@@ -117,8 +124,8 @@
   const PICS = [['photosign', 'Photo sign'], ['sign', 'For Sale sign'], ['pointers', 'Pointer signs'], ['brochure', 'Brochure'], ['flyer', 'Flyer'], ['trademe', 'Trade Me ad'], ['realestate', 'realestate.co.nz ad'], ['social', 'Social media post'], ['newspaper', 'Newspaper ad'],
     ['webpage', 'Web page for a home'], ['floorplan', 'Floor plan'], ['staging', 'Virtual staging'], ['tv', 'Television ad'], ['photos', 'Listing photos'], ['twilight', 'Twilight photo'], ['drone', 'Drone photo'], ['video', 'Video tour']];
   const PIC_OF = { photosign: 'photosign', stdsign: 'sign', pointers: 'pointers', brochures: 'brochure', flyers: 'flyer', tm_lo: 'trademe', tm_mid: 'trademe', tm_hi: 'trademe', audience: 'trademe', portals: 'realestate', rc_bronze: 'realestate', rc_silver: 'realestate', rc_gold: 'realestate', rc_plat: 'realestate', rc_dx: 'social',
-    s1: 'social', s2: 'social', s3: 'social', star4: 'newspaper', star2: 'newspaper', starfull: 'newspaper', odt8: 'newspaper', odt4: 'newspaper', odt2: 'newspaper', odtfull: 'newspaper', community: 'newspaper', landing: 'webpage', tour3d: 'floorplan', rooms: 'floorplan', x_staging: 'staging', tv: 'tv',
+    s1: 'social', s2: 'social', s3: 'social', star4: 'newspaper', star2: 'newspaper', starfull: 'newspaper', odt8: 'newspaper', odt4: 'newspaper', odt2: 'newspaper', odtfull: 'newspaper', rc_std: 'realestate', portals_int: 'realestate', community: 'newspaper', landing: 'webpage', tour3d: 'floorplan', rooms: 'floorplan', x_staging: 'staging', tv: 'tv',
     agentph: 'photos', m_launch: 'photos', x_extra10: 'photos', x_twilight: 'twilight', x_drone: 'drone', x_section: 'drone', m_pv: 'video', m_full: 'video', x_video: 'video', storyvideo: 'video' };
-  const api = { bandOf, holds, planItems, limOwn, withLim, start, recommended, ticksOf, set, open, unit, clean, diff, whole, price, name, title, toSave, toPackage, toPackageOld, now, bookOf, packPrice, packTotal, button, boxed, extra, fits, onlyLim, today, stale, held, pure, fromPackage, packageQuotes, amount, PICS, PIC_OF };
+  const api = { listed, secs, campToday, bandOf, holds, planItems, limOwn, withLim, start, recommended, ticksOf, set, open, unit, clean, diff, whole, price, name, title, toSave, toPackage, toPackageOld, now, bookOf, packPrice, packTotal, button, boxed, extra, fits, onlyLim, today, stale, held, pure, fromPackage, packageQuotes, amount, PICS, PIC_OF };
   if (typeof window !== 'undefined') window.APL = api; if (typeof module !== 'undefined') module.exports = api;
 })();

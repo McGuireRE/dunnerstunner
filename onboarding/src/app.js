@@ -431,7 +431,7 @@
       }
     }
     const total = num(camp.override) || Math.max(0, Math.round((itemsTotal - saving) * 100) / 100);
-    const included = CATALOGUE[0].items.map(i => i.name);
+    const included = APL.secs(APL.bookOf(camp))[0].items.map(i => i.name);
     const title = pkgMatch ? PACKAGES[camp.pkg].name + ' package' : (camp.pkg && PACKAGES[camp.pkg] && (!boxed || holds) ? PACKAGES[camp.pkg].name + (boxed ? ' package, with extras' : ' package, tailored') : 'Custom campaign');
     return { lines, included, itemsTotal, saving, total, title, pkgMatch, overridden: !!num(camp.override), ...(boxed ? { boxed: true } : {}), ...(cap ? { cap } : {}) };
   }
@@ -4795,6 +4795,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       body.querySelector('#cpRec button').addEventListener('click', () => { body.querySelector('#cpRec').remove(); K.take(APL.toPackage(APL.withLim(recP, APL.limOwn({ sel: K.pkg.items }) || APL.limOwn(recP)))); cpSave(K); }); }
     const limNote = () => { const e = body.querySelector('#cpPkgLim'); if (e) e.hidden = APL.limOwn({ sel: K.pkg.items }); };
     const ed = () => { campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => { limNote(); cpSave(K); }, C.o.present); limNote(); }; K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
+    // chosen from an earlier price list, and no seller has been shown it: it moves to today's by itself, and his own page says so
+    const movedSay = () => { const e = body.querySelector('#cpPkgState'); if (e && K.moved && !C.o.present && !body.querySelector('#cpMoved')) e.insertAdjacentHTML('afterend', `<p class="small" id="cpMoved">${esc(K.moved)}</p>`); }; movedSay();
+    if (HAS_CAT && K.was && !K.wait && APL.bookOf(K.pkg) < APL.now()) campShown(C.pid, C.T.timeline).then(shown => { if (shown || K.wait || APL.bookOf(K.pkg) >= APL.now() || CP !== C || C.at !== 'package' || !body.isConnected) return;
+      const all = k => { const c = computeCampaign(k); return c.overridden || !c.lines.length ? c.total : c.total + (APL.limOwn({ sel: k.items }) ? 0 : LIM_IN_PACKAGE); }, a = all(K.pkg), to = APL.campToday(K.pkg), b = all(to);
+      K.moved = `The sellers haven't been shown this, so it has moved to today's price list${Math.abs(a - b) < 0.01 ? '' : `: ${money(b, 2)}, and it was ${money(a, 2)}`}.`; K.take(to); cpSave(K); movedSay(); });
   }
   const cpHeldHTML = held => held.length ? `<div class="card cp-warn no-print" id="cpHeldX"><p><strong>Held back from the sellers:</strong> ${held.map(x => `"${esc(x)}"`).join(', ')}. ${held.length === 1 ? 'The name reads' : 'The names read'} like a price or a fee, and they never see those here. Change the name in Marketing package and they'll see it.</p></div>` : '';
   // where the package has got to, on the page if it is open there
@@ -4829,9 +4834,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   /* Programme: one list by week, drawn from the one answer a seller's own page reads (campaign_seller_view), so nothing hidden, no note and no
      price can be in it. say(title, stage, id): what a line carries beside it (their comment button), or nothing */
   // the answer names a Trade Me line only as "tm", so it can't say what the home is thought to be worth; any band's line has the same name
-  // nor does it say which price list: a package that isn't as it was before list 3 is named from today's
+  // nor does it say which price list: a package that isn't as it was before list 3 is named from the newest list that holds it whole, from 3 on
   const cpPack = p => { if (!p || !HAS_CAT) return null; const at = (band, book) => Object.assign({ pkg: p.pkg, band, items: Object.fromEntries(Object.entries(p.items || {}).map(([k, q]) => [k === 'tm' ? band : k, q])), extras: (p.extras || []).map(x => ({ name: x.name, price: '' })), quoted: {}, override: '' }, book ? { book } : {});
-    const cc = computeCampaign(at('tm_mid')); if (!cc.lines.length) return null; const now = cc.pkgMatch || !PACKAGES[p.pkg] ? null : ['tm_mid', 'tm_hi'].map(b => at(b, APL.now())).filter(c => APL.whole({ base: c.pkg, band: c.band, book: c.book, sel: c.items })).map(computeCampaign).sort((a, b) => b.pkgMatch - a.pkgMatch)[0];
+    const cc = computeCampaign(at('tm_mid')); if (!cc.lines.length) return null; const now = cc.pkgMatch || !PACKAGES[p.pkg] ? null : Array.from({ length: Math.max(0, APL.now() - 2) }, (_, n) => APL.now() - n).flatMap(k => ['tm_mid', 'tm_hi'].map(b => at(b, k))).filter(c => APL.whole({ base: c.pkg, band: c.band, book: c.book, sel: c.items })).map(computeCampaign).sort((a, b) => b.pkgMatch - a.pkgMatch)[0];
     return { title: (now || cc).title, names: cc.lines.map(l => l.name) }; };
   function cpProgHTML(v, say) {
     const W = CPN.weeks(v, v.shots), first = (W.weeks.find(w => w.week) || {}).week, pk = cpPack(v.package), m = tlSellerMethods(v, true); let n = 0;
@@ -5760,7 +5765,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['#t_method', '#t_ask', '#t_start'].forEach(s => { const el = $(s); if (el) el.addEventListener('input', draw); if (el) el.addEventListener('change', draw); });
   }
   // the package a home's own campaign holds (098), or null
-  const campOwn = async pid => { const { data, error } = await sb.from('property_timelines').select('campaign_package').eq('property_id', pid).is('closed_at', null); if (error) throw error; return ((data || [])[0] || {}).campaign_package || null; };
+  const campOwn = async pid => { const { data, error } = await sb.from('property_timelines').select('campaign_package,campaign_shared_at').eq('property_id', pid).is('closed_at', null); if (error) throw error; const t = (data || [])[0] || {}, k = t.campaign_package || null; return k && APL.bookOf(k) < APL.now() && !(await campShown(pid, t)) ? APL.campToday(k) : k; };
+  // has any seller been shown this home's marketing at its prices: shared with them, a plan he settled on their appraisal, or an agreement sent? One nobody has seen
+  // moves to today's price list by itself (Tim, 2 January 2027, through the project chat). If that can't be read, it counts as shown, and stays as it is
+  async function campShown(pid, t) {
+    if (t.campaign_shared_at) return true;
+    try { const [a, b] = await Promise.all([sb.from('appraisal_vendor_plans').select('id').eq('property_id', pid).eq('email', 'from-tim').is('superseded_at', null), sb.from('agreements').select('id,status').eq('property_id', pid)]);
+      return !!(a.error || b.error || (a.data || []).length || (b.data || []).some(x => x.status !== 'draft')); } catch (_) { return true; }
+  }
   // a campaign someone put together, and not the one every new agreement starts from (which only follows the price)
   const campMade = c => !!c && HAS_CAT && !(c.pkg === 'premium' && computeCampaign(c).pkgMatch && !c.override);
   // what an answer on page 1 is called when it is named back to him
